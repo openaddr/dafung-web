@@ -8,7 +8,7 @@ import { emitGameEvent } from "./game-events";
 import { REACTION_WINDOW_MS } from "./constants";
 import type { Pindian, PindianPreview } from "./pindian";
 
-// ── 响应窗类型(#281,ADR-0017;#326 types.ts 解散,ADR-0019 类型随域走)────────
+// 响应窗类型
 export interface JinnangCounterView {
   /** 原锦囊响应窗的公开窗号，整条识破链沿用。 */
   rootSeq: number;

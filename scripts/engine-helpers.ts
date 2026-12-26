@@ -36,9 +36,9 @@ export interface GameConfig {
   /** 起手珍宝(件/人,必配 #1100):CLI 落盘前按地图顶层解析;0=不发。 */
   startingTreasures: number;
   seed?: number;
-  /** 地图 id(ADR-0014:随引擎写入对局日志局头,重放要素)。 */
+  /** 写入对局日志局头的地图 ID。 */
   mapId?: string;
-  /** 反应窗时长覆盖(#284):env E2E_REACTION_MS → registry → 引擎;缺省查 core 常量表。 */
+  /** 覆盖引擎的响应窗时长。 */
   reactionWindowMs?: number;
 }
 
@@ -47,8 +47,7 @@ interface PersistedState {
   config: GameConfig;
 }
 
-/** 全新引擎:构造后可直接启动选都。不落盘。
- *  map 可选:传入则用该地图(联机每房间各持自己的 LoadedMap);省略则用默认关中图(CLI / 单机)。 */
+/** 在内存中创建引擎，默认用关中图并开始选都。 */
 export function createEngine(
   config: GameConfig,
   startSetup = true,

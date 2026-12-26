@@ -7,10 +7,6 @@ export const SCROLL_TESTIDS = {
   scrollClose: "scroll-close",
 
   // ── 各决策卷轴 ──
-
-  // (scroll-jinnang* 族已随旧弹窗退役删除,#256/#255:放行点迁 actionbar-pass,
-  //  选项/确认 testid 族由 HandRack 的 jinnang-card-* 与动作条 actionbar-* 承担。)
-
   bankruptcyScroll: "scroll-bankruptcy",
   bankruptcyDebt: "scroll-bankruptcy-debt",
   bankruptcyProgress: "scroll-bankruptcy-progress",
@@ -31,8 +27,7 @@ export const SCROLL_TESTIDS = {
   tileDetailScroll: "scroll-tile-detail",
   cityLevels: (tile: number) => `city-levels-${tile}` as const,
   cityLevelsDialog: "city-levels-dialog",
-  /** 防御值行(#1391 T5,有主城才有):「防御 当前/满值」数值本体,满值=满值表
-   *  core/defense.ts 单源;无主城不渲染(免疫,无防御语义)。 */
+  /** 有主城的当前防御与防御上限。 */
   tileDetailDefense: "scroll-tile-detail-defense",
 
   // ── 胜利屏 ──

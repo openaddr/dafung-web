@@ -95,7 +95,7 @@ export function BankruptcyExit({
       className="fx-bankruptcy-exit"
       style={{ "--exit-time": `${settleMs}ms`, "--exit-unit": `${unit}px` } as CSSProperties}
     >
-      {/* 半幅墨色跟随旧槽，边角向内偏移。裁切由棋盘负责，顶栏和手牌照常可用。 */}
+      {/* 半幅墨色跟随旧槽，边角向内偏移。裁切由棋盘负责，两翼照常可用。 */}
       <div
         className="fx-bankruptcy-shade"
         style={{

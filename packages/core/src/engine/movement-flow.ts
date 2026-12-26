@@ -1,11 +1,4 @@
-// 移动结算域(#323,ADR-0019 委托式拆分):行军三件(rollAndMove/marchTraverse/
-// settleMarchLanding,含拦检挂点/驻跸必停)、
-// 待决策落格定义(pendingLandDef)、地产决策命令(buyProperty/upgradeProperty/
-// endDecision)、落格结算(resolveLanding;resolveProperty/
-// enterDecisionPhase 域内自洽不留壳)与都城补给(capitalSupplyOf;applyResupply
-// 域内自洽不留壳)。
-// 域逻辑=自由函数,首参接 GameEngine 直接读写引擎状态;GameEngine 侧保留同名公共
-// 方法薄委托(外部 importer 无感),packages/core/src/engine/authority.ts「回合状态机」区段。
+// 行军、途经拦检、落格与都城补给。购地和城防升级通过引擎公共命令结算。
 // 抽牌经 drawJinnangTraced、开拦检窗经
 // openReactionWindow；拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
 import type { GameEngine } from "./authority";
@@ -29,7 +22,7 @@ import { skillDieFaces } from "./skills";
 import type { CommandWarningCode, Player } from "./model";
 import type { TileDef } from "./board";
 
-// ── 落格结果类型(#326 types.ts 解散,ADR-0019 类型随域走)──
+// 落格结果
 /** 落格结果。 */
 export type LandOutcomeKind = "Noop" | "PropertyAvailable" | "OwnProperty" | "TreasureTrade";
 
@@ -376,8 +369,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   }
   const owner = g.findOwner(def.id);
   if (owner == null) {
-    // 无主城(含分歧点城)。ADR-0013:选项集经注册表计算;买不起时仅剩默认
-    // 行为「不取」→ 自动执行并记入战报，不进入决策相位。
+    // 无主城买不起时仅剩「不取」，自动执行并记入战报（ADR-0013）。
     // pendingLand 承载购地抉择，落格结果随权威进度同步并用于诊断。
     g.pendingLand = { kind: "PropertyAvailable", propertyId: def.id };
     g.lastLandOutcome = { kind: "PropertyAvailable", property: def };

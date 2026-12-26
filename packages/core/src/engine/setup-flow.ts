@@ -49,7 +49,7 @@ export function beginCapitalSelection(g: GameEngine): void {
   rollOfferedCapitals(g);
 }
 
-/** 当前选都玩家(bots 自动)。返回是否已完成本轮选都(需 UI 再次驱动)。 */
+/** 只处理当前电脑座位。一次调用至多推进一席。 */
 export function aiSetupStep(g: GameEngine): boolean {
   if (g.setupPhase !== "PickCapital") return false;
   beginGameEventBatch(g); // 事件流(#375):开局驱动步=一次转移,入口开新批
@@ -59,9 +59,7 @@ export function aiSetupStep(g: GameEngine): boolean {
   return aiSetupStepFor(g, idx);
 }
 
-/** 服务器代选(L41 联机):为指定座位按 bot 同评分选都,不校验 isBot——
- *  驱动资格(bot 座位 / 托管,含看门狗代开)由调用方(room.seatControlled)保证,
- *  单机侧真人选都不经此口(UI 手选,aiSetupStep 的 isBot 守卫保护热座)。 */
+/** 房间确认座位由电脑或托管驱动后，按同一策略代选。 */
 export function aiSetupStepFor(g: GameEngine, idx: number): boolean {
   if (g.setupPhase !== "PickCapital") return false;
   beginGameEventBatch(g); // 事件流(#375):开局驱动步=一次转移,入口开新批(aiSetupStep 经此口,二次开批无害)
@@ -82,7 +80,7 @@ export function aiSetupStepFor(g: GameEngine, idx: number): boolean {
   return true;
 }
 
-/** AI 选都评分:性价比 + 随机扰动,在三候选中取最高分。 */
+/** 每次比较时按性价比加随机扰动重新评分，选排序后的首座城。 */
 function aiChooseCapital(g: GameEngine): number {
   const candidates = g.offeredCapitals.map((i) => g.board.at(i));
   if (candidates.length === 0) return -1;
@@ -95,7 +93,7 @@ function aiChooseCapital(g: GameEngine): number {
   return [...candidates].sort((a, b) => score(b) - score(a))[0].index;
 }
 
-/** 选都辅助:当前三候选首城(无则 -1)。集中"可选都城"判定,供人类选都 UI/测试/e2e 复用。 */
+/** 返回候选列表的首个格号，未检查该席能否付清城价。 */
 export function firstAvailableCapitalIndex(g: GameEngine): number {
   return g.offeredCapitals[0] ?? -1;
 }
@@ -126,9 +124,7 @@ export function capitalChoiceOf(
     : { ...option, available: false, reasonCode: "insufficientFunds", reason: "银两不足" };
 }
 
-/** 公共选都入口:房间提交与规则工具共用，记 cmd 行(ADR-0014 命令流,
- *  重放的机读层;选都不是 GameCommand,detail 用 {type:"pickCapital",seat,tileIndex})。
- *  bot/托管的代选走 pickCapitalInternal(logCmd=false):确定性,重放自动重算,不记 cmd 行。 */
+/** 选都独立于 GameCommand。玩家确认时记一行 cmd，代选只记结算。 */
 export function pickCapital(
   g: GameEngine,
   playerIndex: number,
@@ -197,12 +193,9 @@ function skipCurrentDraftPick(g: GameEngine): void {
   else rollOfferedCapitals(g);
 }
 
-/** 三选一候选生成:剩余可选城(未选都、未进过任何候选集)按城价分低/中/高三档,
- *  每档各取一城(廉价/中档/高价拉开经济路线);档内地理分布用最远点采样——
- *  首城档内随机,后两城取「与已选候选的最小欧氏距离」最大者前 3 名中随机(避免确定性感)。
- *  退化:候选不足 3 时档位合并跨档补;剩余(排除历史候选)不足 3 时放行复用未中选的历史候选
- *  (小地图如 zhongyuan 8 城仍可完成全员选都);剩余为 0 时候选为空(沿用 pickCapital 失败推进路径)。
- *  全程用引擎骰子(rngState 随快照序列化),联机各端/恢复天然一致。 */
+/** 优先用从未展示过的城，不足三座时重用未定都的历史候选。
+ *  按城价排序后按位置分成三组，各组可同价。首组随机选，后续组在距已选城
+ *  最远的前三座中随机选。距离取固定地图坐标上的最短直线距离。 */
 function rollOfferedCapitals(g: GameEngine): void {
   const remaining = g.board.tiles.filter((t) => !g.takenCapitalIndices.has(t.index));
   const fresh = remaining.filter((t) => !g.offeredCapitalHistory.has(t.index));
@@ -237,7 +230,7 @@ function rollOfferedCapitals(g: GameEngine): void {
   }
   g.offeredCapitals = chosen.map((t) => t.index);
   for (const i of g.offeredCapitals) g.offeredCapitalHistory.add(i);
-  // 候选集是骰流产物，记入日志供复盘(ADR-0014)。
+  // 记录本次随机抽取的候选城，便于核对选都顺序和结果。
   const pickerIdx = g.currentSetupPlayerIndex;
   const picker = pickerIdx >= 0 ? g.players[pickerIdx] : null;
   g.logEvent(
@@ -263,14 +256,13 @@ function finishSetup(g: GameEngine): void {
     "群雄起兵,首战由「" + g.activePlayer.guohao + "」先行",
     `gameStart firstPlayer=${g.activePlayer.id}`,
   );
-  // 锦囊发牌(#122):牌库洗序后座位序各发起手张数——先于 GameStart 时机,
-  // 骰流消耗固定(洗牌 + n 人各一张),重放可复现。
+  // 在 GameStart 前洗牌，再按座位顺序发起手锦囊。
   g.jinnangDeck = buildJinnangDeck(g.dice);
   g.jinnangDeckCount = g.jinnangDeck.length;
   g.players.forEach((_, seat) => g.drawJinnang(seat, JINNANG_STARTING_HAND));
   // 起手珍宝(#1100):配置 0 整段跳过、零骰流消耗(测试隔离/不发珍宝的地图);
   // >0 时按座位序逐人逐件从统一牌堆抽 1 级实例、不放回,人内不同款(同名排除仅限
-  // 人内,跨人可同款)。骰流消耗固定(每人 count 次 nextFloat),重放可复现。
+  // 人内,跨人可同款)。每人消耗 stCount 次 nextFloat。
   const stCount = g.startingTreasures;
   if (stCount > 0) {
     const need = g.players.length * stCount;

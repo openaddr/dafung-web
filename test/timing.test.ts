@@ -234,7 +234,7 @@ describe("时机框架:派发点位", () => {
       "BeforeRoll",
       "DieRolled",
       "AfterMarch",
-      "TurnEnd", // 第一位玩家(落无主城,按兵不动收场)
+      "TurnEnd", // 第一位玩家(到达无主城后选不取)
       "TurnStart", // 第二位玩家回合开始
       "JinnangGained",
       "BeforeMarch",
@@ -836,7 +836,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     expect(pb[0].ctx).toEqual({ subject: buyerSeat, propertyId: def.id });
   });
 
-  it("PropertyUpgraded:扩军成功尾派发(subject=城主,ctx.propertyId)", () => {
+  it("PropertyUpgraded:城防升级成功尾派发(subject=城主,ctx.propertyId)", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
@@ -852,7 +852,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
       defense: 40,
     });
     const entries = recordMomentCtx(e);
-    landActiveOn(e, tile.index); // 落己城 → 扩军抉择
+    landActiveOn(e, tile.index); // 落己城 → 城防升级抉择
     expect(e.turnPhase).toBe("AwaitingDecision");
     e.upgradeProperty();
     const pu = entries.filter((x) => x.moment === "PropertyUpgraded");

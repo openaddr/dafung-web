@@ -1,7 +1,4 @@
-// wire 协议编解码单源(#429)单测:锁消息形状 + 错误分类。
-// 守卫两条契约:①下行构造函数产出的线上形状逐字固定(收编自 server.ts/room.ts 双写);
-// ②上行 dispatch 的错误回报是返回值的一部分(badJson/unknownShape/rejected 三类),
-// 发送失败单独交给传输层处理。
+// 核对下行帧结构和上行分发的错误分类。发送失败由传输层处理。
 import { describe, it, expect } from "bun:test";
 import type { SeatProgress } from "@dafung/core/protocol/seat-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";

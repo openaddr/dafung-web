@@ -114,7 +114,7 @@ describe("权威快照契约", () => {
     expect(restored.drawSkillCandidates(0)).toEqual(source.drawSkillCandidates(0));
   });
 
-  // 固定步窗覆盖购地、扩军、锦囊和交涉，每步恢复的成本受快照日志长度影响(#830)。
+  // 固定步窗覆盖购地、城防升级、锦囊和交涉，每步恢复的成本受快照日志长度影响(#830)。
   const ROUND_TRIP_WINDOW = 300;
   it("每步恢复后的权威快照逐字段一致", () => {
     // 守城收入提高后，原目标会在第 281 步达成。只提高本例的目标，保留完整恢复窗口。

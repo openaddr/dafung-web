@@ -165,7 +165,7 @@ async function waitHealthy(
 
 async function startServer(): Promise<void> {
   proc = Bun.spawn([process.execPath, "apps/server/src/server.ts"], {
-    cwd: join(import.meta.dir, "..", ".."), // 仓库根:地图清单 ./public/maps 相对 cwd 解析(缺失即抛)
+    cwd: join(import.meta.dir, "..", ".."),
     env: {
       ...process.env,
       PORT,

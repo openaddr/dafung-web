@@ -2,7 +2,7 @@
 // 由派发器(authority.ts dispatchMoment)调用。设计见 docs/explanation/时机框架.md。
 //
 // 约定:
-//  - 效果只能通过引擎公共方法改状态 + 事件宣告(emitGameEvent,浮字由 fx 面消费派生);
+//  - 通过引擎公共方法结算效果，用 emitGameEvent 发布事件。
 //    技能击发行由派发器记录，现金在实际落账时记录;
 //  - 返回 true = 生效(派发器记战报/冷却);false = 条件不满足,静默跳过(不记战报/冷却);
 //  - 零兜底:EffectId 查不到(派发器抛错)、必填 params 缺项(req 抛错)都是数据 bug,直接崩。
@@ -33,7 +33,7 @@ function req(params: Record<string, number>, key: string): number {
   return v;
 }
 
-/** 技能现金结算与浮字共用实际余额差，不派发得银或失银时机。 */
+/** 技能现金结算与播报共用实际余额差，不派发得银或失银时机。 */
 export function grantSkillCash(
   engine: GameEngine,
   seat: number,

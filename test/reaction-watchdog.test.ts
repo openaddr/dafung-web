@@ -1,14 +1,7 @@
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { recordingSeat } from "./online/recording-seat";
-// 反应窗超时看门狗直驱单测(room/watchdogs 编排层,#281/#284,ADR-0017):
-// 权威语义面「窗内不应答 → 定时代发『不用』,结算照走,对局不冻结」由 #1181 从浏览器
-// e2e 迁入无头层(原承载:e2e/react-reaction.spec.ts「超时兜底」+ e2e/react-reaction-online
-// .spec.ts「超时代发」「断线座位」)。落点=registry 直驱(先例 test/online/room.test.ts 停摆
-// 看门狗例):ManualClock 手泵零墙钟,断言语义等价——reaction-decline 观测行、
-// reactionRespond use=0 对局日志行、锦囊效果及收窗后的推进。
-// 断线座位同文件(同族):markSeatOffline 是 WS close 的房间编排入口,看门狗武装
-// 判定不区分在线/离线(离线冻结座位同样武装,断线者超时即「不用」,ADR-0017 后果节)
-// ——真 WS 关闭的传输面接线归 protocol-online(ADR-0055 场景),不在本文件重复。
+// 用 ManualClock 推进房间的响应窗计时。核对在线和已断线的受询席超时后
+// 都记为「不出」，并检查日志、锦囊效果和收窗后的回合推进。
 import { submitCapitalForSetup } from "./online/room-capitals";
 import { describe, it, expect } from "bun:test";
 import { RoomRegistry } from "@dafung/core/room/room";
@@ -152,7 +145,7 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     const declines = events.filter((ev) => ev.ev === "reaction-decline");
     expect(declines.length).toBe(1);
     expect(declines[0]!.seat).toBe(1);
-    // 权威留痕:引擎对局日志 reactionRespond use=0(同 e2e 线级事件批断言的权威语义)
+    // 引擎日志应记下这次超时代答。
     expect(
       e.log.some((l) => l.detail.includes("reactionRespond") && l.detail.includes("use=0")),
     ).toBe(true);
@@ -169,8 +162,7 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     const clock = new ManualClock();
     const { reg, roomId, events, e } = await playingRoom(clock);
     // 布场:seat2(bot)出火烧连营以 seat1 的城为火源(持识破诡计=被询问者)。出牌者=bot:
-    // 窗收后链继续驱动 bot 走完回合 → 回合数前进,「对局不冻结」由此钉死(e2e 原例的
-    // advanced 断言面)。
+    // 收窗后电脑应能完成当前回合。
     e.activeIndex = 2;
     e.pendingJinnang = null;
     e.pendingSkill = null;
@@ -190,12 +182,7 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     )!;
     const lot = lotTile.propertyId!;
     for (const p of e.players) p.position = p.capitalIndex; // 全员挪回都城,免开局链余波
-    // 起手珍宝波(#1172 连带)布场前提重钉:起手人人 2 件珍宝后,「落他人城」从
-    // 无事发生终端(movement-flow:城主无珍宝 → endTurn)变为珍宝交涉窗(城主三选,
-    // AwaitingTreasureOwner,choices 单源:永不自动执行)。bot 续推掷骰落 seat1 都城
-    // 长沙即挂起等 offline 城主抉择(#118 决策停摆看门狗管辖,本测试 decisionTimeoutMs=0
-    // 关闭),「回合续推」断言随之死等。清空两位真人座位珍宝恢复「落他人城=无事发生」
-    // 旧前提;bot 自带珍宝不参与(交涉看城主持有,bot 不会落自己城开窗),不影响任何断言。
+    // 清空两位人类城主的珍宝，避免续走后触发交涉，干扰本例对响应超时的判断。
     e.players[0].treasures = [];
     e.players[1].treasures = [];
     e.players[1].properties.push({

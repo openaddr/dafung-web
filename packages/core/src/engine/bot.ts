@@ -1,7 +1,7 @@
 import { decisionSeatOf } from "./decision-seat";
 import { botRoundSkillCommand, pendingRoundSkillSeats } from "./round-skill-draft";
-// AI 玩家:回合 EV 决策(抽签/买/升级/锦囊),单档(#613 难度系统退役)。
-// 选都决策在 GameEngine.aiChooseCapital。经过都城必停由引擎 rollAndMove 直接结算,无 bot 抉择点。
+// 电脑和托管共用的锦囊、技能、地产与交涉策略。
+// 选都由 setup-flow.ts 的 aiChooseCapital 决策。经过都城必停，无需选择。
 import type { GameEngine, TurnPhase } from "./authority";
 import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
 import { cityDamageLoss } from "./defense";
@@ -42,10 +42,10 @@ export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
   "AwaitingTreasureOwner",
   "AwaitingBankruptcySettle",
   "AwaitingRoundSkillDraft",
-  "AwaitingReaction", // 见头注:开窗即席代答,驱动器停等人类,不走 botAct
+  "AwaitingReaction", // 开窗即席代答，驱动器停等人类，不走 botAct
 ]);
 
-// ────────────────────────── 锦囊策略(#148,T6,docs/explanation/锦囊设计.md §8)──────────────────────────
+// 锦囊策略
 
 /** 单张锦囊的策略意图，包括是否使用及目标的偏好顺序。 */
 interface JinnangIntent {
@@ -137,7 +137,7 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
       return { use: targets.length > 0, targets };
     }
     case "peek":
-      // 军情密探:自己手牌 ≥2 才用(bot 拿信息无用,基本留给玩家——§8);目标取现金最高者
+      // 军情密探仅在手牌至少两张时使用，目标取现金最高者。
       return {
         use: me.jinnangHand.length >= 2,
         targets: byKeyDesc(({ t }) => t.cash).map(({ seat }) => seat),
@@ -153,8 +153,9 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
 /** 反应窗用牌决策只携带所选锦囊及其牌位。 */
 type ReactionDecision = Omit<ReactionAnswer, "seat">;
 
-/** 识破的牌值底价按轻度失银估算，跳过整个回合按一次都城补给的下沿估算。 */
+/** 识破诡计本身的估值，也用于估算少摸一张牌的损失。 */
 const EST_COUNTER_CARD_VALUE = 100;
+// 评估是否识破对手的额外回合。
 const EST_SKIP_TURN_LOSS = 200;
 // 识破时沿用城价两成估算降一级的损失，变卖价不随等级变化。
 const EST_CITY_DOWNGRADE_RATE = 0.2;
@@ -254,9 +255,7 @@ function counterValue(engine: GameEngine, view: JinnangReactionView, seat: numbe
   return counterLossEstimate(engine, estimateSeat, cardId);
 }
 
-/** 反应窗决策(#281,#571 泛化):纯函数,不掷骰不改状态,确定性(引擎即席代答、驱动器
- *  代发与重放同一路径)。托管/接管代驾与 bot 座位同走本决策(#580 行为单源,无任何
- *  代驾特殊分支)。
+/** 电脑即席应答与托管代答共用的纯决策，不掷骰也不改变状态。
  *  - 识破诡计:bot 只护己利——公告伤我利才考虑,净值贪心(估损 > 牌值底价才出):
  *    根窗拆对自身不利的锦囊，链环可恢复己计或再次取消会伤及自身的对手锦囊。
  *  - 半路杀出:确定性启发——行人现金全场第一(严格大于其余存活者)才拦,否则不拦。 */
@@ -293,15 +292,8 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
   return counterValue(engine, pr.view, seat) > EST_COUNTER_CARD_VALUE ? play : { use: false };
 }
 
-/** 主动技意图(#188 档 3;#817 实例定位对):策略表对单个技能实例的「用/不用 + 偏好目标
- *  序」。净值贪心、确定性(不掷骰);exported 供单测。可发性仍以技能目标段 choicesFor 的
- *  available 为准(ADR-0013 同口径)。意图按技评估(同技实例策略相同),实例定位对只为
- *  查技表与发动落点。
- *  火攻(#1388 T2 定向化,统一原则与人类同参数):合法城清单单源引擎
- *  (choices.skillCityTargets,bot 不复制谓词),择优=等级最高→购价(purchasePrice)
- *  最高→再平手 tileIndex 小(确定性,不按玩家身份分档);无合法城不出技(与选项集
- *  「射程内无可烧之城」同口)。targets=偏好序的目标城 tileIndex(城目标域提交通道)。
- */
+/** 火攻在合法城池中按等级、城价降序选择，同分时优先选格号较小的城。
+ *  实际能否发动以目标段选项为准。 */
 export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangIntent {
   const me = engine.activePlayer;
   const mySeat = engine.players.indexOf(me);
@@ -363,7 +355,7 @@ function driveJinnang(engine: GameEngine): void {
     if (engine.activePlayer.jinnangHandCount === count) tried.add(cardId);
   }
   if (engine.pendingSkill) {
-    // 中途接管:停在技能目标段,续推这一实例(#817 载荷携实例定位对)
+    // 中途托管时按已选技能的 ID 继续选城。
     const { skillId } = engine.pendingSkill;
     tried.add(skillOptionId(skillId));
     commitSkillTargets(engine, skillId);
@@ -404,8 +396,7 @@ export function botDecisionSeatOf(engine: GameEngine): number {
   return pending.find((seat) => engine.players[seat].isBot) ?? pending[0];
 }
 
-/** 驱动当前 bot 回合的一步决策;UI 在 bot 回合轮询调用直到进入下一玩家或 GameOver。
- *  托管/接管代驾与 bot 座位同走本入口(#580 行为单源):代打=bot 同款,无选项管道。 */
+/** 房间和整局脚本通过同一入口推进电脑席或托管席的一步决策。 */
 export function botAct(engine: GameEngine): void {
   beginGameEventBatch(engine); // 事件流(#375):bot 步=一次转移,入口开新批(与 submitCommand 同批界纪律)
   const p = engine.activePlayer;
@@ -429,7 +420,7 @@ export function botAct(engine: GameEngine): void {
         if (p.cash > def.purchasePrice * 1.5) engine.buyProperty();
         else engine.endDecision();
       } else if (avail.some((o) => o.id === "upgrade")) {
-        // 扩军免费:未满级即升(满级已被引擎自动按兵不动)
+        // 城防升级免费，有可用选项就升级。
         engine.upgradeProperty();
       } else {
         engine.endDecision();
@@ -438,8 +429,6 @@ export function botAct(engine: GameEngine): void {
     }
 
     case "AwaitingJinnang": {
-      // 出牌阶段(#122/T2 → #148/T6 策略 → #188 档 3 并入主动技):按策略表(§8)经
-      // driveJinnang 推进——bot/托管/接管同一套(#580 行为单源)。
       driveJinnang(engine);
       break;
     }

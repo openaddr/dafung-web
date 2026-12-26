@@ -107,7 +107,7 @@ describe("快照往返门", () => {
   }
 });
 
-// ── 人类座缝(choice-index 回放接口位,票一预留;完整重放随协议票落地)──
+// 人类座位的决策回调。
 describe("人类座缝", () => {
   const humanSeats = (): SeatConfig[] => [
     { name: "你", isBot: false },

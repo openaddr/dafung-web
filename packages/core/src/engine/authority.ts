@@ -101,7 +101,7 @@ export interface EngineConfig {
   /** 起手珍宝(件/人):地图顶层必配(loadMap 校验),装配层恒随地图无旋钮;0=不发(#1100) */
   startingTreasures: number;
   seed?: number; // 注入骰子种子,便于确定性测试(?seed= URL 参数)
-  /** 地图 id(ADR-0014 对局日志局头重放要素;编辑器试玩等非清单地图缺省为空串,重放脚本对空 id 显式报错) */
+  /** 写入对局日志局头的地图 ID。 */
   mapId?: string;
   /** 反应窗时长覆盖(#284):联机权威侧 env E2E_REACTION_MS 经 registry 传入;缺省=查
    *  REACTION_WINDOW_MS 常量表。开窗时写入 view.windowMs 随快照下发,客户端横幅投影与
@@ -112,7 +112,7 @@ export interface EngineConfig {
 export type EnginePhase = "Setup" | "Playing" | "GameOver";
 export type SetupPhase = "Guohao" | "PickCapital" | "Done";
 
-// ── 回合状态机与命令协议类型(#326 types.ts 解散:壳 = 回合状态机之家,本文件拥有并导出)──
+// 回合阶段与对局命令
 /** 回合阶段。AwaitingReaction(#281,ADR-0017)= 反应窗:结算中段停相位(先例 AwaitingTreasureOwner),等被询问座位的 respondReaction 应答;全部应答后引擎续结算。 */
 export type TurnPhase =
   | "Roll"
@@ -155,10 +155,7 @@ export type GameCommand =
       cancel?: boolean;
     }
   | { type: "useSkill"; skillId: string; targets?: number[]; cancel?: boolean }
-  // 反应窗应答(#281,ADR-0017):被询问座位对当前反应窗表态。seat 必须显式携带——反应窗
-  // 天然多属主,decisionOwner 归属不适用(pickCapital 同款:seat 随命令过网/进日志,
-  // 重放据此复现)。use=false=「不用」(超时兜底在权威侧代发的也是这条普通命令);
-  // use=true 时以 cardId 和 handIndex 指定要打出的反应锦囊。
+  // 轮首选技和响应窗都可由多席分别提交，须显式携带座位。
   | ChooseRoundSkill
   | ({ type: "respondReaction" } & ReactionAnswer);
 
@@ -184,10 +181,9 @@ export class GameEngine {
   readonly startingCash: number;
   /** 起手珍宝(件/人,#1100):finishSetup 从统一珍宝牌堆抽 1 级实例发放;0=不发。 */
   readonly startingTreasures: number;
-  /** 地图 id(ADR-0014 局头要素;来自 EngineConfig,空串=非清单地图如编辑器试玩)。 */
+  /** 来自 EngineConfig 的地图 ID，未指定时为空串。 */
   readonly mapId: string;
-  /** 初始骰子种子(构造时的 rng 状态 = 有效种子,无论显式注入还是随机生成);
-   *  写入局头行,重放据此 createDice 精确复现。 */
+  /** 构造时的骰流初始状态，随开局配置记入局头。 */
   readonly seed: number;
   /** 对局 id(ADR-0014):构造时生成,随快照序列化/恢复(联机各端一致);
    *  data/logs/<gameId>.jsonl 文件名与 IndexedDB key。非 readonly 仅为 restoreFromSnapshot 可写。 */
@@ -205,7 +201,7 @@ export class GameEngine {
   pendingExtraTurn?: true;
   treasureDeck: TreasureDef[] = []; // 珍宝牌堆(剩余可抽)
   /** 锦囊牌库/弃牌堆(#122):开局 finishSetup 洗序;抽牌从堆顶(pop)出。
-   *  公开字段(重放/快照/CLI 可读),可见性由传输层投影裁剪(ADR-0016)。 */
+   *  权威快照保留牌序，座位投影按可见性裁剪（ADR-0016）。 */
   jinnangDeck: string[] = [];
   jinnangDiscard: string[] = [];
   /** 当前实际回合已打出的「攻」锦囊张数。 */
@@ -319,9 +315,7 @@ export class GameEngine {
     for (const p of this.players) {
       if (p.guohao) this.usedGuohao.add(p.guohao);
     }
-    // 局头行(ADR-0014):日志首行,记全重放要素。座位表记「构造时的原始规格」
-    // (未填国号由 beginCapitalSelection 分配)。重放须复刻同一规格,保持国号分配与后续骰流一致。
-    // 分配后的国号见「选都顺序」。
+    // 局头保留构造时的座位配置。补齐后的国号见「选都顺序」。
     this.logEvent(
       "header",
       null,
@@ -390,43 +384,28 @@ export class GameEngine {
     beginCapitalSelection(this);
   }
 
-  /** 当前选都玩家(bots 自动)。返回是否已完成本轮选都(需 UI 再次驱动):
-   *  薄委托 → setup-flow.aiSetupStep。 */
+  /** 尝试推进当前电脑座位的一次选都，返回是否已处理该席。 */
   aiSetupStep(): boolean {
     return aiSetupStep(this);
   }
 
-  /** 服务器代选(L41 联机,bot 同评分、不校验 isBot,驱动资格由调用方保证):
-   *  薄委托 → setup-flow.aiSetupStepFor。 */
+  /** 按电脑策略代选，驱动资格由房间判定。 */
   aiSetupStepFor(idx: number): boolean {
     return aiSetupStepFor(this, idx);
   }
 
-  /** 选都辅助:当前候选首城(无则 -1)。集中"可选都城"判定,供人类选都 UI/测试/e2e 复用:
-   *  薄委托 → setup-flow.firstAvailableCapitalIndex。 */
+  /** 当前候选首城的格号，无候选时返回 -1。 */
   firstAvailableCapitalIndex(): number {
     return firstAvailableCapitalIndex(this);
   }
 
-  /** 公共选都入口:人类落子(单机 UI / 联机 WS)走这里——记 cmd 行(ADR-0014 命令流,
-   *  重放的机读层);bot/托管的代选域内走 pickCapitalInternal(logCmd=false)。
-   *  薄委托 → setup-flow.pickCapital。 */
+  /** 玩家提交选都时记录命令，电脑与托管代选走 aiSetupStepFor。 */
   pickCapital(playerIndex: number, tileIndex: number): { ok: boolean; reason?: string } {
     return pickCapital(this, playerIndex, tileIndex);
   }
 
   // ──────────────────────────── 回合状态机 ────────────────────────────
-  // 移动结算域(#323,ADR-0019 委托式拆分):行军三件(rollAndMove/marchTraverse/
-  // settleMarchLanding,含拦检挂点/驻跸必停)、
-  // 待决策落格定义(pendingLandDef)、地产决策命令(buyProperty/upgradeProperty/
-  // endDecision)、落格结算(resolveLanding;resolveProperty/
-  // enterDecisionPhase 域内自洽不留壳)与都城补给(capitalSupplyOf;applyResupply
-  // 域内自洽不留壳)均为自由函数,在 movement-flow.ts,首参接引擎实例。
-  // 壳内仅留同名公共方法薄委托:命令口经 submitCommand 分发、bot 直调;跨域往返走壳上
-  // 薄委托:reaction-window 续走经 g.marchTraverse/g.settleMarchLanding 回调；
-  // 锦囊抽牌经壳上方法消费;开拦检窗由域模块直调
-  // reaction-window.openReactionWindow(已导出自由函数,#318 预留的私有壳委托随本域
-  // 迁出而删,见反应窗区段)。
+  // 行军、落格和都城补给由 movement-flow.ts 结算。响应窗关闭后可从暂驻城续走。
 
   /** 抽签 → 移动 → 落格结算:薄委托 → movement-flow.rollAndMove。 */
   rollAndMove(): void {
@@ -482,7 +461,7 @@ export class GameEngine {
     upgradeProperty(this);
   }
 
-  /** 按兵不动(决策命令):薄委托 → movement-flow.endDecision。 */
+  /** 放弃购地或城防升级，结束回合。 */
   endDecision(): void {
     endDecision(this);
   }
@@ -582,11 +561,7 @@ export class GameEngine {
   submitCommand(cmd: GameCommand): string | void {
     if (!Object.hasOwn(CMD_BRIEF, cmd.type)) throw new Error(`未知对局命令：${cmd.type}`);
     beginGameEventBatch(this); // 事件流(#375):命令=一次转移,入口开新批(弃上一命令的批)
-    // 命令流(ADR-0014):每条玩家命令在统一入口记一行 cmd(detail=完整命令 JSON,重放的
-    // 机读层)。bot 路径(botAct/aiSetupStepFor 直调引擎方法)不经此口 → 不产生 cmd 行:
-    // 给定 seed 后 bot 行为确定,重放自动重算(见 docs/reference/对局日志.md「命令流重放」)。
-    // 反应窗应答(#281)例外:归属=被询问座位(cmd.seat,非 decisionOwner——反应窗天然
-    // 多属主),seat 随命令过网,与 pickCapital 的 seat 随 detail 过网同款。
+    // 日志保留完整命令。响应窗和轮首选技按提交席记账，其他命令归当前决策者。
     const issuer =
       this.players[
         cmd.type === "respondReaction" || cmd.type === "chooseRoundSkill"
@@ -667,9 +642,7 @@ export class GameEngine {
   }
 
   // ──────────────────────────── 战报 / 浮动反馈 ────────────────────────────
-  /** 房间层日志行(ADR-0014):把房间/控制器层的生命周期事件(托管开关/离线/解散/
-   *  开局)写进对局日志(category "room")。brief 中文;detail 为机读 JSON——
-   *  重放脚本据此动态调整「bot 驱动座位集」(autopilot 行与 room.seatControlled 同源)。 */
+  /** 记录开局、托管、离线和解散等房间事件。detail 为机读 JSON。 */
   logRoomEvent(brief: string, detail: string, loggedAt?: number): void {
     this.logEvent("room", null, brief, detail, undefined, undefined, loggedAt);
   }
@@ -742,7 +715,7 @@ export class GameEngine {
     resolveJinnang(this, cardId, targets, cancel, handIndex);
   }
 
-  /** 发动主动技(#188 档 3;#817 实例定位):薄委托 → jinnang-execution.resolveSkill。 */
+  /** 按技能 ID 发动主动技。 */
   resolveSkill(skillId: string, targets?: number[], cancel?: boolean): void {
     resolveSkill(this, skillId, targets, cancel);
   }

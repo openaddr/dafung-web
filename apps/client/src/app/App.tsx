@@ -228,8 +228,7 @@ export function App() {
           onMapChange={handleMapChange}
           mapSource={getMapSource()}
         />
-        {/* 设置屏也可见的错误提示:gameStore.hint 原本只在 Game 屏渲染,
-            起兵/进联机失败在 setup 屏静默(e2e react-resilience 巡检发现)。 */}
+        {/* 准备页与首页也要显示起兵或连接失败的提示。 */}
         <HintBar hint={hint} level={hintLevel} />
       </div>
     );

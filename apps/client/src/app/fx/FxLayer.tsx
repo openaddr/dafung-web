@@ -1,10 +1,6 @@
 // 组件收口:器物豁免(永久)——器物件,交互收口规则不适用(细则 docs/design/组件收口.md)
 // 瞬时表现层负责铜钱、印章和指示线，文字结果由右栏展示。
-// D1/D4 改造沿革:印章和铜钱曾从 HTML 覆盖层 + getScreenCTM 换算迁入棋盘 SVG 的
-// #bv-fx 层;ADR-0045 起再迁 HTML 宿主(BoardFxLayer,BoardView 挂载,逐件 mini-svg)
-// ——坐标系与棋盘天然一致,布局/换图随宿主矩阵跟随,字号随视图比例、按当前比例设
-// 12px 等效下限。#1024:字号缩放读数并入 boardHost 单源缓存(失效拍共用同一套),
-// 渲染期不再 gBCR 强制同步布局;首挂由 commit 拍取真值修正,svg 缺席炸出不回退。
+// BoardView 挂载 HTML 特效层，各特效按当前沙盘布局独立投影。
 // 拼点签面和历史共用沙盘上的一面玄墨幕，经 duelSignsApi 按拍播放(ADR-0030)。
 // 进账铜钱经 body portal 从来源棋子格飞向席位格，避开沙盘裁切。
 // 重排时只更新飞行弧线，保持原铜钱和归账回调。
@@ -470,12 +466,7 @@ function CardDirection({
   );
 }
 
-/** 棋盘特效层(ADR-0045 第三波 HTML 版,BoardView 挂载):铜钱雨 + 朱砂/漆金
- *  印章 + 出牌指示线 + 技能施展金圈(landPulse 通道)+ 破产墨渍/撒币(S7)。拼点演出
- *  归全屏签面(DuelSignsOverlay,ADR-0030 单通道)。
- *  前身直接渲染进顶板 SVG 的 g#bv-fx——SVG 子元素逐帧动画令整张顶板每帧失效重绘,
- *  是低端 WebView 掉帧主源;现迁 HTML 宿主(BoardHost,#bv-fx 保号),每件特效独立
- *  mini-svg(世界坐标原绘原类;点状视口依全动画包络布置),逐帧失效收敛到自身小盒。 */
+/** 棋盘特效分开绘制，避免印章、铜钱雨等动画让底板与城池一起重绘。 */
 export const BoardFxLayer = memo(function BoardFxLayer({
   board,
   layout,

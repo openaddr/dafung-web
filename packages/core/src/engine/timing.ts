@@ -46,7 +46,7 @@ export type GameMoment =
   // ── 资产与交易 ──
   /** 购城后:buyProperty 成功尾。ctx.propertyId = 购入城。subject = 买家。 */
   | "PropertyBought"
-  /** 城池升级后:扩军 upgradeProperty 成功 + 公道买卖成交升级,两处(满级不触发)。
+  /** 城池升级后:城防升级 upgradeProperty 成功 + 公道买卖成交升级,两处(满级不触发)。
    *  ctx.propertyId = 升级城。subject = 城主。 */
   | "PropertyUpgraded"
   /** 城池受损在城池实际降级后派发。

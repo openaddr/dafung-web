@@ -187,7 +187,7 @@ describe("对局日志现金对账(#617)", () => {
     expect(wei.cash).toBe(0);
 
     // S8(吴回):持 t2 的吴因购买另一件珍宝认破产，余现金整扫给蜀。
-    forceVisit(e, "prop-jinyang", 2); // 蜀回按兵不动让过，晋阳归吴
+    forceVisit(e, "prop-jinyang", 2); // 蜀到吴的晋阳，吴选择不交易
     e.resolveTreasureOwner({ type: "skip" });
     passJinnang(e); // → 吴
     const mark8 = e.log.length;

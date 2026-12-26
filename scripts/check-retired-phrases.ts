@@ -1,15 +1,6 @@
-// 退役口径词检查(2026-10-18,#586 复审实锤驱动):纪律/口径翻面后,旧口径词残留在
-// 活文档里 = 说谎的现行指令——#581 翻面「主树直改」时漏扫派单模板「代理 jj 速查」
-// 第 4 条,旧口径以现行指令身份又活了两小时,靠 Standards 复审才抓到。本脚本把
-// 「翻面后残留」从仪式变成一条命令:RETIRE 清单里的词,全仓 md 扫描,命中即红。
+// 扫描 jj 跟踪的 Markdown，检查现行指引中是否残留 RETIRED 登记的旧用语。
+// 明确标注为历史记录的行按 RETIRE_MARK 豁免。
 //
-// 豁免口径:同一行带翻面标记(退役/收窄/取代/已废/翻面/实锤)= 历史叙事或退役记录
-// 本身,合法保留——与 GLOSSARY _Avoid_「已撤」标记同款约定。
-// 翻面操作配方:旧词登记进 RETIRE → 全扫三处口径家(AGENTS.md / docs/how-to/
-// 开发与测试.md / docs/agents/派单模板.md)改写 → 本脚本红转绿(派单模板 QC 检查单
-// 有同款行)。
-//
-// 范围:jj 跟踪集全部 .md(同 check-doc-links 的遍历;gitignore 的 tmp/ 天然排除)。
 // 用法:bun scripts/check-retired-phrases.ts
 // 退出码:0=全绿;1=有残留;2=自身运行出错
 
@@ -78,11 +69,11 @@ const RETIRED: { phrase: string; note: string }[] = [
   },
   {
     phrase: "每分支一次",
-    note: "#1014 小改动禁跑全量 e2e:全量只许集流/发版收口/跨域大改/新家族取证三处(2026-11-02)",
+    note: "常驻浏览器回归已退役。验证范围见 docs/how-to/开发与测试.md 和 ADR-0065。",
   },
   {
     phrase: "每分支只跑一次",
-    note: "#1014 同上",
+    note: "按改动选择定向测试，完成后执行一次完整默认池和构建。",
   },
   {
     phrase: "已知族",
@@ -102,11 +93,11 @@ const RETIRED: { phrase: string; note: string }[] = [
   { phrase: "JIYU_CONFIG", note: "#1595 服务端不再读取旧机遇配置" },
   {
     phrase: "force 判词",
-    note: "#1295 种植件体系:判词归一为每族一处头注(单源 src/core/planter.ts),逐站 force 判词随 #1303 force 退役翻面(2026-11-08)",
+    note: "用 packages/core/src/engine/planter.ts 的具名种植件构造前态。",
   },
   {
     phrase: "force 直写",
-    note: "#1303 force 退役:字段直写一律种植件,callEngine 只许公共方法直呼(2026-11-08)",
+    note: "用具名种植件设置字段，执行命令直接调用引擎公共方法。",
   },
   {
     phrase: "force 引擎直写",

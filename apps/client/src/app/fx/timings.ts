@@ -1,5 +1,5 @@
 // 客户端演出编排与界面时长,集中调参。
-// CSS 动效 token 唯一源为 core/theme.ts Motion,gen:theme 产出 tokens.css。
+// CSS 动效取自 packages/core/src/engine/theme.ts 的 Motion，由 gen:theme 生成 tokens.css。
 // 与 --dur-* 同值的字段直接引用 Motion;其余编排窗口保留独立调参。
 // 下方时长表按取数时的倍率求值,分两条缩放通道:
 //   演出编排(MARCH/FX/DUEL/CEREMONY)经 scStage:先做 sc 缩放,再除追帧速度倍率;
@@ -180,8 +180,7 @@ export const LAG = {
   scaleStep: 0.5,
 } as const;
 
-/** 令牌行军(旧 animate.ts animateMove 的逐段节奏,语义不变):
- *  每段时长 ∝ 距离(匀速),夹在 [minSegMs, maxSegMs] 之间。演出编排族(吃 scStage)。 */
+/** 行军各段按距离匀速计算，时长限制在 minSegMs 与 maxSegMs 之间。 */
 export const MARCH = {
   get closeMs() {
     return scStage(180);
@@ -202,19 +201,12 @@ export const MARCH = {
   get maxFrameMs() {
     return scStage(100);
   },
-  /** 像素/秒:距离 ÷ speed = 段时长(旧实现 dist / 720,单位 px/s) */
+  /** 匀速段的每秒像素数。 */
   speed: 720,
 } as const;
 
-/** 瞬时特效存活时长(演出编排族,吃 scStage)。CSS 侧时长/缓动唯一源 core/theme.ts
- *  Motion(经 gen:theme 产出 tokens.css)。
- *  #849 棒3 起,fx.css 编排类 keyframe 的时长一律「keyframe 只管形、消费点内联
- *  animationDuration=本表 getter」(DuelSignsOverlay/FxLayer 同法),
- *  清理窗取「动画全长 + 余量」退居单侧,无两头同步账;#885 补收同病类残留
- *  (旌旗缓倒→CEREMONY.fallMs、墨渍/铜钱 --dur-fx
- *  系→下方 inkBloomMs/coinRainMs),票面六处+四族全量入通道。roadFlowMs
- *  不等于任何 token,是编排窗口,保留字面量。回合横幅族(bannerMs/bannerHoldMs)
- *  已随 #958 全幅横幅退役删除,回合宣告无编排窗。 */
+/** 瞬时特效的编排时长。组件把缩放后的时长传给 CSS 动画，
+ *  清理计时从同一个动画时长加上余量得出。 */
 export const FX = {
   /** 右栏的行军落点停留时间。 */
   get marchArrivalMs() {
@@ -310,24 +302,17 @@ export const FX = {
   cashBumpMs: Motion.dur.fast,
 } as const;
 
-/** 拼点演出节拍(#637,ADR-0030,全屏签面 DuelSignsOverlay 消费):错拍/判词两拍
- *  延续既有拼点节拍(ADR-0030 原文「签面落定延续既有拼点节拍」;旧棋盘双印的节拍组
- *  随 T3 #638 整线退役,组名与两拍原值留用)。全组吃 scStage(演出编排族,#610);
- *  签面整场固定全速,不随 bot 半速(公共大事件非回合等待,#637 口径)。 */
+/** 沙盘上的拼点演出。DuelSignsOverlay 和编排器共用这组时长。 */
 export const DUEL = {
-  /** 签面·幕启:玄墨幕渐入+两签虚位 */
+  /** 幕启时为参与本轮拼点的各席留出签位。 */
   get curtainMs() {
     return scStage(200);
   },
-  /** 签面·蓄势预动作(#746 条目 2):幕启落定→起摇之间的推签一拍——两签向中缝轻推
-   *  8px+内倾 1.5°(--ease-out)。「蓄势-接触-定格」打击感链条补第一节,全段总长
-   *  +80ms(#746 判词口径);CSS transition 时长与本值硬同步(fx.css .duel-sign 注),
-   *  改任一侧须两处同改。 */
+  /** 起摇前向内推签，位移随签数调整。 */
   get windupMs() {
     return scStage(80);
   },
-  /** 签面·并行起摇:虚影轮换段(旧与行军摇签同值;#927 行军侧摇签退役,拼点侧
-   *  保留本段全速恒定——公共大事件非回合等待,#637 口径) */
+  /** 各席同时起摇，签面轮换虚影。 */
   get shakeMs() {
     return scStage(600);
   },
@@ -335,14 +320,11 @@ export const DUEL = {
   get rerollShakeMs() {
     return catchupScale > 1 ? 0 : this.shakeMs / 2;
   },
-  /** 签面·座位序错拍落定间隙(第二签延迟落定的空拍;各拍落定自发声) */
+  /** 各席依序落签的间隔。 */
   get clackGapMs() {
     return scStage(150);
   },
-  /** 签面·落定钤落弧全长(#849 棒3):fx.css duel-sign-land 的 outBack 钤落时长,
-   *  落定拍由 DuelSignsOverlay 消费点内联注入(keyframe 只管形不时刻度,同
-   *  DICE.landMs 口径);须落在 verdictMs 判词拍预算内(choreography-invariants 钉);
-   *  0.26s 原字面量同此基准。 */
+  /** 签面落定动画须在 verdictMs 判词时间内结束。 */
   get landMs() {
     return scStage(260);
   },
@@ -350,9 +332,7 @@ export const DUEL = {
   get verdictMs() {
     return scStage(520);
   },
-  /** 签面·判词停留(#760 校准 600→900:判词是签面演出的语义焦点,600ms 读不完
-   *  己方加权+金圈先行+败签沉暗三态就读走了;停留下限由
-   *  test/choreography-invariants.test.ts 的可读窗不变量守) */
+  /** 判词停留时间，留给玩家辨认加点与平局。 */
   get holdMs() {
     return scStage(900);
   },

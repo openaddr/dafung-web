@@ -1,9 +1,5 @@
-// 种植件行为面单测(#1298/#1299/#1300,#1295 Testing Decisions):数值种下后快照与派生
-// 量正确——塞牌后手牌=指定牌集、jinnangHandCount 派生一致、目录外牌/坏座位/未知指令
-// 当场炸(零兜底)。判词单源 src/core/planter.ts 头注;桥/e2e 经同一实现分发(#1298
-// 三层共用)。#1300 布景族(摆位/授房产/牌堆源珍宝)同口径。
-// #1302 确定性族两件同口径:钉骰后骰口按值序、耗尽自还原、种子 rng 不消耗、两注入口
-// 不串队;合成行入日志与真行同 schema。
+// 具名种植件与调试桥共用 packages/core/src/engine/planter.ts。
+// 核对前态、派生状态、骰子队列、战报和非法输入。
 import { describe, it, expect } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, EnginePhase, TurnPhase } from "@dafung/core/engine/authority";
@@ -303,7 +299,7 @@ describe("armLanding/armVisitor(落格投影+交涉挂起载荷,裸写形;#1303)
       kind: "PropertyAvailable",
       property: e.catalog.get(pid)!,
     });
-    armLanding(e, null); // 清投影(决策卷轴不遮顶栏的空闲态,八站多数派)
+    armLanding(e, null); // 清除待决落点与上次落地结果。
     expect(e.pendingLand).toBeNull();
     expect(e.lastLandOutcome).toBeNull();
   });

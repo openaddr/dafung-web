@@ -378,9 +378,8 @@ export function fireWallSplashCities(e: GameEngine, centerTileIndex: number): Fi
   });
 }
 
-/** AwaitingJinnang(出牌阶段,#122/T2 + #188 档 3):统一决策窗——锦囊卡牌段 + 就绪主动技 +
- *  「今不用」。目标段二态:pendingJinnang(锦囊选人)或 pendingSkill(技能选人)在场时
- *  改列候选座位 +「作罢」。锦囊 effect 尚未接入结算的种类灰置。 */
+/** 出牌阶段列出锦囊、主动技和结束出牌选项。进入目标段后，
+ *  按锦囊或主动技的目标域列出座位或城池，并保留「作罢」。 */
 function jinnangChoices(e: GameEngine): ChoiceOption[] {
   const p = e.activePlayer;
   const userSeat = e.activeIndex;

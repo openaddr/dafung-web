@@ -1,36 +1,11 @@
-// 扩展包契约(#378,ADR-0022「TS 双跑+一次搭全的骨架」):扩展 = 磁盘上的包目录
-// (manifest + 编译后 JS 入口),权威侧加载做裁决、注册进引擎既有注册面。
-// 本文件是包格式的**类型契约 + 接口位总登记**,不含任何运行时逻辑:
-//   - 包目录布局与 manifest 语义(extensions/<包目录>/manifest.json);
-//   - 第一版不实现能力的接口位清单(ADR-0022 决策 2:架子一次搭全,长位不挖坑)。
-// 服务器磁盘装载器与单机装载器共用 extension-registry.ts 的权威侧注册面。
-//
-// ── 包目录契约 ──
-//   extensions/
-//     <包目录>/                  目录名建议与 manifest.id 一致(不强制,装载按目录扫描)
-//       manifest.json            包清单(下 ExtensionManifest;缺文件/坏 JSON = 装载炸出)
-//       index.js                 权威侧入口(manifest.entry;默认导出 AuthorityContribution)
-//       src/                     TS 源(分发 = 编译后 JS;源码供作者维护类型/工具链)
-//
-// ── 接口位总登记(ADR-0022 决策 2;实现状态 2026-11-04)──
-//   ✅ 技能/效果注册     core:技能进 SKILLS 表、效果进 EFFECTS
-//   ⚰ 动画 handler      已退役(#1064):演出归 ADR-0029 演出中心策展,扩展侧零真实消费
-//   ⚰ 渲染 hook         已退役(#1064):将旗零真实消费,随客户端扩展面整体下线
-//   ⚰ 交互 handler      已退役(#1065):定制问询线整线拆除,choices 通路(ADR-0013)已
-//                       覆盖全部问询形制且零真实用例,问询一律走各相位注册计算器
-//   ⚰ 新牌类型          已否决:结算 switch 在引擎(单一事实源),扩展只能注册数据;
-//                       新牌种类一律 core 正常开发
-//   ⚰ 新格子类型        已否决:#826 全城池制方向已定,非城格=重开该级决策,不设挂点
-//   ⚰ 自定义面板        已否决:客户端扩展面已退役(#1064),UI 挂点无承载层
-//   ⚰ 音效              已否决:音效归 ADR-0029 演出中心策展(与动画 handler 同口径)
-//   ⚰ 文案              已否决:文案直接写在包代码内即终态,不设资源表挂点
-//   终态:包能力 = skills + effects,新机制一律 core 正常开发。
+// 扩展包的清单、权威入口与校验规则（ADR-0022）。
+// packages/core/extensions/ 下每个包各占一个目录，manifest.json 的 entry
+// 指向包根下的 JavaScript 文件，默认导出 ExtensionAuthorityContribution。
+// 客户端构建时纳入，服务端从磁盘装载。两端通过 extension-registry.ts 注册技能和效果。
 import type { EffectFn } from "./effects";
 import type { SkillDef } from "./skills";
 
-/** 扩展包清单(manifest.json 的解析后形状)。id 是全局唯一键(与已装包/注册冲突即炸);
- *  entry 为包根下的**平铺文件名**(不含路径分隔符——装载器按目录拼路径,子目录
- *  入口留待后续票)。 */
+/** 扩展包清单。id 全局唯一，entry 为不含路径分隔符的文件名。 */
 export interface ExtensionManifest {
   /** 包 id:全局唯一(重复装载同名包 = 数据 bug,当场炸)。 */
   id: string;
@@ -45,8 +20,7 @@ export interface ExtensionManifest {
 /** 权威侧贡献(包入口模块的默认导出):技能与效果,经 extension-registry
  *  注册进引擎既有注册面(SKILLS 技表 / EFFECTS 效果注册表)。
  *  扩展效果同步返回是否生效(EffectFn)，经引擎公共方法改状态。新待决效果由核心逻辑
- *  提供对应时机和可序列化续接。纯逻辑禁 DOM/React，信任作者(ADR-0022)，遵守随机数
- *  与时钟纪律(ADR-0021)。 */
+ *  提供对应时机和可序列化续接。扩展在权威进程内执行，只装载可信代码，禁用 DOM 和 React。 */
 export interface ExtensionAuthorityContribution {
   /** 开局纳入全场技能池的主动技、触发型被动技或常驻技能。可以直接登记单项技能。 */
   skills?: SkillDef[];

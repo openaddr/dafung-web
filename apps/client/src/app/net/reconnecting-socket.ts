@@ -1,10 +1,5 @@
-// WS 连接 + 指数退避重连(从 controllers/online.ts 拆出,ADR-0007 的客户端对偶):
-// 原来 OnlineController 一类五职责(REST 大厅 / WS 连接 / 协议分发 / 表现提取 / 换图重建),
-// 重连状态机与业务协议耦合在同一文件里无法单测(e2e 才能覆盖)。本 module 只管「一条会自己
-// 重连的 socket」:构造/升级 URL 后的建连、onopen/onmessage/onclose 接线、退避调度、放弃计数,
-// 不 import 任何 store/引擎——纯净可注入假 WebSocket 与假 timer 做确定性单测。
-// 退避参数与语义逐项照搬拆分前实现:1s 起步 ×2、上限 30s、每次 ±30% 随机抖动
-// (防多端同时断线同步风暴)、校准后清零、超过 10 次放弃、close 后不再重试。
+// 管理 WebSocket 的连接、断开、退避和重试。由上层处理业务协议并在校准后重置重试计数。
+// 可注入测试用 WebSocket 和时钟。
 
 /** socket 生命周期状态:onopen → open;非主动关闭的 onclose → closed(已置 disconnected);
  *  10 次重连耗尽 → gaveUp(由宿主决定如何提示,本层不做 UI)。 */

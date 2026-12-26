@@ -409,10 +409,8 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
  *    · reactionAnswered 提交只发本人，收窗时全席可见实际出牌，牌位仅本人可见。
  *    · reactionOpened 与座位摘要共用 redactReactionView。
- *    · peekApplied(#575)——hand 是被窥者锦囊手牌内容,per-seat private:仅窥方
- *      (viewerSeat)座位保留(窥探弹层的阅览权随事件走,快照无窥探放行),其余座位
- *      一律裁空。viewerSeat/targetSeat 本身公开(窥探动作公开:浮字/战报照记),裁的
- *      只是牌面内容;目标座位本人信息自己本就持有,零额外泄漏。 */
+ *    · peekApplied 只向 viewerSeat 交付窥得的手牌，其他席收到空数组。
+ *      窥探双方的座位号公开。 */
 export function redactEvents(batch: readonly GameEvent[], seat: number): GameEvent[] {
   return batch.flatMap<GameEvent>((ev) => {
     switch (ev.kind) {
@@ -666,10 +664,7 @@ function assembleSeatDownlinkShot(
 // 「校准兜底项」)与本校准触发的对账以 #430 档位表(EVENT_TIERS)为底册:
 // fold=calibration-only / fold+calibration 的漂移窗即校准的消费面,覆盖关系由下方
 // CALIBRATION_COVERAGE 逐 kind 点名(漏点名 = 编译红)。
-/** 决策窗校准相位(#388):进入/停留/退出都强制全量(判定依据=引擎公开 turnPhase;
- *  退出沿无相位事件,由 flush 侧 prev/settled 前后沿夹出)。ReadonlySet<TurnPhase>:
- *  相位改名 = 编译红(字符串集合退役,#431;bot-driver INPUT_PHASES 同款纪律的登记面
- *  补齐)。 */
+/** 进入、停留或退出这些抉择相位时，按批次前后的 turnPhase 判断是否校准。 */
 export const CALIBRATION_WINDOWS: ReadonlySet<TurnPhase> = new Set([
   "AwaitingJinnang",
   "AwaitingBankruptcySettle",

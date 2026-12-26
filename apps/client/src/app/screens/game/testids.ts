@@ -160,7 +160,7 @@ export const TESTIDS = {
   actionButton: (action: string) => `action-${action}` as const, // action-buy / action-skip / …
 
   // ── 拼点签面(ADR-0030)──
-  /** 全屏签面幕容器(幕启→并行摇→错拍落→判词→渐出;append 到 body,非棋盘层)。 */
+  /** 沙盘上的拼点幕，按本轮参与席位显示各签与判词。 */
   duelOverlay: "duel-overlay",
   /** 参与者签面(seat = 绝对座位号;签头=玩家色底+国号,签身=骨牌大字)。 */
   duelSign: (seat: number) => `duel-sign-${seat}` as const,
@@ -168,7 +168,7 @@ export const TESTIDS = {
   duelVerdict: "duel-verdict",
 
   // ── 响应窗 ──
-  /** 当前可答窗收起时的入口，位于顶栏或正查阅的弹窗题头。 */
+  /** 当前可答窗收起时的入口，位于对局题头或正在查阅的弹窗题头。 */
   reactionEntry: "reaction-entry",
   publicReactionStatus: "public-reaction-status",
   reactionMinimize: "reaction-minimize",
@@ -190,7 +190,7 @@ export const TESTIDS = {
   hint: "hint", // App.tsx 的提示也共用此挂点
   thinking: "thinking",
   waitingBar: "waiting-bar", // 右栏播报顶部的等待状态
-  /** 沙盘知会槽，承载驻跸条带、等待条和公开亮牌。 */
+  /** 沙盘知会槽，承载公开亮牌、探宝结果和城损回执。 */
   noticeBanner: "notice-banner",
 
   landDecision: "land-decision",

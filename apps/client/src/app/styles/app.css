@@ -1,13 +1,8 @@
-/* React 层样式入口(Tailwind v4)。
-   - tailwindcss:引擎 + preflight
-   - tokens.css:自动生成的主题 token(gen:theme),配色唯一源是 core/theme.ts
-   其余全局样式(宣纸底纹、字体应用等)在迁移期逐步从旧 style.css 演化过来。 */
+/* Tailwind v4 入口。tokens.css 由 gen:theme 根据 packages/core/src/engine/theme.ts 生成。 */
 @import "tailwindcss" source("../../");
 @import "./tokens.css";
 
-/* shadcn/ui 变量桥:shadcn 组件消费其自有的语义变量(--background 等);
-   这里把它们定义为 gen:theme 产出的 --color-* token 的别名——单源仍是 core/theme.ts,
-   本块只是别名映射,不引入第二个颜色事实源。 */
+/* 将 shadcn 语义变量映射到生成的主题色。 */
 :root {
   --background: var(--color-bg);
   --foreground: var(--color-paper);
@@ -28,11 +23,7 @@
   --radius: 0.1875rem; /* 3px,与卷轴/纸面圆角一致 */
 }
 
-/* 桥的第二跳(#745 高4 实锤补线):Tailwind v4 的 bg-primary/bg-input 等 utility
-   只认 @theme 命名空间的 --color-* token——上面 :root 别名本身进不了 utility 解析,
-   ui/ 底件( 消费 bg-primary/bg-input/ring-ring 等)此前全部落空(开关皮双轨的手写皮
-   恰好盖住了这件事)。@theme inline 把桥接别名登记进 Tailwind 色板命名空间,utility
-   内联展开为 var(--primary) 等,单源仍是 core/theme.ts。 */
+/* 在 Tailwind 的色板命名空间注册语义变量，让 bg-primary 等工具类直接引用对应别名。 */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -112,8 +103,7 @@ body,
      100dvh 不被支持时回退到上面的 100%。 */
   height: 100dvh;
   margin: 0;
-  /* 棋盘是全屏应用不是文档:任何 fx 元素(浮字/横幅/行军棋子)越界都不得撑出滚动条,
-     否则行军期间页面反复变宽变窄、元素横向跳动(TODO #22;旧 style.css 同款规则)。 */
+  /* 避免越界演出撑出滚动条，使行军时的视口宽度保持稳定。 */
   overflow: hidden;
 }
 
@@ -347,7 +337,7 @@ body[data-screen="game"] #app::after {
    材质换深底等价物:墨钮=近黑漆底金边金字(漆器镶金)、笺=暗笺底发丝边、朱钮=沉朱底
    近白字(深底上浅朱+白字对比不足,压深保 4.5:1)、印=漆金(印章漆金化,#506 拍板)。── */
 
-/* 墨钮:近黑漆底 + 金发丝边 + 漆金文字,一切推进对局的主行动(行军/买/扩/结算/开局)。
+/* 主行动用墨钮，金色细边和漆金文字。
    渐变自 panel 沉到 bg-deep(比页面底更黑一档,靠金边浮出)。 */
 .ink-btn {
   background: linear-gradient(180deg, var(--color-panel), var(--color-bg-deep));

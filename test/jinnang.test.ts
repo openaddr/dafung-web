@@ -151,7 +151,7 @@ describe("锦囊发牌(引擎缝)", () => {
     expect(e.snapshot().events.filter((x) => x.kind === "jinnangExhausted").length).toBe(1);
   });
 
-  it("牌库抽空(弃堆亦空):落空宣告 jinnangExhausted 零转移,浮字「锦囊已空」由 fx 面派生", () => {
+  it("牌库和弃牌都空时保留原手牌，发出 jinnangExhausted", () => {
     const e = makeEngine(3);
     finishSetup(e);
     e.jinnangDeck = [];
@@ -210,7 +210,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
   });
 
-  it("触发:牌库空+弃牌非空 → 洗回并入手;战报/事件宣告(浮字归 fx 面),计数同步", () => {
+  it("牌库抽空时洗回弃牌并继续摸牌，战报和事件记录洗回张数", () => {
     const e = makeEngine(7);
     finishSetup(e);
     setJinnangPiles(e, [], ["横征暴敛", "军情密探", "识破诡计"]);
@@ -237,7 +237,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     expect(e.drawJinnang(0, 3)).toBe(0);
     expect(circulation(e)).toBe(before);
     expect(e.snapshot().events.some((x) => x.kind === "jinnangReshuffled")).toBe(false);
-    expect(e.snapshot().events.some((x) => x.kind === "jinnangExhausted")).toBe(true); // 落空宣告(#588,浮字归 fx 面)
+    expect(e.snapshot().events.some((x) => x.kind === "jinnangExhausted")).toBe(true);
   });
 
   it("确定性:同 seed+同指令序列,两局洗回后牌库牌序一致", () => {

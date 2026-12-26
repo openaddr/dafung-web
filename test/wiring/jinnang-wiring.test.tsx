@@ -56,8 +56,7 @@ import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-regis
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
 
-/** 晚绑模块型(late binding,红线见头注第 0 步;type-of-import 类型面静态引用,
- *  求值面零触碰,不破晚绑)。 */
+// 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
 type RegistryModule = typeof import("@app/controllers/registry");
 type GameControllerClass = import("@app/controllers/controller").GameController;
@@ -82,7 +81,7 @@ const MAP = loadMap(guanzhongData);
 const SEED = 67;
 const NativeWebSocket = WebSocket; // happy-dom 注册前保留 Bun 的真实传输。
 
-/** 座位表:与模板同(solo 口径 seat 0 = 自机)。 */
+/** 首座为本席。 */
 const SEATS: SeatConfig[] = [
   { name: "座 1", isBot: false, guohao: "魏" },
   { name: "座 2", isBot: true },
@@ -127,9 +126,7 @@ function mount(content = <GameScreen />): HTMLElement {
   return container;
 }
 
-/** 种局→布场→注册控制器→基类 sync 灌 store→挂屏(每例开头同款一条龙)。
- *  writeEngine = 进程内引擎直写 + 重灌 store(与 e2e 种植件裸写形同语义的无桥同构,
- *  判词见模板头注;旧名 force 已随 #1303 退役,勿复用)。 */
+/** 布置局面后挂载。每次 writeEngine 执行完毕都重新同步本席。 */
 function startGame(
   plant: (e: GameEngine) => void,
   deferCommands = false,
@@ -168,7 +165,7 @@ function q(scope: ParentNode, id: string): Element | null {
   return scope.querySelector(`[data-testid="${id}"]`);
 }
 
-/** 真点击(React 合成事件走冒泡;act 内派发,模板同款)。 */
+/** 在 act 内派发冒泡点击，走 React 事件处理。 */
 function click(el: Element): void {
   act(() => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2004,7 +2001,7 @@ it("技能卡画心绘制失败时保留牌内提示并报告资源路径", asyn
   expect(card.querySelector('[role="alert"]')?.textContent).toBe("画心加载失败");
 });
 
-/** 异步拍收口(模板同款):弹层壳底件挂载拍有 RO 测量态更新,回调在 act 外落会刷
+/** 异步更新:弹层壳底件挂载拍有 RO 测量态更新,回调在 act 外落会刷
  *  act 警告噪声——让一拍宏任务并包进 act(断言面不依赖该拍,纯噪声治理)。 */
 async function settle(): Promise<void> {
   await act(async () => {
@@ -2101,7 +2098,7 @@ beforeAll(async () => {
     get: () => 390,
     configurable: true,
   });
-  // 晚绑红线(头注第 0 步):document 在场后再求值 Base UI 消费链、controller 图
+  // 安装 document 后再加载 Base UI 消费链、controller 图
   // 与 fx 表现链。
   const screenMod = await import("@app/screens/game/GameScreen");
   const registryMod = await import("@app/controllers/registry");
@@ -2115,8 +2112,7 @@ beforeAll(async () => {
   extractBatchEvents = extractMod.extractBatchEvents;
   present = orchMod.present;
   createEngineSink = sinksMod.createEngineSink;
-  // WiringController:生产基类最小子型——submitCommand 命令腿
-  // + 基类 sync 状态桥(模板同款;房间编排/传输/看门狗是层③领域不进来)。
+  // 接线测试通过进程内引擎执行命令，再同步本席视图。
   const Base = ctrlMod.GameController;
   class WiringControllerImpl extends Base {
     private pendingCommand: GameCommand | null = null;
@@ -2212,7 +2208,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  // 排干 React 调度器余拍(模板同款):release 后再触发会在无 window 环境抛
+  // 排干 React 调度器余拍:release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await new Promise((r) => setTimeout(r, 0));
   if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
@@ -2430,7 +2426,7 @@ it.each([
   else expect(modalQ(TESTIDS.jinnangDetail) === detail).toBe(true);
 });
 
-describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批T1)", () => {
+describe("军情密探即时窥探弹层", () => {
   it("军情密探只向窥方打开本次牌列和单张锦囊，返回保留牌列", async () => {
     clock = installControlledClock({ monotonic: true });
     using media = recordMediaPlayback();
@@ -2505,17 +2501,12 @@ describe("军情密探即时窥探弹层(自 react-jinnang-peek 迁入,#1315 批
   });
 });
 
-describe("锦囊 secrecy 可见性(自 react-jinnang 迁入,#1315 批T1)", () => {
-  // ── ⑥secrecy(react-jinnang 例 1 迁入)──
-  // 真实选都与发牌，随后将本地座位设为当前出牌者。单机快照是 god
-  // view(引擎在本机),「他人只见计数」的投影逻辑由 room 层单测 projectSeatSummary
-  // 直测;本例断言 UI 面不泄:他人牌面永不出现在 DOM。引擎缝账目断言(牌库/离库)同
-  // e2e __dafung 桥语义,直读进程内引擎。
+describe("锦囊可见性", () => {
+  // 先核对引擎的实际发牌数，再检查屏幕上是否泄露了其他席位的手牌。
   it("起手与首回合摸牌后，架中只见自己牌面，其他席位显示张数", () => {
     const { el, engine, snap } = startGame((e) => {
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     });
-    // 引擎缝 fail-fast:发牌没进引擎,后面全是废话(e2e 同款断言,直读引擎)
     expect(engine.jinnangDeck.length).toBe(JINNANG_DECK_LIST.length - 5);
     expect(
       engine.players.reduce((a, p) => a + p.jinnangHand.length, 0) + engine.jinnangDiscard.length,

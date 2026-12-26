@@ -462,9 +462,7 @@ export abstract class GameController {
     );
   }
 
-  /** 全局表现队列在播(观察口,canAct 已不消费,#611):骰子/浮字/横幅/他座行军等
-   *  整队列的排空状态。交互锁改绑本座位演出落定后,本量仅供测试与诊断读数
-   *  (local-room「队列最终排空」独立断言)。 */
+  /** 供测试和诊断观察整条演出队列是否仍在播放。 */
   get fxBusy(): boolean {
     return this.fx.playing;
   }

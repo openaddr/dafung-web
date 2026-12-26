@@ -1,8 +1,7 @@
 // 锦囊牌面的陈列数据。牌名和效果正文从 core 的锦囊目录读取。
 import type { JinnangTag, JinnangTargetDomain } from "@dafung/core/engine/jinnang";
 
-/** 五族映射:族色 token、章字、CSS 族色类(jinnang-card.css 的 .f-*,单测钉 CSS 镜像)。
- *  牌面族色 = tags[0]。 */
+/** 以 tags[0] 确定牌面的族色、章字和 CSS 类。 */
 export const JINNANG_FAMILY: Record<
   JinnangTag,
   { token: string; label: string; faceClass: string }
@@ -14,7 +13,7 @@ export const JINNANG_FAMILY: Record<
   即时: { token: "--color-jishi", label: "即时", faceClass: "f-shi" }, // 靛青(#281 反应锦囊正式族)
 };
 
-/** 目标域中文(牌面用语规范口径,与 core/jinnang.ts 文件头注释同一版)。 */
+/** 牌面显示的目标范围。 */
 export const JINNANG_TARGET_LABEL: Record<JinnangTargetDomain, string> = {
   self: "自身",
   one: "单人目标",

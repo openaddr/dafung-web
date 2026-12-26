@@ -110,7 +110,7 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
       const deadline = Date.now() + 3000;
       while (!c.interactive && Date.now() < deadline) await sleep(20);
       expect(c.interactive).toBe(true);
-      // ② 表现队列排空观察口(fxBusy):浮字/横幅等全局演出播完即闲,与交互锁脱钩。
+      // fxBusy 用于观察全局演出队列是否排空，独立于本席能否操作。
       const drainDeadline = Date.now() + 5000;
       while (c.fxBusy && Date.now() < drainDeadline) await sleep(20);
       expect(c.fxBusy).toBe(false);

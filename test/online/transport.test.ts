@@ -1,6 +1,4 @@
 // 传输原语单测(#397 单机统一 A):MemorySocket(内存双工)收发序/断线语义。
-// (曾并列的 WsSeatTransport 真承载段随实现删除——联机侧不经本接口,OnlineController
-// 直用 ReconnectingSocket,其建连/断线语义由 reconnecting-socket.test 守。)
 import { describe, it, expect } from "bun:test";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 

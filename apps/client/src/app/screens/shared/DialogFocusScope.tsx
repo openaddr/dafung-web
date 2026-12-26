@@ -1,16 +1,10 @@
-// 弹层焦点口径统一封装——自研 FocusScope 等价原语(#158:Base UI 无独立 FocusScope,
-// 原 @radix-ui/react-focus-scope 于 2026-09-12 移除,全仓 Radix 依赖归零)。
-// 吞并原 useDialogFocus 的手写 Tab 陷阱(S4 #37 的 window keydown 圈定),与 ScrollShell
-// 的内联用法归一为同一实现;本原语是 CLAUDE.md 红线 #6 豁免条款钦定的全仓唯一自写
-// 交互语义集中点。口径三条(新弹层一律沿用):
+// BannerShell 和 VictoryScreen 共用的焦点管理原语。豁免范围见 docs/design/组件收口.md。
 // 1. 挂载不夺焦:恒不自动聚焦容器内首件——首焦点若落在 × 关闭钮会促成 Enter 误关;
 //    焦点已在容器内(输入框 autoFocus)或在外(触发钮持有)都不打扰。
 // 2. Tab 不出容器:document 级 keydown 圈定——容器内 Tab/Shift+Tab 到边缘 preventDefault
 //    回绕;焦点在外(含点遮罩掉焦到 body)时 Tab 重新进容器。focusin 漂出即拉回最近容器内
 //    焦点位。
 // 3. 关闭还焦:卸载时把焦点还给挂载前的元素(元素已离 DOM 则放弃,不猜转移目标)。
-// (原 useDialogFocus 的 focusKey 异步重试随其最后一个消费方 MapSelectPanel 迁往
-//  ui/dialog(#173)一并退场,不再保留无主能力。)
 import {
   cloneElement,
   isValidElement,

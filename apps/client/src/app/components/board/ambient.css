@@ -3,7 +3,7 @@
    上(Blink 只对 HTML 盒的可合成属性走合成器线程;svg 子元素永远拿不到合成器,
    逐帧重绘会连带重绘同层的城池)——
    棋盘 SVG 内禁新增常驻动画,`check:board` 机械闸把守。
-   时长/缓动一律 dur/ease 系 token(单源 core/theme.ts),零字面量时长。
+   时长与缓动取自 packages/core/src/engine/theme.ts 的 Motion。
    层容器布局规则(.bv-ambient 与 .bv-bhost 共用)收口 board.css(ADR-0042 起
    棋子/特效宿主同款,单源不复制)。 */
 

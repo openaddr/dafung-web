@@ -1,6 +1,5 @@
 // 珍宝系统:数据驱动的珍宝定义 + 牌堆管理。
 // 新增珍宝 = 往 TREASURES 加一条 TreasureDef。牌堆自动初始化。
-// 珍宝类型随域走(#326 types.ts 解散,ADR-0019):珍宝定义由本文件拥有。
 import { cityTradeTermsOf, type PropertyDef } from "./economy";
 
 /** 珍宝定义(牌堆实例与玩家持有共用)。 */

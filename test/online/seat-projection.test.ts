@@ -364,7 +364,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     const guestSummary = clientView(room, online, 1) as Record<string, any>;
     const hostSummary = clientView(room, online, 0) as Record<string, any>;
     const god = room.engine!.snapshot();
-    // 他人(座位 0)手牌内容不出网:guest/host 视角互裁,god-view 照旧(重放/调试语义)
+    // 两个座位都看不到对方手牌，完整引擎快照仍保留各席手牌。
     expect(guestSummary.players[0].jinnangHand).toEqual([]);
     expect(hostSummary.players[1].jinnangHand).toEqual([]);
     expect(god.players[0].jinnangHand.length).toBeGreaterThan(0);

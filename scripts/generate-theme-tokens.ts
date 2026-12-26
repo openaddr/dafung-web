@@ -26,7 +26,7 @@ for (const [key, value] of Object.entries(Theme)) {
   lines.push(`  --color-${kebab(key)}: ${toHex(value as { r: number; g: number; b: number })};`);
 }
 
-// ── 动效 token(R3-C1 #88):唯一源 core/theme.ts Motion,消费一律 var(),不写回退值 ──
+// 动效 token 从 packages/core/src/engine/theme.ts 的 Motion 生成。
 // --ease-out/--ease-in 有意落在 Tailwind v4 的 --ease-* 命名空间上:同值覆盖框架默认
 // 缓动,TSX 里写 ease-out/ease-in 工具类即得到同一曲线。
 // dur 以毫秒数存于 Motion,单位 ms 在此序列化时拼接;逐键调参理由见 theme.ts 各键注释。

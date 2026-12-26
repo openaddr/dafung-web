@@ -174,7 +174,8 @@ export const SKILLS: SkillDef[] = [
 /** 按技 id 查技(表含扩展注册;查无 = 数据 bug,炸出)。 */
 export function skillById(id: string): SkillDef {
   const skill = SKILLS.find((s) => s.id === id);
-  if (skill == null) throw new Error(`技能目录外 id:${id}(core/skills.ts SKILLS 无此 id)`);
+  if (skill == null)
+    throw new Error(`技能目录外 id:${id}（见 packages/core/src/engine/skills.ts 的 SKILLS）`);
   return skill;
 }
 

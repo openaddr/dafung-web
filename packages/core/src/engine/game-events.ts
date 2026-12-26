@@ -158,7 +158,7 @@ export interface PropertyBoughtBody {
   price: number;
   holding: HoldingRecord;
 }
-/** 城池升级(扩军/公道买卖成交两路;newLevel=变更后等级)。 */
+/** 城池升级(城防升级/公道买卖成交两路;newLevel=变更后等级)。 */
 export interface PropertyUpgradedBody {
   kind: "propertyUpgraded";
   previous: import("./economy").BeforeUpgrade;

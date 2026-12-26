@@ -1,9 +1,4 @@
-// 古风设计系统:玄墨鎏金色板(漆黑为纸/鎏金为骨)、朱砂/青绿/黛青/靛青、地产分组色、玩家色、动效时长/缓动。
-// 改这里即全局换肤/换动效节奏。
-//
-// 配色与动效唯一源:本文件 Theme / Motion 对象。Tailwind token 由
-// scripts/generate-theme-tokens.ts 自动生成 src/app/styles/tokens.css(bun run gen:theme),
-// 改色改节奏只改这里——旧「与 style.css 双源人工同步」的约定已随 React/Tailwind 迁移作废。
+// 主题与动效参数。修改后运行 bun run gen:theme，同步客户端样式和安卓启动底色。
 import type { CityTier } from "./economy";
 
 interface Rgb {
@@ -24,16 +19,15 @@ const hex = (h: string): Rgb => {
 export const rgba = (c: Rgb, a = 1): string => `rgba(${c.r},${c.g},${c.b},${a})`;
 
 export const Theme = {
-  // 玄墨鎏金核心配色(方向 D #489/ADR-0026,值换血 #509:漆黑为纸,鎏金为骨——
-  // 纸系=玄墨深底阶,纸色文字阶(原 ink 系,改名对齐值,git 考古:ADR-0038),金系=漆金阶;详见 docs/design/DESIGN.md §3 方向 D)
+  // 玄墨鎏金（ADR-0026），配色用途见 docs/design/DESIGN.md。
   bg: hex("1f1a13"), // 玄墨底(全局底·案头漆黑)
   bgDeep: hex("16110c"), // 玄墨底之深(远山/阴影衬,比底更沉)
   panel: hex("2b2317"), // 墨面板(笺纸面→墨面)
   panelHi: hex("3d3325"), // 墨面板衬里/hover
-  paperHi: hex("3b3222"), // 卷轴体渐变亮端(ScrollShell/ConfirmDialog 深纸面)
-  paperLo: hex("241d13"), // 卷轴体渐变暗端
-  paper: hex("f4ecd8"), // 纸色(正文/标题;深底上的纸色字,由 ink 改名对齐值,git 考古:ADR-0038)
-  paperDim: hex("c6b491"), // 淡纸(次级文字,对 panelHi 仍 ≥4.5:1;由 inkDim 改名,git 考古:ADR-0038)
+  paperHi: hex("3b3222"), // 深纸面渐变亮端
+  paperLo: hex("241d13"), // 深纸面渐变暗端
+  paper: hex("f4ecd8"), // 纸色（正文和标题）
+  paperDim: hex("c6b491"), // 淡纸（次级文字）
   lacquer: hex("332a1e"), // 浓墨漆木(主按钮底/卷轴杆)——墨=落子无悔,主行动色
   matchWoodShade: hex("27180c"), // V27 案几木纹压色
   matchWoodSurface: hex("543d2b"), // 案几上的交易方式与次级按钮
@@ -43,13 +37,12 @@ export const Theme = {
   pawnPickedEdge: hex("13736c"), // V27 草选圆棋的青绿内环
   pawnPickedRing: hex("a0e6cc"), // V27 草选圆棋的浅青外环
   lacquerGold: hex("d9b95c"), // 漆底金字(墨钮文字/杆箍线)
-  gold: hex("d9b95c"), // 鎏金(轮次/能量/金印/描边,不再作按钮底)
+  gold: hex("d9b95c"), // 鎏金（轮次、金印和描边）
   goldBright: hex("ecd28a"), // 亮金(行军拖影/高亮)
   goldDeep: hex("c8a13a"), // 熟金(金字可读档:对 panel/paperHi 各底 ≥5:1,小字红线优先;
   // #509 就地调值——票面建议 #8a6a1c 对深底仅 ≈3.3:1 不达 4.5,故取亮一档)
   money: hex("79a965"), // 青绿(收入,深底提亮档)
-  danger: hex("e2634d"), // 朱砂(危险/破产/朱钮/扣减文字;语义收窄 #506,
-  // 值取「深底小字 ≥4.5」与「朱钮纸白字 ≈2.9(过渡,S4/S9 印章漆金化后重形)」的平衡点)
+  danger: hex("e2634d"), // 朱砂（危险、破产和扣减）
   // 在线/成功(深底提亮档:对 panel 4.9:1)
   success: hex("35a374"),
   sealQing: hex("76aaa5"), // 黛青(次级印章,中性事件;深底提亮档)
@@ -57,11 +50,10 @@ export const Theme = {
   // 区分的第三种章色;深底面板上 ≈6:1 达 AA,生成 token --color-jishi)
   defenseShield: hex("7aa2d4"), // 防御盾的蓝色描边与填充，详情防御数值共用
 
-  // 驿道
-  roadMain: hex("8a6c44"), // 主路褐(深底提亮一档,S6 棋盘深底化可再调)
-  roadSide: hex("c07f47"), // 支路赭石(深底提亮一档)
+  roadMain: hex("8a6c44"), // 驿道褐
+  roadSide: hex("c07f47"), // 赭石（守类锦囊和终榜）
 
-  // 暗金饰线(远山/书法;由 inkwash 改名 goldWash,git 考古:ADR-0038——色相归金族、低亮度装饰线)
+  // 暗金饰线
   goldWash: hex("9c8a5e"),
 
   groupNames: {
@@ -194,11 +186,8 @@ export const Motion = {
     slow: 400,
     /** 胜利阶梯、镜头等揭晓感长拍(600ms)。 */
     reveal: 600,
-    /** 浮字类瞬时演出(1300ms)。fx/timings.ts FX.floaterMs 与 --dur-fx 同源(经 Motion)。 */
+    /** 铜钱雨与余额变化提示共用的时长，对应 --dur-fx。 */
     fx: 1300,
-    /** 都城停条带飞行(1800ms):fx.css fx-banner-fly 消费 var(--dur-banner);
-     *  JS 编排窗 FX.haltBannerMs = 本值 + 100ms 清理余量(fx/timings.ts 单点换算,
-     *  #117 收编)。回合横幅已退役(#958),本 token 归条带独用。 */
     banner: 1800,
     /** 常驻呼吸基准(2600ms):旌旗摇曳/光晕脉动等 infinite 呼吸统一挂此,个体允许整数倍/半频。 */
     ambient: 2600,

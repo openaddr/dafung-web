@@ -1,13 +1,5 @@
-// 落后即校准(#610,ADR-0029 不变量③)双契约:
-//   判据分类 — LagCalibrator 纯决策缝:混合尺(主尺=未消费批数,辅尺=批龄)输入,
-//   三档(steady/catchup/snap)输出;单次超线只升追帧、连续 N 批超线才升吸附、
-//   回落到线即回 1(colyseus drift 分类同构:#600)。
-//   吸附语义 — SnapshotEffects 出队点判档:吸附档整块跳过未播 present(骰子/浮字/
-//   行军不播)+ abandonAllMarches 清会话(棋子由声明式终态落位);边界
-//   (dropStalledBatch/resetEventFace)给未开播块打作废标记,出队检查即弃。
-// 判据主尺 = 机器时间(到达序游标差),测试里全同步入队即可构造积压,无墙钟依赖。
-// 观测缝与既有 SnapshotEffects 用例同款:生产 sink 落店(浮字读 fxStore,会话读
-// marching 投影),不注入替身。
+// 按积压批数与等待时长验证正常、追帧和吸附三档。同步入队构造积压，
+// 从行军状态和右栏回执核对吸附或重置后，旧批次不会补播。
 import { describe, it, expect, beforeEach } from "bun:test";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -155,8 +147,7 @@ describe("落后校准判据 LagCalibrator(#610,ADR-0029 ③)", () => {
 });
 
 // ─────────────── 吸附与边界:SnapshotEffects 出队点判档 ───────────────
-/** 有表现的最小批:marchArrived(烤行军,锚定先行)+ 负浮字(delta 作断言指纹)。
- *  快照终态语义 = place(seat)(hydrate 后引擎态,与联机通路一致)。 */
+/** 每批用不同的技能扣款额标识，可同时附一段行军。 */
 function presentableBatch(
   e: GameEngine,
   seat: number,

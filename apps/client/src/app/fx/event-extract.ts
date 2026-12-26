@@ -1,9 +1,4 @@
-// 事件批 → 表现事件 提取器(#385,ADR-0020 折叠切换③):演出因果的单一消费通路。
-// 引擎每次状态转移产出类型化 GameEvent 批(词汇表 src/core/game-events.ts);本模块把
-// 一批事件直译为 PresentationEvent[](kind+seat+reason+领域字段 → 骰子/行军/浮字/出牌线/
-// 印章/音效/城池宣告/横幅),单机与联机共用
-// 同一函数——diff 启发式随本模块落地退役(lastJinnangPlay 留痕旁路已随 #412 移除)。
-//
+// 单机和联机共用的表现事件提取器。按引擎 GameEvent 批次生成有序的 PresentationEvent。
 // 提取时定格当时的城格和槽位偏移，播放时只用显示城心投影（ADR-0029）。
 // 拦检只取实际走过的前缀，放行后从该城续走。合并批各段沿用对应事件的路径。
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
@@ -123,7 +118,7 @@ function guohaoOf(state: SeatPresentationState, seat: number): string {
   return state.players[seat].guohao;
 }
 
-/** propertyId → 棋盘格(单源 core/board tileIndexOfProperty,城不在棋盘=数据 bug 炸出)。 */
+/** 按地产 ID 查找棋盘格，地图缺少该地产时直接报错。 */
 function tileOfProperty(state: SeatPresentationState, propertyId: string): number {
   return tileIndexOfProperty(state.board, propertyId);
 }
@@ -376,13 +371,8 @@ function bakeMarchKeyframes(
   return segments;
 }
 
-/** marchArrived/capitalHalt → tokenMoved(路径取自事件自带 MovePath,#385 不再依赖
- *  引擎 lastMove 单槽——合并批多段行军各播各段;几何在提取拍烤成 keyframes,
- *  ADR-0029 不变量①):
- *  - 主路落点与事件落点对不上:不播动画(棋子由快照终态落位,不做位置 diff 重建);
- *  - 转移前位置(prePosition)已是事件落点:无余段不播;在路径中段=反应窗挂起后续走:
- *    截短为余段(不拽回起点重走,与单机 remainingMarchPath 同公式);pre=路径起点=整段照走;
- *  - pre 不在路径上:无法安全播(陈旧路径),不播。 */
+/** 按事件自带的 MovePath 逐段生成行军关键帧，合并批内的各段独立定位。
+ *  拦检后只播从暂驻城到落点的余段。起点缺失、路径不匹配或已到达时跳过。 */
 function marchEvent(
   state: SeatPresentationState,
   seat: number,
@@ -395,7 +385,7 @@ function marchEvent(
   const player = state.players[seat];
   const path = ev.path;
   if (path.landIndex !== ev.tileIndex) return null; // 对不上:不播动画,不重建 diff
-  // 落点比较用事件自带字段(#597 Q3 零成本修正:旧实现取批终 player.position)
+  // 同一批可能有多次移动，批尾棋子位置不能代表中途落点。
   if (start === null) return null;
   const onPath = path.from === start.tileIndex || path.traversed.includes(start.tileIndex);
   if (!onPath) return null;
@@ -507,7 +497,7 @@ function departingCapitalIndex(
 /**
  * 事件批 → 表现事件(单机/联机共用;数组顺序=播放顺序)。
  * @param state        转移后的座位局面及静态棋盘，供解析坐标和座位归属
- * @param events       本转移(或合并 tick)的事件批(词汇表 core/game-events.ts)
+ * @param events       本次状态转移或合并后的事件批，词汇表见 packages/core/src/engine/game-events.ts
  * @param prePositions 批首各座位棋子位置，供行军截短与批内锦囊定位。未知位置的棋子按水合状态定位。
  * @param selfSeat     当前客户端座位；无本座时只提取公开表现
  */

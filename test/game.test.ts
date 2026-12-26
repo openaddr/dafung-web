@@ -81,7 +81,7 @@ describe("开局三段式", () => {
     finishSetup(e);
     for (const p of e.players) {
       const def = e.catalog.get(e.board.at(p.capitalIndex).propertyId)!;
-      expect(p.cash).toBe(10000 - def.purchasePrice); // 经济 v2 起手 10000
+      expect(p.cash).toBe(10000 - def.purchasePrice); // 此用例用 10000 两开局。
       expect(p.position).toBe(p.capitalIndex);
     }
   });
@@ -132,9 +132,7 @@ describe("回合与胜负", () => {
     expect(e.presentation.lastMove).not.toBeNull(); // 掷骰后已移动
   });
 
-  it("endTurn 不清空 lastRoll/lastMove(doRoll 动画依赖;防回归)", () => {
-    // rollAndMove 落己城/结算时会内部 endTurn;doRoll 的 animateDice/animateMove 在其后读,
-    // 故 endTurn 绝不能清空 lastRoll/lastMove(曾因此死锁,见 e2e human.spec:69)。
+  it("回合结束后仍保留 presentation.lastRoll 和 lastMove", () => {
     const e = makeEngine(1);
     finishSetup(e);
     passJinnang(e).rollAndMove();
@@ -406,7 +404,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     expect(holding().level).toBe(2);
   });
 
-  it("自己到达己城:扩军免费(现金不变)", () => {
+  it("到达己城可免费升级城防，现金不变", () => {
     const e = makeEngine(5);
     finishSetup(e);
     const me = e.activePlayer;

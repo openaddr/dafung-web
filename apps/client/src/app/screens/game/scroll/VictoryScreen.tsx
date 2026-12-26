@@ -46,8 +46,7 @@ type VictoryScreenProps = (VictoryResult | { winReason: "aborted" }) & {
   restarting: boolean;
 };
 
-// 烟花配色(S3/S4 收编):主体五色引用 tokens.css 的 var(--color-*),单源 core/theme.ts;
-// 剩两色是"烟花表现专用色"(亮蓝闪点/纯白高光),不入 theme.ts 以免污染语义色板,集中在此注释。
+// 烟花主体沿用主题色。亮蓝闪点和纯白高光只用于烟花。
 const FW_COLORS = [
   "var(--color-gold-bright)", // 金
   "var(--color-danger)", // 朱砂

@@ -30,8 +30,7 @@ import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
-/** 晚绑模块型(late binding,红线见头注第 0 步;type-of-import 类型面静态引用,
- *  求值面零触碰,不破晚绑)。 */
+// 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
 type RegistryModule = typeof import("@app/controllers/registry");
 type GameControllerClass = import("@app/controllers/controller").GameController;
@@ -46,9 +45,9 @@ type WiringController = GameControllerClass & {
 let newWiringController: (e: GameEngine) => WiringController;
 
 const MAP = loadMap(rawGuanzhongData);
-const SEED = 67; // 锦囊族既定锚(react-jinnang-use 同源:开局出牌阶段停靠)
+const SEED = 67;
 
-/** 座位表:与模板同(solo 口径 seat 0 = 自机)。 */
+/** 首座为本席。 */
 const SEATS: SeatConfig[] = [
   { name: "座 1", isBot: false, guohao: "魏" },
   { name: "座 2", isBot: true },
@@ -56,8 +55,7 @@ const SEATS: SeatConfig[] = [
   { name: "座 4", isBot: true },
 ];
 
-/** 种引擎到 Playing 停靠(公共命令链,模板 seedPlayingEngine 同款;非法态当场
- *  抛错不静默)。seed 67 落点:开局出牌阶段态(turnPhase=AwaitingJinnang、手各 1)。 */
+/** 用公共选都命令推进至 Playing。人类席选候选中格号最小的城。 */
 function seedPlayingEngine(seats = SEATS, seed = SEED): GameEngine {
   const e = new GameEngine(MAP.board, MAP.catalog, createDice(seed), {
     seats,
@@ -95,8 +93,7 @@ function mount(): HTMLElement {
   return container;
 }
 
-/** 种局→种植→注册控制器→基类 sync 灌 store→挂屏(每例开头同款一条龙)。
- *  ops = 初始布场指令(PlantOp 单源逐条落种,判词见头注「种植单源形」)。 */
+/** 按序应用 PlantOp 后注册控制器，同步本席视图并挂载。 */
 function startGame(
   ops: PlantOp[] = [],
   seats = SEATS,
@@ -131,14 +128,14 @@ function q(scope: ParentNode, id: string): Element | null {
   return scope.querySelector(`[data-testid="${id}"]`);
 }
 
-/** 真点击(React 合成事件走冒泡;act 内派发,模板同款)。 */
+/** 在 act 内派发冒泡点击，走 React 事件处理。 */
 function click(el: Element): void {
   act(() => {
     el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 }
 
-/** 异步拍收口(模板同款):弹层壳底件挂载拍有 RO 测量态更新,回调在 act 外落会刷
+/** 异步更新:弹层壳底件挂载拍有 RO 测量态更新,回调在 act 外落会刷
  *  act 警告噪声——让一拍宏任务并包进 act(断言面不依赖该拍,纯噪声治理)。 */
 async function settle(): Promise<void> {
   await clock.settle();
@@ -203,14 +200,13 @@ beforeAll(async () => {
     get: () => 390,
     configurable: true,
   });
-  // 晚绑红线(头注第 0 步):document 在场后再求值 Base UI 消费链与 controller 图。
+  // 安装 document 后再加载 Base UI 消费链与 controller 图。
   const screenMod = await import("@app/screens/game/GameScreen");
   const registryMod = await import("@app/controllers/registry");
   const ctrlMod = await import("@app/controllers/controller");
   GameScreen = screenMod.GameScreen;
   setController = registryMod.setController;
-  // WiringController:生产基类最小子型——submitCommand 命令腿
-  // + 基类 sync 状态桥(模板同款;房间编排/传输/看门狗是层③领域不进来)。
+  // 接线测试通过进程内引擎执行命令，再同步本席视图。
   const Base = ctrlMod.GameController;
   class WiringControllerImpl extends Base {
     private decisionNumber = 0;
@@ -321,7 +317,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  // 排干 React 调度器余拍(模板同款):release 后再触发会在无 window 环境抛
+  // 排干 React 调度器余拍:release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await Bun.sleep(0);
   for (const { name } of await indexedDb.databases()) {
@@ -2017,7 +2013,7 @@ it("目标候选只略过作罢项，缺编号或错域直接报错", () => {
   expect(() => targetCandidates([{ ...seatChoice, targetSeat: undefined }], "seat")).toThrow("t1");
 });
 
-describe("出牌窗交互链(自 react-jinnang-use 迁入,#1317 批T3)", () => {
+describe("出牌窗交互链", () => {
   it("响应火烧时按首标签陈列手牌，暂收再打开恢复滚动和焦点，从所选牌位出牌", async () => {
     const hand = ["识破诡计", "火烧连营", "识破诡计"];
     const { el, engine, plant, snap } = startGame([

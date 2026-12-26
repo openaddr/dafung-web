@@ -27,8 +27,7 @@ import type { GameController } from "./controller";
 
 /** main.tsx 在开发或显式启用调试桥时加载。 */
 export function installDebugHooks(): void {
-  // 快路径开局复用地图加载、LocalController 与 setController/sync/切屏,再经公共命令选都。
-  // seedSoloToRound 复用此链,开局后必须停在座位 0 选都门。
+  // seedSolo 和 seedSoloToRound 共用开局流程，进入对局后为首座完成选都。
   const seedSolo = async (opts: { seed?: number; mapId?: string; seats?: number } = {}) => {
     // 显式席位数须与设置屏/引擎同界,先拒绝非整数,避免 defaultSetupSeats 截断。
     if (

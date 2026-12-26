@@ -1,13 +1,6 @@
-// workspace 执行助手(2026-10-19 retro,#620 施工实锤):凡该跑在 jj workspace 的
-// 命令(门槛四件套/typecheck、jj 写操作)经由本脚本执行——脚本内部 chdir 到目标
-// workspace 再 spawn,把「必须记得 cd」从记性题变结构保证。
-// 为什么机械化:AI 会话的 shell cwd 每条命令后重置回主目录(工具说明未必写真话),
-// #620 会话五连漏 cd——四轮门槛对未改动的主树白绿(false pass),更糟的是
-// describe/bookmark 误盖主树空 @,违反主树只读红线。「workspace 内干活」规则早已
-// 写进 AGENTS 版本协作,纯记性规则被执行环境击败;判据 = 机械违规配确定性工具。
-// 用法:bun scripts/ws-run.ts <代号> <命令...>(也可 `--` 显式分隔命令,或直接传
-//   workspace 目录全名——两处宽容都为省一次重跑,2026-10-29 retro:全名与 `--` 各实测踩一次)
-//   bun scripts/ws-run.ts retro4 bun test
+// 在指定 jj 工作区执行命令，避免在主树误操作或验证错误的版本。
+// 接受工作区代号或目录全名，命令前可加 -- 分隔。
+//   bun scripts/ws-run.ts retro4 bun run test
 //   bun scripts/ws-run.ts retro4 jj describe -m "fix: ..."
 // 代号 → ../dafung-web-ws-<代号>(相对仓库根,与 jj workspace add 建址约定一致);
 // 在主树或任意 workspace 里调用皆可(脚本按自身位置反推仓库根)。

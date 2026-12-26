@@ -1,23 +1,5 @@
-// 编排不变量锁定(#117 收编批次):JS 侧编排时长唯一收口 fx/timings.ts(演出编排族经
-// scStage、界面/节拍族经 sc 包裹,无 localStorage 键且追帧倍率 1 时逐位等于字面量),
-// CSS 侧时长唯一源 core/theme.ts Motion
-// (经 gen:theme 产出 tokens.css)。本测试钉死常量「之间」的编排关系,防止调参或后续
-// 收编时悄悄破坏演出语义:
-//   骰子 — DICE.holdMs + DICE.fadeOutMs ≥ 300(timings.ts 注释原文:任何掷骰
-//          结束后都有 ≥300ms 可读结果;终局封场豁免:胜利屏挂载即封场
-//          (orchestrator.finishPresentation),终局局的骰子可在事件边界被整体截断,
-//          是生命周期规则不是回归);掷骰签单段式(2026-11-01 拍板:虚位/钤落弧
-//          退役,入场渐显在场,diceFast 半速分档已退役);
-//   S7 仪式 — 破产三拍时间轴递增(墨渍拍 < 撒币拍 < 收口),拼点签面节拍有序
-//          (幕启 < 摇、错拍落 < 判词);
-//   行军/bot — 段时长夹取区间必须有序、bot 回合节奏必须真实等待;
-//   倍率地板 — TIME_SCALE_FLOOR_MS ≥ 100(headless+软渲的可观察下限不被悄悄调低)。
-// 本文件守编排关系;真实缩放行为(恒等、追帧压缩与非法倍率拒绝)见 test/infra/e2e-time-scale.test.ts。
-//
-// ADR-0029 起(#608)本文件兼守演出自洽不变量的运行时面(类型面守卫 =
-// FxSink 签名编译期摸不到引擎):「提取即定格」——提取完成后引擎继续推进/篡改
-// players,再播放,memorySink 逐帧坐标与提取拍预计算完全一致,防提取器内藏
-// 活引用延迟求值(播放期现算即本不变量禁绝的旧病)。
+// 核对行军、拼点、破产、追帧等编排时长的相互约束，倍率行为见 test/infra/e2e-time-scale.test.ts。
+// ADR-0029 要求提取时就固定位置。提取后继续推进引擎，播放仍须沿用原来的坐标。
 import { describe, it, expect } from "bun:test";
 import {
   CEREMONY,
@@ -63,7 +45,7 @@ import type {
   PresentationEvent,
 } from "../../apps/client/src/app/fx/presentation";
 
-describe("编排不变量(fx/timings.ts 收口与 core/theme.ts Motion 的关系)", () => {
+describe("演出时长与清理时机", () => {
   it("破产仪式三拍时间轴递增(S7):墨渍拍 < 撒币拍 < 收口,倒旗全长落在收口窗内", () => {
     expect(CEREMONY.blotAtMs).toBeLessThan(CEREMONY.coinsAtMs);
     expect(CEREMONY.coinsAtMs).toBeLessThan(CEREMONY.settleMs);
@@ -84,12 +66,7 @@ describe("编排不变量(fx/timings.ts 收口与 core/theme.ts Motion 的关系
   });
 
   it("追帧全域无中途掐断(#849 棒3 + #885 四族):内联动画全长 ≤ 各自清理/编排窗(1→3 顶速逐档)", () => {
-    // fx.css 编排类 keyframe 已全量收口「keyframe 只管形、消费点内联 scStage」
-    // (棒3 票面六处 + #885 旌旗缓倒/墨渍/浮字铜钱)——动画全长与
-    // 清理/编排窗同通道缩放,「追帧 3x 清理掐断在途动画」的失配自除。e2e 无法驱动
-    // 追帧判档(生产 = 联机积压出队点,SnapshotEffects 专有),判据在此机械化:
-    // 逐档断言全长 ≤ 窗(掷骰签已单段式,签卡随 overlay 渐显,无独立弧长窗账)。
-    // 通道本身的真实缩放行为见 test/infra/e2e-time-scale.test.ts。
+    // 各档追帧倍率下，清理与下一拍都必须等当前动画放完。
     for (const scale of [1, LAG.scaleMin, 2, 2.5, LAG.scaleMax]) {
       setCatchupScale(scale);
       const at = `catchup×${scale}`;
@@ -110,9 +87,6 @@ describe("编排不变量(fx/timings.ts 收口与 core/theme.ts Motion 的关系
     }
     setCatchupScale(1); // 全局态复原,防跨用例泄漏
   });
-
-  // 大胜负点差档(blowoutMargin)的行为断言归位 test/presentation/presentation.test.ts isBlowout
-  // 边界两支(#639)——此处原「>= 1」近恒真断言已删(测试宁缺毋滥)。
 
   it("行军段时长夹取区间有序:MARCH.minSegMs < MARCH.maxSegMs", () => {
     expect(MARCH.minSegMs).toBeLessThan(MARCH.maxSegMs);

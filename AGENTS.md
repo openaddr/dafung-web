@@ -49,7 +49,7 @@ TypeScript + Bun + React 三国大富翁：公共逻辑在 `packages/core/`，�
 3. **所有状态变更走引擎公共方法**,不直接改属性——服务器可审计/序列化每次操作。
 4. **LocalController 是单机专用层**;联机走 `online.ts`;两者共享 `controller.ts` 基类。controller 不加引擎假设:引擎要做新事,先加引擎方法,controller 只调用。
 5. **序列化友好**:需同步的状态无函数、无循环引用、无 DOM 引用;对局按席交付，日常推进只用引擎事件批，摘要用于首连、重连与校准。见[同步模型](./docs/explanation/联机架构.md#5-同步模型)。
-6. **交互类 UI 组件必须收口 shadcn/Base UI**(取无头行为层、套水墨皮,不手搓交互语义);shadcn 变量经 `app.css` 桥接 `--color-*` token,**配色单源仍是 `core/theme.ts`**。附表与豁免见 [组件收口](./docs/design/组件收口.md)。
+6. **交互类 UI 组件必须收口 shadcn/Base UI**(取无头行为层、套水墨皮,不手搓交互语义);shadcn 变量经 `app.css` 桥接 `--color-*` token,**配色单源仍是 `packages/core/src/engine/theme.ts`**。组件约定与豁免见 [组件收口](./docs/design/组件收口.md)。
 7. **状态表达原则**(DESIGN §4.6):能用 UI 状态变化(边框/色彩/位移/光圈)标识的,不加文字标牌。
 8. **模块治理(常设)**:源文件单一主题、文件名必须是具体领域词——笼统聚合桶(game/utils/helpers/types 式)禁止,词汇表 `_Avoid` 词不上文件名;引擎壳 `authority.ts` 行数与内容禁区由 `scripts/check-core-purity.ts` 断言强制;拆分配方见 [ADR-0019](./docs/adr/0019-module-governance-principle.md)。
 
@@ -76,7 +76,7 @@ TypeScript + Bun + React 三国大富翁：公共逻辑在 `packages/core/`，�
 - **测试宁缺毋滥**:新增先答守住什么、运行成本;普通展示、文案、样式与重复数值不补例。接线也属于无浏览器测试,仅守关键命令和状态通路。删除不要求等价迁移。
 - **概率性不可靠例零容忍**:发现即删、默认删,不养台账;仅一两行确定性修复能根除且覆盖独有时保留。删例无需批准。
 - **回归例**:每修一个真实 bug 配 1–3 个不修必挂的直接回归,先红再绿;体量与修动成比例,禁镜像实现。基建真火证据可在 PR 说明。
-- **场景构造**:无浏览器测试与单次辅助均复用 `core/planter.ts` 具名种植件;字段构造不复活 force,引擎公共命令直接调用。
+- **场景构造**:无浏览器测试与单次辅助均复用 `packages/core/src/engine/planter.ts` 具名种植件;字段构造不复活 force,引擎公共命令直接调用。
 - **开工前 freshness**:每轮续作先 `bun run check:freshness`,过期先重定基。
 - **PR 本地门槛**：按[本地验证](./docs/how-to/开发与测试.md#按生产变更选择本地验证)收口。共享类型变更先 typecheck 盘点消费点。
 - **杀进程先验名**:tasklist 验名,只杀本次拉起的进程;用户 VPN `aurora_slim` 永不清理。

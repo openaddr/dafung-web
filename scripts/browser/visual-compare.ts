@@ -25,9 +25,7 @@ const PORT_CURRENT = 4331;
 const SEED = 1486;
 const VIEWPORT = MOBILE_CONTEXT_OPTIONS.viewport;
 
-// testid 字面量(随各 testids.ts 注记同步;两侧 tag 使用同一驱动):
-// home/setup: src/app/screens/home/testids.ts、src/app/screens/setup/testids.ts;
-// 对局/终局: src/app/screens/game/testids.ts、src/app/screens/game/scroll/testids.ts。
+// 两个版本共用驱动，定位标识取自 apps/client/src/app/screens/ 各屏的 testids.ts。
 const TID = {
   homeScreen: "home-screen",
   homeSolo: "home-solo",
@@ -123,8 +121,7 @@ async function compare(browser: Browser, truthUrl: string, currentUrl: string) {
       reducedMotion: "reduce", // M-9 静态口径,常驻氛围动画钉死(见头注确定性段)
     });
     const page = await ctx.newPage();
-    // 演出加速 + 调试桥门禁键(单源 src/app/fx/timings.ts;字面量
-    // 随 shot.ts 注记同步)。
+    // 调试桥与演出倍率的键名见 apps/client/src/app/fx/timings.ts。
     await page.addInitScript(() => localStorage.setItem("dafung-e2e-time-scale", "0.25"));
     await page.addInitScript(() => localStorage.setItem("dafung-e2e-debug-bridge", "1"));
 
