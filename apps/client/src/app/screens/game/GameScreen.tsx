@@ -279,6 +279,7 @@ function GameScreenLive({
     snapshot,
     seats,
     inspection,
+    dialogPeek.resumeMenu,
     { connDown, peeking, responding, winnerPending },
   );
   const pages = useResourcePages(seatView, jinnang, panelContent);
@@ -540,9 +541,6 @@ function GameScreenLive({
     headingPlayer.isBankrupt
       ? null
       : seatBoard.cities[headingPlayer.position].tile.name;
-
-  // 从设置进入时总览归属原窗口，暂收后另开的总览由查阅栈管理。
-  const overview = !gameOver && inspection.overview(actingSeat);
 
   const game = (
     <>
@@ -952,7 +950,7 @@ function GameScreenLive({
             />
           )}
         </div>
-        {!settingsOpen && overview}
+        {!gameOver && inspection.overview(actingSeat)}
         {inspection.peekOverview(actingSeat)}
         {!gameOver && rackInspection !== null && (
           <JinnangDetailSheet
@@ -962,7 +960,7 @@ function GameScreenLive({
           />
         )}
         {response.detail}
-        {!gameOver && settingsOpen && menu(opening !== null, requestLeave, overview)}
+        {!gameOver && settingsOpen && menu(opening !== null, requestLeave, actingSeat)}
         {!preparing && !gameOver && cardDialogMotion !== "peek" && (
           <PeekModal selfSeat={selfSeat} />
         )}
