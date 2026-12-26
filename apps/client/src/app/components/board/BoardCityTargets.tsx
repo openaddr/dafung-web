@@ -98,11 +98,14 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   onTileClick?: (index: number) => void;
 }) {
   const { centers, projection } = layout;
-  const press = useTapOrLongPress<SVGGElement>({
-    onTap: (city) => onTileClick?.(Number(city.dataset.tile)),
-  });
   // WebView 可能把城间空白派给邻近按钮。按下必须在当前可见触区，抬指不能借用新阶段的动作。
   const down = useRef<{ city: SVGGElement; action: typeof onTileClick } | null>(null);
+  const press = useTapOrLongPress<SVGGElement>({
+    onTap(city) {
+      down.current = null;
+      onTileClick?.(Number(city.dataset.tile));
+    },
+  });
   const cityPress = {
     ...press,
     onPointerDown(event: PointerEvent<SVGGElement>) {
@@ -116,7 +119,6 @@ export const BoardCityTargets = memo(function BoardCityTargets({
     },
     onClick(event: MouseEvent<SVGGElement>) {
       const start = down.current;
-      down.current = null;
       // 读屏直接激活，没有前置手势。
       if (
         event.detail === 0 ||

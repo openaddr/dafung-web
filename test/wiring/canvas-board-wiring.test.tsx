@@ -1121,11 +1121,15 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     }
     expect(openings).toEqual([1, 0]);
     // 三键横屏实录的城格边界。即使 WebView 把空隙按下后的 click 派给邻城，也不能开快查。
-    const tap = (index: number, bounds: DOMRect, clientX: number, clientY: number) => {
+    function down(index: number, bounds: DOMRect, x: number, y: number, pointerId: number) {
       const hit = deck.querySelector(TESTIDS.city(index))!.querySelector("rect")!;
       using _bounds = spyOn(hit, "getBoundingClientRect").mockReturnValue(bounds);
-      const touch = { bubbles: true, pointerId: 1, isPrimary: true, clientX, clientY };
+      const touch = { bubbles: true, pointerId, isPrimary: true, clientX: x, clientY: y };
       hit.dispatchEvent(new PointerEvent("pointerdown", touch));
+      return { hit, touch };
+    }
+    const tap = (index: number, bounds: DOMRect, clientX: number, clientY: number) => {
+      const { hit, touch } = down(index, bounds, clientX, clientY, 1);
       hit.dispatchEvent(new PointerEvent("pointerup", touch));
       hit.dispatchEvent(new MouseEvent("click", { ...touch, detail: 1 }));
     };
@@ -1140,6 +1144,19 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     tap(0, liangzhou, 176, 82);
     tap(1, xianyang, 186, 82);
     expect(openings).toEqual([1, 0, 0, 1]);
+    // 失焦后的兼容点击迟至下一次按下才送达，同城和换城都只激活新触点。
+    for (const [index, bounds] of [liangzhou, xianyang].entries()) {
+      openings.length = 0;
+      const old = down(0, liangzhou, 176, 82, 2);
+      window.dispatchEvent(new Event("blur"));
+      old.hit.dispatchEvent(new PointerEvent("pointerup", old.touch));
+      const next = down(index, bounds, bounds.left + 1, 82, 3);
+      old.hit.dispatchEvent(new MouseEvent("click", { ...old.touch, detail: 1 }));
+      expect(openings).toEqual([]);
+      next.hit.dispatchEvent(new PointerEvent("pointerup", next.touch));
+      next.hit.dispatchEvent(new PointerEvent("click", { ...next.touch, detail: 1 }));
+      expect(openings).toEqual([index]);
+    }
     expect(firstPaintReports).toStrictEqual([undefined]);
   } finally {
     act(() => root.unmount());

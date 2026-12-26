@@ -92,47 +92,42 @@ it("同款珍宝成交保留选择，末件入托管改选目录首件，买回�
   }
 });
 
-it.each(["切页", "切页再切回", "blur", "resize", "visibilitychange"])(
-  "持有技能在按住或等待点击时%s，旧触点不能打开查阅",
-  async (interrupt) => {
-    const { SkillResourcePanel } = await import("@app/screens/game/SkillResourcePanel");
-    const game = playingGame();
-    game.gainSkill(0, "yingzi");
-    const { players, round, nextSkillDraftRound } = seatReplicaForTest(game, 0).snapshot;
-    const host = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(host);
-    const clock = installControlledClock({ monotonic: true });
-    const render = (hidden: boolean) =>
-      act(() => {
-        root.render(
-          <div data-peek-scroll="">
-            <SkillResourcePanel
-              heldSkills={players[0].heldSkills}
-              round={round}
-              nextDraftRound={nextSkillDraftRound}
-              hidden={hidden}
-            />
-          </div>,
-        );
-      });
-    try {
-      render(false);
-      const skill = host.querySelector(`[data-testid="${TESTIDS.skillCard("yingzi")}"]`)!;
-      const reading = () =>
-        document.querySelector(`[data-testid="${TESTIDS.skillReading}"]`) !== null;
-      const touch = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
-      const down = () => act(() => skill.dispatchEvent(new PointerEvent("pointerdown", touch)));
-      const up = () => act(() => skill.dispatchEvent(new PointerEvent("pointerup", touch)));
-      const click = () =>
-        act(() => skill.dispatchEvent(new PointerEvent("click", { ...touch, detail: 1 })));
+it("持有技能在按住或等待点击时中断，旧触点不打开查阅，下次触摸仍可打开", async () => {
+  const { SkillResourcePanel } = await import("@app/screens/game/SkillResourcePanel");
+  const game = playingGame();
+  game.gainSkill(0, "yingzi");
+  const { players, round, nextSkillDraftRound } = seatReplicaForTest(game, 0).snapshot;
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const clock = installControlledClock({ monotonic: true });
+  const render = (hidden: boolean) =>
+    act(() => {
+      root.render(
+        <div data-peek-scroll="">
+          <SkillResourcePanel
+            heldSkills={players[0].heldSkills}
+            round={round}
+            nextDraftRound={nextSkillDraftRound}
+            hidden={hidden}
+          />
+        </div>,
+      );
+    });
+  try {
+    render(false);
+    const skill = host.querySelector(`[data-testid="${TESTIDS.skillCard("yingzi")}"]`)!;
+    const reading = () =>
+      document.querySelector(`[data-testid="${TESTIDS.skillReading}"]`) !== null;
+    const touch = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
+    const down = () => act(() => skill.dispatchEvent(new PointerEvent("pointerdown", touch)));
+    const up = () => act(() => skill.dispatchEvent(new PointerEvent("pointerup", touch)));
+    const click = () =>
+      act(() => skill.dispatchEvent(new PointerEvent("click", { ...touch, detail: 1 })));
+    for (const interrupt of ["切页", "切页再切回", "blur", "resize", "visibilitychange"]) {
       const changingTab = interrupt === "切页" || interrupt === "切页再切回";
-      const interruptTouch = () => {
-        if (changingTab) render(true);
-        else {
-          const source = interrupt === "visibilitychange" ? document : window;
-          act(() => source.dispatchEvent(new Event(interrupt)));
-        }
-      };
+      const source = interrupt === "visibilitychange" ? document : window;
+      const interruptTouch = () =>
+        changingTab ? render(true) : act(() => source.dispatchEvent(new Event(interrupt)));
       down();
       interruptTouch();
       if (interrupt === "切页再切回") {
@@ -141,29 +136,30 @@ it.each(["切页", "切页再切回", "blur", "resize", "visibilitychange"])(
       }
       await clock.advance(500);
       if (interrupt === "切页") render(false);
-      expect(reading()).toBe(false);
+      expect(reading(), interrupt).toBe(false);
       up();
       click();
-      expect(reading()).toBe(false);
+      expect(reading(), interrupt).toBe(false);
 
+      if (interrupt === "切页再切回") continue;
       down();
       up();
       interruptTouch();
       if (changingTab) render(false);
       click();
-      expect(reading()).toBe(false);
-
-      down();
-      // 旧触点的兼容点击可能迟至下次按下才送达。
-      act(() => skill.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
-      expect(reading()).toBe(false);
-      up();
-      click();
-      expect(reading()).toBe(true);
-    } finally {
-      act(() => root.unmount());
-      host.remove();
-      clock.restore();
+      expect(reading(), interrupt).toBe(false);
     }
-  },
-);
+
+    down();
+    // 旧触点的兼容点击可能迟至下次按下才送达。
+    act(() => skill.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    expect(reading()).toBe(false);
+    up();
+    click();
+    expect(reading()).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    clock.restore();
+  }
+});

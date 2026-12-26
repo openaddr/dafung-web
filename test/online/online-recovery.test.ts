@@ -1019,17 +1019,17 @@ describe("OnlineController 原座恢复", () => {
     giveJinnang(engine, 0, ["横征暴敛"]);
     for (const seat of [1, 2]) giveJinnang(engine, seat, ["识破诡计"]);
     engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
-    const managed = roomFields(true, true, 3);
-    serveRoom(managed);
+    serveRoom(roomFields(true, true, 3));
     await controller.joinRoom("SAME");
     const socket = sockets[0]!;
     socket.open();
-    const previous = hydrate(socket, engine, { autoPilot: true, autopilotRevision: 1 });
+    const managed = hydrate(socket, engine, { autoPilot: true, autopilotRevision: 1 });
     expect(useGameStore.getState().interactive).toBe(false);
+    const { seat } = controller;
     const { room, online } = recoveryRoom(engine, { autopilotRevision: 2 });
-    const shot = assembleDownlinkShot(room, online, controller.seat, [], false, previous);
-    if (shot.events === null) throw new Error("收回托管后缺少授权更新");
-    const update: EventBatchMsg = JSON.parse(shot.events);
+    const { events, decisionCursor } = assembleDownlinkShot(room, online, seat, [], false, managed);
+    if (events === null) throw new Error("收回托管后缺少授权更新");
+    const update: EventBatchMsg = JSON.parse(events);
     expect(update.events).toEqual([]);
     expect(update.reactionTiming).toEqual({
       seq: engine.pendingReaction!.seq,
@@ -1043,15 +1043,16 @@ describe("OnlineController 原座恢复", () => {
     expect(useGameStore.getState().interactive).toBe(true);
     socket.receive(lobbyView(room, online));
     expect(controller.seatView).toMatchObject({ decisionPoint: point, interactive: true });
-    expect(controller.dispatchIntent({ type: "pass" })).toEqual({
-      status: "submitted",
-    });
+    expect(controller.dispatchIntent({ type: "pass" })).toEqual({ status: "submitted" });
     const sent = JSON.parse(socket.sent.at(-1)!) as Extract<InboundMsg, { type: "submit" }>;
     expect(sent.submission.decisionPoint).toBe(point);
     if (sent.submission.cmd.type !== "respondReaction") throw new Error("缺少反应应答提交");
     engine.submitCommand(sent.submission.cmd);
-    deliverEvents(socket, engine);
+    const shot = assembleDownlinkShot(room, online, seat, engine.gameEvents, false, decisionCursor);
+    if (shot.events === null) throw new Error("手答后缺少事件批");
+    socket.receive(JSON.parse(shot.events));
     expect(controller.seatView).toMatchObject({
+      autopilot: update.autopilot,
       decisionPoint: null,
       interactive: false,
       reaction: { answered: true, canRespond: false },

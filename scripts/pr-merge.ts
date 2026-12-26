@@ -5,7 +5,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 import { reportCommandResult } from "./command-log";
-import { cleanupMerged, mainWorkspace, workspaceStatus } from "./pr-merge-cleanup";
+import {
+  bookmarkSnapshot,
+  cleanupMerged,
+  mainWorkspace,
+  workspaceStatus,
+} from "./pr-merge-cleanup";
 import { checksFor } from "./pr-merge-checks";
 import { runPrChecks } from "./pr-merge-receipts";
 
@@ -37,8 +42,7 @@ function rawOutput(tool: "jj" | "gh" | "git", args: string[]): string {
   const decoder = new TextDecoder();
   if (proc.exitCode !== 0) {
     const error = decoder.decode(proc.stderr).trim();
-    console.error(`[pr-merge] ${tool} ${args.join(" ")} 失败:${error}`);
-    process.exit(1);
+    throw new Error(`[pr-merge] ${tool} ${args.join(" ")} 失败:${error}`);
   }
   return decoder.decode(proc.stdout);
 }
@@ -130,8 +134,7 @@ const expectPaths = [...new Set((parsed.values.expect ?? []).map((p) => p.replac
 let bodyFile = parsed.values["body-file"];
 
 // 0) 恢复预检:head=本书签的 PR 若已 MERGED,即上次收口已过合并、断在清理/收账——
-//    跳过描述检查/新鲜度门/push/开 PR/合并(1-4 步)直达删分支+收账。各步本就容忍
-//    已做过的状态(书签被手工删走→删分支步 warn 后照走)。
+//    跳过描述检查/新鲜度门/push/开 PR/合并(1-4 步)，复核回执后只清理仍存在的引用。
 //    撞名守卫(#753 实锤:书签名与历史已合 PR 撞头名——retro-gates 撞 #594——预检
 //    命中旧 PR 误入恢复模式,删头分支=自动关掉在途 PR):命中多条、或唯一命中合入
 //    时间超过 1 天(真恢复=收口刚断在清理/收账,重跑就在当下),一律响亮中止不进
@@ -139,32 +142,18 @@ let bodyFile = parsed.values["body-file"];
 const RECOVERY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const mergedMatches = (() => {
   if (preflight) return [];
-  const probe = Bun.spawnSync(
-    [
-      "gh",
-      ...repoFlag,
-      "pr",
-      "list",
-      "--head",
-      bookmark,
-      "--state",
-      "merged",
-      "--json",
-      "url,mergedAt,headRefOid",
-    ],
-    { stdout: "pipe", stderr: "pipe" },
+  const output = gh(
+    "pr",
+    "list",
+    "--head",
+    bookmark,
+    "--state",
+    "merged",
+    "--json",
+    "url,mergedAt,headRefOid",
   );
-  // 探测失败不许静默降级成「无已合入 PR」——网络抖动会误入主流程,死在第 1 步书签
-  // 检查(书签已被手工删走的恢复态)或合并步 already-merged 死循环。此刻零状态变更,
-  // 响亮中止零成本;下游合并本来就离不开 gh。
-  if (probe.exitCode !== 0) {
-    console.error(
-      `[pr-merge] 恢复预检 gh 探测失败(网络?)——停,稍后重跑:${new TextDecoder().decode(probe.stderr).trim()}`,
-    );
-    process.exit(1);
-  }
   try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(probe.stdout));
+    const parsed: unknown = JSON.parse(output);
     if (!Array.isArray(parsed)) throw new Error("非数组");
     return parsed as Array<{ url: string; mergedAt: string; headRefOid: string }>;
   } catch (err) {
@@ -400,7 +389,13 @@ if (mergedMatches.length === 1) {
   //      后本地书签与远端旧链尖必然 divergence,此时验新鲜度=「落后自己的 upstream」
   //      假红,红文案还误导成 master 被推进;先推平再验,红就只剩真并行推进一种)。
   //      推了才发现红=远端留一条待重定基的分支,无实害,下次收口自然覆盖。
-  jj("git", "push", "--bookmark", exactBookmark);
+  const snapshot = bookmarkSnapshot(exactBookmark);
+  if (snapshot.local !== target) {
+    console.error(`[pr-merge] 推送前书签 ${bookmark} 已变化，停止收口。`);
+    process.exit(1);
+  }
+  snapshot.push();
+  assertUnchanged();
   console.log(`[pr-merge] 书签已推:${bookmark}`);
 
   // 1.6) 新鲜度门(2026-10-18 retro:并行落票期 DIRTY 拖到合并才被 GitHub 告知,
@@ -538,21 +533,22 @@ if (
 }
 // GitHub 可在合入后自动删除分支，恢复时本地书签也可能已删。仍存在的目标都须属于本次交付。
 const ref = `refs/heads/${bookmark}`;
-const remote = rawOutput("git", [
-  "--git-dir",
-  jj("git", "root"),
-  "ls-remote",
-  "--refs",
-  "origin",
-  ref,
-]).trim();
-if (remote && remote !== `${expectedHead}\t${ref}`) rejectReceipt("与远端分支不符");
-const local = bookmarkHead();
-if (local && local !== expectedHead) rejectReceipt("与本地书签不符");
+const remoteHead = () =>
+  rawOutput("git", ["--git-dir", jj("git", "root"), "ls-remote", "--refs", "origin", ref]).trim();
+try {
+  const remote = remoteHead();
+  if (remote && remote !== `${expectedHead}\t${ref}`) throw new Error("合入回执与远端分支不符");
+  cleanupMerged(exactBookmark, expectedHead, Boolean(remote));
+  if (remoteHead() || bookmarkHead()) throw new Error(`清理后仍有同名书签或分支 ${bookmark}`);
+} catch (error) {
+  console.error(
+    `[pr-merge] PR #${prNumber} 已合入，清理或收账未完成。保留现有引用，停止发版，请人工核对后重跑。\n${String(error)}`,
+  );
+  process.exit(1);
+}
 reportCommandResult(
   "merge · PR #" + prNumber + " · 合入于 " + merged.mergedAt + " · " + merged.url,
 );
-cleanupMerged(exactBookmark, expectedHead);
 if (releasePlan) {
   try {
     releasePlan(merged.mergeCommit.oid);

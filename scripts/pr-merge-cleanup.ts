@@ -17,6 +17,32 @@ function commit(cwd: string, rev: string): string {
   return id;
 }
 
+// 同名书签可被别的工作区改指。核验和按名写入必须使用同一个 jj 操作快照。
+export function bookmarkSnapshot(bookmark: string, expectedOrigin?: string) {
+  const cwd = process.cwd();
+  const op = run(cwd, "op", "log", "--no-graph", "-n1", "-T", "id");
+  const list = ["bookmark", "list", bookmark, "--at-op", op];
+  const target = 'if(conflict, "conflict", if(present, normal_target.commit_id()))';
+  const local = run(cwd, ...list, "-T", `if(!remote, ${target})`);
+  if (local === "conflict") throw new Error(`本地书签 ${bookmark} 存在冲突`);
+  if (expectedOrigin !== undefined) {
+    const tracked = run(
+      cwd,
+      ...list,
+      "--all-remotes",
+      "-T",
+      `if(remote == "origin" && tracked, ${target})`,
+    );
+    if (tracked !== expectedOrigin) throw new Error(`${bookmark}@origin 的跟踪头与交付提交不符`);
+  }
+  return {
+    local,
+    deleteLocal: () => run(cwd, "bookmark", "delete", bookmark, "--at-op", op),
+    push: () =>
+      run(cwd, "git", "push", "--bookmark", bookmark, "--remote", "origin", "--at-op", op),
+  };
+}
+
 export function mainWorkspace(): string {
   const root = run(process.cwd(), "workspace", "root", "--name", "default");
   if (!isAbsolute(root)) throw new Error(`无法确认主树路径：${root}`);
@@ -32,6 +58,7 @@ export function workspaceStatus(cwd: string) {
   return { at, state };
 }
 
+// 已停靠或有在途工作时按约定保留原位。只有探测或前移命令失败才算收账中断。
 function dock(cwd: string, master: string, delivered?: string): void {
   const label = delivered === undefined ? "主树" : "交付区";
   try {
@@ -52,52 +79,29 @@ function dock(cwd: string, master: string, delivered?: string): void {
     run(cwd, "new", `(master & ${master}) | exactly(@ ~ ${at}, 0)`);
     console.log(`[pr-merge] ${label}已前移停靠新 master`);
   } catch (error) {
-    console.warn(`[pr-merge] ${label}停靠失败：${String(error)}`);
+    throw new Error(`${label}停靠失败：${String(error)}`);
   }
 }
 
-export function cleanupMerged(bookmark: string, delivered: string): void {
-  // 确认合入后仅传播本书签的删除,不触碰其他工作区待删的书签。
-  const localDelete = Bun.spawnSync(["jj", "bookmark", "delete", bookmark]);
-  if (localDelete.exitCode !== 0) {
-    console.warn(
-      `[pr-merge] 本地书签 ${bookmark} 删除失败(可手动 jj bookmark delete):${localDelete.stderr.toString().trim()}`,
-    );
-  } else {
-    const pushDeleted = Bun.spawnSync(["jj", "git", "push", "--bookmark", bookmark], {
-      stdout: "inherit",
-      stderr: "inherit",
-    });
-    if (pushDeleted.exitCode !== 0) {
-      console.warn(`[pr-merge] 远端分支删除失败,请定点清理 ${bookmark};合并已验证。`);
-    }
+export function cleanupMerged(bookmark: string, delivered: string, remotePresent: boolean): void {
+  const cwd = realpathSync(process.cwd());
+  const before = bookmarkSnapshot(bookmark, remotePresent ? delivered : undefined);
+  if (before.local) {
+    if (before.local !== delivered) throw new Error(`本地书签 ${bookmark} 已改指`);
+    before.deleteLocal();
+  }
+  if (remotePresent) {
+    // 恢复时本地可能已删。传播删除的依据必须是本次交付的跟踪头，不能借用其他工作区刚 fetch 的新头。
+    const deleted = before.local ? bookmarkSnapshot(bookmark, delivered) : before;
+    if (deleted.local) throw new Error(`删除后本地书签 ${bookmark} 已重建`);
+    deleted.push();
   }
   // 不 abandon 归拢前的提交:其他工作区和书签可能仍在使用它们。
   // 只在远端和本地 master 均更新成功后前移停靠位。
-  const fetched = Bun.spawnSync(["jj", "git", "fetch"], {
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (fetched.exitCode !== 0) {
-    console.warn(
-      "[pr-merge] jj git fetch 失败——跳过自动收账(手动:fetch → move master → 回主树 jj new master)",
-    );
-    return;
-  }
-  const moved = Bun.spawnSync(["jj", "bookmark", "move", "master", "--to", "master@origin"]);
-  if (moved.exitCode !== 0) {
-    console.warn(
-      `[pr-merge] master 书签移动失败(可手动 jj bookmark move master --to master@origin):${moved.stderr.toString().trim()}`,
-    );
-    return;
-  }
-  try {
-    const work = realpathSync(process.cwd());
-    const main = mainWorkspace();
-    const master = commit(work, "master");
-    dock(main, master);
-    if (main !== work) dock(work, master, delivered);
-  } catch (error) {
-    console.warn(`[pr-merge] 无法确认收账目标，跳过前移：${String(error)}`);
-  }
+  run(cwd, "git", "fetch");
+  run(cwd, "bookmark", "move", "master", "--to", "master@origin");
+  const main = mainWorkspace();
+  const master = commit(cwd, "master");
+  dock(main, master);
+  if (main !== cwd) dock(cwd, master, delivered);
 }
