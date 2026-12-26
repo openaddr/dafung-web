@@ -20,7 +20,7 @@
 import { resolve } from "node:path";
 import { loadExtensionPackages } from "../apps/server/src/extension-loader";
 import { SKILLS, isTriggerSkill, isStaticSkill } from "@dafung/core/engine/skills";
-import { runWholeGame } from "./whole-game";
+import { runWholeGame, TURN_CAP } from "./whole-game";
 import { netWorth } from "@dafung/core/engine/networth";
 import { formatMoney } from "@dafung/core/engine/money";
 import { runSimulationAot } from "./sim-aot";
@@ -53,9 +53,6 @@ if (N >= 50 || N * seats.length * map.board.count >= 1_000)
 // 只在实际跑局的进程装载一次扩展包，坏包当场报错。
 await loadExtensionPackages(resolve(process.env.EXTENSIONS_DIR ?? "./packages/core/extensions"));
 
-/** 回合上限，按全桌回合编号。触顶时报未终局。 */
-const TURN_CAP = 3000;
-
 // ── 单局统计载体 ──
 interface GameStat extends GameOutcome {
   seed: number;
@@ -87,7 +84,6 @@ function runOne(seed: number): GameStat {
     seats,
     map,
     mapId,
-    turnCap: TURN_CAP,
     hooks: {
       onStep: (events) => {
         for (const ev of events) {

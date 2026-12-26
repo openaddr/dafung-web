@@ -5,11 +5,7 @@ import {
   type SeatIntent,
   type SeatIntentResult,
 } from "@dafung/core/protocol/seat-interaction";
-import {
-  applySeatEventBatch,
-  hydrateSeatReplica,
-  type SeatReplica,
-} from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import type { GameArchiveIdentity, GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
@@ -205,7 +201,7 @@ export abstract class GameController {
     const before = this.seatSnapshot;
     const sameGame = before !== null && before.gameId === msg.gameId;
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
-    this.replica = hydrateSeatReplica(msg);
+    this.replica = new SeatReplica(msg);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (reconnect || !sameGame) {
       useFxStore.getState().resetCashBaseline();
@@ -227,7 +223,7 @@ export abstract class GameController {
     const prePositions = before.players.map(({ position }) => position);
     const previousInspection = marchInspectionOf(before);
     const foldStarted = performance.now();
-    applySeatEventBatch(this.replica, msg);
+    this.replica.apply(msg);
     recordFrameWork(before.gameId, "fold", foldStarted);
     this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
     if (msg.events.length > 0) {

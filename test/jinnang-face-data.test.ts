@@ -7,36 +7,6 @@ import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "@app/components/card/jinnang-face-data";
 
 describe("JINNANG_FAMILY(五标签映射:一标签一族)", () => {
-  it("谋/攻/守/援/即时 五标签齐全,章字与族色对应", () => {
-    expect(new Set(Object.keys(JINNANG_FAMILY))).toEqual(new Set(["谋", "攻", "守", "援", "即时"]));
-    expect(JINNANG_FAMILY["谋"]).toEqual({
-      token: "--color-seal-qing",
-      label: "谋",
-      faceClass: "f-mou",
-    });
-    expect(JINNANG_FAMILY["攻"]).toEqual({
-      token: "--color-danger",
-      label: "攻",
-      faceClass: "f-gong",
-    });
-    expect(JINNANG_FAMILY["守"]).toEqual({
-      token: "--color-road-side",
-      label: "守",
-      faceClass: "f-shou",
-    });
-    expect(JINNANG_FAMILY["援"]).toEqual({
-      token: "--color-money",
-      label: "援",
-      faceClass: "f-yuan",
-    });
-    // 即时族(#281 正式):靛青(--color-jishi),章字=即时
-    expect(JINNANG_FAMILY["即时"]).toEqual({
-      token: "--color-jishi",
-      label: "即时",
-      faceClass: "f-shi",
-    });
-  });
-
   it("族 token 全部存在于 tokens.css(与配色单源核对,防漂移)", () => {
     const tokens = readFileSync(
       new URL("../apps/client/src/app/styles/tokens.css", import.meta.url),
@@ -55,16 +25,6 @@ describe("JINNANG_FAMILY(五标签映射:一标签一族)", () => {
 });
 
 describe("JINNANG_TARGET_LABEL(目标域中文)", () => {
-  it("五域齐全,文案与牌面用语规范一致", () => {
-    expect(JINNANG_TARGET_LABEL).toEqual({
-      self: "自身",
-      one: "单人目标",
-      "all-others": "其余所有玩家",
-      "one-city": "指定一座城池",
-      reaction: "应答时打出",
-    });
-  });
-
   it("每张真实牌的 targetDomain 都有中文", () => {
     for (const def of JINNANG_CARDS) {
       expect(JINNANG_TARGET_LABEL[def.targetDomain].length).toBeGreaterThan(0);

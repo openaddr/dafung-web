@@ -43,24 +43,7 @@ const MAPS = CORPUS_MAPS;
 const SEEDS = GOLDEN_SEEDS;
 
 // ── 台账格式(冻结;存储投影,字段语义见 scripts/state-digest.ts)──
-interface LedgerRecord {
-  /** 边界时刻引擎的轮次/回合号(状态本位:边界已步入下一回合)。 */
-  round: number;
-  turn: number;
-  phase: string;
-  turnPhase: string;
-  activeIndex: number;
-  isOver: boolean;
-  /** 骰流游标(RNG 光标,掷骰次数分叉只有它抓得住)。 */
-  rngState: number;
-  /** 链式战报哈希(折入至本边界止的全部 log 行)。 */
-  logHash: string;
-  logCount: number;
-  /** 状态指纹:快照全量 + 本回合事件批,规范化 sha256(全量钉死,正文不必入库)。 */
-  stateHash: string;
-  /** 本回合事件批的 kind 序列(正文不入库的理由见文件头;kinds 长度与序列本身也是断言面)。 */
-  kinds: string[];
-}
+type LedgerRecord = Omit<TurnDigest, "events"> & { kinds: string[] };
 interface LedgerCorpusEntry {
   seed: number;
   seats: SeatConfig[];
@@ -141,20 +124,17 @@ function parseLedger(mapId: string, raw: string): LedgerCorpusEntry[] {
   return file.corpus;
 }
 
-// ── 重跑语料:逐 seed 跑整局,onDigest 钩子投影成台账记录 ──
 function runCorpus(mapId: string, map: LoadedMap): LedgerCorpusEntry[] {
   const entries: LedgerCorpusEntry[] = [];
   for (const seed of SEEDS) {
     const seats = botSeats(4);
-    const digests: LedgerRecord[] = [];
     const result = runWholeGame({
       map,
       mapId,
       seed,
       seats,
-      hooks: { onDigest: (d) => digests.push(toRecord(d)) },
     });
-    entries.push({ seed, seats, digests });
+    entries.push({ seed, seats, digests: result.digests.map(toRecord) });
     if (result.finished) continue;
     console.log(`  ⚠ seed ${seed} 未终局(触回合上限)——台账照记(isOver 字段已钉),平衡判读归消费方`);
   }

@@ -217,11 +217,7 @@ export function createEngineSink(): EngineSink {
       useFxStore.getState().revealPeek(ev);
     },
     announceTileChange(ev: PropertyChangedEvent) {
-      // 城池宣告(ADR-0015):经 store 下发 nonce,Tile 订阅重播(何时播归播放器)
-      useFxStore
-        .getState()
-        .announceTileChange(ev.tileIndex, ev.levelChanged, ev.ownerChanged, ev.ownerColorIndex);
-      // 易主流光(架构体检 B 批出底板):ownerChanged 一并下发流光件,fx 宿主渲染
+      if (ev.levelChanged) useFxStore.getState().flashLevel(ev.tileIndex);
       if (ev.ownerChanged && showDecoration())
         useFxStore.getState().pushOwnFlash(ev.tileIndex, ev.ownerColorIndex);
     },

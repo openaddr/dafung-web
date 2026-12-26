@@ -270,7 +270,7 @@ describe("时机框架:派发点位", () => {
     expect(fireCount(e, "rs")).toBe(2);
   });
 
-  it("BeforeMarch 在掷骰前(位置未动/无骰面),AfterMarch 在移动完成后(位置=最终落点)", () => {
+  it("行军前、掷骰前、掷出骰、移动完成依次保留当时的棋子位置和骰面", () => {
     const captured: { when: GameMoment; pos: number; die: number | null }[] = [];
     EFFECTS["test-capture"] = (engine, ctx) => {
       captured.push({
@@ -281,26 +281,18 @@ describe("时机框架:派发点位", () => {
       return true;
     };
     try {
-      const ids = registerSkills([
-        {
-          id: "cap-before",
+      const order = ["BeforeMarch", "BeforeRoll", "DieRolled", "AfterMarch"] as const;
+      const ids = registerSkills(
+        order.map((when) => ({
+          id: "capture-" + when,
           name: "测试技",
           desc: "技效",
-          when: "BeforeMarch",
+          when,
           stage: "during",
           effect: "test-capture",
-          scope: "any",
-        },
-        {
-          id: "cap-after",
-          name: "测试技",
-          desc: "技效",
-          when: "AfterMarch",
-          stage: "during",
-          effect: "test-capture",
-          scope: "any",
-        },
-      ]);
+          scope: "self",
+        })),
+      );
       const e = makeEngine(1);
       // 两位玩家都挂(首动者由 seed 决定,capture 技能只在本人行军时留痕)
       grantSkills(e, 0, ids);
@@ -310,12 +302,13 @@ describe("时机框架:派发点位", () => {
       const from = mover.position;
       passJinnang(e).rollAndMove();
       autoResolve(e);
-      const before = captured.find((c) => c.when === "BeforeMarch")!;
-      const after = captured.find((c) => c.when === "AfterMarch")!;
-      expect(before.pos).toBe(from); // 掷骰前:尚未移动
-      expect(before.die).toBeNull(); // 掷骰前:还没有骰面
-      expect(after.pos).toBe(mover.position); // 移动完成后:位置已是最终落点
-      expect(after.die).toBe(e.presentation.lastRoll!.die); // DieRolled 之后骰面可读
+      const die = e.presentation.lastRoll!.die;
+      expect(captured).toEqual([
+        { when: "BeforeMarch", pos: from, die: null },
+        { when: "BeforeRoll", pos: from, die: null },
+        { when: "DieRolled", pos: from, die },
+        { when: "AfterMarch", pos: mover.position, die },
+      ]);
     } finally {
       delete EFFECTS["test-capture"];
     }
@@ -638,70 +631,6 @@ describe("时机框架:生命周期(GameStart/SetupComplete/GameOver)", () => {
     expect(go).toHaveLength(1);
     expect(go[0].ctx.subject).toBe(winner);
     expect(entries[entries.length - 1].moment).toBe("GameOver"); // 其后再无时机(无 TurnStart)
-  });
-});
-
-describe("时机框架:掷骰与行军细化(BeforeRoll)", () => {
-  it("BeforeRoll 在 BeforeMarch 之后、DieRolled 之前;掷骰前位置未动、骰面尚未产生", () => {
-    const captured: { when: GameMoment; pos: number; die: number | null }[] = [];
-    EFFECTS["test-capture"] = (engine, ctx) => {
-      captured.push({
-        when: ctx.moment,
-        pos: engine.players[ctx.subject].position,
-        die: engine.presentation.lastRoll?.die ?? null,
-      });
-      return true;
-    };
-    try {
-      const ids = registerSkills([
-        {
-          id: "cap-march",
-          name: "测试技",
-          desc: "技效",
-          when: "BeforeMarch",
-          stage: "during",
-          effect: "test-capture",
-          scope: "any",
-        },
-        {
-          id: "cap-roll",
-          name: "测试技",
-          desc: "技效",
-          when: "BeforeRoll",
-          stage: "during",
-          effect: "test-capture",
-          scope: "any",
-        },
-        {
-          id: "cap-die",
-          name: "测试技",
-          desc: "技效",
-          when: "DieRolled",
-          stage: "during",
-          effect: "test-capture",
-          scope: "any",
-        },
-      ]);
-      const e = makeEngine(1);
-      grantSkills(e, 0, ids);
-      grantSkills(e, 1, ids);
-      finishSetup(e);
-      const calls = recordMoments(e);
-      passJinnang(e).rollAndMove();
-      autoResolve(e);
-      // 先后顺序:BeforeMarch < BeforeRoll < DieRolled(首掷序列内钉死)
-      expect(calls.indexOf("BeforeMarch")).toBeLessThan(calls.indexOf("BeforeRoll"));
-      expect(calls.indexOf("BeforeRoll")).toBeLessThan(calls.indexOf("DieRolled"));
-      const march = captured.find((c) => c.when === "BeforeMarch")!;
-      const roll = captured.find((c) => c.when === "BeforeRoll")!;
-      const die = captured.find((c) => c.when === "DieRolled")!;
-      expect(march.pos).toBe(roll.pos); // 两者都在掷骰前:位置未动
-      expect(roll.die).toBeNull(); // 首掷:BeforeRoll 时骰面尚未产生
-      expect(die.die).toBe(e.presentation.lastRoll!.die); // DieRolled 时骰面已定
-      expect(die.pos).toBe(march.pos); // DieRolled 在行军计算前:位置仍未动
-    } finally {
-      delete EFFECTS["test-capture"];
-    }
   });
 });
 

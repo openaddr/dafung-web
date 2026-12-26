@@ -9,7 +9,7 @@ import { marchInspectionOf } from "@app/fx/presentation";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "@app/fx/timings";
 import { installMotionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
-import { applySeatEventBatch, hydrateSeatReplica } from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
@@ -665,7 +665,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   grantProperty(authority, 1, last.propertyId, 1);
 
   const rehydrate = () =>
-    hydrateSeatReplica(JSON.parse(JSON.stringify(seatSummary(authority, observer))));
+    new SeatReplica(JSON.parse(JSON.stringify(seatSummary(authority, observer))));
   let replica = rehydrate();
   using view = mountPresentation({ board: authority.board, read: () => replica.snapshot });
   const restartAuthority = () => {
@@ -676,7 +676,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   const deliver = async () => {
     const frame = seatEventBatch(authority, observer);
     const { pendingReaction } = replica.snapshot;
-    applySeatEventBatch(replica, frame);
+    replica.apply(frame);
     await view.present(frame.events, pendingReaction);
   };
   const coinSound = soundClipUrl(SOUND_CLIPS.coin);

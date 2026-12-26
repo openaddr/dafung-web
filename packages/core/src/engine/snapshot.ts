@@ -151,6 +151,37 @@ interface SnapshotField<K extends keyof GameSnapshot> {
  *  只是 read 可返回 undefined(空态不产键)。 */
 type SnapshotFieldEntry = { [K in keyof GameSnapshot]-?: SnapshotField<K> }[keyof GameSnapshot];
 
+type DirectFields = Pick<
+  GameSnapshot,
+  | "gameId"
+  | "phase"
+  | "setupPhase"
+  | "turnPhase"
+  | "turnNumber"
+  | "round"
+  | "roundAnchor"
+  | "pendingExtraTurn"
+  | "activeIndex"
+  | "isOver"
+  | "winReason"
+  | "currentDraftIndex"
+  | "attackJinnangPlayed"
+  | "marchBonus"
+  | "cityDamageBonus"
+  | "jinnangSeq"
+  | "fireWallSeq"
+  | "jinnangDeckCount"
+>;
+function scalar<K extends keyof DirectFields>(key: K) {
+  return {
+    key,
+    read: (e: DirectFields) => e[key],
+    write: (e: DirectFields, s: DirectFields) => {
+      e[key] = s[key];
+    },
+  };
+}
+
 /** 序列化单点清单(唯一):条目序 = 快照键序(serialize 产出序)。各条目 write 相互独立、
  *  均不读骰不互读,restore 按序循环应用即正确(无跨键次序依赖)。 */
 export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
@@ -163,71 +194,17 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         s.pendingSkillSwap === null ? null : { candidates: [...s.pendingSkillSwap.candidates] };
     },
   },
-  {
-    // 对局 id(ADR-0014):联机各端与恢复进程保持同一 id,对局日志落盘/导出据此命名
-    key: "gameId",
-    read: (e) => e.gameId,
-    write: (e, s) => {
-      e.gameId = s.gameId;
-    },
-  },
-  {
-    key: "phase",
-    read: (e) => e.phase,
-    write: (e, s) => {
-      e.phase = s.phase;
-    },
-  },
-  {
-    key: "setupPhase",
-    read: (e) => e.setupPhase,
-    write: (e, s) => {
-      e.setupPhase = s.setupPhase;
-    },
-  },
-  {
-    key: "turnPhase",
-    read: (e) => e.turnPhase,
-    write: (e, s) => {
-      e.turnPhase = s.turnPhase;
-    },
-  },
-  {
-    key: "turnNumber",
-    read: (e) => e.turnNumber,
-    write: (e, s) => {
-      e.turnNumber = s.turnNumber;
-    },
-  },
-  {
-    key: "round",
-    read: (e) => e.round,
-    write: (e, s) => {
-      e.round = s.round;
-    },
-  },
-  {
-    // 轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移
-    key: "roundAnchor",
-    read: (e) => e.roundAnchor,
-    write: (e, s) => {
-      e.roundAnchor = s.roundAnchor;
-    },
-  },
-  {
-    key: "pendingExtraTurn",
-    read: (e) => e.pendingExtraTurn,
-    write: (e, s) => {
-      e.pendingExtraTurn = s.pendingExtraTurn;
-    },
-  },
-  {
-    key: "activeIndex",
-    read: (e) => e.activeIndex,
-    write: (e, s) => {
-      e.activeIndex = s.activeIndex;
-    },
-  },
+  // 对局 id(ADR-0014):联机各端与恢复进程保持同一 id,对局日志落盘/导出据此命名
+  scalar("gameId"),
+  scalar("phase"),
+  scalar("setupPhase"),
+  scalar("turnPhase"),
+  scalar("turnNumber"),
+  scalar("round"),
+  // 轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移
+  scalar("roundAnchor"),
+  scalar("pendingExtraTurn"),
+  scalar("activeIndex"),
   {
     // readonly:构造时定(前置:恢复引擎的 config 与快照匹配),不随快照覆盖
     key: "targetNetWorth",
@@ -240,13 +217,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     read: (e) => e.startingCash,
     write: () => {},
   },
-  {
-    key: "isOver",
-    read: (e) => e.isOver,
-    write: (e, s) => {
-      e.isOver = s.isOver;
-    },
-  },
+  scalar("isOver"),
   {
     // winner:快照存 id,恢复时从座位表反查玩家
     key: "winner",
@@ -256,13 +227,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.winner = wid ? (e.players.find((p) => p.id === wid) ?? null) : null;
     },
   },
-  {
-    key: "winReason",
-    read: (e) => e.winReason,
-    write: (e, s) => {
-      e.winReason = s.winReason;
-    },
-  },
+  scalar("winReason"),
   {
     key: "matchStatistics",
     read: (e) => structuredClone(e.matchStatistics),
@@ -277,13 +242,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.draftOrder = [...s.draftOrder];
     },
   },
-  {
-    key: "currentDraftIndex",
-    read: (e) => e.currentDraftIndex,
-    write: (e, s) => {
-      e.currentDraftIndex = s.currentDraftIndex;
-    },
-  },
+  scalar("currentDraftIndex"),
   {
     // 纯派生(getter):draftOrder + currentDraftIndex 恢复后自动就位
     key: "currentSetupPlayerIndex",
@@ -329,13 +288,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.jinnangDeck = [...s.jinnangDeck];
     },
   },
-  {
-    key: "attackJinnangPlayed",
-    read: (e) => e.attackJinnangPlayed,
-    write: (e, s) => {
-      e.attackJinnangPlayed = s.attackJinnangPlayed;
-    },
-  },
+  scalar("attackJinnangPlayed"),
   {
     // 目标段中途从快照恢复所选牌位。
     key: "pendingJinnang",
@@ -364,34 +317,10 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.pendingSkill = s.pendingSkill ? { ...s.pendingSkill } : null;
     },
   },
-  {
-    key: "marchBonus",
-    read: (e) => e.marchBonus,
-    write: (e, s) => {
-      e.marchBonus = s.marchBonus;
-    },
-  },
-  {
-    key: "cityDamageBonus",
-    read: (e) => e.cityDamageBonus,
-    write: (e, s) => {
-      e.cityDamageBonus = s.cityDamageBonus;
-    },
-  },
-  {
-    key: "jinnangSeq",
-    read: (e) => e.jinnangSeq,
-    write: (e, s) => {
-      e.jinnangSeq = s.jinnangSeq;
-    },
-  },
-  {
-    key: "fireWallSeq",
-    read: (e) => e.fireWallSeq,
-    write: (e, s) => {
-      e.fireWallSeq = s.fireWallSeq;
-    },
-  },
+  scalar("marchBonus"),
+  scalar("cityDamageBonus"),
+  scalar("jinnangSeq"),
+  scalar("fireWallSeq"),
   {
     key: "pendingRoundSkillDraft",
     read: (e) => structuredClone(e.pendingRoundSkillDraft),
@@ -407,14 +336,8 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.pendingReaction = clonePendingReaction(s.pendingReaction);
     },
   },
-  {
-    // 牌库剩余数(公开信息,引擎态):投影裁牌序后照传
-    key: "jinnangDeckCount",
-    read: (e) => e.jinnangDeckCount,
-    write: (e, s) => {
-      e.jinnangDeckCount = s.jinnangDeckCount;
-    },
-  },
+  // 牌库剩余数(公开信息,引擎态):投影裁牌序后照传
+  scalar("jinnangDeckCount"),
   {
     key: "jinnangDiscard",
     read: (e) => [...e.jinnangDiscard],

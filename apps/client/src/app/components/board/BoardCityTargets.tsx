@@ -17,8 +17,8 @@ import { CityOutline } from "./CityGround";
 import { plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
 
 const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
-  const change = useFxStore((state) => state.announces.get(tileIndex)?.level);
-  if (change === undefined || change === 0) return null;
+  const change = useFxStore((state) => state.levelChanges.get(tileIndex));
+  if (change === undefined) return null;
   return (
     <ellipse
       key={change}

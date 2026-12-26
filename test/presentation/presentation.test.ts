@@ -1644,38 +1644,16 @@ describe("行军单写者:per-id 会话与顶替/段队列(#609,ADR-0029 不变�
   });
 });
 
-// ─────────────── fxStore 城池宣告记录(ADR-0015:nonce 单调,两维独立)───────────────
-describe("fxStore 城池宣告记录(ADR-0015:nonce 单调,两维独立)", () => {
-  it("城防升级只推进 level 维,易主只推进 owner 维并携带新归属;他城互不干扰;resetFx 清空", () => {
-    useFxStore.getState().resetFx();
-    expect(useFxStore.getState().announces.get(5)).toBeUndefined();
-    useFxStore.getState().announceTileChange(5, true, false, 0);
-    expect(useFxStore.getState().announces.get(5)).toEqual({
-      level: 1,
-      owner: 0,
-      ownerColorIndex: null,
-    });
-    useFxStore.getState().announceTileChange(5, false, true, 2); // 易主给玩家 2
-    expect(useFxStore.getState().announces.get(5)).toEqual({
-      level: 1,
-      owner: 1,
-      ownerColorIndex: 2,
-    });
-    useFxStore.getState().announceTileChange(5, false, true, null); // 回无主
-    expect(useFxStore.getState().announces.get(5)).toEqual({
-      level: 1,
-      owner: 2,
-      ownerColorIndex: null,
-    });
-    useFxStore.getState().announceTileChange(6, true, false, 1); // 他城宣告不串扰
-    expect(useFxStore.getState().announces.get(5)).toEqual({
-      level: 1,
-      owner: 2,
-      ownerColorIndex: null,
-    });
-    useFxStore.getState().resetFx();
-    expect(useFxStore.getState().announces.get(5)).toBeUndefined();
-  });
+it("城防升级逐次重播、他城互不干扰且换局清空", () => {
+  useFxStore.getState().resetFx();
+  const { flashLevel } = useFxStore.getState();
+  flashLevel(5);
+  expect(useFxStore.getState().levelChanges.get(5)).toBe(1);
+  flashLevel(5);
+  flashLevel(6);
+  expect(useFxStore.getState().levelChanges.get(5)).toBe(2);
+  useFxStore.getState().resetFx();
+  expect(useFxStore.getState().levelChanges.get(5)).toBeUndefined();
 });
 
 // ─────────────── 技能演出直译(#850:UI二轮19)───────────────

@@ -150,16 +150,6 @@ export interface PeekFx {
   hand: string[];
 }
 
-/** 城池宣告记录（ADR-0015）。按城格独立累计等级和归属变化，0 表示从未宣告。 */
-interface TileAnnounce {
-  /** BoardCityTargets 用此计数作为等级闪的 React key。 */
-  level: number;
-  /** 易主宣告 nonce:易主流光以其为 key。 */
-  owner: number;
-  /** 最近一次易主的新归属座位色(null=回无主,流光转金色)。 */
-  ownerColorIndex: number | null;
-}
-
 const expiryTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function expireAfter(clear: () => void, ms: number) {
@@ -236,8 +226,8 @@ interface FxState extends TimedQueues {
   /** 落地抉择可读取本次到达，即使正文演出已经退场。 */
   marchArrival: MarchArrival | MarchTrail | null;
   pendingSupplies: readonly CapitalSupply[];
-  /** 城池宣告记录(ADR-0015),key = tileIndex。 */
-  announces: ReadonlyMap<number, TileAnnounce>;
+  /** 等级闪按城格累计。 */
+  levelChanges: ReadonlyMap<number, number>;
   /** 到期拍短暂显示实际扣防，按城池格记录。 */
   burningPulses: ReadonlyMap<number, { id: number; actualDamage: number }>;
   passiveSkills: ReadonlyMap<number, PassiveSkillFx>;
@@ -280,14 +270,7 @@ interface FxState extends TimedQueues {
   addMarching(id: string): void;
   removeMarching(id: string): void;
   setMarchReadout(readout: MarchReadout | null): void;
-  /** 城池宣告(ADR-0015):由 FxSink.announceTileChange 调用(触发源是播放器/sink,
-   *  不是 Tile 自身 diff)。levelChanged/ownerChanged 各自推进对应维度的 nonce。 */
-  announceTileChange(
-    tileIndex: number,
-    levelChanged: boolean,
-    ownerChanged: boolean,
-    ownerColorIndex: number | null,
-  ): void;
+  flashLevel(tileIndex: number): void;
   showBurningPulse(tileIndex: number, actualDamage: number): void;
   /** 易主流光(架构体检 B 批出底板):ownerChanged 时由 FxSink.announceTileChange
    *  一并下发,FxLayer 在 fx 宿主渲染 mini-svg 流光,TTL=FX.ownFlashMs 自清。 */
@@ -393,7 +376,7 @@ function emptyFx() {
     marchArrival: null,
     pendingSupplies: [],
     handDraw: null,
-    announces: new Map<number, TileAnnounce>(),
+    levelChanges: new Map<number, number>(),
     burningPulses: new Map(),
     ownFlashes: [],
     pulses: [],
@@ -866,18 +849,10 @@ export const useFxStore = create<FxState>()(
       }, FX.marchArrivalMs);
     },
 
-    announceTileChange(tileIndex, levelChanged, ownerChanged, ownerColorIndex) {
-      set((s) => {
-        const prev = s.announces.get(tileIndex) ?? { level: 0, owner: 0, ownerColorIndex: null };
-        const next: TileAnnounce = {
-          level: levelChanged ? prev.level + 1 : prev.level,
-          owner: ownerChanged ? prev.owner + 1 : prev.owner,
-          ownerColorIndex: ownerChanged ? ownerColorIndex : prev.ownerColorIndex,
-        };
-        const announces = new Map(s.announces);
-        announces.set(tileIndex, next);
-        return { announces };
-      });
+    flashLevel(tileIndex) {
+      set(({ levelChanges }) => ({
+        levelChanges: new Map(levelChanges).set(tileIndex, (levelChanges.get(tileIndex) ?? 0) + 1),
+      }));
     },
 
     showBurningPulse(tileIndex, actualDamage) {

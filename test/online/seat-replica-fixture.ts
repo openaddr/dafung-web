@@ -1,10 +1,6 @@
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import {
-  applySeatEventBatch,
-  hydrateSeatReplica,
-  type SeatReplica,
-} from "@dafung/core/protocol/seat-replica";
+import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import {
   encodeDownlink,
   eventsMsg,
@@ -38,7 +34,7 @@ export function seatReplicaForTest(engine: GameEngine, seat: number): SeatReplic
     })),
     decisionPoint: null,
   };
-  return hydrateSeatReplica(JSON.parse(encodeDownlink(summary)) as SnapshotMsg);
+  return new SeatReplica(JSON.parse(encodeDownlink(summary)) as SnapshotMsg);
 }
 
 /** 投影本席获准的事件，并按权威拍末进度更新。 */
@@ -64,5 +60,5 @@ export function applySeatEventsForTest(
     undefined,
     decisionDetails,
   );
-  applySeatEventBatch(replica, JSON.parse(frame) as EventBatchMsg);
+  replica.apply(JSON.parse(frame) as EventBatchMsg);
 }

@@ -229,15 +229,8 @@ export class RoomRegistry {
   private readonly persistence: RoomPersistence;
   private readonly observer: RoomObserver | null;
   private readonly logSink: RoomLogSink | null;
-  private readonly decisionTimeoutMs: number;
-  /** #642 驱动链停摆作废窗口(ms;缺省随 decisionTimeoutMs 同窗,见选项注)。 */
-  private readonly stallAbortMs: number;
-  /** #380 掉线座位保留窗口(ms;0=关,见 RoomRegistryOptions.retentionWindowMs)。 */
-  private readonly retentionWindowMs: number;
   /** #284 反应窗时长覆盖(0=不覆盖,走 core 常量表):E2E_REACTION_MS 注入通道。 */
   private readonly reactionWindowMsOverride: number;
-  /** #730 bot 座位步进配速(ms;0=无配速,测试缺省):E2E_BOT_STEP_MS/生产常量注入通道。 */
-  private readonly botStepMs: number;
   /** #399 编排定时原语(看门狗/托管步进;缺省全局,浏览器注入 Worker 时钟)。 */
   private readonly clock: RoomClock;
   private readonly now: () => number;
@@ -257,32 +250,11 @@ export class RoomRegistry {
     this.persistence = persistence;
     this.observer = observer ?? null;
     this.logSink = logSink ?? null;
-    this.decisionTimeoutMs = options?.decisionTimeoutMs ?? 0;
-    this.stallAbortMs = options?.stallAbortMs ?? options?.decisionTimeoutMs ?? 0;
-    this.retentionWindowMs = options?.retentionWindowMs ?? 0;
+    const decisionTimeoutMs = options?.decisionTimeoutMs ?? 0;
     this.reactionWindowMsOverride = options?.reactionWindowMs ?? 0;
-    this.botStepMs = options?.botStepMs ?? 0;
     this.clock = options?.clock ?? globalClock;
     this.now = this.clock.now?.bind(this.clock) ?? (() => Date.now());
-    const host = this.watchdogHost();
-    this.watchdogs = createWatchdogs(host);
-    this.ops = {
-      isCurrentRoom: host.isCurrentRoom,
-      observe: host.observe,
-      persist: (r) => this.persist(r, true),
-      applyCommand: host.applyCommand,
-      abortGame: host.abortGame,
-      decisionTimeoutMs: this.decisionTimeoutMs,
-      stallAbortMs: this.stallAbortMs,
-      botStepMs: this.botStepMs,
-      watchdogs: this.watchdogs,
-      clock: this.clock,
-    };
-  }
-
-  /** WatchdogHost 视角(构造期一次性;driveBots 闭包指向本.driveBots 接线方法)。 */
-  private watchdogHost(): WatchdogHost {
-    return {
+    const host: WatchdogHost = {
       now: this.now,
       isCurrentRoom: (r) => this.rooms.get(r.roomId) === r,
       observe: (r, ev) => this.observe(r, ev),
@@ -292,10 +264,17 @@ export class RoomRegistry {
       },
       applyCommand: (roomId, cmd, onUpdate) => this.applyCommand(roomId, cmd, onUpdate),
       abortGame: (r, reason, onUpdate) => this.abortGame(r.roomId, reason, onUpdate),
-      decisionTimeoutMs: this.decisionTimeoutMs,
-      stallAbortMs: this.stallAbortMs,
-      retentionWindowMs: this.retentionWindowMs,
+      decisionTimeoutMs,
+      stallAbortMs: options?.stallAbortMs ?? decisionTimeoutMs,
+      retentionWindowMs: options?.retentionWindowMs ?? 0,
       clock: this.clock,
+    };
+    this.watchdogs = createWatchdogs(host);
+    this.ops = {
+      ...host,
+      persist: (r) => this.persist(r, true),
+      botStepMs: options?.botStepMs ?? 0,
+      watchdogs: this.watchdogs,
     };
   }
 

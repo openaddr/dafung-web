@@ -3,17 +3,16 @@
 // 冻结真人座位不驱动。registry 经 DriveBotsHost 注入 observe/persist/applyCommand 与
 // 看门狗组;本模块零 WS/fs。
 import { botAct, botReactionDecision, BOT_ATTENDED_PHASES } from "../engine/bot";
-import type { GameCommand } from "../engine/authority";
 import { botRoundSkillCommand, pendingRoundSkillSeats } from "../engine/round-skill-draft";
 import { decisionSeatOf } from "../engine/decision-seat";
 import { reactionQueriedOf } from "../engine/reaction-window";
 // AUTOPILOT_STEP_MS 由引擎 timings.ts 定义，单机与联机共用。
 import { AUTOPILOT_STEP_MS } from "../engine/timings";
-import type { RoomClock, RoomBotStopReason, RoomEvent, RoomSession } from "./room";
+import type { RoomBotStopReason, RoomSession } from "./room";
 import { reactionTimingOf } from "./reaction-deadline";
 import { fingerprint } from "./seat-projection";
 import { seatControlled } from "./player-submissions";
-import type { Watchdogs } from "./watchdogs";
+import type { WatchdogHost, Watchdogs } from "./watchdogs";
 
 type UpdateFn = (room: RoomSession) => void;
 
@@ -29,28 +28,19 @@ function stepDelayMs(r: RoomSession, seat: number, botStepMs: number): number {
   return r.autoPilot.has(seat) ? AUTOPILOT_STEP_MS : 0;
 }
 
-/** 驱动宿主:registry 注入的房间侧操作(bot-driver 不反向 import registry;
- *  与 watchdogs 的 WatchdogHost 同由 registry 内一个 ops 对象满足)。 */
-export interface DriveBotsHost {
-  /** 等待期间原房间可能解散，房间码可以再次分配。 */
-  isCurrentRoom(r: RoomSession): boolean;
-  observe(r: RoomSession, event: RoomEvent): void;
+export interface DriveBotsHost extends Pick<
+  WatchdogHost,
+  | "isCurrentRoom"
+  | "observe"
+  | "applyCommand"
+  | "abortGame"
+  | "decisionTimeoutMs"
+  | "stallAbortMs"
+  | "clock"
+> {
   persist(r: RoomSession): void;
-  applyCommand(roomId: string, cmd: GameCommand, onUpdate?: UpdateFn): Promise<void>;
-  /** #118 决策停摆超时(ms);0 = 关闭。 */
-  readonly decisionTimeoutMs: number;
-  /** #642 驱动链停摆作废窗口(ms);0 = 关闭。联机随 decisionTimeoutMs 同窗,单机
-   *  LocalController 显式传 STALL_ABORT_MS(core/timings 单源)。 */
-  readonly stallAbortMs: number;
-  /** 电脑步进间隔（毫秒）。生产使用 BOT_STEP_MS，测试可设为 0。 */
   readonly botStepMs: number;
-  /** #642 响亮终局房间入口:引擎 abortGame + persist + 常规下行广播(三出口共用)。 */
-  abortGame(r: RoomSession, reason: string, onUpdate?: UpdateFn): void;
-  /** 三组看门狗(链首 clear / 链尾按停点重武装)。 */
   readonly watchdogs: Watchdogs;
-  /** 定时原语(#399 Worker 时钟注入点):托管步进与 guard 续链全经它,
-   *  服务器=全局 setTimeout、单机=Worker 时钟(失焦照跑)。 */
-  readonly clock: RoomClock;
 }
 
 /** 进行中的驱动链(重入守卫:托管 await 期间,新命令/新触发不再开第二条链,

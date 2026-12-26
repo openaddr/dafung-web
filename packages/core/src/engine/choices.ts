@@ -21,28 +21,6 @@ import {
   type JinnangEffect,
 } from "./jinnang";
 
-/** 已接入结算的锦囊效果种类(#122/T2 起逐票点亮;#281 反应牌 counter/ambush 经响应窗结算,
- *  同属已接入)。新增 effect.kind 而未接结算案时:灰置路径仍在(此计暂未启用)。 */
-export const JINNANG_LIVE_EFFECTS: ReadonlySet<JinnangEffect["kind"]> = new Set([
-  "counter",
-  "ambush",
-  "pindianBonus",
-  "exploreTreasure",
-  "skillSwap",
-  "levyAll", // T3:指向他人四牌
-  "stealTreasure",
-  "fireWall", // 火烧连营选择火源，按前方范围溅射。
-  "cityDamage",
-  "cityDefenseRecovery",
-  "cityDamageBonus",
-  "fortify",
-  "purify",
-  "skipDraw",
-  "extraTurn",
-  "marchBonus",
-  "peek", // T4:军情密探
-]);
-
 /** 单个选项:available=false 时 reason 说明不可用原因(「银两不足」「已满级」)。 */
 export interface ChoiceOption {
   id: string; // 如 "buy" / "upgrade" / "skip" / "fair" / "premium" / "decline"
@@ -423,7 +401,6 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
   const attackLimitReached = e.attackJinnangPlayed >= JINNANG_ATTACK_LIMIT_PER_TURN;
   const cards = p.jinnangHand.map((cardId, handIndex): ChoiceOption => {
     const def = jinnangCardOf(cardId);
-    const implemented = JINNANG_LIVE_EFFECTS.has(def.effect.kind);
     // 纯反应牌(#281):不经出牌阶段,恒灰置「唯反应」——持唯反应牌不进「出牌阶段」
     // (hasUsableJinnang 由此不计纯反应牌);只在响应窗打出。
     const reactionOnly = isReactionCard(def);
@@ -442,7 +419,6 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
           ? "无珍宝"
           : "对手不足";
     if (reactionOnly) reason = "仅可在应答时打出";
-    else if (!implemented) reason = "此计暂未启用";
     else if (attackLimitReached && def.tags.includes("攻"))
       reason = `本回合已打出 ${JINNANG_ATTACK_LIMIT_PER_TURN} 张「攻」锦囊`;
     else if (def.effect.kind === "skillSwap") reason = skillSwapUnavailable(e, userSeat);

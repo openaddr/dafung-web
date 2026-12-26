@@ -29,7 +29,6 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries";
-import { appendSeatReplicaLog } from "@dafung/core/protocol/seat-replica";
 import { encodeDownlink } from "@dafung/core/protocol/wire";
 import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { MAP } from "../../scripts/engine-helpers";
@@ -309,7 +308,7 @@ it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和�
   applySeatEventsForTest(replica, engine, 2);
   const { message } = assembleGameLogDelta(engine, logCursor, 0);
   if (message === null) throw new Error("火烧连营缺少公开战报");
-  appendSeatReplicaLog(replica, JSON.parse(encodeDownlink(message)));
+  replica.appendLog(JSON.parse(encodeDownlink(message)));
 
   const row = cityReceipts(engine).find((entry) => entry.tileIndex === capitalIndex);
   const online = extractBatchEvents({ ...replica.snapshot, board }, replica.snapshot.events);

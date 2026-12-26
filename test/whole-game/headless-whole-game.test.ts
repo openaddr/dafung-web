@@ -15,19 +15,21 @@ import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
 import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
+import { armPhase } from "@dafung/core/engine/planter";
 import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
 import { canonicalize, hashCanonical, turnDigestOf } from "../../scripts/state-digest";
 import {
+  TURN_CAP,
   driveToEnd,
   runWholeGame,
   wholeGameConfig,
   type WholeGameOptions,
 } from "../../scripts/whole-game";
 import { CORPUS_MAPS, GOLDEN_SEEDS, botSeats } from "../../scripts/test-corpus";
+import { prepareBotGame } from "../guanzhong-opening";
 
 const MAPS = CORPUS_MAPS;
 const SEEDS = GOLDEN_SEEDS;
-const TURN_CAP = 3000; // 与 sim-batch 同口径(单玩家回合数)
 
 // ── 摘要器单测 ──
 describe("状态摘要器", () => {
@@ -55,6 +57,15 @@ describe("状态摘要器", () => {
     const d3 = turnDigestOf(e, [], chain);
     expect(d3.stateHash).not.toBe(d1.stateHash);
   });
+});
+
+it("推进到回合上限时只记一次末回合的事件，保留未终局状态", () => {
+  const engine = prepareBotGame(3001, botSeats(4));
+  armPhase(engine, { turnNumber: TURN_CAP - 1 });
+  const result = driveToEnd(engine, { label: "回合上限" });
+  expect(result.finished).toBe(false);
+  expect(result.digests.map((d) => d.turn)).toEqual([TURN_CAP]);
+  expect(result.digests[0].events.length).toBeGreaterThan(0);
 });
 
 // 每图首个固定种子常驻默认池;完整语料仅 DAFUNG_SLOW=1 定向执行。
@@ -98,7 +109,6 @@ describe("快照往返门", () => {
       const anchor = trunc.digests[K - 1];
       const cont = driveToEnd(e2, {
         label: `seed ${c.seed} @ ${c.id} 续跑`,
-        turnCap: TURN_CAP,
         logChain: { hash: anchor.logHash, count: anchor.logCount },
       });
       expect(cont.finished).toBe(true);

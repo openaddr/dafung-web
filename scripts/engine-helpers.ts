@@ -4,7 +4,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import guanzhongData from "@dafung/core/maps/guanzhong.json" with { type: "json" };
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
-import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
+import type { GameEngine, EngineConfig } from "@dafung/core/engine/authority";
 import { findHolding } from "@dafung/core/engine/player";
 import { createEngine as createCoreEngine } from "@dafung/core/room/room-record";
 import { createBuiltinMapLoader, readMapCatalog } from "../apps/server/src/map-files";
@@ -28,35 +28,21 @@ export const loadBuiltinMapById = createBuiltinMapLoader(MAPS_DIR);
 // ──────────────────────────── CLI 状态文件持久化 ────────────────────────────
 // state.json = { snapshot, config }。snapshot 完整可序列化;config 保存构造参数,
 // 这样 restoreFromSnapshot 时能用同 config 重建只读字段后再覆盖可变状态。
-export interface GameConfig {
-  seats: SeatConfig[];
-  /** 胜利线/起手现金:必配(ADR-0041 删引擎缺省);CLI 落盘前按地图顶层解析,旗标可显式覆盖 */
-  targetNetWorth: number;
-  startingCash: number;
-  /** 起手珍宝(件/人,必配 #1100):CLI 落盘前按地图顶层解析;0=不发。 */
-  startingTreasures: number;
-  seed?: number;
-  /** 写入对局日志局头的地图 ID。 */
-  mapId?: string;
-  /** 覆盖引擎的响应窗时长。 */
-  reactionWindowMs?: number;
-}
-
 interface PersistedState {
   snapshot: ReturnType<GameEngine["snapshot"]>;
-  config: GameConfig;
+  config: EngineConfig;
 }
 
 /** 在内存中创建引擎，默认用关中图并开始选都。 */
 export function createEngine(
-  config: GameConfig,
+  config: EngineConfig,
   startSetup = true,
   map: LoadedMap = MAP,
 ): GameEngine {
   return createCoreEngine(config, startSetup, map);
 }
 
-export function loadEngineAt(path: string): { engine: GameEngine; config: GameConfig } {
+export function loadEngineAt(path: string): { engine: GameEngine; config: EngineConfig } {
   if (!existsSync(path)) {
     throw new Error(`state 文件不存在:${path}(先 new 开新局)`);
   }
@@ -74,7 +60,7 @@ export function loadEngineAt(path: string): { engine: GameEngine; config: GameCo
   return { engine, config: raw.config };
 }
 
-export function saveEngineAt(path: string, engine: GameEngine, config: GameConfig): void {
+export function saveEngineAt(path: string, engine: GameEngine, config: EngineConfig): void {
   mkdirSync(dirname(path), { recursive: true }); // I/O 卫生:父目录不存在则建
   const state: PersistedState = { snapshot: engine.snapshot(), config };
   writeFileSync(path, JSON.stringify(state, null, 2), "utf-8");

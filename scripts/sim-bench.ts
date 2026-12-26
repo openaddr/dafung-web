@@ -29,7 +29,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
 import { netWorth } from "@dafung/core/engine/networth";
-import { runWholeGame } from "./whole-game";
+import { runWholeGame, TURN_CAP } from "./whole-game";
 import { runSimulationAot } from "./sim-aot";
 import { CORPUS_MAPS, botSeats } from "./test-corpus";
 import type { VictoryReason } from "@dafung/core/engine/authority";
@@ -47,8 +47,6 @@ const MAPS = CORPUS_MAPS;
 const SEATS_OPTIONS = [2, 4];
 const SEED0 = 4001;
 const SEED_COUNT = 50;
-/** 回合上限(单玩家回合数,同 sim-batch):防永动局的测量口径,触顶 = 终局未达成。 */
-const TURN_CAP = 3000;
 
 // ── 区间台账(格式冻结;键 = `${mapId}#${seats}`)──
 const RANGES_PATH = resolve(import.meta.dir, "../test/goldens/bench-ranges.json");
@@ -136,7 +134,6 @@ function runGame(map: LoadedMap, mapId: string, seats: number, seed: number): Ga
     mapId,
     seed,
     seats: botSeats(seats),
-    turnCap: TURN_CAP,
     hooks: {
       onStep: (events) => {
         for (const ev of events) {
