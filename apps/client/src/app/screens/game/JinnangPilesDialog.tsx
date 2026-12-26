@@ -63,10 +63,10 @@ export function JinnangPilesDialog({
           </div>
         </ScrollArea>
         <RoundClose testid={TESTIDS.modalClose} />
+        {card !== null && (
+          <JinnangDetailSheet cardId={card.cardId} onClose={() => setReading(null)} />
+        )}
       </DialogContent>
-      {card !== null && (
-        <JinnangDetailSheet cardId={card.cardId} onClose={() => setReading(null)} />
-      )}
     </Dialog>
   );
 }
