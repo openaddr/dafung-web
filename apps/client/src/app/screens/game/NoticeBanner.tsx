@@ -33,7 +33,7 @@ import { CITY_STRIKE, FX, holdReadout, nextFrame, PUBLIC_CARDS } from "@app/fx/t
 import {
   confirmedFireWall,
   publicExploration,
-  samePublicWindow,
+  queuedPublicCards,
   type PublicCard,
   type PublicCardTable,
   type PublicExploration,
@@ -324,10 +324,7 @@ function PublicCardsNotice({
   const position = borrowed && !reading ? null : placement;
   const queued = useFxStore(
     (state) =>
-      frame === null &&
-      state.pendingPublicCards.some(
-        (cue) => cue.gameId === snapshot.gameId && samePublicWindow(table, cue.table),
-      ),
+      queuedPublicCards(state.pendingPublicCards, snapshot.gameId, table, frame) !== undefined,
   );
   const cards =
     table.kind === "jinnang"
