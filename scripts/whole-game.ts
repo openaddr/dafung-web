@@ -12,7 +12,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { BOT_ATTENDED_PHASES, botAct, botDecisionSeatOf } from "@dafung/core/engine/bot";
 import { netWorth } from "@dafung/core/engine/networth";
-import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
+import { pendingReactionSeats } from "@dafung/core/engine/reaction-window";
 import { autoSetup, createEngine } from "./engine-helpers";
 import { fingerprint } from "@dafung/core/room/seat-projection";
 import { turnDigestOf, type TurnDigest } from "./state-digest";
@@ -97,19 +97,15 @@ export function driveToEnd(e: GameEngine, opts: DriveOptions): DriveResult {
   while (!e.isOver && e.turnNumber < TURN_CAP) {
     const before = fingerprint(e);
     if (e.turnPhase === "AwaitingReaction") {
-      // 反应窗(#281):bot 座位已由引擎开窗即席代答(ADR-0017),窗还挂着 = 有人类座
-      // 待应答。人类缝接窗(实现须走 submitCommand/respondReaction 批界入口解窗);
-      // 无缝或被询问全为 bot(引擎该代答而未代答 = 状态机 bug)都当场炸,零兜底。
+      // 电脑在开窗时已即席代答。其余待答席由 onHumanDecision 通过引擎命令逐席应答。
       const pending = e.pendingReaction;
-      if (pending === null) throw new Error(`${opts.label}:反应相位缺少挂起的反应窗`);
-      const humanSeats = reactionQueriedOf(pending.view).filter((seat) => !e.players[seat].isBot);
+      if (pending === null) throw new Error(`${opts.label}:应答相位缺少挂起的响应窗`);
+      const humanSeats = pendingReactionSeats(pending).filter((seat) => !e.players[seat].isBot);
       if (humanSeats.length === 0)
-        throw new Error(
-          `${opts.label}:停在反应窗且被询问全为 bot 座位——开窗应已即席代答,状态机 bug`,
-        );
+        throw new Error(`${opts.label}:响应窗没有待答的真人座位，电脑应已即席代答`);
       if (!opts.hooks?.onHumanDecision)
         throw new Error(
-          `${opts.label}:反应窗停等人类座 [${humanSeats.join(",")}] 且未传 onHumanDecision——全 bot 语料别带人类座`,
+          `${opts.label}:响应窗等待真人座位 [${humanSeats.join(",")}] 应答，缺少 onHumanDecision`,
         );
       opts.hooks.onHumanDecision(e);
     } else {

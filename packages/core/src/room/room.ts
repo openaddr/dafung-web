@@ -11,7 +11,7 @@ import type { GameCommand, GameEngine, SeatConfig } from "../engine/authority";
 import { isSingleCjk, MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "../engine/constants";
 import { decisionSeatOf } from "../engine/decision-seat";
 import { isLogWarning } from "../engine/model";
-import { reactionQueriedOf } from "../engine/reaction-window";
+import { pendingReactionSeats } from "../engine/reaction-window";
 // 国号重名前缀算法(E7/#19)下沉 core:大厅客户端用同一纯函数做重名预告,开局定稿同源
 import { resolveGuohaoClash } from "../engine/guohao";
 import type { LoadedMap } from "../engine/board-loader";
@@ -397,9 +397,7 @@ export class RoomRegistry {
     this.watchdogs.syncDecisionTimers(room, onUpdate);
     if (
       reactionTimingOf(room).remainingMs > 0 &&
-      reactionQueriedOf(pending.view).some(
-        (seat) => seatControlled(room, seat) && !pending.answers.some((a) => a.seat === seat),
-      )
+      pendingReactionSeats(pending).some((seat) => seatControlled(room, seat))
     ) {
       // 托管切换可能已保存、尚未代答。恢复后沿用原策略，驱动链再次核对期限。
       this.clock.setTimeout(() => {

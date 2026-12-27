@@ -123,7 +123,6 @@ type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSe
   readonly marchTargets: readonly number[];
   readonly selectedMarchTarget: number | null;
   readonly canClearMarchTarget: boolean;
-  readonly canRespond: boolean;
   readonly canConfirm: boolean;
   readonly muted: boolean;
   readonly deadlineAt: number | null;
@@ -235,7 +234,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
   publish(state: SeatInteractionState<S>, { reconnect = false } = {}): SeatInteractionView<S> {
     const { seat, snapshot, decisionPoint, decisionOptions, interactive, autopilotOn } = state;
     const previous = this.published;
-    const reactionStatus = reactionStatusForSeat(snapshot, seat);
     const ownsJinnangPhase = decisionOptions?.kind === "playJinnang" && decisionPoint !== null;
     const open = ownsJinnangPhase && !autopilotOn;
     // 重连用权威选项校验草稿，只有原决策点结束或换局换座才整份重置。
@@ -252,6 +250,11 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       decisionPoint !== null && decisionOptions?.kind === "respondReaction" && !autopilotOn
         ? decisionOptions
         : null;
+    const reactionStatus = reactionStatusForSeat(
+      snapshot,
+      seat,
+      reactionDecision !== null && interactive,
+    );
     if (this.mutedReactionTurn !== reactionTurnOf(state)) this.mutedReactionTurn = null;
     const muted = this.mutedReactionTurn !== null;
     if (newDecision || !open) this.selected = null;
@@ -409,11 +412,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         selectedCard !== null && marchTargets.length === 1
           ? marchTargets[0]
           : this.manualMarchTarget;
-      const canRespond =
-        reactionDecision !== null &&
-        reactionStatus.asked &&
-        !reactionStatus.answered &&
-        interactive;
+      const { canRespond } = reactionStatus;
       reaction = {
         ...reactionStatus,
         playable,
@@ -421,7 +420,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         marchTargets,
         selectedMarchTarget,
         canClearMarchTarget: canRespond && this.manualMarchTarget !== null,
-        canRespond,
         canConfirm:
           canRespond &&
           !muted &&

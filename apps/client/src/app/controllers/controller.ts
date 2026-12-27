@@ -29,7 +29,7 @@ import type {
   SnapshotMsg,
   SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
+import { reactionSeatState } from "@dafung/core/engine/reaction-window";
 export interface MessageReceiptTime {
   receivedAt: number;
   receivedAtMonotonic: number;
@@ -561,8 +561,9 @@ export abstract class GameController {
       if (this.mySeat < 0) return "尚未入座";
       const blocked = this.manualControlBlockReason();
       if (blocked !== null) return blocked;
-      if (!reactionQueriesSeat(pr.view, this.mySeat)) return "这次不需要你应答";
-      if (pr.answers.some((answer) => answer.seat === this.mySeat)) return "你已应答";
+      const state = reactionSeatState(pr, this.mySeat);
+      if (state === "unasked") return "这次不需要你应答";
+      if (state === "answered") return "你已应答";
       if (this.reactionDeadline && performance.now() >= this.reactionDeadline.deadlineAt)
         return "应答已截止";
       return this.decisionPoint === null ? "现在无法应答" : null;

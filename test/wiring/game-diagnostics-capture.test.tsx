@@ -20,12 +20,11 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { capitalChoiceOf } from "@dafung/core/engine/setup-flow";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
+import { reactionFrame } from "./seat-summary";
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { assembleGameLogDelta, projectSeatSummary } from "@dafung/core/room/seat-projection";
-import { encodeDownlink, type ReactionTiming, type ServerMsg } from "@dafung/core/protocol/wire";
+import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import { unownedRoute } from "../city-route";
@@ -126,29 +125,19 @@ function startAuthority(): GameEngine {
   return engine;
 }
 
-function snapshotOf(
-  engine: GameEngine,
-  reactionTiming?: ReactionTiming,
-): Extract<ServerMsg, { type: "snapshot" }> {
+function snapshotOf(engine: GameEngine): Extract<ServerMsg, { type: "snapshot" }> {
   const capital = engine.phase === "Setup" && engine.currentSetupPlayerIndex === 1;
   const jinnang =
     engine.phase === "Playing" &&
     engine.turnPhase === "AwaitingJinnang" &&
     engine.decisionOwner === 1;
-  const pending = engine.pendingReaction;
-  const asked = pending !== null && reactionQueriesSeat(pending.view, 1);
+  const reaction = reactionFrame(engine, 1);
   return {
     type: "snapshot",
     ...ROOM,
     seatCount: engine.players.length,
     ...projectSeatSummary(engine, 1),
-    decisionPoint: capital
-      ? "test/capital/1"
-      : asked
-        ? `test/reaction/${pending.seq}/1`
-        : jinnang
-          ? "test/jinnang/1"
-          : null,
+    decisionPoint: capital ? "test/capital/1" : jinnang ? "test/jinnang/1" : reaction.decisionPoint,
     decisionOptions: capital
       ? {
           kind: "pickCapital",
@@ -164,10 +153,8 @@ function snapshotOf(
             pendingJinnang: engine.pendingJinnang,
             pendingSkill: engine.pendingSkill,
           }
-        : asked
-          ? reactionChoicesForSeat(engine, 1)
-          : undefined,
-    reactionTiming,
+        : reaction.decisionOptions,
+    reactionTiming: reaction.reactionTiming,
   };
 }
 
@@ -355,10 +342,8 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
     ),
   ).toEqual(["available", "hidden"]);
 
-  const pending = startReaction(authority);
-  act(() => {
-    socket.receive(snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }));
-  });
+  startReaction(authority);
+  act(() => socket.receive(snapshotOf(authority)));
   const decline = () =>
     document.querySelector<HTMLButtonElement>(`[data-testid="${TESTIDS.reactionDecline}"]`);
   expect(decline()?.disabled).toBe(false);
@@ -380,9 +365,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   expect(JSON.stringify(client)).not.toContain("半路杀出");
   expect(JSON.stringify(client)).not.toContain("兵粮寸断");
 
-  act(() => {
-    socket.receive(snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }));
-  });
+  act(() => socket.receive(snapshotOf(authority)));
   await act(async () => clickTestId(TESTIDS.reactionMute));
   expect(decline()).toBeNull();
   await checkpointGameDiagnostics(authority.gameId);
@@ -424,9 +407,7 @@ it("反应倒计时禁用实际应答按钮时立即采集锁定", async () => {
   const authority = startAuthority();
   const pending = startReaction(authority);
   const { sockets } = await join();
-  sockets[0]!.receive(
-    snapshotOf(authority, { seq: pending.seq, remainingMs: pending.view.windowMs }),
-  );
+  sockets[0]!.receive(snapshotOf(authority));
   mountGame();
   const decline = document.querySelector<HTMLButtonElement>(
     `[data-testid="${TESTIDS.reactionDecline}"]`,

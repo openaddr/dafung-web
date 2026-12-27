@@ -1,6 +1,6 @@
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { recordAudio } from "./record-audio";
-import { seatEventBatch, seatSummary } from "./seat-summary";
+import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 import { useFxStore } from "@app/fx/fxStore";
@@ -9,8 +9,6 @@ import { setSnapPin } from "@app/fx/catchup";
 import { CITY_STRIKE, FX, MARCH, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
 import { marchStartTile } from "@app/fx/useMarch";
 import { waitForGameArchive } from "@app/gameLogArchive";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { targetCandidates } from "@dafung/core/protocol/target-selection";
 import { TESTIDS } from "@app/screens/game/testids";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -138,30 +136,19 @@ beforeAll(async () => {
         this.e.submitCommand(command);
         return seatEventBatch(this.e, this.mySeat);
       });
-      const decision = this.decision();
-      const reaction = this.e.pendingReaction;
       this.acceptSeatEvents(
         {
           ...batches.at(-1)!,
-          ...decision,
-          ...(reaction && {
-            reactionTiming: { seq: reaction.seq, remainingMs: reaction.view.windowMs },
-          }),
+          ...this.decision(),
           events: batches.flatMap((batch) => batch.events),
         },
         performance.now(),
       );
       this.sync();
     }
-    private decision(): SeatDecision {
-      const current = this.e.pendingReaction;
-      if (current !== null && reactionQueriesSeat(current.view, this.mySeat))
-        return {
-          decisionPoint: String(++this.decisionNumber),
-          decisionOptions: reactionChoicesForSeat(this.e, this.mySeat),
-        };
+    private decision(remainingMs?: number): SeatDecision {
       if (this.e.turnPhase !== "AwaitingJinnang" || this.e.decisionOwner !== this.mySeat)
-        return { decisionPoint: null };
+        return reactionFrame(this.e, this.mySeat, remainingMs);
       return {
         decisionPoint: String(++this.decisionNumber),
         decisionOptions: {
@@ -174,15 +161,7 @@ beforeAll(async () => {
     // 测试侧重灌口(protected sync 的公开面;种植后调)。
     resync(remainingMs?: number, reconnect = false): void {
       if (reconnect) this.fx.resetEventFace();
-      const current = this.e.pendingReaction;
-      const summary = seatSummary(
-        this.e,
-        this.mySeat,
-        this.decision(),
-        current === null
-          ? undefined
-          : { seq: current.seq, remainingMs: remainingMs ?? current.view.windowMs },
-      );
+      const summary = seatSummary(this.e, this.mySeat, this.decision(remainingMs));
       this.acceptSeatSummary(summary, performance.now(), reconnect);
       this.sync({ reconnect });
     }

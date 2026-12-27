@@ -10,7 +10,7 @@ import type {
 } from "@dafung/core/engine/authority";
 import { botAct, botDecisionSeatOf, BOT_ATTENDED_PHASES } from "@dafung/core/engine/bot";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
-import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
+import { pendingReactionSeats } from "@dafung/core/engine/reaction-window";
 import {
   isCustomTarget,
   parseDecimalInteger,
@@ -142,10 +142,7 @@ function botControls(e: GameEngine): boolean {
   if (e.turnPhase === "AwaitingReaction") {
     const pr = e.pendingReaction;
     if (pr == null) throw new Error("AwaitingReaction 相位 pendingReaction 缺失:状态机不一致"); // 零兜底
-    const waitingHumans = reactionQueriedOf(pr.view).filter(
-      (seat) => !pr.answers.some((a) => a.seat === seat) && !e.players[seat].isBot,
-    );
-    if (waitingHumans.length === 0)
+    if (!pendingReactionSeats(pr).some((seat) => !e.players[seat].isBot))
       throw new Error("响应窗在而无未应答人类座位:bot 座位应已即席代答收窗,状态机不一致");
     return false;
   }
