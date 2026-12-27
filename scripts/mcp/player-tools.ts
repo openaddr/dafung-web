@@ -3,6 +3,7 @@ import { TREASURE_TRADE_MODES } from "@dafung/core/engine/treasure-trade";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerSubmission } from "@dafung/core/protocol/wire";
+import { LAND_DECISION_COMMANDS } from "@dafung/core/room/land-decisions";
 import { RoomError } from "@dafung/core/room/room";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -27,7 +28,7 @@ const seatIntent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("setAutoPilot"), on: z.boolean() }),
   z.strictObject({
     type: z.literal("chooseLand"),
-    command: z.enum(["buyProperty", "upgradeProperty", "endDecision"]),
+    command: z.enum(LAND_DECISION_COMMANDS),
   }),
   z.strictObject({
     type: z.literal("chooseTreasureMode"),

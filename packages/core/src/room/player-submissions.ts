@@ -5,6 +5,7 @@ import { checkpointDicePins } from "../engine/dice";
 import { isLogWarning, publicLogWarningReason } from "../engine/model";
 import { reactionAnswerError } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
+import { currentTreasureTrade } from "../engine/treasure-trade";
 import type { GameSnapshot } from "../engine/snapshot";
 import {
   type PlayerSubmission,
@@ -13,11 +14,10 @@ import {
 } from "../protocol/wire";
 import { planActiveSkill } from "../engine/active-skill-command";
 import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
-import { isLandDecisionCommand, landDecisionOf } from "./land-decisions";
+import { isLandDecisionCommand, landSubmissionError } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
 import { reactionDecisionPointOf } from "./reaction-decisions";
 import type { RoomSession } from "./room";
-import { treasureDecisionOf } from "./treasure-decisions";
 
 export interface RoomSubmissions {
   decisionRevision: number;
@@ -167,7 +167,8 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
     if (error !== null) return error;
     const { action } = cmd;
     if (action.type === "skip") return null;
-    return treasureDecisionOf(e!).candidates.some(({ id }) => id === action.treasureId)
+    const { owner } = currentTreasureTrade(e!);
+    return owner.treasures.some(({ id }) => id === action.treasureId)
       ? null
       : { reasonCode: "invalidCandidate", reason: "本次交易没有这件珍宝" };
   }
@@ -186,15 +187,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
       "本席当前无权处理这座城池",
     );
     if (error !== null) return error;
-    const option = landDecisionOf(e!).options.find(({ command }) => command === cmd.type);
-    if (option === undefined)
-      return { reasonCode: "invalidCandidate", reason: "本次落格没有此城池选项" };
-    if (!option.available)
-      return {
-        reasonCode: cmd.type === "buyProperty" ? "insufficientFunds" : "invalidCandidate",
-        reason: option.reason,
-      };
-    return null;
+    return landSubmissionError(e!, cmd);
   }
   if (e?.phase !== "Playing" || e.turnPhase !== "AwaitingJinnang") return STALE_DECISION;
   if (seat !== e.decisionOwner || seatControlled(room, seat))
