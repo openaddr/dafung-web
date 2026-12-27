@@ -111,7 +111,8 @@ export type DecisionOptions =
   | TreasureDecision
   | BankruptcyDecision
   | ReactionDecision
-  | RoundSkillDecision;
+  // 候选和确认结果只随本席局面交付，授权只标明可以选技。
+  | Pick<RoundSkillDecision, "kind">;
 
 /** 仅对有权切换托管的本席交付。修订独立于局内抉择。 */
 export interface AutopilotDecision {

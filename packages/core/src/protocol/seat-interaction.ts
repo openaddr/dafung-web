@@ -515,7 +515,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       this.submit(command, decisionPoint);
       return { status: "submitted" };
     };
-    const roundDraft = state.roundSkillDraft;
+    const roundDraft =
+      state.decisionOptions?.kind === "roundSkillDraft" ? state.roundSkillDraft : null;
     if (intent.type === "selectRoundSkill") {
       if (roundDraft === null) return unavailable("本席当前没有待选技能");
       if (!roundDraft.candidates.some((candidate) => candidate.id === intent.skillId))

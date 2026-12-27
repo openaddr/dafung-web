@@ -288,8 +288,7 @@ export function seatDecisionDetailsOf(
       : undefined;
   const hand = reason === undefined ? {} : { skillSwapUnavailable: reason };
   const skills = {
-    roundSkillDraft:
-      decision?.kind === "roundSkillDraft" ? decision : roundSkillDecisionOf(e, seat),
+    roundSkillDraft: roundSkillDecisionOf(e, seat),
     nextSkillDraftRound: nextSkillDraftRound(e, seat),
   };
   if (e.turnPhase === "AwaitingRoundSkillDraft" || seat !== e.decisionOwner)
@@ -534,7 +533,7 @@ export function autopilotDecisionOf(r: RoomSession, seat: number): AutopilotDeci
 }
 
 function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
-  if (e.turnPhase === "AwaitingRoundSkillDraft") return roundSkillDecisionOf(e, seat)!;
+  if (e.turnPhase === "AwaitingRoundSkillDraft") return { kind: "roundSkillDraft" };
   if (e.phase === "Setup") {
     return {
       kind: "pickCapital",
