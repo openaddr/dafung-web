@@ -1,5 +1,5 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，待付明细沿用播报的 Collapsible。
-import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TargetActionButton } from "./TargetActionButton";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -24,9 +24,10 @@ import {
   useDialogStackSlot,
 } from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
+import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
-import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
@@ -108,6 +109,22 @@ function TreasureTradeContent({
   const groups = useMemo(() => groupHeldTreasures(decision.candidates), [decision.candidates]);
   const selectedGroup =
     selectedTreasure === null ? null : treasureCatalogEntryOf(selectedTreasure.id).id;
+  const selectedName = useRef<HTMLOutputElement>(null);
+  const previousGroup = useRef(selectedGroup);
+  const reducedMotion = usePrefersReducedMotion();
+  useLayoutEffect(() => {
+    // 同款多件共用一张牌。只在已有选择换成另一款时提示，暂收恢复和首选不亮。
+    const previous = previousGroup.current;
+    previousGroup.current = selectedGroup;
+    if (previous === null || selectedGroup === null || previous === selectedGroup) return;
+    if (!visible || reducedMotion) return;
+    const glow = selectedName.current!.animate(
+      [{ offset: 0, color: "var(--color-gold-bright)", textShadow: "0 0 6px var(--color-gold)" }],
+      { duration: Motion.dur.slow, easing: Motion.ease.sine },
+    );
+    return () => glow.finish();
+  }, [selectedGroup, visible, reducedMotion]);
+
   const quotes =
     selectedTreasure === null
       ? null
@@ -119,6 +136,7 @@ function TreasureTradeContent({
   const { tile } = city;
   const nextLevel = owner.level + 1;
   const upgrade = decision.fairUpgradesCity ? defenseAfterUpgrade(owner.defense, nextLevel) : null;
+  const previewUpgrade = mode === "fair" && upgrade !== null;
   const effects =
     upgrade === null ? null : { fair: `可升至${tradeCityLevel(nextLevel)}`, premium: "不升级" };
   const current = `${owner.level} 级 · 防御 ${owner.defense}/${owner.fullDefense}`;
@@ -140,7 +158,7 @@ function TreasureTradeContent({
           <output className="treasure-trade-quote" aria-live="polite" aria-atomic="true">
             <span>
               {owner.level}
-              {mode === "fair" && upgrade !== null && <strong>→{nextLevel}</strong>} 级
+              {previewUpgrade && <strong className="text-gold-bright">→{nextLevel}</strong>} 级
               {upgrade === null && " · 已满级"}
             </span>
             <span className="treasure-trade-defense">
@@ -148,8 +166,12 @@ function TreasureTradeContent({
                 防<span className="sr-only">御</span> {owner.defense}/{owner.fullDefense}
               </span>
               {upgrade !== null && (
-                <strong aria-hidden={mode !== "fair"}>
-                  →{upgrade.defense}/{upgrade.fullDefense}
+                <strong aria-hidden={!previewUpgrade}>
+                  <span className="text-gold-bright">→</span>
+                  <span className={upgrade.defense < owner.defense ? "text-danger" : undefined}>
+                    {upgrade.defense}
+                  </span>
+                  /{upgrade.fullDefense}
                 </strong>
               )}
             </span>
@@ -184,7 +206,12 @@ function TreasureTradeContent({
         </ToggleGroup>
       </ScrollArea>
       <footer className="treasure-trade-footer">
-        <output id={selectedNameId} className="treasure-trade-selected" aria-live="polite">
+        <output
+          ref={selectedName}
+          id={selectedNameId}
+          className="treasure-trade-selected"
+          aria-live="polite"
+        >
           {selectedTreasure !== null && selectedTreasure.name}
         </output>
         <ToggleGroup<TradeMode>

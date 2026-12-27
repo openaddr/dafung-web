@@ -54,7 +54,12 @@ export function useDeltaFloat(
   return floats;
 }
 
-/** 浮标占席位格内独立一行，入账用现金色，出账用朱砂。 */
+/** 席位格和沙盘边缘共用收支色，净额为零时沿用静态读数的青绿。 */
+export function cashChangeClass(delta: number) {
+  return delta < 0 ? "text-danger" : "text-money";
+}
+
+/** 浮标占席位格内独立一行。 */
 export function DeltaFloats({
   floats,
   fmt,
@@ -69,7 +74,7 @@ export function DeltaFloats({
           key={f.id}
           data-still={f.still || undefined}
           aria-hidden="true"
-          className={"game-cash-float " + (f.delta > 0 ? "text-attr-cash" : "text-danger")}
+          className={"game-cash-float " + cashChangeClass(f.delta)}
         >
           {fmt(f.delta)}
         </span>
