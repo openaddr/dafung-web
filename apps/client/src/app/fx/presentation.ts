@@ -402,7 +402,8 @@ export interface CashFlyEvent {
   playerId: string;
   /** 归账总额(恒 >0:出账方向不飞,#764 出账反向后置)。 */
   amount: number;
-  from: BoardAnchor;
+  /** 普通城损在撞击同拍发奖，起飞时给城门留出空间。 */
+  from: BoardAnchor & { afterHit?: true };
   arrivalCues?: readonly CashArrivalCue[];
 }
 

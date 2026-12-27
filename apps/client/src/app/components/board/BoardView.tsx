@@ -1,5 +1,13 @@
 // 棋盘装配：城楼贴图和驿道同层，触达和燃烧走独立 SVG，棋子与特效走独立宿主。
-import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { flushSync } from "react-dom";
 import type { Board } from "@dafung/core/engine/board";
 import { fireWallSplashTiles } from "@dafung/core/engine/choices";
@@ -13,8 +21,16 @@ import { BoardHost } from "./boardHost";
 import { citySceneOf, TILE_SCALE, type CityScene, type TileVisualState } from "./city-scene";
 import { TokenLayer, type PawnAction, type PawnTargets } from "./TokenLayer";
 import { CityGroupPicker } from "./CityGroupPicker";
-import { strikeFrames, strikePlaque, tokenAnchorOf, type StrikeFrame } from "@app/fx/city-strike";
+import {
+  finalStrikeFrame,
+  strikeFrames,
+  strikePlaque,
+  tokenAnchorOf,
+  type StrikeFrame,
+} from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
+import { CITY_STRIKE } from "@app/fx/timings";
+import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { marchPos, useMarchSteps } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
 
@@ -89,6 +105,20 @@ function tileStateEqual(a: TileVisualState, b: TileVisualState): boolean {
     }
   }
   return true;
+}
+
+/** 只决定哪几座城需要显数。数值由 strikePlaque 随退盾、见底、降级和交割逐拍提供。 */
+function useDamageReadout(frame: StrikeFrame | null) {
+  const reduced = usePrefersReducedMotion();
+  const [expired, setExpired] = useState<StrikeFrame | null>(null);
+  const result = frame?.loss && (!frame.aligned || reduced) ? frame : null;
+  useEffect(() => {
+    // 保旗、接城后还可能有飞钱。只从最终一拍计时，途中不能先消失再闪回。
+    if (!result || result.stage !== finalStrikeFrame(result).stage) return;
+    const id = window.setTimeout(() => setExpired(result), CITY_STRIKE.readoutMs);
+    return () => window.clearTimeout(id);
+  }, [result]);
+  return result === expired ? null : result;
 }
 
 export const BoardView = memo(function BoardView({
@@ -221,10 +251,22 @@ export const BoardView = memo(function BoardView({
 
   // 城池的绘制输入值等时复用原对象，银两等变化不会触发棋盘重新绘制。
   const strike = useFxStore((s) => s.strike);
+  const damage = useDamageReadout(strike.frame);
   const previousCities = useRef<CityScene[]>([]);
   const cities = useMemo(() => {
     const previous = previousCities.current;
     const hits = fireWallResult && strikeFrames(fireWallResult);
+    const opening =
+      strike.frame?.stage === "source" || strike.frame?.stage === "card"
+        ? strike.frame.strike.readoutTiles
+        : undefined;
+    // 逐城看实扣。火源可能只退盾（没有破防判词），同批邻城仍会扣防。
+    const damaged =
+      damage &&
+      strikeFrames(damage).filter(
+        ({ loss }) =>
+          loss?.beforeLevel !== undefined && (loss.shieldLoss > 0 || loss.defenseLoss > 0),
+      );
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
       const { owner } = seatCity;
@@ -267,7 +309,12 @@ export const BoardView = memo(function BoardView({
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
         // 公开后各环沿用原计实际影响的城池，无主火源和免伤城只标范围。
-        showDefenseReadout: targeted || cityReadoutTiles?.has(tile.index) === true,
+        defenseReadout:
+          targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index)
+            ? "preview"
+            : damaged?.some((hit) => hit.strike.tileIndex === tile.index)
+              ? "result"
+              : null,
         recoveryPreview: cityPickedTileIndex === tile.index ? recoveryPreview : undefined,
         isCityPicked:
           cityPickedTileIndex === tile.index ||
@@ -290,6 +337,7 @@ export const BoardView = memo(function BoardView({
     return next;
   }, [
     seatBoard.cities,
+    damage,
     strike,
     activeTileIndex,
     isSetupPhase,

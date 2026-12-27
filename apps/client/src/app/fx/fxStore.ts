@@ -12,6 +12,7 @@ import type {
   BankruptcyExitEvent,
   CapitalFounding,
   CapitalSupply,
+  CashFlyEvent,
   DuelSignsEvent,
   MarchArrival,
   MarchReadout,
@@ -119,7 +120,7 @@ export interface CashFlyFx {
   playerId: string;
   /** 归账总额(恒 >0:出账方向不飞,#764 出账反向后置)。 */
   amount: number;
-  from: BoardAnchor;
+  from: CashFlyEvent["from"];
   /** 音效随铜钱存活，动画抵达后才执行。 */
   onArrival?: () => void;
 }
@@ -244,7 +245,12 @@ interface FxState extends TimedQueues {
   /** 破产仪式铜钱撒落(S7)。 */
   spawnCoinBurst(at: BoardAnchor, count: number): void;
   /** 金钱飞行归账(#764):下发一枚在途铜钱(进账;合并已在 present 侧完成)。 */
-  spawnCashFly(playerId: string, amount: number, from: BoardAnchor, onArrival?: () => void): void;
+  spawnCashFly(
+    playerId: string,
+    amount: number,
+    from: CashFlyEvent["from"],
+    onArrival?: () => void,
+  ): void;
   /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
   setVictoryPresentation(presentation: VictoryPresentation | null): void;

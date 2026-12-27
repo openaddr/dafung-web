@@ -54,7 +54,10 @@
 .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped])):not(
     :has(.match-panel-cards [data-chain])
   ),
-.match-panel:has(.match-panel-cards .public-card-table:not([data-chain])):has(
+.match-panel:has(
+    .match-panel-cards .public-card-table:not([data-chain]),
+    .match-panel-cards[data-rack-reserved]
+  ):has(
     .match-panel-content
       > :not([hidden])
       .handzone
@@ -73,7 +76,11 @@
   padding-block-end: 1px;
 }
 
-.match-panel:has(.match-panel-cards .public-card-table, .reaction-response)
+.match-panel:has(
+    .match-panel-cards .public-card-table,
+    .match-panel-cards[data-rack-reserved],
+    .reaction-response
+  )
   .stacked-hand-cards:is([data-split], [data-grouped]) {
   gap: 5px;
   padding-block: calc(var(--card-lift) + 2px) 3px;
@@ -82,7 +89,11 @@
 
 /* 矮屏优先收起排间留白，保留完整的关系首行。 */
 @container match-panel (height < 380px) {
-  .match-panel:has(.match-panel-cards .public-card-table, .reaction-response)
+  .match-panel:has(
+      .match-panel-cards .public-card-table,
+      .match-panel-cards[data-rack-reserved],
+      .reaction-response
+    )
     .stacked-hand-cards:is([data-split], [data-grouped]) {
     --card-lift-limit: 4px;
     gap: 2px;
@@ -141,6 +152,11 @@
 }
 
 /* 回执和牌叠分别挂载。单张与回执共用第二行，已有应答时整叠独占第一行。 */
+.match-panel-cards[data-rack-reserved]:empty::before {
+  content: "";
+}
+
+.match-panel-cards[data-rack-reserved]:empty::before,
 .public-card-row {
   grid-area: 2 / 1;
   position: relative;
@@ -302,9 +318,41 @@
 }
 
 .public-card-table {
+  position: relative;
   display: flex;
   isolation: isolate;
   width: max-content;
+}
+
+.public-fire-clear {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  color: var(--color-paper);
+  background: var(--color-panel);
+  border-inline-start: 2px solid var(--color-gold);
+  padding: 3px 5px;
+  font-size: 13px;
+  line-height: 1.2;
+  inline-size: max-content;
+  pointer-events: none;
+}
+.match-panel-cards .public-card-table:not([data-chain]) .public-fire-clear {
+  left: calc(100% + 7px);
+  translate: 0 -50%;
+}
+:where(html:not([data-reduced-motion])) .public-card-table:not([data-aligned]) .public-fire-clear {
+  animation: public-fire-clear var(--ease-out) both;
+}
+@keyframes public-fire-clear {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  8%,
+  78% {
+    opacity: 1;
+  }
 }
 
 .public-card-face {
@@ -443,8 +491,11 @@
 
 @keyframes public-card-land {
   from {
-    opacity: 0.45;
-    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.45);
+    opacity: 0.42;
+    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.4);
+  }
+  50% {
+    opacity: 0.62;
   }
   to {
     opacity: 1;

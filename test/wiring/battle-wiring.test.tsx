@@ -646,6 +646,11 @@ it.each(["起初减动", "途中减动", "重连", "末席屏外"] as const)(
         });
       };
       expect(edge()).toBeNull();
+      // 接城后的铜钱即使到最后一帧才落账，途中也不能先撤下新主的城防读数。
+      await clock.advance(FX.cashFlyMs - 1);
+      expect(el.querySelector(TESTIDS.city(index))!.getAttribute("data-city-readout")).toBe(
+        "result",
+      );
       arrive(first);
       await settle();
       if (offscreen) expect(last).toBeNull();

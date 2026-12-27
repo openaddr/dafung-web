@@ -15,7 +15,7 @@ export interface TileVisualState {
   isTaken: boolean;
   /** 当前可点的选都候选或出牌目标。 */
   isCityTarget: boolean;
-  showDefenseReadout: boolean;
+  defenseReadout: "preview" | "result" | null;
   recoveryPreview?: string;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;
@@ -69,7 +69,7 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
       isTaken: false,
       capitalCandidateOrder: null,
       isCityTarget: false,
-      showDefenseReadout: false,
+      defenseReadout: null,
       isCityPicked: false,
       isSeatLocation: false,
       isSeatHolding: false,
@@ -96,7 +96,7 @@ export function cityAccessibleDescription(
     isSeatLocation,
     capitalCandidateOrder,
     isSeatHolding,
-    showDefenseReadout,
+    defenseReadout,
     occupants,
     isCityPicked,
     firePreview,
@@ -107,7 +107,7 @@ export function cityAccessibleDescription(
   if (capitalCandidateOrder !== null) parts.push(`第${capitalCandidateOrder}座候选城`);
   if (isSeatLocation) parts.push("当前所选棋子所在城");
   if (isSeatHolding) parts.push("当前所选席位名下城池");
-  if (showDefenseReadout) parts.push("攻城预览");
+  if (defenseReadout === "preview") parts.push("攻城预览");
   if (state.recoveryPreview !== undefined) parts.push("预计变化 " + state.recoveryPreview);
   if (occupants) parts.push("同城" + occupants);
   if (firePreview !== null && isCityPicked) parts.push("火烧连营目标");

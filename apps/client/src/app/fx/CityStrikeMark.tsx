@@ -25,7 +25,7 @@ const HALF_WIDTH = 52;
 /** 已公布的受击火源仍有描金，只有本席选城需要让出反馈。 */
 function selectingCity(state: CityScene["state"]) {
   return (
-    state.showDefenseReadout ||
+    state.defenseReadout === "preview" ||
     state.isCityTarget ||
     (state.isCityPicked && state.firePreview === null)
   );
@@ -62,6 +62,10 @@ export function CityStrikeMark({
     (stage === "defense" || stage === "capitalBreach" || stage === "retained")
       ? layout.fit
       : null;
+  const lowered =
+    loss.beforeLevel !== undefined &&
+    (stage === "paid" || stage === "rebuilt" || stage === "lowered") &&
+    loss.level < loss.beforeLevel;
   const retained = capital && (stage === "retained" || stage === "paid");
   const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
   const leaving = loss.takeover !== null && (stage === "defense" || stage === "vacated");
@@ -198,17 +202,26 @@ export function CityStrikeMark({
           <span className="text-paper">盾到期 −{loss.beforeShield}</span>
         )}
         {loss.origin === "purify" && <span className="text-paper">熄火</span>}
-        {!takeover && loss.shieldLoss > 0 && <span>盾 −{loss.shieldLoss}</span>}
-        {!takeover && stage !== "shield" && loss.defenseLoss > 0 && (
-          <span>防 −{loss.defenseLoss}</span>
+        {!takeover && loss.shieldLoss > 0 && (
+          <span className="city-shield-loss">
+            <svg viewBox="0 0 16 18" fill="none" aria-hidden="true">
+              <path d="M8 1 15 4v4q0 5-7 9-7-4-7-9V4Z" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M8 4v10q4.5-3 4.5-6V5.6Z" fill="currentColor" />
+            </svg>
+            <span className="sr-only">盾</span>−{loss.shieldLoss}
+          </span>
         )}
-        {loss.beforeLevel !== undefined &&
-          (stage === "paid" || stage === "rebuilt" || stage === "lowered") &&
-          loss.level < loss.beforeLevel && (
-            <span>
-              {loss.beforeLevel}→{loss.level}级
-            </span>
-          )}
+        {!takeover && stage !== "shield" && loss.defenseLoss > 0 && (
+          <span className="city-defense-loss">
+            <span className={lowered ? "sr-only" : undefined}>防 </span>
+            <span className="city-defense-number">−{loss.defenseLoss}</span>
+          </span>
+        )}
+        {lowered && (
+          <span className="city-loss-level">
+            {loss.beforeLevel}→{loss.level}级
+          </span>
+        )}
         <CapitalLoss stage={stage} loss={loss} />
         {loss.restored > 0 && <span className="text-money">防 +{loss.restored}</span>}
         {loss.rankingCleared && <span className="text-paper">伤害榜已清空</span>}

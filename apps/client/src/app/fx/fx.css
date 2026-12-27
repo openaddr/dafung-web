@@ -219,12 +219,39 @@
   stroke-width: calc(var(--fx-jline-feather-stroke) * 0.62);
 }
 .fx-jline-preview :is(.fx-svg-jline-halo, .fx-svg-jline-stroke),
-.fx-jline-pending :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
+:is(.fx-jline-pending, .fx-jline-withdraw) :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
   stroke-dasharray: 34 36;
 }
-.fx-jline-pending .fx-svg-jline-feather,
-.fx-jline-pending .fx-svg-jline-anchor {
+:is(.fx-jline-pending, .fx-jline-withdraw) :is(.fx-svg-jline-feather, .fx-svg-jline-anchor) {
   visibility: hidden;
+}
+.fx-jline-withdraw,
+.fx-strike-ring[data-stage="voided"] {
+  visibility: hidden;
+}
+:where(html:not([data-reduced-motion])) {
+  .fx-jline-withdraw {
+    animation: fx-aim-withdraw var(--fx-line-ms) var(--ease-in) both;
+  }
+  .fx-strike-ring[data-stage="voided"] {
+    stroke: var(--color-paper);
+    stroke-dasharray: 32 18;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: fx-aim-withdraw var(--ease-out) both;
+  }
+}
+@keyframes fx-aim-withdraw {
+  from {
+    visibility: visible;
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    visibility: hidden;
+    opacity: 0;
+    scale: 0.12;
+  }
 }
 .fx-jline-trace {
   opacity: 0.48;
@@ -923,7 +950,7 @@
 /* ── 金钱飞行归账铜钱(#764):进账一枚「泉」字金币沿贝塞尔弧飞向收账席位格
    (铜钱雨同款素材语言,色吃 token;黑描边 rgba 同 .fx-svg-coin 规)。路径由
    FlyCoin 起飞拍经 offset-path 内联注入,时长 FX.cashFlyMs 同拍内联(keyframe
-   只管形不时刻度)。先沿弧定位，再以币心为轴自转。首帧即显示发生城。
+   只管形不时刻度)。先沿弧定位，再以币心为轴自转。普通命中的奖励首拍让出城门，其余首帧即显示发生城。
    铜钱在沙盘上方，经过公开牌和城况回执时从知会横幅槽（.notice-slot，层级 2）下方穿过。
    body portal 直挂,position:fixed 即视口坐标。减动时由 FxLayer 直接认领在途铜钱。 ── */
 .fx-cash-fly {
@@ -945,6 +972,27 @@
   font-family: var(--font-brush);
   font-size: calc(var(--fx-coin-font-size) * 1px);
   fill: var(--color-paper);
+}
+/* 让出普通命中的第一拍。仍只有一段飞行和一个抵达事件。 */
+.fx-cash-fly[data-after-hit] {
+  animation-name: fx-hit-reward;
+  transform-origin: center;
+}
+@keyframes fx-hit-reward {
+  0%,
+  21% {
+    offset-distance: 0%;
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  41% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    transform: rotate(360deg);
+    opacity: 1;
+  }
 }
 @keyframes fx-cash-fly-arc {
   0% {

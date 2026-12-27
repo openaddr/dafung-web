@@ -325,13 +325,14 @@ function JinnangLine({
   entering = false,
 }: {
   line: ReturnType<typeof jinnangRoute>;
-  mode: "preview" | "pending" | "strike" | "trace" | "transient";
+  mode: "preview" | "pending" | "strike" | "trace" | "transient" | "withdraw";
   growMs: number;
   waitMs?: number;
   entering?: boolean;
 }) {
   const { box, angle, d } = jinnangStroke(line);
-  const pathLength = mode === "pending" || mode === "preview" ? undefined : 1;
+  const pathLength =
+    mode === "pending" || mode === "preview" || mode === "withdraw" ? undefined : 1;
   return (
     <FxViewport
       className={`fx-jline fx-jline-${mode}${entering ? " fx-jline-enter" : ""}`}
@@ -339,6 +340,9 @@ function JinnangLine({
       style={
         {
           "--fx-line-ms": `${growMs}ms`,
+          ...(mode === "withdraw" && {
+            transformOrigin: `${line.from.x - box.x}px ${line.from.y - box.y}px`,
+          }),
           "--fx-line-wait": `${waitMs}ms`,
           "--fx-jline-stroke": jline.stroke,
           "--fx-jline-halo-stroke": jline.haloStroke,
@@ -377,6 +381,7 @@ function AimRing({ x, y, radius, stage }: { x: number; y: number; radius: number
       <circle
         className="fx-strike-ring"
         data-stage={stage}
+        style={stage === "voided" ? { animationDuration: `${FX.sealSlamMs}ms` } : undefined}
         cx={x}
         cy={y}
         r={radius}
@@ -407,8 +412,35 @@ function CardDirection({
 }) {
   const { centers } = layout;
   const stage = frame?.stage;
-  if (stage === "voided" || current?.table.stage === "voided" || current?.table.stage === "failed")
-    return null;
+  if (
+    stage === "voided" ||
+    current?.table.stage === "voided" ||
+    current?.table.stage === "failed"
+  ) {
+    // 识破收回的是原计指向，不能复用从识破者发出的拆牌线。落空、吸附与恢复静摆直接收线。
+    if (
+      current?.table.stage !== "voided" ||
+      !current.verdict ||
+      current.aligned ||
+      frame?.aligned ||
+      aim.seatRadii !== null
+    )
+      return null;
+    return aim.lines.map((anchors, index) => (
+      <Fragment key={index}>
+        <JinnangLine
+          line={jinnangRoute(layout, anchors, aim.radius, CITY_RING_RADIUS)}
+          mode="withdraw"
+          growMs={FX.sealSlamMs}
+        />
+        <AimRing
+          {...anchorPosition(centers, anchors.to)}
+          radius={CITY_RING_RADIUS}
+          stage="voided"
+        />
+      </Fragment>
+    ));
+  }
   const starting = stage === "source" || stage === "card";
   const grow =
     !frame?.aligned &&
@@ -428,25 +460,28 @@ function CardDirection({
         radius={aim.radius + RING_STROKE}
         stage={starting ? "source" : mode}
       />
-      {!starting &&
-        aim.lines.map((anchors, index) => {
-          const radius =
-            aim.seatRadii === null ? CITY_RING_RADIUS : aim.seatRadii[index] + RING_STROKE;
-          return (
-            <Fragment key={index}>
-              <JinnangLine
-                line={jinnangRoute(layout, anchors, aim.radius, radius)}
-                mode={mode}
-                growMs={CITY_STRIKE.line(aim.nearby) - spreadMs}
-                waitMs={waitMs}
-                entering={current?.enter === "root" && !frame?.aligned}
+      {aim.lines.map((anchors, index) => {
+        const radius =
+          aim.seatRadii === null ? CITY_RING_RADIUS : aim.seatRadii[index] + RING_STROKE;
+        return (
+          <Fragment key={index}>
+            <JinnangLine
+              line={jinnangRoute(layout, anchors, aim.radius, radius)}
+              mode={starting ? "pending" : mode}
+              growMs={CITY_STRIKE.line(aim.nearby) - spreadMs}
+              waitMs={waitMs}
+              entering={!frame && current?.enter === "root"}
+            />
+            {(starting || (!fireWall && (aim.seatRadii !== null || frame === null))) && (
+              <AimRing
+                {...anchorPosition(centers, anchors.to)}
+                radius={radius}
+                stage={starting ? "pending" : mode}
               />
-              {!fireWall && (aim.seatRadii !== null || frame === null) && (
-                <AimRing {...anchorPosition(centers, anchors.to)} radius={radius} stage={mode} />
-              )}
-            </Fragment>
-          );
-        })}
+            )}
+          </Fragment>
+        );
+      })}
     </>
   );
 }
@@ -762,7 +797,9 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
       const r = visibleSeatAnchor(rail, el);
       if (r === null) return settleCashFly(fly.id);
       const { x, y, cx, cy, endX, endY } = cashArc(
-        boardToScreen(svg, city.x, city.y),
+        fly.from.afterHit
+          ? boardToScreen(svg, city.x - CITY_RING_RADIUS, city.y - CITY_RING_RADIUS / 2)
+          : boardToScreen(svg, city.x, city.y),
         svg.getBoundingClientRect(),
         r.top + r.height / 2,
       );
@@ -785,6 +822,7 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   return (
     <svg
       className="fx-cash-fly"
+      data-after-hit={fly.from.afterHit}
       data-testid={TESTIDS.cashFly(seat)}
       viewBox={`-${cashRadius} -${cashRadius} ${cashRadius * 2} ${cashRadius * 2}`}
       width={cashRadius * 2}

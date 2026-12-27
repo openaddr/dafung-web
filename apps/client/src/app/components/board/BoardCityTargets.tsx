@@ -63,7 +63,7 @@ const CityReadout = memo(function CityReadout({
           isCityPicked: state.isCityPicked,
           isCityTarget: state.isCityTarget,
           firePreview: state.firePreview,
-          showDefenseReadout: state.showDefenseReadout,
+          defenseReadout: state.defenseReadout,
           recoveryPreview: state.recoveryPreview,
         };
   return (
@@ -147,7 +147,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             key={tile.index}
             data-tile={tile.index}
             data-city-target={state.isCityTarget || undefined}
-            data-city-readout={state.showDefenseReadout || undefined}
+            data-city-readout={state.defenseReadout}
             data-city-target-selected={(state.isCityTarget && state.isCityPicked) || undefined}
             data-city-seat-location={state.isSeatLocation || undefined}
             data-city-seat-holding={state.isSeatHolding || undefined}

@@ -71,6 +71,8 @@ export interface CityStrike {
   cityName: string;
   tileIndex: number;
   aim?: CardAim;
+  /** 亮棋、飞牌期间沿用声明中的读数范围，落线时才展开目标环和火路。 */
+  readoutTiles?: readonly number[];
   /** 实际命中城与原牌公布的火源可以不同。 */
   fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim"> & { turn: number };
   from: BoardAnchor;
@@ -188,7 +190,7 @@ export function strikeOf(
   const { seat } = table.root;
   const cardId = table.kind === "skill" ? table.root.skillId : table.root.cardId;
   const tileIndex = fireWall === undefined ? ids[0] : fireWall.sourceTileIndex;
-  return cityAction(state, seat, tileIndex, cardId, aim);
+  return { ...cityAction(state, seat, tileIndex, cardId, aim), readoutTiles: ids };
 }
 
 function cityAction(
