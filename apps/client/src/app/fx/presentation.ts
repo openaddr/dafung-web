@@ -173,6 +173,8 @@ export interface LevyPayment {
   first: GameEvent;
   /** 同一次横征的亮牌、落线、卖家余额变化和汇总款共同交接。 */
   aim?: CardAim;
+  /** 实扣名单独立于同期技能引起的净额变化。 */
+  payers: ReadonlySet<number>;
   sellerChanges: readonly SellerCash[];
   balances: ReadonlyMap<number, number>;
   changes: ReadonlyMap<number, number>;
@@ -335,6 +337,7 @@ export interface PeekRevealed {
   readonly viewerSeat: number;
   readonly cardId: string;
   readonly guohao: string;
+  readonly colorIndex: number;
   readonly hand: readonly string[];
 }
 

@@ -180,14 +180,25 @@ function levyPayment(
   aim?: CardAim,
 ): LevyPayment {
   const amounts = new Map<number, number>();
+  const payers = new Set<number>();
   for (const event of events.slice(start, end + 1)) {
     if (event.kind !== "cashChanged" || event.delta === 0) continue;
     const seat = eventSeat(state.players, event);
+    if (event.reason === "levyAll" && event.delta < 0) payers.add(seat);
     amounts.set(seat, (amounts.get(seat) ?? 0) + event.delta);
   }
   const balances = balancesBefore(state, events, start, amounts.keys());
   const first = events[start];
-  return { kind: "levy", turn: first.turn, first, balances, changes: amounts, aim, sellerChanges };
+  return {
+    kind: "levy",
+    turn: first.turn,
+    first,
+    balances,
+    changes: amounts,
+    aim,
+    payers,
+    sellerChanges,
+  };
 }
 
 /** 城损与实收只按本批命中配对。卖家读数从上批仍在途的交割接续。 */

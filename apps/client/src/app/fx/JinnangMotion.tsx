@@ -1,5 +1,4 @@
 import type { BoardPos } from "@dafung/core/engine/board";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { useLayoutEffect, useState, type CSSProperties } from "react";
 import {
   anchorPosition,
@@ -11,8 +10,8 @@ import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore, type PublicCardsFx } from "./fxStore";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
-import { useStopBeat } from "./useMarch";
-import type { PublicCardsCue } from "./public-cards";
+import { useMotionBeat } from "./use-motion-beat";
+import { pawnEffect, type PublicCardsCue } from "./public-cards";
 import { cardMotionMs, CITY_STRIKE, holdReadout, nextFrame } from "./timings";
 import { JinnangArt, type ActionArt } from "./JinnangArt";
 
@@ -24,6 +23,7 @@ function CardMotion({
   delay = 0,
   duration = cardMotionMs(),
   back,
+  bend,
   amount,
 }: {
   art: ActionArt;
@@ -32,16 +32,18 @@ function CardMotion({
   delay?: number;
   duration?: number;
   back?: BoardPos;
+  bend?: BoardPos;
   amount?: number;
 }) {
   const style = {
     "--card-beat": `${duration}ms`,
     "--card-delay": `${delay}ms`,
+    ...(bend && { "--return-bend": `translate(${bend.x}px, ${bend.y}px)` }),
     ...(back && { "--return-to": `${back.x - at.x}px ${back.y - at.y}px` }),
   } as CSSProperties;
   return (
     <FxViewport
-      box={pathEffectBox([at], art === "cityDamageBonus" ? 212 : 148)}
+      box={pathEffectBox([at], art === "cityDamageBonus" ? 212 : art === "skipDraw" ? 182 : 148)}
       style={style}
       className={back && "fx-jade-flight"}
     >
@@ -68,12 +70,6 @@ function CardMotion({
       </g>
     </FxViewport>
   );
-}
-
-function pawnEffect({ table, aim }: Pick<PublicCardsCue, "table" | "aim">) {
-  if (!aim || table.kind !== "jinnang" || (table.stage !== "played" && table.stage !== "restored"))
-    return null;
-  return jinnangCardOf(table.root.cardId).effect;
 }
 
 /** 只给本席这次窥探或换技留一拍。由排队转为亮牌时沿用同一次弹窗，不重新计时。 */
@@ -116,10 +112,9 @@ export function useCardDialogMotion(
   return id !== null && id !== finished ? dialog : null;
 }
 
-/** 睁眼和展牌都让出国号。图稿向上含睫毛和退场，向下含牌角和棋子外环。 */
-function dialogArtPosition({ x, y }: BoardPos, radius: number, fit: ViewBox): BoardPos {
-  const edge = 110;
-  const above = y - radius - 84;
+/** 眼睛、双牌和裂开的粮袋让出国号与城匾。上沿按每件器物展开后的外廓留白。 */
+function pawnArtPosition({ x, y }: BoardPos, radius: number, fit: ViewBox, edge = 110): BoardPos {
+  const above = y - radius - (edge - 26);
   const top = fit.y + edge;
   if (above >= top)
     return { x: Math.max(fit.x + edge, Math.min(x, fit.x + fit.w - edge)), y: above };
@@ -128,9 +123,41 @@ function dialogArtPosition({ x, y }: BoardPos, radius: number, fit: ViewBox): Bo
   return { x: x + side * (radius + edge + 12), y: top };
 }
 
+/** 横向夺宝从棋顶掠过，双槽同城向两侧让开。纵向走棋侧，一开始就避开国号。 */
+function jadeRoute(
+  target: BoardPos,
+  from: BoardPos,
+  sameCity: boolean,
+  targetRadius: number,
+  radius: number,
+  fit: ViewBox,
+) {
+  const dx = from.x - target.x;
+  const dy = from.y - target.y;
+  const across = Math.abs(dx) >= Math.abs(dy);
+  const side = (target.x + from.x) / 2 < fit.x + fit.w / 2 ? 1 : -1;
+  const edge = (pos: BoardPos, r: number, outward: number) => {
+    // 顶排垂直净空不够。相邻城从两棋之间交接，同城的两枚棋子则从外沿起落。
+    const tight = pos.y - r - 99 < fit.y + 110;
+    const lateral = sameCity ? outward * 94 : tight ? -outward * (r + 58) : 0;
+    const x = pos.x + (across ? lateral : side * (r + 85));
+    return {
+      x: Math.max(fit.x + 84, Math.min(x, fit.x + fit.w - 84)),
+      y: Math.max(fit.y + (across && !sameCity ? 121 : 99), pos.y - (across ? r + 99 : 52)),
+    };
+  };
+  const at = edge(target, targetRadius, -Math.sign(dx));
+  const back = edge(from, radius, Math.sign(dx));
+  const bend = across
+    ? { x: 0, y: -Math.min(152, (at.y + back.y) / 2 - fit.y - 97) }
+    : { x: side * Math.min(176, Math.abs(dy) / 4), y: 0 };
+  return { at, back, bend };
+}
+
 /** 只认已经亮出的终判，棋子取宣布时的槽位。拆招印、征税飞钱、拼点和寻宝各走原有专场。 */
 export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: BoardLayout }) {
   const reduced = usePrefersReducedMotion();
+  const beat = useMotionBeat(card.pawnBeat);
   const { table, aim } = card;
   if (reduced || card.aligned || table.kind !== "jinnang" || !aim) return null;
   const effect = pawnEffect(card);
@@ -146,7 +173,8 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
       <CardMotion
         art={art}
         tile={anchor.tileIndex}
-        at={dialogArtPosition(anchorPosition(centers, anchor), radius, fit)}
+        at={pawnArtPosition(anchorPosition(centers, anchor), radius, fit)}
+        {...beat}
       />
     );
   }
@@ -156,15 +184,12 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
     case "skipDraw": {
       const [{ to }] = aim.lines;
       const target = anchorPosition(centers, to);
-      return (
-        <CardMotion
-          art={art}
-          tile={to.tileIndex}
-          at={{ x: target.x, y: target.y - 25 }}
-          delay={direct ? CITY_STRIKE.source(aim.nearby) + CITY_STRIKE.card(aim.nearby) : 0}
-          back={art === "stealTreasure" ? from : undefined}
-        />
-      );
+      const radius = aim.seatRadii![0];
+      const path =
+        art === "stealTreasure"
+          ? jadeRoute(target, from, to.tileIndex === aim.from.tileIndex, radius, aim.radius, fit)
+          : { at: pawnArtPosition(target, radius, fit, 150) };
+      return <CardMotion art={art} tile={to.tileIndex} {...path} {...beat} />;
     }
     case "cityDamageBonus": {
       // 刃尖在上，枪尾留在棋边。上缘和末列收在沙盘内。
@@ -202,7 +227,7 @@ export function AmbushMotion({ centers }: { centers: CityCenters }) {
       ? marchArrival
       : null,
   );
-  const beat = useStopBeat(arrival?.stopBeat);
+  const beat = useMotionBeat(arrival?.stopBeat);
   if (!arrival || !beat) return null;
   // 与驿道箭头共用相邻城心的中点，正下方的出口多让开一段城匾。
   const { tileIndex } = arrival;

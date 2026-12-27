@@ -743,7 +743,11 @@ describe("事件→动效映射表(合成批)", () => {
     const first = synth(e, [event]);
     event.hand.length = 0;
     await present(first, sink);
-    expect(peek()?.hand).toEqual(["急行令"]);
+    expect(peek()).toMatchObject({
+      guohao: e.players[1].guohao,
+      colorIndex: e.players[1].colorIndex,
+      hand: ["急行令"],
+    });
     expect(peek()?.hand).toBe(first.find((cue) => cue.kind === "peekRevealed")!.hand);
 
     await present(synth(e, [event]), sink);

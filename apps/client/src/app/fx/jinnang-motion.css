@@ -11,6 +11,14 @@
   .fx-card-motion {
     animation-name: card-arrive;
   }
+  /* 只移动整件，避开小尺寸下两层缩放同时栅格化造成的糊边。 */
+  :is([data-card-motion="stealTreasure"], [data-card-motion="skipDraw"], [data-card-motion="peek"])
+    .fx-card-motion {
+    animation-name: pawn-art;
+  }
+  .fx-spy-ray {
+    animation-name: spy-ray;
+  }
   .fx-spy-eye {
     animation-name: spy-open;
   }
@@ -28,6 +36,9 @@
   }
   .fx-grain-cut {
     animation-name: grain-cut;
+  }
+  .fx-jade-knot {
+    animation-name: jade-knot;
   }
   .fx-jade-flight {
     animation-name: jade-return;
@@ -86,6 +97,28 @@
   }
 }
 
+@keyframes pawn-art {
+  from,
+  to {
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+}
+@keyframes spy-ray {
+  0%,
+  69%,
+  100% {
+    opacity: 0;
+    scale: 0 1;
+  }
+  85% {
+    opacity: 1;
+    scale: 1;
+  }
+}
 @keyframes spy-open {
   from,
   to {
@@ -99,10 +132,10 @@
 
 @keyframes spy-search {
   24% {
-    translate: -26px 0;
+    translate: -16px 0;
   }
   60% {
-    translate: 26px 0;
+    translate: 16px 0;
   }
   76% {
     translate: 0 0;
@@ -114,7 +147,7 @@
     translate: 0 0;
   }
   to {
-    translate: -26px -35px;
+    translate: -42px -42px;
     rotate: -18deg;
   }
 }
@@ -124,7 +157,7 @@
     translate: 0 0;
   }
   to {
-    translate: 20px 39px;
+    translate: 33px 46px;
     rotate: 14deg;
   }
 }
@@ -138,8 +171,8 @@
     opacity: 1;
   }
   to {
-    scale: 1.45;
-    translate: 0 64px;
+    scale: 1.6;
+    translate: 0 45px;
   }
 }
 
@@ -163,12 +196,31 @@
 
 @keyframes jade-return {
   0%,
-  20% {
+  21% {
     translate: 0 0;
+    transform: translate(0, 0);
   }
-  90%,
-  to {
+  50% {
+    transform: var(--return-bend);
+  }
+  79%,
+  100% {
     translate: var(--return-to);
+    transform: translate(0, 0);
+  }
+}
+@keyframes jade-knot {
+  16% {
+    rotate: 0deg;
+  }
+  43% {
+    rotate: 29deg;
+  }
+  75% {
+    rotate: -19deg;
+  }
+  93% {
+    rotate: 0deg;
   }
 }
 

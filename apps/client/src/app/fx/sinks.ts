@@ -306,8 +306,8 @@ export function createEngineSink(): EngineSink {
         return;
       }
       flights.set(onArrival, flight);
-      useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, ev.from, onArrival);
       const cue = ev.arrivalCues?.[0];
+      useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, ev.from, onArrival, cue?.levy);
       const supply = cue?.supply;
       if (signal === undefined && !supply) return;
       const arrival = new Promise<void>((resolve) => {

@@ -550,12 +550,17 @@ export function extractBatchEvents(
       case "peekApplied": {
         // 仅在提取时复制按席裁剪的手牌。空手牌也可窥探，弹层按窥方座位判断可见性。
         const viewerSeat = eventSeat(state.players, ev);
-        const { guohao } = eventSeatPlayer(state.players, ev.targetSeat, "peekApplied.targetSeat");
+        const { guohao, colorIndex } = eventSeatPlayer(
+          state.players,
+          ev.targetSeat,
+          "peekApplied.targetSeat",
+        );
         events_.push({
           kind: "peekRevealed",
           viewerSeat,
           cardId: ev.cardId,
           guohao,
+          colorIndex,
           hand: [...ev.hand],
         });
         break;

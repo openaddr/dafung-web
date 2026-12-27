@@ -14,7 +14,7 @@
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   align-content: center;
   column-gap: 10px;
   min-height: var(--touch-dialog-control);
@@ -26,9 +26,33 @@
   font: 19px/1.2 var(--font-title);
 }
 .peek-heading p {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 0;
   color: var(--color-paper-dim);
   font-size: 13px;
+}
+
+.peek-heading .match-actor {
+  outline: 1px solid var(--color-gold);
+}
+.peek-heading .match-actor[data-long] {
+  writing-mode: vertical-rl;
+  font-size: 10px;
+}
+:where(html:not([data-reduced-motion])) .peek-heading .match-actor {
+  animation: peek-focus var(--dur-slow) var(--ease-out);
+}
+@keyframes peek-focus {
+  from {
+    outline-color: var(--color-gold-bright);
+    outline-offset: 6px;
+    box-shadow: 0 0 10px var(--color-gold);
+  }
+  to {
+    outline-offset: 0;
+  }
 }
 
 .peek-scroll {

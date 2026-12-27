@@ -297,12 +297,23 @@
 .fx-strike-ring:is([data-stage="trace"], [data-stage="paid"]) {
   opacity: 0.66;
 }
+/* 点选下一张牌就让出沙盘，早于进入目标步骤。上一笔珍宝件数照常保留。 */
+.game-layout[data-card-draft] .fx-jade-flight {
+  visibility: hidden;
+}
 /* 目标选择优先，原牌读数照常保留。 */
 .bv-stack:has([data-city-target], .bv-token-target)
   :is(.fx-jline:not(.fx-jline-preview), .fx-strike-ring) {
   visibility: hidden;
 }
 :where(html:not([data-reduced-motion])) {
+  .fx-jline-collect :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
+    stroke-dasharray: 1;
+    animation: fx-strike-grow var(--fx-line-ms) var(--ease-out) reverse both;
+  }
+  .fx-jline-collect .fx-svg-jline-feather {
+    visibility: hidden;
+  }
   .fx-jline-strike :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
     stroke-dasharray: 1;
     animation: fx-strike-grow var(--fx-line-ms) var(--ease-out) var(--fx-line-wait) both;

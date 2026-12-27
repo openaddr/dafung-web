@@ -65,14 +65,26 @@ export function JinnangArt({ art }: { art: ActionArt }) {
   switch (art) {
     case "peek":
       return (
-        <g className="fx-spy-eye" stroke={INK} strokeWidth={10}>
-          <path d="M-96 0Q0 -106 96 0Q0 106 -96 0Z" fill={IVORY} />
-          <g className="fx-spy-pupil">
-            <circle r={34} fill={GOLD} />
-            <circle r={17} fill={INK} />
-            <circle cx={-13} cy={-12} r={8} fill={IVORY} stroke="none" />
+        <g stroke={INK} strokeWidth={8}>
+          <path d="M-102 2Q-17 -101 102 -4L73 -4Q8 -56 -65 0Z" fill={GOLD} />
+          <g className="fx-spy-eye">
+            <path d="M-103 3Q-10 -89 103 -4Q7 98 -103 3Z" fill={IVORY} />
+            <g className="fx-spy-pupil">
+              <circle r={37} fill={GOLD} />
+              <circle r={24} fill={INK} stroke="none" />
+              <path d="M-29 0Q-19 29 6 26" fill="none" stroke={WOOD} strokeWidth={5} />
+              <circle cx={-11} cy={-13} r={9} fill={IVORY} stroke="none" />
+            </g>
           </g>
-          <path d="M-43 -56L-53 -74M0 -69V-91M43 -56L53 -74" fill="none" />
+          <path d="M-94 -33Q-27 -83 25 -62L7 -73Q46 -71 91 -40Q37 -115 -44 -72Z" fill={GOLD} />
+          <path d="M-47 50L0 66L46 48L1 80Z" fill={GOLD} strokeWidth={5} />
+          <path
+            className="fx-spy-ray"
+            d="M-123 0L0 -9L123 0L0 9Z"
+            fill={IVORY}
+            stroke={GOLD}
+            strokeWidth={3}
+          />
         </g>
       );
     case "skipDraw":
@@ -80,33 +92,60 @@ export function JinnangArt({ art }: { art: ActionArt }) {
         <g stroke={INK} strokeWidth={8}>
           <g className="fx-grain-top">
             <path
-              d="M-64 25Q-77 -7 -26 -38L-43 -79Q0 -62 39 -79L21 -40Q48 -29 52 -21Z"
+              d="M-67 38Q-81 1 -26 -41L-46 -82L-18 -72L2 -89L21 -71L44 -81L23 -42Q46 -28 59 -27Z"
               fill={GOLD}
             />
-            <path d="M-32 -41H27M-19 -39L-32 -20M11 -39L22 -26" fill="none" />
+            <path
+              d="M-3 -42L-14 -67M9 -44L20 -65M-17 -37L-38 -6M10 -38L24 -21"
+              fill="none"
+              stroke={WOOD}
+              strokeWidth={7}
+            />
+            <path d="M-33 -45L29 -48L31 -36L-30 -33Z" fill={RED} strokeWidth={6} />
+            <path
+              d="M-55 20L41 -28"
+              fill="none"
+              stroke={IVORY}
+              strokeDasharray="8 13"
+              strokeWidth={5}
+            />
           </g>
-          <path
-            className="fx-grain-base"
-            d="M-62 26L54 -22Q99 67 26 66H-20Q-58 66 -62 26Z"
-            fill={WOOD}
-          />
-          <path
-            className="fx-grain-scatter"
-            d="M-53 2l-9 -3M-31 -8l-1 10M-1 -20l5 8 M26 -35l10 2 M61 -55l8 -4"
-            stroke={IVORY}
-            strokeWidth={11}
-          />
-          <path className="fx-grain-cut" d="M-105 54L105 -56L34 -2Z" stroke={RED} fill={IVORY} />
+          <g className="fx-grain-base">
+            <path d="M-67 38L59 -27Q105 52 45 70Q-53 89 -67 38Z" fill={WOOD} />
+            <path d="M-49 38L55 -14Q67 12 52 25Q20 53 -49 38Z" fill={GOLD} stroke="none" />
+            <path
+              d="M-30 57Q32 69 55 38"
+              stroke={INK}
+              strokeDasharray="8 14"
+              strokeWidth={5}
+              fill="none"
+            />
+          </g>
+          <g className="fx-grain-scatter" fill={GOLD} strokeWidth={4}>
+            <path d="M-69 14q21 -8 16 13q-18 4 -16 -13 M-30 12q6 -20 17 -5q-7 18 -17 5 M-4 -26q19 1 13 18q-15 -1 -13 -18 M32 -10q-2 -21 16 -17q-1 16 -16 17 M57 -49q3 -18 17 -11q-4 16 -17 11" />
+          </g>
+          <g className="fx-grain-cut">
+            <path d="M-114 72L-51 23L-71 30L116 -71L56 -24L80 -32Z" fill={RED} strokeWidth={5} />
+            <path d="M-83 48L70 -39L-5 9Z" fill={IVORY} stroke="none" />
+          </g>
         </g>
       );
     case "stealTreasure":
       return (
         <g stroke={INK} strokeWidth={8}>
-          <path d="M-13 19L-26 82L0 69L25 81L12 18Z" fill={RED} />
-          <circle cy={-18} r={53} fill={JADE} />
-          <circle cy={-18} r={38} stroke={LIGHT} fill="none" />
-          <circle cy={-18} r={17} fill={GOLD} />
-          <g transform="translate(39 -52)">
+          <g className="fx-jade-knot">
+            <path d="M-12 23L-30 91L-8 76L-2 91L30 81L13 23Z" fill={RED} />
+            <path d="M-15 52H14" stroke={GOLD} />
+          </g>
+          <circle cy={-14} r={66} fill={GOLD} />
+          <circle cy={-14} r={54} fill={JADE} strokeWidth={6} />
+          <path
+            d="M-44 -10A45 45 0 0 1 6 -58M44 -19A45 45 0 0 1 -7 30"
+            fill="none"
+            stroke={LIGHT}
+          />
+          <circle cy={-14} r={22} stroke={GOLD} fill={INK} />
+          <g transform="translate(41 -58)">
             <Gleam />
           </g>
         </g>

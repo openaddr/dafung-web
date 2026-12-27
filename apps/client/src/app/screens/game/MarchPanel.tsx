@@ -2,7 +2,8 @@ import type { Board } from "@dafung/core/engine/board";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
 import { useFxStore } from "@app/fx/fxStore";
-import { useStopBeat, useMarchSteps } from "@app/fx/useMarch";
+import { useMotionBeat } from "@app/fx/use-motion-beat";
+import { useMarchSteps } from "@app/fx/useMarch";
 import {
   visibleBroadcast,
   type BroadcastGroup,
@@ -148,7 +149,9 @@ function MarchStatus({
   refusedBy?: string;
 }) {
   const { stage } = readout;
-  const beat = useStopBeat(stage === "arrived" && !readout.aligned ? readout.stopBeat : undefined);
+  const beat = useMotionBeat(
+    stage === "arrived" && !readout.aligned ? readout.stopBeat : undefined,
+  );
   const stopStyle = beat && {
     animationDelay: `${beat.delay}ms`,
     animationDuration: `${beat.duration}ms`,

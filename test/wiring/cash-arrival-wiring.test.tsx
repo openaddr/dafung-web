@@ -369,6 +369,32 @@ it("跨回合的攻陷分银和岁俸各 2 两，同拨时先到的岁俸仍带�
   expect(view.played).toHaveLength(1);
 });
 
+it("同一笔横征只让实付席随汇总款交接，零现金席只参加指定", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
+  setCash(engine, 1, 0);
+  setCash(engine, 2, 7);
+  giveJinnang(engine, 0, ["横征暴敛"]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+
+  engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  await view.present(engine.snapshot().events);
+  expect(useFxStore.getState().cashFlies).toHaveLength(0);
+  await view.advance(cardImpactMs(true));
+  const { publicCards, cashFlies } = useFxStore.getState();
+  expect(publicCards?.table).toMatchObject({ targets: { ids: [1, 2] } });
+  expect(cashFlies).toHaveLength(1);
+  const [receipt] = cashFlies;
+  expect(receipt.amount).toBe(7);
+  expect(receipt.levy?.aim).toBe(publicCards?.aim);
+  expect(receipt.levy?.payers).toEqual(new Set([2]));
+  finishCashFly(cashFly(0));
+  expect(useFxStore.getState().cashFlies).toHaveLength(0);
+});
+
 it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利仍有回执（%s）", async (motion) => {
   device().prefersReducedMotion = motion;
   const engine = makeEngine();
@@ -387,7 +413,7 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
     const collector = engine.players[0].id;
     expect(
       useFxStore.getState().cashFlies.filter(({ playerId }) => playerId === collector),
-    ).toMatchObject([{ amount: 60 }]);
+    ).toMatchObject([{ amount: 60, levy: { payers: new Set([1, 2]) } }]);
     finishCashFly(cashFly(1));
     expect(useFxStore.getState().passiveSkills.get(0)).toBeUndefined();
     expect(view.played).toEqual([]);
