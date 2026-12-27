@@ -222,6 +222,23 @@ function actionSummary(
         ...(purchase !== undefined && moneyFigure(purchase.amount)),
       };
     }
+    if (count === 1 && firstCity.origin === "burning") {
+      const protection = notices.find(
+        (notice) => notice.protectedTileIndex === firstCity.tileIndex,
+      );
+      if (protection !== undefined) {
+        if (firstCity.actorSeat === null) throw new Error(`燃烧到期缺少施火者：${name}`);
+        return {
+          ...noticeSummary(protection, board),
+          secondary: (
+            <>
+              {board.seats[firstCity.actorSeat].guohao}施火 · {firstCity.change}
+              {cityRewards(cities, board)}
+            </>
+          ),
+        };
+      }
+    }
     const title =
       response?.response?.kind === "restored"
         ? `「${response.response.cardId}」恢复生效`

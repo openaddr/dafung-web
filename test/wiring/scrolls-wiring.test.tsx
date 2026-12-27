@@ -33,7 +33,14 @@ import {
   bankruptcyDecisionOf,
   isBankruptcyDecisionCommand,
 } from "@dafung/core/room/bankruptcy-decisions";
-import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
+import {
+  applyPlant,
+  armPhase,
+  giveJinnang,
+  grantProperty,
+  setDefense,
+  type PlantOp,
+} from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { createTreasureDeck, guidePriceOf } from "@dafung/core/engine/treasures";
 import { landDecisionOf } from "@dafung/core/room/land-decisions";
@@ -1113,6 +1120,44 @@ it("从战报进入应答不出，重新可见时继续读原行，后续回执�
   expect(readingTop()).toBe(-8);
   writeEngine((game) => game.logEvent("system", null, "后续回执", "late"));
   expect(readingTop()).toBe(-8);
+});
+
+it("单城燃烧到期，播报区分施火和保城，战报可查火势和再次保城的轮次", async () => {
+  const game = seedPlayingEngine(
+    [..."魏蜀吴晋"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+    SEED,
+  );
+  const [city] = unownedRoute(game, 3);
+  game.gainSkill(1, "kongchengji");
+  grantProperty(game, 1, city.propertyId, 1);
+  setDefense(game, 1, city.propertyId, 4);
+  armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang", round: 4 });
+  game.players.forEach((_, i) => giveJinnang(game, i, i === 0 ? ["火烧连营"] : []));
+  const fire = { type: "useJinnang", cardId: "火烧连营" } as const;
+  expect(game.submitCommand(fire)).toBeUndefined();
+  expect(game.submitCommand({ ...fire, targets: [city.index] })).toBeUndefined();
+  for (let i = 0; i < 4; i++) {
+    armPhase(game, { turnPhase: "AwaitingDecision" });
+    expect(game.submitCommand({ type: "endDecision" })).toBeUndefined();
+  }
+
+  const { el } = mountScrolls(game);
+  const row = broadcastTrigger(el, "触发「空城计」");
+  expect(row.querySelector(".broadcast-seat")?.textContent).toBe("蜀");
+  expect(row.textContent).toContain(city.name);
+  expect(row.textContent).toContain("魏施火");
+  expect(row.textContent).toContain("扣防 0 点");
+
+  click(q(el, TESTIDS.settingsButton)!);
+  click(docQ(TESTIDS.settingsWarReport)!);
+  await settle();
+  const entry = Array.from(docQ(TESTIDS.logDrawer)!.querySelectorAll("li")).find((item) =>
+    item.textContent.includes("蜀 触发【空城计】"),
+  )!;
+  expect(entry.textContent).toContain(city.name);
+  expect(entry.textContent).toContain("剩余 2 枚火焰标记");
+  expect(entry.textContent).toContain("3 个实际回合后结算");
+  expect(entry.textContent).toContain("第 8 轮可再次保城");
 });
 
 it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完整判词", () => {

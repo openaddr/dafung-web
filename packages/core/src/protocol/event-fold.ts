@@ -10,10 +10,12 @@ import {
   type GameEvent,
   type GameEventBody,
 } from "../engine/game-events";
+import { borrowedCardOf, collectSiegeCard } from "../engine/borrow-arrows";
 import { netWorth } from "../engine/networth";
 import { recordContestCards } from "../engine/trend-contest";
 import { spendStratagem } from "../engine/trend-stratagem";
 import { applySkillGain, heldSkillOf } from "../engine/held-skills";
+import { applyExchangeDiscard } from "../engine/jinnang-exchange";
 import type { HoldingRecord } from "../engine/player-record";
 import type { SeatPlayer, SeatSnapshot } from "./seat-record";
 
@@ -226,12 +228,23 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "skillGained":
         applySkillGain(actor(event).heldSkills, event.skillId, event.replacedSkillId);
         break;
-      case "skillFired":
-        heldSkillOf(actor(event), event.skillId).lastFiredRound = event.round;
+      case "skillFired": {
+        const player = actor(event);
+        const borrowed = borrowedCardOf(event);
+        if (borrowed !== undefined) {
+          collectSiegeCard(next.jinnangDiscard, player, borrowed, event.handIndex);
+          player.jinnangHandCount++;
+        }
+        heldSkillOf(player, event.skillId).lastFiredRound = event.round;
         break;
+      }
       case "skillActivated": {
         const player = actor(event);
         heldSkillOf(player, event.skillId).lastFiredRound = event.round;
+        if (event.skillKind === "exchange") {
+          applyExchangeDiscard(player, next.jinnangDiscard, event);
+          player.jinnangHandCount -= event.discardedCardIds.length;
+        }
         break;
       }
       case "jinnangDrawn": {
@@ -308,6 +321,15 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "jinnangInflicted":
         eventSeatPlayer(players, event.targetSeat, event.kind).skipNextDraw = true;
         break;
+      case "dismantleResolved":
+        if (event.discardedCardId !== null)
+          consumeCard(
+            next,
+            eventSeatPlayer(players, event.targetSeat, event.kind),
+            event.discardedCardId,
+            event.handIndex,
+          );
+        break;
       case "turnDrawSkipped":
         actor(event).skipNextDraw = false;
         break;
@@ -317,7 +339,13 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         player.capitalIndex = -1;
         player.skipNextDraw = false;
         player.heldSkills = [];
-        next.jinnangDiscard.push(...player.jinnangHand);
+        const { discardedCardIds } = event;
+        if (
+          discardedCardIds.length !== player.jinnangHandCount ||
+          player.jinnangHand.some((id, index) => id !== discardedCardIds[index])
+        )
+          throw new Error("破产弃牌与持有锦囊不符");
+        next.jinnangDiscard.push(...discardedCardIds);
         player.jinnangHand = [];
         player.jinnangHandCount = 0;
         break;

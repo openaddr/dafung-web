@@ -529,7 +529,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
   it("联机日志从校准锚连续下行，重连归座后继续交付至解散", async () => {
     // 客席首动，持横征暴敛并有后续可用选项，结束出牌后落在无主城。
-    const created = await post("/room/new", { seats: 2, seed: 3079 });
+    const created = await post("/room/new", { seats: 2, seed: 25_058 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostToken = created.seatToken as string;
@@ -598,7 +598,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const played = (s: SnapshotMsg) => s.jinnangDiscard.includes("横征暴敛");
       const guestAfter = await guest.waitSnapshot(played, "新出牌选项", 2000);
       anchor = await host.waitSnapshot(played, "出牌校准", 2000);
-      expect(guestAfter.players[1].jinnangHand).toEqual(["窃玉偷香", "布防", "火烧连营"]);
+      expect(guestAfter.players[1].jinnangHand).toEqual(["投石", "投石", "临阵磨枪"]);
       await submit("结束出牌", guestAfter.decisionPoint, { type: "useJinnang", cardId: null });
       const passed = await guest.waitFor(
         (m) =>

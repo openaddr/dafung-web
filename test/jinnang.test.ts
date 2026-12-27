@@ -45,8 +45,8 @@ describe("锦囊目录(数据校验)", () => {
   });
 
   it("牌库按目录 copies 展平", () => {
-    expect(JINNANG_CARDS).toHaveLength(19);
-    expect(JINNANG_DECK_LIST).toHaveLength(104);
+    expect(JINNANG_CARDS).toHaveLength(20);
+    expect(JINNANG_DECK_LIST).toHaveLength(108);
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
@@ -54,6 +54,7 @@ describe("锦囊目录(数据校验)", () => {
     }
     expect(JINNANG_CARDS.find((c) => c.id === "兵粮寸断")?.copies).toBe(2);
     expect(JINNANG_CARDS.find((c) => c.id === "半路杀出")?.copies).toBe(6);
+    expect(jinnangCardOf("过河拆桥")).toMatchObject({ copies: 4, tags: ["谋"] });
   });
 
   it("buildJinnangDeck 同 seed 同牌序，配置的牌无遗漏", () => {
@@ -69,6 +70,21 @@ describe("锦囊目录(数据校验)", () => {
 });
 
 describe("锦囊发牌(引擎缝)", () => {
+  it.each([
+    [6, 96, 84],
+    [8, 92, 76],
+  ])("%i 席仅发起手锦囊与首轮例行摸牌", (count, opening, remaining) => {
+    const game = makeEngine(
+      42,
+      Array.from({ length: count }, (_, i) => ({ name: `P${i}`, isBot: false })),
+    );
+    finishSetup(game);
+    expect(game.gameEvents.find((e) => e.kind === "gameStarted")?.jinnangDeckCount).toBe(opening);
+    for (let i = 1; i < count; i++) game.endTurn();
+    expect(game.jinnangDeckCount).toBe(remaining);
+    expect(game.players.every((p) => p.jinnangHandCount === 4)).toBe(true);
+  });
+
   it("每人发 2 张起手锦囊，首个实际回合在出牌前再摸 2 张", () => {
     const e = makeEngine(42, [
       { name: "A", isBot: false, guohao: "魏" },
@@ -264,6 +280,69 @@ describe("锦囊快照往返(恢复/联机一致性)", () => {
 // ──────────────────────────── 使用回路(T2)────────────────────────────
 import { botAct } from "@dafung/core/engine/bot";
 import { hasUsableJinnang } from "@dafung/core/engine/choices";
+
+describe("过河拆桥", () => {
+  function play(game: GameEngine, cardId: string, target: number) {
+    const card = { type: "useJinnang", cardId } as const;
+    expect(game.submitCommand(card)).toBeUndefined();
+    expect(game.submitCommand({ ...card, targets: [target] })).toBeUndefined();
+  }
+
+  it.each([
+    { action: "不出", target: ["识破诡计"], result: "弃置【识破诡计】" },
+    { action: "识破", target: ["识破诡计"], result: "此计落空" },
+    { action: "反识破", target: ["识破诡计"], result: "无牌可弃" },
+    { action: "反识破", target: ["识破诡计", "冲车"], result: "弃置【冲车】" },
+  ])("$action 后战报记录 $result，弃置不算打出", ({ action, target, result }) => {
+    const game = makeEngine();
+    armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    const restore = action === "反识破";
+    giveJinnang(game, 0, restore ? ["过河拆桥", "识破诡计"] : ["过河拆桥"]);
+    giveJinnang(game, 1, [...target]);
+    const before = game.snapshot().rngState;
+    play(game, "过河拆桥", 1);
+    const counter = {
+      type: "respondReaction",
+      use: true,
+      cardId: "识破诡计",
+      handIndex: 0,
+    } as const;
+    if (action === "不出") game.submitCommand({ type: "respondReaction", seat: 1, use: false });
+    else game.submitCommand({ ...counter, seat: 1 });
+    if (restore) game.submitCommand({ ...counter, seat: 0 });
+
+    expect(game.log.at(-1)?.brief).toContain(result);
+    expect(game.turnPhase).toBe("Roll");
+    expect(game.players.every((p) => p.jinnangHandCount === 0)).toBe(true);
+    expect(game.matchStatistics.seats[1].cards.played).toBe(action === "不出" ? 0 : 1);
+    expect(game.jinnangDiscard).toEqual(["过河拆桥", ...(restore ? ["识破诡计"] : []), ...target]);
+    if (action !== "不出" && target.length === 1) expect(game.snapshot().rngState).toBe(before);
+  });
+
+  it.each([false, true])("八席两人拆空末位，首动是否跳过摸牌取决于兵粮寸断（%s）", (skip) => {
+    const game = makeEngine(
+      42,
+      Array.from({ length: 8 }, (_, i) => ({ name: `P${i}`, isBot: false })),
+    );
+    finishSetup(game);
+    const first = game.activeIndex;
+    const last = (first + 7) % 8;
+    giveJinnang(game, first, ["过河拆桥", "投石", "冲车", "增援"]);
+    giveJinnang(game, (first + 1) % 8, ["过河拆桥", "兵粮寸断"]);
+    giveJinnang(game, last, ["冲车", "急行令"]);
+    play(game, "过河拆桥", last);
+    game.endTurn();
+    play(game, "过河拆桥", last);
+    expect(game.players[last].jinnangHand).toEqual([]);
+    if (skip) play(game, "兵粮寸断", last);
+    for (let i = 2; i < 8; i++) game.endTurn();
+    expect(game.activeIndex).toBe(last);
+    expect(game.activePlayer.jinnangHandCount).toBe(skip ? 0 : 2);
+    expect(game.activePlayer.skipNextDraw).toBe(false);
+    const held = game.players.reduce((count, p) => count + p.jinnangHandCount, 0);
+    expect(game.jinnangDeckCount + game.jinnangDiscard.length + held).toBe(108);
+  });
+});
 
 describe("锦囊使用回路(T2)", () => {
   it("回合开始有可用牌 → 相位入 AwaitingJinnang;今不用 → Roll", () => {

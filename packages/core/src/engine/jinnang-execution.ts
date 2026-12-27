@@ -1,7 +1,8 @@
 // 锦囊摸牌、出牌和主动技结算。需要应答的锦囊由 reaction-window.ts 续接。
 import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
-import { planActiveSkill } from "./active-skill-command";
+import { planActiveSkill, type ActiveSkillCommand } from "./active-skill-command";
+import { applyExchangeDiscard, formatExchangeDiscard } from "./jinnang-exchange";
 import { CITY_DAMAGE_SEVERITY, formatCityDamageLoss, type CityDamageImpact } from "./city-damage";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import {
@@ -24,8 +25,8 @@ import { skillById, type ActiveSkillDef } from "./skills";
 import {
   counterResponders,
   openReactionWindow,
+  type JinnangPlay,
   type JinnangReactionView,
-  type ReactionPayload,
   type ReactionViewSeed,
 } from "./reaction-window";
 import { emitGameEvent } from "./game-events";
@@ -189,7 +190,7 @@ export function resolveJinnang(
   // ── 技能目标段在场:锦囊命令只放行「收卷」语义(#188 档 3)──
   if (g.pendingSkill) {
     if (cardId == null || cancel) {
-      resolveSkill(g, g.pendingSkill.skillId, undefined, true);
+      resolveSkill(g, { skillId: g.pendingSkill.skillId, cancel: true });
       return;
     }
     g.warnCommand("targetStepMismatch", `技能目标段内收到锦囊命令:${cardId}`);
@@ -295,10 +296,11 @@ function requireOwnedCity(g: GameEngine, def: ReturnType<typeof jinnangCardOf>, 
   return { tile, owner, holding, ownerSeat: g.players.indexOf(owner) };
 }
 
-/** 出牌时将锦囊从手牌移入弃牌堆。 */
-function consumeJinnangCard(g: GameEngine, p: Player, cardId: string, handIndex: number): void {
-  p.jinnangHand.splice(handIndex, 1);
+/** 打出或弃置时，将指定牌位的锦囊移入公开弃牌堆。 */
+function consumeJinnangCard(g: GameEngine, p: Player, handIndex: number): string {
+  const [cardId] = p.jinnangHand.splice(handIndex, 1);
   g.jinnangDiscard.push(cardId);
+  return cardId;
 }
 
 /** 扣除锦囊并公开宣布后，派发 JinnangAnnounced，再向符合条件的其他席询问识破。
@@ -308,12 +310,12 @@ function settleJinnangPlay(
   user: Player,
   userSeat: number,
   def: ReturnType<typeof jinnangCardOf>,
-  { cardId, handIndex, asCardId }: PendingJinnang,
+  { handIndex, asCardId }: PendingJinnang,
   targets: number[],
 ): void {
   if (asCardId !== undefined) g.trend = spendStratagem(g.trend, userSeat, asCardId);
   const discardIndex = g.jinnangDiscard.length;
-  consumeJinnangCard(g, user, cardId, handIndex); // 出牌即扣账，被识破也不回手。
+  const cardId = consumeJinnangCard(g, user, handIndex); // 出牌即扣账，被识破也不回手。
   if (def.tags.includes("攻")) g.attackJinnangPlayed += 1;
   let announcedSeats: number[];
   let reactionTargets: JinnangReactionView["targets"];
@@ -355,9 +357,17 @@ function settleJinnangPlay(
       ? { fireWall: reactionTargets.fireWall }
       : {}),
   }); // 时机·JinnangAnnounced:锦囊宣布、结算前(识破诡计反应窗挂点)
+  const play: JinnangPlay = {
+    userSeat,
+    cardId: def.id,
+    targets: [...targets],
+    ...((asCardId !== undefined || def.effect.kind === "cityDamage") && {
+      original: { cardId, discardIndex },
+    }),
+  };
   const queried = counterResponders(g, userSeat, responseTargetSeats);
   if (queried.length === 0) {
-    executeJinnang(g, user, userSeat, def, targets);
+    g.executeJinnang(play);
     return;
   }
   const view: ReactionViewSeed = {
@@ -367,25 +377,14 @@ function settleJinnangPlay(
     targets: reactionTargets,
     queriedBySeat: queried,
   };
-  const payload: ReactionPayload = {
-    kind: "jinnang",
-    userSeat,
-    cardId: def.id,
-    ...(asCardId === undefined ? {} : { original: { cardId, discardIndex } }),
-    targets: [...targets],
-  };
-  openReactionWindow(g, view, payload); // bot 全代答时窗在开窗调用内即席结算
+  openReactionWindow(g, view, { kind: "jinnang", ...play });
 }
 
 /** 出牌阶段选定主动技，确认合法目标后一次结清费用、冷却和效果。 */
-export function resolveSkill(
-  g: GameEngine,
-  skillId: string,
-  targets?: number[],
-  cancel?: boolean,
-): void {
+export function resolveSkill(g: GameEngine, command: Omit<ActiveSkillCommand, "type">): void {
   if (!g.assertPhase("AwaitingJinnang", "resolveSkill")) return;
-  const plan = planActiveSkill(g, { skillId, targets, cancel });
+  const { skillId } = command;
+  const plan = planActiveSkill(g, command);
   if (plan.kind === "reject") return g.warnCommand(plan.code, plan.detail);
   if (plan.kind === "select") {
     g.pendingSkill = { skillId };
@@ -401,16 +400,39 @@ export function resolveSkill(
       `skillCancel player=${p.id} skill=${skillId}`,
     );
   } else {
-    fireActiveSkill(g, plan.skill, plan.tileIndex);
+    const user = g.activePlayer;
+    heldSkillOf(user, skillId).lastFiredRound = g.round;
+    if (plan.kind === "exchange") {
+      const { skill, discard } = plan;
+      applyExchangeDiscard(user, g.jinnangDiscard, discard);
+      const count = discard.discardedCardIds.length;
+      emitGameEvent(g, g.activeIndex, {
+        kind: "skillActivated",
+        skillId,
+        skillKind: skill.kind,
+        ...discard,
+      });
+      g.logEvent(
+        "skill",
+        user.guohao,
+        `${user.guohao} 发动【${skill.name}】，换了 ${count} 张锦囊，${formatExchangeDiscard(discard.discardedCardIds)}`,
+        `skillActivate owner=${user.id} skill=${skillId} kind=${skill.kind} count=${count}`,
+      );
+      const cardIds = drawJinnangCards(g, g.activeIndex, count);
+      emitGameEvent(g, g.activeIndex, { kind: "jinnangDrawn", count, cardIds });
+    } else fireActiveSkill(g, plan.skill, plan.tileIndex);
   }
   settleJinnangExit(g);
 }
 
 /** 发动者冷却和效果落在同一批公开事件内。 */
-function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, tileIndex: number): void {
+function fireActiveSkill(
+  g: GameEngine,
+  skill: Extract<ActiveSkillDef, { target: "city" }>,
+  tileIndex: number,
+): void {
   const user = g.activePlayer;
   const propertyId = g.board.at(tileIndex).propertyId;
-  heldSkillOf(user, skill.id).lastFiredRound = g.round;
   emitGameEvent(g, g.activeIndex, {
     kind: "skillActivated",
     skillId: skill.id,
@@ -431,7 +453,7 @@ function fireActiveSkill(g: GameEngine, skill: ActiveSkillDef, tileIndex: number
 function fireBlastOnCity(
   g: GameEngine,
   user: Player,
-  skill: ActiveSkillDef,
+  skill: Extract<ActiveSkillDef, { target: "city" }>,
   tileIndex: number,
 ): void {
   const damage = skill.params?.damage;
@@ -503,11 +525,10 @@ export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void
  *  settleJinnangPlay 已发出公开的 jinnangAnnounced 事件。 */
 export function executeJinnang(
   g: GameEngine,
-  user: Player,
-  userSeat: number,
-  def: ReturnType<typeof jinnangCardOf>,
-  targets: number[],
+  { userSeat, cardId, targets, original }: JinnangPlay,
 ): void {
+  const user = g.players[userSeat];
+  const def = jinnangCardOf(cardId);
   switch (def.effect.kind) {
     case "marchBonus": {
       const { steps } = def.effect;
@@ -651,6 +672,7 @@ export function executeJinnang(
       break;
     }
     case "cityDamage": {
+      if (original === undefined) throw new Error("攻城锦囊缺少原牌");
       const { tile, owner, holding, ownerSeat } = requireOwnedCity(g, def, targets);
       const settlement = applyCityDamage(
         g,
@@ -674,6 +696,36 @@ export function executeJinnang(
         `jinnangUse player=${user.id} card=${def.id} victim=${owner.id} prop=${tile.propertyId} tile=${tile.index} outcome=${outcome.kind}${cityDamageLogState(g, tile.propertyId, settlement)}`,
       );
       settleCityDamageMoments(g, ownerSeat, settlement);
+      if (ownerSeat !== userSeat && (settlement.shieldLoss > 0 || settlement.defenseLoss > 0)) {
+        g.dispatchMoment("SiegeHit", {
+          subject: ownerSeat,
+          propertyId: tile.propertyId,
+          siege: { ...original, attackCardId: def.id },
+        });
+      }
+      break;
+    }
+    case "dismantle": {
+      const [targetSeat] = targets;
+      const victim = g.players[targetSeat];
+      // 识破链可能耗尽目标手牌。生效时才按现有牌位抽取，同名牌各占一位。
+      const size = victim.jinnangHand.length;
+      const handIndex = size === 0 ? undefined : Math.floor(g.dice.nextFloat() * size);
+      const discardedCardId =
+        handIndex === undefined ? null : consumeJinnangCard(g, victim, handIndex);
+      emitGameEvent(g, userSeat, {
+        kind: "dismantleResolved",
+        targetSeat,
+        discardedCardId,
+        ...(handIndex === undefined ? {} : { handIndex }),
+      });
+      const result = discardedCardId === null ? "无牌可弃" : `弃置【${discardedCardId}】`;
+      g.logEvent(
+        "system",
+        user.guohao,
+        `${user.guohao} 使用锦囊【${def.id}】，${victim.guohao} ${result}`,
+        `jinnangUse player=${user.id} card=${def.id} victim=${victim.id} discarded=${discardedCardId}`,
+      );
       break;
     }
     case "skipDraw": {

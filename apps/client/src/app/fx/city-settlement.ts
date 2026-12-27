@@ -2,6 +2,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatCityDamageLoss, type CityDamageOrigin } from "@dafung/core/engine/city-damage";
+import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { HoldingRecord, TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
@@ -193,8 +194,8 @@ function cashKind(reason: string): CityRewardKind {
 export function collectCitySettlement(
   cursor: CitySettlementCursor,
   state: SeatPresentationState,
-  event: GameEvent,
-  previousEvent: GameEvent | undefined,
+  event: BroadcastEvent,
+  previousEvent: BroadcastEvent | undefined,
 ): void {
   const readout = cursor.readout ?? [];
   const add = (entry: SettlementEntry) => appendEntry(cursor, event.turn, entry);

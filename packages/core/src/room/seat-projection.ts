@@ -257,6 +257,7 @@ export function seatProgressOf(e: GameEngine): SeatProgress {
     phase: e.phase,
     setupPhase: e.setupPhase,
     turnPhase: e.turnPhase,
+    attackJinnangPlayed: e.attackJinnangPlayed,
     decisionOwner: e.decisionOwner,
     currentSetupPlayerIndex: e.currentSetupPlayerIndex,
     currentDraftIndex: e.currentDraftIndex,
@@ -415,8 +416,10 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *      duelResolved(#636/ADR-0030:拼点本就公开信息,座位/点数/胜者全员同见);
  *  - 裁剪:
  *    · jinnangDrawn 仅摸牌座位可见 cardIds，座位和张数公开。
+ *    · skillFired 借箭的攻城方式和原牌公开，入手牌位仅发给收牌席。
  *    · jinnangTargetStepChanged 仅交付操作座位。
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
+ *    · dismantleResolved 的弃牌公开，离手前的手牌位置仅发给目标座位。
  *    · reactionAnswered 提交只发本人，收窗时全席可见实际出牌，牌位仅本人可见。
  *    · reactionOpened 与座位摘要共用 redactReactionView。
  *    · marchArrived 只向拦停的城主交付手牌位置。
@@ -442,8 +445,12 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "peekApplied":
         return ev.viewerSeat === seat ? ev : { ...ev, hand: [] };
       case "jinnangDrawn":
+      case "skillFired":
       case "jinnangAnnounced":
+      case "skillActivated":
         return ev.seat === seat ? ev : publicJinnangFact(ev);
+      case "dismantleResolved":
+        return ev.targetSeat === seat ? ev : publicJinnangFact(ev);
       case "jinnangTargetStepChanged":
         return ev.seat === seat ? ev : [];
       case "reactionAnswered": {
@@ -495,8 +502,6 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "assetTransferred":
       case "skillGained":
       case "playerBankrupt":
-      case "skillFired":
-      case "skillActivated":
       case "jinnangReshuffled":
       case "jinnangExhausted": // #588:双空落空宣告(零转移纯宣告,无座位外隐私字段)
       case "turnDrawSkipped":

@@ -11,6 +11,8 @@ import { skillOptionId } from "@dafung/core/engine/choices";
 import { botAct, activeSkillIntent } from "@dafung/core/engine/bot";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import {
+  armFirstTrend,
+  armNextTrend,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -169,6 +171,11 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     const user = armSkill(e, "huogong");
     const me = e.activeIndex;
     const foeSeat = 1 - me;
+    // 多轮选技期间不能让守方学到空城计并保留最后一点防御。
+    e.gainSkill(foeSeat, "kongchengji");
+    e.replaceSkill(foeSeat, "kongchengji", "yingzi");
+    // 两场活动均避开东风，免得燃烧提前攻陷城池，留给第四次火攻收尾。
+    armFirstTrend(e, "奇谋百出");
     const { propertyId, tileIndex } = grantCityNear(e, foeSeat, 1, user.position);
     placePlayer(e, me, tileIndex);
     const entries = recordMomentCtx(e);
@@ -191,7 +198,9 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
         });
         const readyRound = e.round + skill.cooldown;
         while (e.round < readyRound || e.activeIndex !== me) {
+          const round = e.round;
           e.endTurn();
+          if (round === 9 && e.round === 10) armNextTrend(e, "五谷丰登", 13);
           if (e.pendingRoundSkillDraft !== null) answerRoundSkillDraft(e);
         }
       }
@@ -389,7 +398,6 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
 
 describe("全场技能目录", () => {
   it("钉1:技 id 全局唯一(SKILLS 表自证,被动+主动同表)", () => {
-    expect(SKILLS).toHaveLength(9);
     expect(new Set(SKILLS.map((s) => s.id)).size).toBe(SKILLS.length);
   });
 

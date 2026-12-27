@@ -381,6 +381,92 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
   }
 });
 
+it("过河拆桥逐张选牌，重连后反识破只弃一张，原牌位只交给失牌者", async () => {
+  const cards = ["过河拆桥", "兵粮寸断", "识破诡计", "过河拆桥"];
+  const room = await openHeadlessTestRoom(["急行令", "冲车", "冲车", "识破诡计"], (engine) => {
+    giveJinnang(engine, 0, cards);
+    giveJinnang(engine, 2, ["寻宝"]);
+  });
+  const peers = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
+  const [shu, wu] = peers;
+  try {
+    await Promise.all(peers.map(room.connect));
+    const cash = shu.view.snapshot.players.map((p) => p.cash);
+    expect(shu.act({ type: "selectCard", handIndex: 3 })).toEqual({ status: "draft" });
+    await submitTargetStep(shu, "confirm");
+    expect(shu.act({ type: "toggleTarget", id: 2 })).toEqual({ status: "draft" });
+    expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
+    expect(shu.view.jinnang?.targets?.selected).toEqual([1]);
+    expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
+    await Promise.all(peers.map((p) => p.readUntil(eventFrame("reactionOpened"), "过河拆桥开窗")));
+    expect(shu.view.snapshot.players[0].jinnangHand).toEqual(cards.slice(0, 3));
+    for (const p of peers) {
+      expect(p.view.snapshot.players[1].jinnangHandCount).toBe(4);
+      if (p !== wu) {
+        expect(p.view.snapshot.players[1].jinnangHand).toEqual([]);
+        expect(p.view.reaction?.playable).toEqual([]);
+      }
+    }
+    const point = wu.view.decisionPoint;
+    room.restart();
+    const [wire] = await Promise.all(peers.map(room.connect));
+    expect(wu.view.decisionPoint).toBe(point);
+    expect(wu.view.reaction?.playable).toEqual([{ cardId: "识破诡计", handIndex: 3 }]);
+    expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
+    await Promise.all(peers.map((p) => p.readUntil(eventFrame("reactionOpened"), "反识破开窗")));
+    const answer = {
+      roomId: room.id,
+      seat: 0,
+      submissionId: "蜀反识破",
+      decisionPoint: shu.view.decisionPoint!,
+      cmd: { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计", handIndex: 2 },
+    } as const;
+    wire.sendSubmission(answer);
+    const frames = await Promise.all(
+      peers.map((p) => p.readUntil(eventFrame("dismantleResolved"), "反识破后弃置锦囊")),
+    );
+    for (const [i, frame] of frames.entries()) {
+      const outcome = frame.events.find((ev) => ev.kind === "dismantleResolved");
+      expect(outcome).toMatchObject({ seat: 0, targetSeat: 1, discardedCardId: "急行令" });
+      if (i === 1) expect(outcome?.handIndex).toBe(0);
+      else expect(outcome).not.toHaveProperty("handIndex");
+    }
+    const verify = () => {
+      for (const p of peers) {
+        const { players, jinnangDiscard, turnPhase } = p.view.snapshot;
+        expect(players.map((player) => player.cash)).toEqual(cash);
+        expect(players[1]).toMatchObject({
+          jinnangHand: p === wu ? ["冲车", "冲车"] : [],
+          jinnangHandCount: 2,
+        });
+        expect(jinnangDiscard).toEqual(["过河拆桥", "识破诡计", "识破诡计", "急行令"]);
+        expect(turnPhase).toBe("AwaitingJinnang");
+        expect(p.view.snapshot.pendingDebt).toBeNull();
+      }
+      expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["过河拆桥", "兵粮寸断"]);
+    };
+    verify();
+    room.restart();
+    const rejoined = await room.connect(shu);
+    rejoined.sendSubmission(answer);
+    expect(await shu.readUntil(isReceipt, "原反识破回执")).toMatchObject({
+      submissionId: answer.submissionId,
+      outcome: "accepted",
+    });
+    await Promise.all(peers.map(room.connect));
+    verify();
+    for (const p of peers) {
+      expect(p.queries.warReport.filter(({ brief }) => brief.includes("弃置"))).toEqual([
+        expect.objectContaining({ brief: expect.stringContaining("【急行令】") }),
+      ]);
+      expect(JSON.stringify(p.view.snapshot.log)).not.toMatch(/handIndex|冲车/);
+    }
+  } finally {
+    for (const p of peers) p.close();
+    await room.close();
+  }
+});
+
 it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只授盾一次", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["布防"]);

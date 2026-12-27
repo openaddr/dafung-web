@@ -109,6 +109,8 @@ export interface HandPlayWindow {
   targeting: boolean;
   selected: ChoiceOption | null;
   selectedHandIndex: number | null;
+  /** 选牌时以原牌位逐张切换，翻组只改变阅读位置。 */
+  exchangeSelection?: ReadonlySet<number>;
   canSelect: boolean;
   onSelect: (option: ChoiceOption | null) => void;
 }
@@ -290,6 +292,7 @@ export const HandRack = memo(function HandRack({
   onInspect,
 }: HandRackProps) {
   const targeting = playWindow?.targeting === true;
+  const exchangeSelection = playWindow?.exchangeSelection;
   // 同名牌也按实际牌位区分。换序或切换操作时卸载旧按钮，一并撤销未完成的长按。
   const rackKey = JSON.stringify([scope, hand, reaction?.seq]);
   const selectedHandIndex =
@@ -333,7 +336,10 @@ export const HandRack = memo(function HandRack({
     const option = cardOptions.get(handIndex);
     if (playWindow !== undefined && !targeting && option?.id !== cardId)
       throw new Error(`手牌位置 ${handIndex} 的锦囊选项与 ${cardId} 不符`);
-    const selected = selectedHandIndex === handIndex;
+    const selected =
+      exchangeSelection === undefined
+        ? selectedHandIndex === handIndex
+        : exchangeSelection.has(handIndex);
     const canRespond = responseSlots.has(handIndex);
     const state: CardState = targeting
       ? "target"
@@ -440,7 +446,8 @@ export const HandRack = memo(function HandRack({
     }
     if (kind === "slide" && selected) return;
     if (playWindow !== undefined && option !== undefined) {
-      if (playWindow.canSelect) playWindow.onSelect(selected ? null : option);
+      if (playWindow.canSelect)
+        playWindow.onSelect(selected && exchangeSelection === undefined ? null : option);
     } else if (reaction !== undefined) reaction.onSelect(handIndex);
   };
   const gesture = useHandRackGesture(
@@ -451,6 +458,7 @@ export const HandRack = memo(function HandRack({
       suspended,
       playWindow?.canSelect,
       selectedHandIndex,
+      exchangeSelection === undefined ? null : [...exchangeSelection],
       detailKey,
     ]),
     preview,
@@ -460,7 +468,9 @@ export const HandRack = memo(function HandRack({
   );
   // 只在按下或草选跨过旧牌退场时保留它借用的行。识破链随下一次行动交接，不占新窗的空间。
   const keepRow =
-    reaction === undefined && !suspended && (gesture.touching || selectedHandIndex != null);
+    reaction === undefined &&
+    !suspended &&
+    (gesture.touching || selectedHandIndex != null || exchangeSelection !== undefined);
   useLayoutEffect(() => {
     if (!keepRow) return;
     const panel = cardListRef.current?.closest(".match-panel")?.querySelector(".match-panel-cards");

@@ -3,7 +3,11 @@ import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
-import { broadcastFact, type BroadcastRecord } from "@dafung/core/engine/broadcast-record";
+import {
+  broadcastFact,
+  type BroadcastEvent,
+  type HistoricalBroadcastEvent,
+} from "@dafung/core/engine/broadcast-record";
 import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { WarReportEntry } from "@dafung/core/protocol/seat-queries";
 import { createStore } from "zustand/vanilla";
@@ -326,7 +330,7 @@ class BroadcastWindow {
   private lastTurn: { turn: number; seat: number; round: number; extra?: true } | null = null;
   private preparingMarch = false;
   private city = createCitySettlementCursor();
-  private previousEvent: GameEvent | undefined;
+  private previousEvent: BroadcastEvent | undefined;
 
   read(snapshot: SeatSnapshot, board: Board, through: number, first = firstBroadcastTurn(through)) {
     const { log, gameId, players } = snapshot;
@@ -338,8 +342,7 @@ class BroadcastWindow {
       if (log[mid].turn < first - 1) index = mid + 1;
       else end = mid;
     }
-    const records: BroadcastRecord[] = [];
-    const events: GameEvent[] = [];
+    const events: HistoricalBroadcastEvent[] = [];
     for (; index < log.length; index++) {
       const { round, turn, category, player, brief, broadcast } = log[index];
       if (turn > through) break;
@@ -364,33 +367,34 @@ class BroadcastWindow {
       }
       if (broadcast !== undefined) {
         for (const record of broadcast) {
-          records.push(record);
           events.push({ ...record, round, turn });
         }
       }
     }
     this.closeAction();
-    this.fold({ gameId, players, board }, events, [], records);
+    this.fold({ gameId, players, board }, { kind: "history", events });
     this.turn = through;
     this.trim(through === snapshot.turnNumber, first);
   }
 
   fold(
     state: SeatPresentationState,
-    events: readonly GameEvent[],
+    batch:
+      | { kind: "live"; events: readonly GameEvent[]; playback?: BroadcastPlayback }
+      | { kind: "history"; events: readonly HistoricalBroadcastEvent[]; playback?: never },
     results: readonly StrikeResult[] = [],
-    records?: readonly BroadcastRecord[],
-    playback?: BroadcastPlayback,
   ): void {
+    const { events, playback } = batch;
     // 实时播报复用整批提取结果。历史和中止没有演出，按公开事件配对。
     const trades = playback ? playback.trades : treasureTransfers(events).trades;
-    const recordHand = playback && recordHandChanges(playback.previous, playback.changes, events);
+    const recordHand =
+      playback && recordHandChanges(playback.previous, playback.changes, batch.events);
     let nextResult = 0;
     let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
       const first = playback && playback.cues[playback.starts[i]];
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
-      if (records === undefined) {
+      if (batch.kind === "live") {
         // 应答意图没有公开行号。识破实扣接下一次出牌宣布，拦检实扣由落点自身交付。
         if (recordHand) recordHand(i, this.seq + 1, first);
         if (
@@ -400,10 +404,10 @@ class BroadcastWindow {
           first.enter === "response"
         )
           response = first;
-        if (broadcastFact(event) === null) continue;
+        if (broadcastFact(batch.events[i]) === null) continue;
         this.seq++;
       } else {
-        this.seq = records[i].seq;
+        this.seq = batch.events[i].seq;
       }
       this.moveTo(event);
       this.routeAction(state, event);
@@ -554,7 +558,7 @@ class BroadcastWindow {
     this.previousEvent = undefined;
   }
 
-  private moveTo(event: GameEvent): void {
+  private moveTo(event: BroadcastEvent): void {
     if (event.turn > this.turn) {
       this.closeAction();
       this.city = createCitySettlementCursor();
@@ -593,7 +597,7 @@ class BroadcastWindow {
     this.action = this.createAction(source);
   }
 
-  private routeAction(state: SeatPresentationState, event: GameEvent): void {
+  private routeAction(state: SeatPresentationState, event: BroadcastEvent): void {
     const current = this.action?.source.kind;
     const seat = () => eventSeat(state.players, event);
     switch (event.kind) {
@@ -636,11 +640,19 @@ class BroadcastWindow {
       case "jinnangDrawn":
         // 领奖独立于守城收益。奖励摸牌和逐件得宝触发的技能都归获奖席这次领奖。
         if (event.kind === "jinnangDrawn" && event.origin === "contest-prize") break;
+        // 制衡的弃置与补牌共用一次行动，洗回不产生新的播报行。
+        if (
+          event.kind === "jinnangDrawn" &&
+          this.previousEvent?.kind === "skillActivated" &&
+          this.previousEvent.skillKind === "exchange"
+        )
+          break;
         this.openAction({ kind: "settlement", seat: seat() });
         break;
       case "skillActivated":
         this.openAction({ kind: "skill", seat: seat(), skillId: event.skillId });
-        this.action = { ...this.action!, targets: state.board.at(event.targetTileIndex).name };
+        if (event.skillKind === "fireBlast")
+          this.action = { ...this.action!, targets: state.board.at(event.targetTileIndex).name };
         break;
       case "skillGained":
         if (current !== "jinnang")
@@ -685,7 +697,7 @@ class BroadcastWindow {
     }
   }
 
-  private readMarch(state: SeatPresentationState, event: GameEvent): BroadcastMarch | null {
+  private readMarch(state: SeatPresentationState, event: BroadcastEvent): BroadcastMarch | null {
     const current = this.action?.march;
     if (
       current?.arrival &&
@@ -851,7 +863,7 @@ export class RecentBroadcast {
       this.gameId = state.gameId;
       this.window = new BroadcastWindow();
     }
-    this.window.fold(state, events, results, undefined, playback);
+    this.window.fold(state, { kind: "live", events, playback }, results);
     this.window.trim();
     this.store.setState(this.window.groups, true);
   }

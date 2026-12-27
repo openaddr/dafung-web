@@ -41,6 +41,7 @@ export type JinnangEffect =
   | { kind: "fortify"; amount: number }
   | { kind: "purify" }
   | { kind: "skipDraw" }
+  | { kind: "dismantle" }
   | { kind: "extraTurn" } // 挟天子以令诸侯:结束出牌阶段，本回合收尾后接续额外回合
   | { kind: "marchBonus"; steps: number }
   | { kind: "peek" }; // 军情密探即时窥探目标手牌，仅窥方可见。
@@ -229,6 +230,14 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     targetDomain: "self",
     text: "执行一次探宝。",
     effect: { kind: "exploreTreasure" },
+  },
+  {
+    id: "过河拆桥",
+    copies: 4,
+    tags: ["谋"],
+    targetDomain: "one",
+    text: "指定一名对手，随机弃置其一张锦囊手牌。",
+    effect: { kind: "dismantle" },
   },
 ];
 

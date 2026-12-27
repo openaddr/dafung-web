@@ -20,6 +20,8 @@ import type { PublicTrend } from "./world-trend";
 import { cancelTrendContest, recordTrendEvent, type TrendContest } from "./trend-contest";
 import { recordBroadcast } from "./broadcast-record";
 import type { PendingJinnang } from "./jinnang-execution";
+import type { ExchangeDiscard } from "./jinnang-exchange";
+import type { SiegeJinnang } from "./borrow-arrows";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
 import type { FireWallRange, ReactionCardSpend, ReactionView } from "./reaction-window";
@@ -357,6 +359,7 @@ export interface PlayerBankruptBody {
   creditorSeat: number | null;
   /** 破产前实际扫走的余银，含零。仅作退场回执，余额已由 bankruptcySwept 交接。 */
   sweptCash: number;
+  discardedCardIds: string[];
 }
 /** 被动技击发(#384):时机技能经 scope/冷却/条件过滤后效果落账成功的瞬间;
  *  seat=技属主,技参数(步数/金额等)由技表 skills.ts 按 skillId 现查,不入事件。 */
@@ -364,16 +367,20 @@ export interface SkillFiredBody {
   kind: "skillFired";
   skillId: string;
   moment: GameMoment;
+  propertyId?: string;
+  /** 草船借箭公开攻城方式、原牌和弃牌位置，只有收牌席得到入手位置。 */
+  borrowed?: SiegeJinnang;
+  handIndex?: number;
 }
 
-export interface SkillActivatedBody {
+export type SkillActivatedBody = {
   kind: "skillActivated";
   skillId: string;
-  skillKind: "fireBlast";
-  targetPropertyId: string;
-  targetTileIndex: number;
-}
-/** 摸牌或领奖实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
+} & (
+  | { skillKind: "fireBlast"; targetPropertyId: string; targetTileIndex: number }
+  | ({ skillKind: "exchange" } & ExchangeDiscard)
+);
+/** 摸牌、领奖或制衡时实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
 export interface JinnangDrawnBody {
   kind: "jinnangDrawn";
   origin?: "contest-prize";
@@ -465,6 +472,13 @@ export interface JinnangInflictedBody {
   cardId: string;
   targetSeat: number;
 }
+/** 过河拆桥生效。弃牌公开，原牌位只交付目标本人。反识破后目标空手时无牌可弃。 */
+export interface DismantleResolvedBody {
+  kind: "dismantleResolved";
+  targetSeat: number;
+  discardedCardId: string | null;
+  handIndex?: number;
+}
 /** 窥探生效(#575,军情密探即时窥探):引擎真生效时点(executeJinnang peek 分支)
  *  产出,被识破不产出(窥探从未发生)。seat=窥方(viewer),targetSeat=被窥者;
  *  cardId=被窥所因的锦囊 id(#1067:UI 题名按目录回查,不硬编码牌名;redact 透传);
@@ -537,6 +551,7 @@ export type GameEventBody =
   | JinnangVoidedBody
   | JinnangRestoredBody
   | JinnangInflictedBody
+  | DismantleResolvedBody
   | PeekAppliedBody;
 
 /** 事件 = 事件体 + 公共首部(快照 `events` 字段与将来联机流式下发的线上形状)。 */
@@ -680,6 +695,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     kind: "playerBankrupt",
     creditorSeat: requireMomentField(ctx.creditorSeat, "PlayerBankrupt.creditorSeat"),
     sweptCash: requireMomentField(ctx.amount, "PlayerBankrupt.amount"),
+    discardedCardIds: requireMomentField(ctx.discardedCardIds, "PlayerBankrupt.discardedCardIds"),
   }),
   JinnangAnnounced: (_g, ctx) => ({
     kind: "jinnangAnnounced",

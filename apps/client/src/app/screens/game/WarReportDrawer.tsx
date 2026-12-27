@@ -15,6 +15,7 @@ import {
   DialogTitle,
   useDialogMinimize,
 } from "@app/components/ui/dialog";
+import { cityBurnTurnsRemaining } from "@app/components/board/city-scene";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { InkBreathe } from "@app/screens/shared/ArtifactEmpty";
 import { recordFrameWork } from "@app/frameDiag";
@@ -205,7 +206,16 @@ function WarReportBody({ report, warlords, onRead, waiting, failure }: WarReport
                   <i className="war-color" aria-hidden="true" style={{ background: actorColor }} />
                 )}
                 <span className="war-round">{roundHead ? `第 ${e.round} 轮` : ""}</span>
-                <span className="war-brief">{e.brief}</span>
+                <span className="war-brief">
+                  {e.brief}
+                  {e.protection && (
+                    <span className="block text-paper-dim">
+                      {e.protection.burning !== null &&
+                        `剩余 ${e.protection.burning.marks} 枚火焰标记，${cityBurnTurnsRemaining(e.protection.burning.progress)} 个实际回合后结算 · `}
+                      第 {e.protection.readyRound} 轮可再次保城
+                    </span>
+                  )}
+                </span>
               </li>
             );
           })}

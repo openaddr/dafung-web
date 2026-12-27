@@ -246,7 +246,7 @@ export function ActionBar({
 }: ActionBarProps) {
   const held = useStore(preview, ({ card }) => card?.option);
   if (held !== undefined) {
-    primaryAction = heldCardAction(held);
+    if (!targeting) primaryAction = heldCardAction(held);
     cancelLabel = "取消";
     canConfirm = false;
     canCancel = false;

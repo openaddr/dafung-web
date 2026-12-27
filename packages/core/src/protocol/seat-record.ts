@@ -46,6 +46,8 @@ export interface SeatProgress {
   phase: EnginePhase;
   setupPhase: SetupPhase;
   turnPhase: TurnPhase;
+  /** 当前实际回合已经打出的「攻」锦囊张数。 */
+  attackJinnangPlayed: number;
   decisionOwner: number;
   currentSetupPlayerIndex: number;
   currentDraftIndex: number;

@@ -29,17 +29,15 @@ export interface TriggerSkill {
 /** 玩家主动技(#188 档 3):数据声明,与被动技(TriggerSkill·时机驱动)同表并存。
  *  主动技走各自的机制结算，相关时机由该结算点派发。
  *  目标校验单源在 choices.ts(引擎命令提交时复核,UI/bot 永不裁决,ADR-0013)。 */
-export interface ActiveSkillDef {
+export type ActiveSkillDef = {
   id: string; // 唯一(同时是玩家持技的冷却键)
   name: string; // 技名，如火攻
   cooldown: number; // 冷却(轮):发动后过 cooldown 轮才可再发动
   desc: string; // 卷轴文案(效果自证,与结算互证)
-  /** 敌城目标通过引擎选项集校验，以城格编号提交。 */
-  target: "city";
-  kind: "fireBlast";
-  /** 射程与火焰伤害以技表为准。 */
-  params?: Record<string, number>;
-}
+} & (
+  | { target: "city"; kind: "fireBlast"; params: { range: number; damage: number } }
+  | { target: "hand"; kind: "exchange" }
+);
 
 /** 静态被动(#1390 英姿首例):无时机、无结算、无冷却——持有即恒常改一条**推导值**
  *  (现役唯一=骰面数,查询口 skillDieFaces 单源推导,不入快照/不经派发/无快照双源)。
@@ -143,6 +141,26 @@ export const SKILLS: SkillDef[] = [
     scope: "others",
   },
   {
+    id: "kongchengji",
+    name: "空城计",
+    desc: "你的城池即将因敌方攻击或敌方引发的燃烧失去最后 1 点防御值时，保留这 1 点防御值。",
+    when: "PropertyThreatened",
+    stage: "during",
+    effect: "preserveLastDefense",
+    cooldown: 3,
+    scope: "self",
+  },
+  {
+    id: "caochuanjiejian",
+    name: "草船借箭",
+    desc: "敌方的投石或冲车使你的城池损失护盾或防御值后，你获得对方打出的原牌。",
+    when: "SiegeHit",
+    stage: "during",
+    effect: "borrowArrows",
+    cooldown: 1,
+    scope: "self",
+  },
+  {
     id: "suifeng",
     name: "岁俸",
     desc: "每个回合开始时，你获得 2 两。其他玩家的回合和额外回合也算。",
@@ -168,6 +186,14 @@ export const SKILLS: SkillDef[] = [
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },
+  },
+  {
+    id: "zhiheng",
+    name: "制衡",
+    cooldown: 2,
+    desc: "出牌阶段，你可以弃置一张或多张锦囊，再摸取等量的锦囊。",
+    target: "hand",
+    kind: "exchange",
   },
 ];
 

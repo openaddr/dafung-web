@@ -130,8 +130,8 @@ it("六种大势抽尽才洗回，刚结束的猛攻只避开洗回后第一场"
 });
 
 it("五谷丰登时兵粮只跳过一次摸牌，同轮额外回合仍摸三张，恢复后按原轮次结束并轮换", () => {
-  // 固定双席局：第 15、16 轮丰登，第二轮恰逢选择技能。
-  const game = makeGame(2, createDice(5));
+  // 固定双席局：第 15、16 轮丰登，第二轮恰逢选择技能。空四轮后第 21 轮揭晓妙计。
+  const game = makeGame(2, createDice(248));
   armPhase(game, { round: 9, phase: "Playing" });
   armFirstTrend(game, "东风已至");
   setJinnangPiles(game, Array(40).fill("急行令"), []);
@@ -163,14 +163,18 @@ it("五谷丰登时兵粮只跳过一次摸牌，同轮额外回合仍摸三张�
     endLastTurn(match);
     expect(match.activePlayer.jinnangHandCount).toBe(6);
     expect(seatReplicaForTest(match, 0).snapshot.trend).toBeNull();
-    for (let round = 18; round <= 21; round++) endLastTurn(match);
+    for (let round = 18; round <= 20; round++) {
+      endLastTurn(match);
+      expect(seatReplicaForTest(match, 0).snapshot.trend).toBeNull();
+    }
+    endLastTurn(match);
     const current = seatReplicaForTest(match, 0).snapshot.trend;
     expect(current).toEqual({
       name: "锦囊妙计",
       phase: "active",
       startRound: 21,
       endRound: 21,
-      stratagem: { cardId: expect.any(String), usedSeats: [] },
+      stratagem: { cardId: "挟天子以令诸侯", usedSeats: [] },
     });
     expect(seatReplicaForTest(match, 1).snapshot.trend).toEqual(current);
     const rejoined = makeGame(2);

@@ -179,6 +179,16 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
       selected: selectedOption === null ? null : handSelection(selectedOption),
     };
   }
+  if (stage === "exchange") {
+    if (pendingSkill === null) throw new Error("选牌步骤缺少已选技能");
+    return {
+      ...base,
+      stage,
+      skillId: pendingSkill.skillId,
+      options: options.map(handOption),
+      selected: jinnang.exchangeCards,
+    };
+  }
   if (targets === null) throw new Error("出牌目标步骤缺少候选");
   const step = { ...base, stage, targets: currentTargets(targets, view) };
   if (pendingJinnang !== null) {

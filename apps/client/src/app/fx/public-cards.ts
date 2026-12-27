@@ -38,7 +38,7 @@ export interface SkillPublicCard {
   kind: "skill";
   root: { seat: number; skillId: string };
   sourceTileIndex: number;
-  targets: Extract<JinnangReactionView["targets"], { kind: "city" }>;
+  targets: ReturnType<typeof publicTargets>;
   stage: "played";
 }
 
@@ -299,7 +299,10 @@ export function createPublicCardReader(
             kind: "skill",
             root: { seat, skillId: event.skillId },
             sourceTileIndex: tokens[seat].position,
-            targets: { kind: "city", ids: [event.targetTileIndex] },
+            targets:
+              event.skillKind === "fireBlast"
+                ? { kind: "city", ids: [event.targetTileIndex] }
+                : { kind: "seat", ids: [], tileIndices: [] },
             stage: "played",
           },
           "root",

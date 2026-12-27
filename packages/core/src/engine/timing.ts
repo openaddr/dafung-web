@@ -1,6 +1,7 @@
 // 游戏时机总线:集中定义所有时机点(GameMoment)。效果通道现仅技能挂用
 // (TriggerSkill.when);珍宝/地块/全局规则暂无时机挂点——宣称以实况为准。
 // 新增时机先在 MOMENTS 登记，再在对应的结算点用 dispatchMoment 派发。
+import type { SiegeJinnang } from "./borrow-arrows";
 import type { FireWallRange } from "./reaction-window";
 
 /** 时机类型。各条注释说明派发点、主体座位和额外上下文。 */
@@ -49,6 +50,10 @@ export const MOMENTS = [
   /** 城池升级后:城防升级 upgradeProperty 成功 + 公道买卖成交升级,两处(满级不触发)。
    *  ctx.propertyId = 升级城。subject = 城主。 */
   "PropertyUpgraded",
+  /** 敌方攻击或燃烧扣盾后将打空正防御值。subject = 城主，ctx.pendingDamage 为本笔待扣城损。 */
+  "PropertyThreatened",
+  /** 敌方攻城锦囊实际扣盾或扣防，攻陷及奖励结清后派发。subject = 受击时的城主。 */
+  "SiegeHit",
   /** 城池受损在城池实际降级后派发。
    *  ctx.propertyId/ctx.tileIndex = 涉事城。subject = 城主。 */
   "PropertyDemolished",
@@ -123,10 +128,16 @@ export interface MomentCtx {
   sellerSeat?: number;
   /** 破产债主座位(PlayerBankrupt;null=无债主归银行/销毁,#384)。 */
   creditorSeat?: number | null;
+  /** 破产时全数公开的弃牌，按入堆顺序排列。 */
+  discardedCardIds?: string[];
   /** 涉事 tile 索引(CapitalHalt/LandedOnProperty/PassedPlayer/MarchPassedCity)。 */
   tileIndex?: number;
   /** 涉事城 id(PropertyBought/PropertyUpgraded/LandedOnProperty)。 */
   propertyId?: string;
+  /** PropertyThreatened 的本笔扣防，可在实际结算前修改。 */
+  pendingDamage?: { defenseLoss: number };
+  /** SiegeHit 的攻城手段与本次打出的原牌。 */
+  siege?: SiegeJinnang;
   /** PropertyUpgraded 继承并按新上限截断前的城况。 */
   beforeUpgrade?: import("./economy").BeforeUpgrade;
   /** 涉事珍宝 id(TreasureGained/TreasureSold)。 */

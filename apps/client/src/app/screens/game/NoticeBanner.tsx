@@ -511,7 +511,7 @@ function StrikeValues({
     );
   // 退盾和扣防分拍。全被护盾吸收时保留当时的防御值。
   const singleAttack = loss.origin === "jinnang" || loss.origin === "fireBlast";
-  const defense = stage !== "shield" && (loss.defenseLoss > 0 || loss.shieldLoss === 0);
+  const defense = stage !== "shield" && (loss.defenseLoss > 0 || loss.origin === "upgrade");
   return (
     <>
       {loss.shieldLoss > 0 && (
@@ -520,7 +520,7 @@ function StrikeValues({
         </span>
       )}
       {singleAttack && loss.shieldLoss === 0 && <span>盾 {loss.shield} · </span>}
-      {!defense && (fire || singleAttack) && (
+      {!defense && (fire || singleAttack || loss.origin === "burning") && (
         <span>
           防 {loss.beforeDefense}
           {loss.defenseLoss === 0 && " 不变"}

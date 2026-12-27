@@ -5,7 +5,15 @@ import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { HandDrawEvent, PresentationEvent, SeatChange } from "./presentation";
 
 /** 拦检收窗只定意向。席位张数、未查看牌和详情都跟随实际离手的牌位。 */
-export function spentReactionCards(event: GameEvent) {
+export function spentJinnangCards(event: GameEvent, seats: readonly unknown[]) {
+  if (event.kind === "skillActivated" && event.skillKind === "exchange") {
+    const seat = eventSeat(seats, event);
+    return event.discardedCardIds.map((_, i) => ({ seat, handIndex: event.handIndices?.[i] }));
+  }
+  if (event.kind === "jinnangAnnounced" && !event.reaction)
+    return [{ seat: eventSeat(seats, event), handIndex: event.handIndex }];
+  if (event.kind === "dismantleResolved" && event.discardedCardId !== null)
+    return [{ seat: event.targetSeat, handIndex: event.handIndex }];
   if (event.kind === "marchArrived" && event.interceptedBy) return [event.interceptedBy];
   if (event.kind === "reactionAnswered" && event.spentCards) return event.spentCards;
   return [];
@@ -63,17 +71,18 @@ export function recordHandChanges(
       return hand;
     };
     switch (event.kind) {
+      case "skillFired":
       case "jinnangDrawn":
-        if (first?.kind !== "handDraw") throw new Error("摸牌缺少入手演出");
+        if (event.kind === "skillFired" && event.borrowed === undefined) break;
+        if (first?.kind !== "handDraw") throw new Error("获得锦囊缺少入手演出");
         record(first.seat, first).count += first.count;
         break;
       case "jinnangAnnounced":
-        if (!event.reaction)
-          record(eventSeat(seats, event), { kind: "spend", handIndex: event.handIndex }).count--;
-        break;
+      case "skillActivated":
+      case "dismantleResolved":
       case "reactionAnswered":
       case "marchArrived":
-        for (const { seat, handIndex } of spentReactionCards(event))
+        for (const { seat, handIndex } of spentJinnangCards(event, seats))
           record(seat, { kind: "spend", handIndex }).count--;
         break;
       case "jinnangInflicted":

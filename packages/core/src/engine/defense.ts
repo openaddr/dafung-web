@@ -18,6 +18,7 @@ import { recordMatchCityAttack, recordMatchCityBlock } from "./match-statistics"
 import { holdingRecordOf } from "./player-record";
 import { findHolding } from "./player";
 import type { CityBurning, CityShield, Player, PropertyHolding } from "./model";
+import { isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 import { trendDamageBonus } from "./world-trend";
 
 /** 1–4 级满防。等级越低，城防越厚。 */
@@ -256,6 +257,46 @@ export function cityDamageLoss(
   return { shieldLoss, defenseLoss: Math.min(total - shieldLoss, defense) };
 }
 
+function threatensLastDefense(
+  defense: number,
+  defenseLoss: number,
+  ownerSeat: number,
+  sourceSeat: number | null,
+) {
+  return sourceSeat !== null && sourceSeat !== ownerSeat && defense > 0 && defenseLoss === defense;
+}
+
+export function cityProtectionCooldown(): number {
+  const skill = skillById("kongchengji");
+  if (!isTriggerSkill(skill) || skill.cooldown === undefined) throw new Error("空城计缺少恢复周期");
+  return skill.cooldown;
+}
+
+/** 投石、冲车只预估本击。按公开持技判断保城，不提前消耗技能。 */
+export function defenseAfterSiege(
+  city: Pick<PropertyHolding, "defense" | "shield"> & { seat: number },
+  damage: number,
+  {
+    round,
+    activeIndex,
+    cityDamageBonus,
+    players,
+  }: Pick<GameEngine, "round" | "activeIndex" | "cityDamageBonus"> & {
+    players: readonly Pick<Player, "heldSkills">[];
+  },
+) {
+  const { defenseLoss } = cityDamageLoss(city, damage, cityDamageBonus);
+  if (threatensLastDefense(city.defense, defenseLoss, city.seat, activeIndex)) {
+    const held = players[city.seat].heldSkills.find(({ skillId }) => skillId === "kongchengji");
+    if (
+      held !== undefined &&
+      skillCooldownLeft(round, held.lastFiredRound, cityProtectionCooldown()) === 0
+    )
+      return 1;
+  }
+  return city.defense - defenseLoss;
+}
+
 /** 结算承伤和归属，计算攻陷扣款与奖励。调用侧续接银两和城损时机。 */
 export function applyCityDamage(
   g: GameEngine,
@@ -328,6 +369,7 @@ function settleCityDamage(
     burning: previousBurning,
   } = h;
   const source = damageSource.player;
+  const sourceSeat = source === null ? null : g.players.indexOf(source);
   const publishDamage = (
     shieldLoss: number,
     defenseLoss: number,
@@ -335,7 +377,7 @@ function settleCityDamage(
   ) =>
     emitGameEvent(g, ownerSeat, {
       kind: "propertyDamaged",
-      sourceSeat: source === null ? null : g.players.indexOf(source),
+      sourceSeat,
       previousBurning,
       propertyId,
       previousLevel,
@@ -369,13 +411,25 @@ function settleCityDamage(
   }
   const turnBonus = source === g.activePlayer ? g.cityDamageBonus : 0;
   const bonus = turnBonus + trendDamageBonus(g.trend, damageSource.kind);
-  const { shieldLoss, defenseLoss } = cityDamageLoss(h, damage, bonus);
+  const pendingDamage = cityDamageLoss(h, damage, bonus);
+  const { shieldLoss } = pendingDamage;
   const shield =
     previousShield === undefined || previousShield.points === shieldLoss
       ? null
       : { ...previousShield, points: previousShield.points - shieldLoss };
   if (shield === null) delete h.shield;
   else h.shield = shield;
+  if (
+    damageSource.kind !== "normal" &&
+    threatensLastDefense(h.defense, pendingDamage.defenseLoss, ownerSeat, sourceSeat)
+  )
+    g.dispatchMoment("PropertyThreatened", {
+      subject: ownerSeat,
+      propertyId,
+      tileIndex,
+      pendingDamage,
+    });
+  const { defenseLoss } = pendingDamage;
   const burning = damageSource.kind === "burning" ? damageSource.burning : null;
   const remainingBurning =
     burning === null || burning.marks === 1
@@ -413,7 +467,8 @@ function settleCityDamage(
 
   const attackerSeat =
     source !== null && source !== victim && !source.isBankrupt ? g.players.indexOf(source) : null;
-  if (attackerSeat !== null) recordCityDamage(h, attackerSeat, shieldLoss + defenseLoss);
+  const actualDamage = shieldLoss + defenseLoss;
+  if (attackerSeat !== null && actualDamage > 0) recordCityDamage(h, attackerSeat, actualDamage);
   const lost = h.defense === 0 && !isCapital;
   const impact: CityDamageImpact | null = lost
     ? "conquest"
@@ -425,14 +480,7 @@ function settleCityDamage(
           ? "hit"
           : null;
   if (shieldLoss > 0) recordMatchCityBlock(g, ownerSeat, shieldLoss);
-  if (impact !== null)
-    recordMatchCityAttack(
-      g,
-      ownerSeat,
-      source === null ? null : g.players.indexOf(source),
-      defenseLoss,
-      impact,
-    );
+  if (impact !== null) recordMatchCityAttack(g, ownerSeat, sourceSeat, defenseLoss, impact);
   publishDamage(shieldLoss, defenseLoss, impact);
 
   const conquest = lost ? planCityConquest(g, ownerSeat, h, attackerSeat, tileIndex) : null;

@@ -4,6 +4,7 @@ import type { GameEngine } from "@dafung/core/engine/authority";
 import {
   armDebt,
   armFirstTrend,
+  armNextTrend,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -25,11 +26,10 @@ function finishTurn(g: GameEngine) {
 
 function announceOnslaught() {
   const g = makeThreeSeatGame();
-  armPhase(g, { phase: "Playing", activeIndex: 2, round: 6, turnNumber: 18 });
+  // 从预告轮选技结束后起步，需要保城的场景再明确授予空城计。
+  armPhase(g, { phase: "Playing", activeIndex: 0, round: 7, turnNumber: 19 });
   armFirstTrend(g, "猛攻时刻");
   setJinnangPiles(g, Array(32).fill("投石"), []);
-  finishTurn(g);
-  answerRoundSkillDraft(g);
   return g;
 }
 
@@ -108,17 +108,20 @@ it("续火只改变后续归属，末席额外回合的燃烧计入最终成绩�
     { round: 10, origin: "burning", sourceSeat: 1, defenseLoss: 1 },
   ]);
   expect(g.snapshot().trendContest).toEqual(result);
+  armNextTrend(g, "富甲天下", 13);
   const restored = makeThreeSeatGame();
   restored.restoreFromSnapshot(g.snapshot());
   expect(restored.snapshot().trendContest).toEqual(result);
-  const nextStart = restored.trend!.startRound;
-  for (let round = restored.round; round < nextStart; round++) {
-    if (restored.pendingRoundSkillDraft !== null) answerRoundSkillDraft(restored);
-    armPhase(restored, { activeIndex: 2 });
-    finishTurn(restored);
-  }
-  expect(restored.trend?.phase).toBe("active");
+  expect(restored.snapshot().contestPrize).toMatchObject({ seat: 1 });
+  answerRoundSkillDraft(restored);
+  armPhase(restored, { activeIndex: 2 });
+  finishTurn(restored);
+  expect(restored.trend).toMatchObject({ name: "富甲天下", phase: "announced" });
+  expect(restored.snapshot().trendContest).toBeNull();
   expect(restored.snapshot().contestPrize).toBeNull();
+  armPhase(restored, { activeIndex: 2 });
+  finishTurn(restored);
+  expect(restored.trend?.phase).toBe("active");
   expect(restored.snapshot().trendContest).toMatchObject({
     name: "富甲天下",
     phase: "active",
@@ -289,6 +292,8 @@ it("竞赛有获奖者时不能跳过领奖，恢复时拒绝缺失候选、待�
 it("被识破的冲车无实扣，全桌零分时在轮末现金判胜前锁榜，不产生领奖人", () => {
   const g = announceOnslaught();
   grantProperty(g, 1, g.board.at(0).propertyId, 1);
+  setDefense(g, 1, g.board.at(0).propertyId, 3);
+  g.gainSkill(1, "kongchengji");
   for (let i = 0; i < 3; i++) finishTurn(g);
   giveJinnang(g, 1, ["识破诡计"]);
   play(g, "冲车", 0);
@@ -300,6 +305,8 @@ it("被识破的冲车无实扣，全桌零分时在轮末现金判胜前锁榜�
     handIndex: 0,
   });
   expect(g.gameEvents.some((event) => event.kind === "jinnangVoided")).toBe(true);
+  expect(g.players[1].heldSkills).toEqual([{ skillId: "kongchengji", lastFiredRound: null }]);
+  expect(g.players[1].properties).toMatchObject([{ defense: 3, damageRanking: [] }]);
   for (let i = 0; i < 5; i++) finishTurn(g);
   setCash(g, 1, 29999);
   const events = finishTurn(g);

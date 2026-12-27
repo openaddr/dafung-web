@@ -821,12 +821,11 @@ export function finalStrikeFrame({
 }: Pick<StrikeResult, "strike" | "loss" | "group">): StrikeFrame {
   if (group) return { strike, loss, group, stage: loss?.origin === "expired" ? "expired" : "paid" };
   if (loss === null) return { strike, loss, stage: "voided" };
-  // 火攻命中已经打空的都城，公布零实扣后停在目标城。
-  if (loss.origin === "fireBlast" && loss.shieldLoss === 0 && loss.defenseLoss === 0)
-    return { strike, loss, stage: "target" };
   if (loss.beforeLevel === undefined) return { strike, loss, stage: loss.origin };
   if (loss.origin === "upgrade" || loss.origin === "restore")
     return { strike, loss, stage: loss.origin };
+  // 空城计或零防都城使单城攻击没有实扣。照常揭晓城况与火势，不等退盾或扣防。
+  if (loss.shieldLoss === 0 && loss.defenseLoss === 0) return { strike, loss, stage: "target" };
   if (loss.rewards.length > 0) return { strike, loss, stage: "paid" };
   if (loss.impact === "capitalBreached") return { strike, loss, stage: "retained" };
   if (loss.takeover !== null) return { strike, loss, stage: "taken" };

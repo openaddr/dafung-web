@@ -43,7 +43,7 @@ export function jinnangPreview(
   seatBoard: SeatBoard,
   held?: ChoiceOption,
 ): JinnangPreview {
-  if (jinnang === null) return {};
+  if (jinnang === null || jinnang.stage === "exchange") return {};
   const { pendingJinnang, pendingSkill, targets } = jinnang;
   const selectedOption = held === undefined ? jinnang.selectedOption : held;
   const available = targets?.available.map(({ id }) => id);
@@ -80,6 +80,7 @@ export function jinnangPreview(
   const publicBoard = { board, players: snapshot.players };
   if (selectedOption !== null && isSkillOption(selectedOption)) {
     const skill = activeSkillById(selectedOption.skillId);
+    if (skill.target === "hand") return {};
     const cities = skillCityTargets(publicBoard, seat, skill);
     return cityPreview(
       cities.map(({ tileIndex }) => tileIndex),

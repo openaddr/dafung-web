@@ -25,7 +25,13 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
+import {
+  applyPlant,
+  giveTreasure,
+  setTreasureDeck,
+  type PlantOp,
+} from "@dafung/core/engine/planter";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { MAP } from "../../scripts/engine-helpers";
@@ -1606,6 +1612,14 @@ it.each(["合批", "分批"])(
     ]);
     applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "寻宝", "急行令"] });
+    // 预留蒲扇给第二次寻宝，六席的起手珍宝从其余 1 级牌中发。
+    const deck = createTreasureDeck();
+    const starting = deck.filter(({ level, name }) => level === 1 && name !== "蒲扇");
+    for (const seat of engine.players.keys()) giveTreasure(engine, seat, starting.splice(0, 2));
+    setTreasureDeck(engine, [
+      deck.find(({ name }) => name === "青囊书残卷")!,
+      deck.find(({ name }) => name === "蒲扇")!,
+    ]);
     engine.dice.setRngState(28);
     const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);

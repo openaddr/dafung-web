@@ -2,16 +2,31 @@ import { isPrivateLogLine, type LogEvent } from "./model";
 import type { GameEngine } from "./authority";
 import type { GameEvent, GameEventBase } from "./game-events";
 
-/** 公开日志与非持有席只看摸牌数量和已宣布的牌，不交付暗牌或实际牌位。 */
+/** 公开日志与非持有席只看摸牌数量、已宣布的牌和弃牌，不交付暗牌或实际牌位。 */
 export function publicJinnangFact(
-  event: Extract<GameEvent, { kind: "jinnangDrawn" | "jinnangAnnounced" }>,
+  event: Extract<
+    GameEvent,
+    {
+      kind:
+        | "jinnangDrawn"
+        | "jinnangAnnounced"
+        | "dismantleResolved"
+        | "skillActivated"
+        | "skillFired";
+    }
+  >,
 ) {
+  if (event.kind === "skillActivated") {
+    if (event.skillKind === "fireBlast") return event;
+    const { handIndices: _positions, ...activation } = event;
+    return activation;
+  }
   if (event.kind === "jinnangDrawn") {
     const { cardIds: _cards, ...draw } = event;
     return draw;
   }
-  const { handIndex: _position, ...announcement } = event;
-  return announcement;
+  const { handIndex: _position, ...fact } = event;
+  return fact;
 }
 
 /** 拦停只公开城主与锦囊，持牌者以外的座位及战报均不保留牌位。 */
@@ -26,7 +41,15 @@ export function broadcastFact(event: GameEvent) {
   switch (event.kind) {
     case "jinnangDrawn":
     case "jinnangAnnounced":
+    case "dismantleResolved":
+    case "skillActivated":
+    case "skillFired":
       return publicJinnangFact(event);
+    case "playerBankrupt": {
+      // 副本按实时事件的弃牌顺序入堆。战报不保存破产前的手牌顺序。
+      const { discardedCardIds: _discarded, ...departure } = event;
+      return departure;
+    }
     case "marchArrived":
       return publicMarchArrival(event);
     case "propertyBurningChanged":
@@ -46,8 +69,6 @@ export function broadcastFact(event: GameEvent) {
     case "diceRolled":
     case "capitalHalt":
     case "skillGained":
-    case "skillActivated":
-    case "skillFired":
     case "propertyBought":
     case "propertyUpgraded":
     case "propertyDamaged":
@@ -56,7 +77,6 @@ export function broadcastFact(event: GameEvent) {
     case "cashChanged":
     case "assetLiquidated":
     case "bankruptcySettled":
-    case "playerBankrupt":
     case "treasureTradeSkipped":
     case "treasureReserved":
     case "treasureTraded":
@@ -81,6 +101,10 @@ export type BroadcastRecord = {
   /** 全局公开序号，不含权威行号、私选和未采用答复。 */
   seq: number;
 } & FactBody<NonNullable<ReturnType<typeof broadcastFact>>>;
+
+/** 播报既可读实时事件，也可读补回轮次、回合的公开记录。后者不能用来推进座位副本。 */
+export type HistoricalBroadcastEvent = BroadcastRecord & Pick<GameEventBase, "round" | "turn">;
+export type BroadcastEvent = GameEvent | HistoricalBroadcastEvent;
 
 /** 一次同步转移独占一个事件数组。只合并本次尚未交付的相邻公开行，换批、恢复后绝不改旧行。 */
 const currentLine = new WeakMap<GameEvent[], LogEvent>();

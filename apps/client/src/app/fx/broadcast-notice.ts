@@ -1,8 +1,11 @@
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
+import { borrowedCardOf, formatBorrowedCard } from "@dafung/core/engine/borrow-arrows";
 import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
+import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { formatExchangeDiscard } from "@dafung/core/engine/jinnang-exchange";
 import { formatMoney } from "@dafung/core/engine/money";
 import { activeSkillById, skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
@@ -25,7 +28,7 @@ export type BroadcastResponse =
 
 export function broadcastResponse(
   state: SeatPresentationState,
-  event: GameEvent,
+  event: BroadcastEvent,
 ): BroadcastResponse | undefined {
   if (event.kind === "jinnangVoided") {
     return {
@@ -55,6 +58,7 @@ export interface BroadcastNotice {
   readonly title: string;
   readonly secondary?: string;
   readonly prevented?: string;
+  readonly protectedTileIndex?: number;
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
 }
 
@@ -67,6 +71,8 @@ function preventedEffect(cardId: string) {
       return "防御、护盾和火势不变";
     case "cityDamage":
       return "防御和护盾不变";
+    case "dismantle":
+      return "未弃置锦囊";
     default:
       return undefined;
   }
@@ -75,7 +81,7 @@ function preventedEffect(cardId: string) {
 /** 即时回执和近期播报共用公开事件的文案；摘要保留座位、金额与张数。 */
 export function formatBroadcastNotice(
   state: SeatPresentationState,
-  event: GameEvent,
+  event: BroadcastEvent,
 ): BroadcastNotice | null {
   const { board, players } = state;
   const name = (seat: number) => eventSeatPlayer(players, seat, event.kind).guohao;
@@ -167,10 +173,32 @@ export function formatBroadcastNotice(
     }
     case "jinnangAnnounced":
       return notice(`打出「${event.cardId}」`, actor());
-    case "skillActivated":
-      return notice(`发动「${activeSkillById(event.skillId).name}」`, actor());
-    case "skillFired":
-      return notice(`触发「${skillById(event.skillId).name}」`, actor());
+    case "skillActivated": {
+      const seat = actor();
+      const title = `发动「${activeSkillById(event.skillId).name}」`;
+      if (event.skillKind !== "exchange") return notice(title, seat);
+      return {
+        ...notice(
+          `${title}换牌`,
+          seat,
+          `${name(seat)} ${title}，${formatExchangeDiscard(event.discardedCardIds)}`,
+        ),
+        figure: { kind: "cards", count: event.discardedCardIds.length },
+      };
+    }
+    case "skillFired": {
+      const title = `触发「${skillById(event.skillId).name}」`;
+      const borrowed = borrowedCardOf(event);
+      if (borrowed !== undefined)
+        return notice(`${title}，${formatBorrowedCard(borrowed)}`, actor());
+      if (event.skillId !== "kongchengji") return notice(title, actor());
+      if (event.propertyId === undefined) throw new Error("空城计缺少目标城池");
+      const protectedTileIndex = tileIndexOfProperty(board, event.propertyId);
+      return {
+        ...notice(`${title}，「${board.at(protectedTileIndex).name}」保留 1 点防御值`, actor()),
+        protectedTileIndex,
+      };
+    }
     case "skillGained": {
       const learned = skillById(event.skillId).name;
       const title =
@@ -197,6 +225,11 @@ export function formatBroadcastNotice(
     }
     case "jinnangInflicted":
       return notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
+    case "dismantleResolved":
+      return notice(
+        event.discardedCardId === null ? "无牌可弃" : `弃置「${event.discardedCardId}」`,
+        event.targetSeat,
+      );
     case "jinnangDrawn": {
       const seat = actor();
       const prize = event.origin === "contest-prize";
