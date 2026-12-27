@@ -507,7 +507,7 @@
 }
 
 /* 只使用国号下的副行，席位触区和应答栏保持可操作。 */
-.game-layout .seat-passive {
+.game-layout .seat-skill {
   position: absolute;
   inset: auto 0 0;
   display: flex;
@@ -524,7 +524,7 @@
   pointer-events: none;
 }
 
-.game-layout .seat-passive[data-changed] {
+.game-layout .seat-skill[data-changed] {
   box-shadow: 0 0 0 1px var(--color-gold);
   color: var(--color-gold-bright);
 }

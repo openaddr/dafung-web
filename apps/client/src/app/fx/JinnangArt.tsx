@@ -174,58 +174,57 @@ export function JinnangArt({ art }: { art: ActionArt }) {
           {[-1, 1].map((side) => (
             <g key={side} transform={`scale(${side} 1)`}>
               <g className="fx-skill-choice">
-                <rect
-                  x={-36}
-                  y={-68}
-                  width={78}
-                  height={126}
-                  rx={7}
-                  fill={side === 1 ? JADE : RED}
+                <path d="M-42 -55 -27 -72H27L42 -55V68H-42Z" fill={side === 1 ? JADE : RED} />
+                <path
+                  d="M-30 -49 -20 -60H20L30 -49V56H-30Z"
+                  stroke={GOLD}
+                  strokeWidth={5}
+                  fill="none"
                 />
-                <path d="M2 -40L25 -4L2 29L-21 -4Z" fill={GOLD} stroke={IVORY} strokeWidth={5} />
+                <circle cy={-44} r={6} fill={INK} stroke="none" />
+                <path
+                  d="M0 -28 22 0 0 29 -22 0Z"
+                  fill={side === 1 ? LIGHT : GOLD}
+                  strokeWidth={5}
+                />
+                <path d="M-12 42H12" stroke={IVORY} strokeWidth={6} />
               </g>
             </g>
           ))}
+          <Gleam />
         </g>
       );
     case "extraTurn":
       return (
-        <>
+        <g stroke={INK} strokeWidth={8}>
           <g className="fx-extra-turn">
             <path
-              d="M-55 60A82 82 0 1 1 74 37L99 27L58 86L34 18L56 32A61 61 0 1 0 -43 43Z"
+              d="M-64 58A89 89 0 1 1 79 42L108 31 58 99 40 21 60 36A68 68 0 1 0 -48 54Z"
               fill={GOLD}
-              stroke={INK}
-              strokeWidth={7}
             />
+            <path d="M-72 -28A77 77 0 0 1 54 -56" fill="none" stroke={IVORY} strokeWidth={6} />
           </g>
-          <rect
-            x={-36}
-            y={-38}
-            width={72}
-            height={72}
-            rx={6}
-            stroke={INK}
-            strokeWidth={8}
-            fill={RED}
-          />
-          <path d="M-19 -21H19V17H-19V-4H0V-17" stroke={GOLD} strokeWidth={8} fill="none" />
-        </>
+          <g className="fx-imperial-seal">
+            <path d="M-39 -28 -24 -47H26L42 -28V39H-39Z" fill={GOLD} />
+            <path d="M-19 -47V-58H18V-47M-35 -30H36" fill={RED} />
+            <rect x={-36} y={-25} width={75} height={61} rx={4} fill={RED} strokeWidth={4} />
+            <path d="M-22 -10H24V21H-22V6H3V-9" stroke={IVORY} strokeWidth={8} fill="none" />
+          </g>
+        </g>
       );
     case "marchBonus":
       return (
-        <g className="fx-speed-order">
-          <path d="M-114 -29H-40M-127 0H-23M-106 29H-40" stroke={INK} strokeWidth={11} />
-          {[-42, 14].map((x) => (
-            <path
-              key={x}
-              transform={`translate(${x} 0)`}
-              d="M-27 -56L14 -55L61 0L14 55L-27 56L17 0Z"
-              fill={GOLD}
-              stroke={INK}
-              strokeWidth={8}
-            />
-          ))}
+        <g className="fx-speed-order" stroke={INK} strokeWidth={7}>
+          <path
+            d="M-126 -61 -82 -44 -29 -53 -8 -23 -75 -21ZM-130 49 -71 18 -21 21 -32 48 -76 39Z"
+            fill={RED}
+          />
+          <path d="M-108 -14H45V14H-108ZM-120 -24H-95V24H-120Z" fill={GOLD} />
+          <path d="M-69 -18H-41V18H-69Z" fill={JADE} />
+          <path d="M-29 -58H9L69 0 9 58H-29L26 0Z" fill={GOLD} />
+          <path d="M32 -63 126 0 32 63 74 0Z" fill={GOLD} />
+          <path d="M74 0 32 -63 126 0ZM26 0 -29 -58H9L69 0Z" stroke="none" fill={IVORY} />
+          <path d="M-26 -55 27 0 -26 55M33 -62 74 0 33 62" fill="none" />
         </g>
       );
     case "cityDamageBonus":

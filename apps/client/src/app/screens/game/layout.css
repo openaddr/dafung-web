@@ -356,7 +356,7 @@
 }
 
 /* 额外收支占 12px，短席只收紧印高和行距，三项计数仍在同一行。 */
-.game-layout .seat:has(.seat-income, .game-cash-float, .seat-passive) .seat-readout {
+.game-layout .seat:has(.seat-income, .game-cash-float, .seat-skill, .seat-order) .seat-readout {
   --seal-height: clamp(14px, 100cqh - 26px, var(--seal-width));
   row-gap: 1px;
 }
@@ -389,14 +389,14 @@
   paint-order: stroke fill;
 }
 
-/* 被动技和实收共用副行。窄格四字技名带增量可分两行，保留上方完整余额。 */
-.game-layout .seat .seat-passive {
+/* 技名和实收共用副行。窄格四字技名带增量可分两行，保留上方完整余额。 */
+.game-layout .seat .seat-skill {
   position: relative;
   grid-area: 2 / 1;
   min-height: 12px;
   z-index: 1;
 }
-.game-layout .seat:has(.seat-passive) {
+.game-layout .seat:has(.seat-skill, .seat-order) {
   row-gap: 0;
 }
 .game-layout .seat-target {
@@ -433,4 +433,76 @@
   to {
     opacity: 0;
   }
+}
+
+/* 额外回合从真实回合开始才圈国号；急行令的步数给实收和触发技能让行。 */
+.seat-extra-turn {
+  position: absolute;
+  width: calc(100% + 12px);
+  height: calc(100% + 12px);
+  fill: var(--color-gold-bright);
+  stroke: var(--color-bg-deep);
+  stroke-width: 1.3px;
+  pointer-events: none;
+}
+
+.seat-order {
+  grid-area: 2 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--color-gold-bright);
+  font: 13px/1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(html:not([data-reduced-motion])) {
+  .seat-extra-turn {
+    animation: seat-extra-turn var(--dur-reveal) var(--ease-out);
+  }
+
+  .seat-order {
+    animation: seat-order var(--dur-med) var(--ease-out);
+  }
+}
+
+@keyframes seat-extra-turn {
+  from {
+    transform: rotate(-210deg) scale(0.72);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes seat-order {
+  from {
+    transform: translateX(-12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.game-layout .seat .seat-skill[data-replaced] {
+  color: var(--color-pawn-picked-ring);
+  font-size: 12px;
+  background: linear-gradient(90deg, transparent, var(--color-panel) 20% 80%, transparent);
+}
+
+.seat-skill[data-replaced]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  align-self: center;
+  border: 1px solid var(--color-pawn-picked-ring);
+  background: var(--color-pawn-picked-edge);
+  transform: rotate(45deg);
+}
+
+:where(html:not([data-reduced-motion])) .seat-skill[data-replaced] {
+  animation: seat-order var(--dur-med) var(--ease-out);
 }

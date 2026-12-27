@@ -164,6 +164,11 @@ export interface PassiveSkillCue {
   steps?: number;
 }
 
+/** 换技与触发共用席位读数，换入本身没有实收或增步。 */
+export type SeatSkillCue =
+  | PassiveSkillCue
+  | { kind: "skillReplaced"; seat: number; skillId: string; cash?: never; steps?: never };
+
 /** 付清后才有交割回执，铜钱、席位条和播报共用其身份。 */
 export type TreasureDelivery = Extract<GameEvent, { kind: "treasureTraded" }>;
 /** 横征逐席实扣以首笔非零回执为同组标识，收款席汇总铜钱抵达时一起揭晓。 */
@@ -370,7 +375,7 @@ type PresentationCue =
     }
   | { kind: "marchReadout"; readout: MarchReadout }
   | PublicCardsCue
-  | PassiveSkillCue
+  | SeatSkillCue
   | CashPresentationEvent
   | TreasureExplorationEvent
   | SealEvent

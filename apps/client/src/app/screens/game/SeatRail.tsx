@@ -37,6 +37,8 @@ interface SeatCellProps {
   receiptEdge?: HTMLDivElement;
   self: boolean;
   active: boolean;
+  extraTurn: number | null;
+  marchOrder: { text: string; steps: number } | null;
   winner: boolean;
   hosted: boolean;
   located: boolean;
@@ -63,6 +65,8 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.receiptEdge === b.receiptEdge &&
     a.self === b.self &&
     a.active === b.active &&
+    a.extraTurn === b.extraTurn &&
+    a.marchOrder?.text === b.marchOrder?.text &&
     a.winner === b.winner &&
     a.hosted === b.hosted &&
     a.located === b.located &&
@@ -86,6 +90,8 @@ const SeatCell = memo(function SeatCell({
   receiptEdge,
   self,
   active,
+  extraTurn,
+  marchOrder,
   winner,
   hosted,
   located,
@@ -103,6 +109,8 @@ const SeatCell = memo(function SeatCell({
     hosted && "托管中",
     p.isBankrupt ? "已破产" : active && "当前行动",
     winner && "胜者",
+    extraTurn !== null && "额外回合",
+    marchOrder?.text,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -128,7 +136,7 @@ const SeatCell = memo(function SeatCell({
   const treasureCount = p.treasures.length;
   const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
   const source = useFxStore((state) => cardSourceSeat(state) === seat);
-  const passive = useFxStore((s) => s.passiveSkills.get(seat));
+  const seatSkill = useFxStore((s) => s.seatSkills.get(seat));
   const exit = useFxStore(({ bankruptcyExit }) =>
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
@@ -225,6 +233,11 @@ const SeatCell = memo(function SeatCell({
       <div className="seat-readout" data-long-cash={cash >= 100000 || undefined} aria-hidden>
         <span className="pseal" data-long={p.guohao.length > 1 || undefined}>
           {p.guohao}
+          {extraTurn !== null && (
+            <svg key={extraTurn} className="seat-extra-turn" viewBox="0 0 40 40" aria-hidden>
+              <path d="M6 29A17 17 0 1 1 33 31L38 28 29 39 28 25 31 29A14 14 0 1 0 8 28Z" />
+            </svg>
+          )}
           {hosted && (
             <span
               className="hosted"
@@ -340,23 +353,36 @@ const SeatCell = memo(function SeatCell({
       ) : (
         <DeltaFloats floats={cashFloats} fmt={formatCashChange} />
       )}
-      {passive && !staticReceipt && (
+      {marchOrder && !seatSkill && receipt === null && cashFloats.length === 0 && (
+        <span className="seat-order" key={marchOrder.steps} aria-hidden>
+          <svg viewBox="0 0 20 14" width={16} height={12}>
+            <path fill="currentColor" d="M0 0H5L11 7 5 14H0L6 7ZM9 0H14L20 7 14 14H9L15 7Z" />
+          </svg>
+          +{marchOrder.steps}
+        </span>
+      )}
+      {seatSkill && !staticReceipt && (
         <div
           role="status"
-          className="seat-passive"
-          data-changed={passive.cash || passive.steps ? true : undefined}
+          className="seat-skill"
+          key={seatSkill.id}
+          data-replaced={seatSkill.kind === "skillReplaced" || undefined}
+          data-changed={seatSkill.cash || seatSkill.steps ? true : undefined}
         >
           <span>
-            <span className="sr-only">{p.guohao}触发</span>
-            {skillById(passive.skillId).name}
+            <span className="sr-only">
+              {p.guohao}
+              {seatSkill.kind === "skillReplaced" ? "换入" : "触发"}
+            </span>
+            {skillById(seatSkill.skillId).name}
           </span>
-          {passive.cash !== undefined && (
+          {seatSkill.cash !== undefined && (
             <span className="text-money">
-              +{passive.cash}
+              +{seatSkill.cash}
               <span className="sr-only">两</span>
             </span>
           )}
-          {passive.steps !== undefined && <span>+{passive.steps}步</span>}
+          {seatSkill.steps !== undefined && <span>+{seatSkill.steps}步</span>}
         </div>
       )}
       {onLocateSeat && (
@@ -403,6 +429,8 @@ interface SeatRailProps {
   warlords: readonly (WarlordDetails & { skipNextDraw: boolean })[];
   selfSeat: number;
   activeSeat: number | null;
+  extraTurn: { seat?: number; turn: number } | null;
+  marchOrder: { seat: number; text: string; steps: number } | null;
   winner: string | null;
   locatedSeat?: number;
   announcedSeats?: readonly number[];
@@ -418,6 +446,8 @@ export function SeatRail({
   warlords,
   selfSeat,
   activeSeat,
+  extraTurn,
+  marchOrder,
   winner,
   locatedSeat,
   announcedSeats,
@@ -528,6 +558,8 @@ export function SeatRail({
             receiptEdge={edges[seat]}
             self={seat === selfSeat}
             active={seat === activeSeat}
+            extraTurn={extraTurn?.seat === seat ? extraTurn.turn : null}
+            marchOrder={marchOrder?.seat === seat ? marchOrder : null}
             winner={winner === p.id}
             hosted={hosted(seat)}
             located={locatedSeat === seat}

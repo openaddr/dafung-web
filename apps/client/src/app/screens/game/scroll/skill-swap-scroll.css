@@ -56,11 +56,6 @@
   content: "";
 }
 
-.skill-swap-headings h3:last-child,
-.skill-swap-preview span {
-  color: var(--color-gold-bright);
-}
-
 .skill-swap-scroll .banner-body {
   border: 0;
   background: transparent;
@@ -123,5 +118,81 @@
   .skill-swap-comparison .skill-card-details-copy {
     gap: 1px;
     font-size: 14px;
+  }
+}
+
+/* 旧签留金，新签用与入席回执相同的玉色。只动栏间的箭头，保留两栏按键焦点。 */
+.skill-swap-headings {
+  position: relative;
+}
+
+.skill-swap-headings h3:first-child {
+  padding-right: 19px;
+}
+
+.skill-swap-headings h3:last-of-type {
+  padding-left: 19px;
+}
+
+.skill-swap-headings h3:last-of-type,
+.skill-swap-preview span {
+  color: var(--color-pawn-picked-ring);
+}
+
+.skill-swap-heading-arrow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 32px;
+  pointer-events: none;
+}
+
+.skill-swap-comparison section {
+  --swap-ink: var(--color-gold-bright);
+}
+
+.skill-swap-comparison section:last-child {
+  --swap-ink: var(--color-pawn-picked-ring);
+}
+
+.skill-swap-comparison .skill-candidate-card[aria-pressed="true"] > .match-card-frame {
+  outline-color: var(--swap-ink);
+}
+
+.skill-swap-comparison[data-paired] .skill-candidate-card[aria-pressed="true"] > .match-card-frame {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--swap-ink) 65%, transparent);
+}
+
+.skill-swap-comparison[data-paired]
+  .skill-candidate-card[aria-pressed="true"]
+  > .match-card-frame::after {
+  position: absolute;
+  content: "";
+  left: calc(50% - 4px);
+  bottom: -6px;
+  width: 8px;
+  height: 8px;
+  rotate: 45deg;
+  background: var(--swap-ink);
+  border: 1px solid var(--color-bg-deep);
+}
+
+:where(html:not([data-reduced-motion])) {
+  .skill-swap-heading-arrow,
+  .skill-swap-preview span {
+    display: inline-block;
+    animation: swap-pair var(--dur-med) var(--ease-out);
+  }
+}
+
+@keyframes swap-pair {
+  from {
+    transform: translateX(-8px);
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    opacity: 1;
   }
 }

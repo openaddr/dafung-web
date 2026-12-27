@@ -213,7 +213,7 @@ it("掷金和深沟高垒同拨归账，各席依次显示自身技名，三席�
   finishCashFly(cashFly(1));
   expect(coins()).toHaveLength(1);
   for (const seat of [2, 0, 1, 1, 1, 2, 2]) finishCashFly(cashFly(seat));
-  const receipt = (seat: number) => useFxStore.getState().passiveSkills.get(seat);
+  const receipt = (seat: number) => useFxStore.getState().seatSkills.get(seat);
   for (const seat of [0, 1, 2])
     expect(receipt(seat)).toMatchObject({ skillId: "zhijin", cash: 20 });
   await view.advance(CITY_STRIKE.feedbackMs);
@@ -264,7 +264,7 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
     cues.push(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin)).length);
   };
   const expectReceipt = (seat: number) =>
-    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
+    expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "shengougolei",
       cash: 20,
     });
@@ -307,7 +307,7 @@ it.each(modes)("纯岁俸静默，各席仍各自收到技名和实收（%s）",
   await view.present(seatEventBatch(engine, 0).events);
   for (const seat of holders) {
     if (motion === "no-preference") finishCashFly(cashFly(seat));
-    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
+    expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "suifeng",
       cash: 2,
     });
@@ -336,7 +336,7 @@ it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时�
   if (mode === "撤回") view.alignSupplies();
   expect(supply.isConnected).toBe(mode === "在途");
   finishCashFly(cashFly(next));
-  expect(useFxStore.getState().passiveSkills.get(next)).toMatchObject({ skillId: "suifeng" });
+  expect(useFxStore.getState().seatSkills.get(next)).toMatchObject({ skillId: "suifeng" });
   const expected = mode === "在途" ? [soundClipUrl(SOUND_CLIPS.coin)] : [];
   expect(view.played).toEqual(expected);
   finishCashFly(supply);
@@ -415,15 +415,15 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
       useFxStore.getState().cashFlies.filter(({ playerId }) => playerId === collector),
     ).toMatchObject([{ amount: 60, levy: { payers: new Set([1, 2]) } }]);
     finishCashFly(cashFly(1));
-    expect(useFxStore.getState().passiveSkills.get(0)).toBeUndefined();
+    expect(useFxStore.getState().seatSkills.get(0)).toBeUndefined();
     expect(view.played).toEqual([]);
     finishCashFly(cashFly(0));
     finishCashFly(cashFly(2));
   }
   for (const seat of [0, 1, 2]) {
-    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({ skillId: "yuli" });
+    expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({ skillId: "yuli" });
   }
-  expect(useFxStore.getState().passiveSkills.get(0)?.cash).toBe(20);
+  expect(useFxStore.getState().seatSkills.get(0)?.cash).toBe(20);
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
 });
 
@@ -459,7 +459,7 @@ it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途�
   expect(waiting).toBe(false);
   expect(document.documentElement.hasAttribute("data-reduced-motion")).toBe(true);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
-  expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 20 });
+  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 20 });
   expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
   // 后台期间漏过系统通知。页面恢复时先重读，再交还下一次动作。
   reduced = false;
@@ -632,7 +632,7 @@ it("火烧连营两城合计先响，稍后抵达的处变不惊只亮技名和�
   expect(view.played).toEqual(expected);
   await view.advance(FX.cashFlyMs - CITY_STRIKE.breachMs);
   finishCashFly(cashFly(1));
-  expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
+  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
     skillId: "chubianbujing",
     cash: 10,
   });

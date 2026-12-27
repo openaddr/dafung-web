@@ -104,7 +104,7 @@ export function createEngineSink(): EngineSink {
       if (arrived.has(cue)) continue;
       arrived.add(cue);
       if (cue.gainSeal) useFxStore.getState().stampSeal(cue.gainSeal);
-      if (cue.skill) useFxStore.getState().showPassiveSkill(cue.skill);
+      if (cue.skill) useFxStore.getState().showSeatSkill(cue.skill);
       if (cue.supply) {
         useFxStore.setState(({ pendingSupplies }) => ({
           pendingSupplies: pendingSupplies.filter((supply) => supply !== cue.supply),

@@ -228,8 +228,8 @@ export const EVENT_TIERS = {
   // ── 玩家技能 ──
   skillGained: {
     fold: "must-fold",
-    fx: "silent",
-    why: "更新玩家持技，播报列出习得的技能",
+    fx: "presented",
+    why: "更新持技；确实换下旧技时在来源席回显新技，普通习得只列入播报",
   },
   playerBankrupt: {
     fold: "must-fold",

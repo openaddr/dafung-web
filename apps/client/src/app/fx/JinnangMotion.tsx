@@ -112,7 +112,7 @@ export function useCardDialogMotion(
   return id !== null && id !== finished ? dialog : null;
 }
 
-/** 眼睛、双牌和裂开的粮袋让出国号与城匾。上沿按每件器物展开后的外廓留白。 */
+/** 棋边器物让出国号与城匾。上沿按每件器物展开后的外廓留白。 */
 function pawnArtPosition({ x, y }: BoardPos, radius: number, fit: ViewBox, edge = 110): BoardPos {
   const above = y - radius - (edge - 26);
   const top = fit.y + edge;
@@ -211,8 +211,8 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
         <CardMotion
           art={art}
           tile={aim.from.tileIndex}
-          at={{ x: from.x + aim.radius, y: from.y - 30 }}
-          delay={direct ? CITY_STRIKE.source(aim.nearby) : 0}
+          at={pawnArtPosition(from, aim.radius, fit, art === "marchBonus" ? 138 : 116)}
+          {...beat}
         />
       );
     default:

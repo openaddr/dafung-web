@@ -4,15 +4,10 @@ import { skillById } from "@dafung/core/engine/skills";
 import { useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { useMarchSteps } from "@app/fx/useMarch";
-import {
-  visibleBroadcast,
-  type BroadcastGroup,
-  type BroadcastMarch,
-} from "@app/fx/recent-broadcast";
+import { type BroadcastGroup, type BroadcastMarch } from "@app/fx/recent-broadcast";
 import {
   marchInspectionOf,
   sameMarchArrival,
-  type ActionProgress,
   type ArrivalContext,
   type MarchArrival,
   type MarchBonus,
@@ -30,15 +25,11 @@ type MarchReceipt = MarchEnding &
 
 /** 出牌到掷骰之间只计本回合已经亮过的增步牌。技能到行军前实际触发时才列出。 */
 export function pendingMarchOrder(
-  groups: readonly BroadcastGroup[],
-  progress: ActionProgress | null,
+  turn: BroadcastGroup | undefined,
   { turnPhase, turnNumber, activeIndex }: GameSnapshot,
-): string | null {
+) {
   if (turnPhase !== "AwaitingJinnang" && turnPhase !== "Roll") return null;
-  const turn = visibleBroadcast(groups, progress).find(
-    (group) => group.kind === "turn" && group.turn === turnNumber,
-  );
-  if (!turn) return null;
+  if (!turn || turn.turn !== turnNumber) return null;
   const steps = new Map<string, number>();
   for (const { source } of turn.actions) {
     if (source.kind !== "jinnang" || source.seat !== activeIndex) continue;
@@ -46,7 +37,11 @@ export function pendingMarchOrder(
     if (effect.kind === "marchBonus")
       steps.set(source.cardId, (steps.get(source.cardId) ?? 0) + effect.steps);
   }
-  return steps.size === 0 ? null : Array.from(steps, ([id, count]) => `${id}+${count}`).join(" ");
+  if (steps.size === 0) return null;
+  return {
+    text: Array.from(steps, ([id, count]) => `${id}+${count}`).join(" "),
+    steps: Array.from(steps.values()).reduce((sum, count) => sum + count, 0),
+  };
 }
 
 export function marchArrivalVerb({ interceptedBy, capitalHalt }: MarchEnding): string {
