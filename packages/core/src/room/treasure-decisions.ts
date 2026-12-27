@@ -1,9 +1,13 @@
 import type { GameEngine } from "../engine/authority";
 import { canUpgrade } from "../engine/economy";
-import { findHolding } from "../engine/player";
-import type { TreasureRecord } from "../engine/player-record";
+import { requireHolding } from "../engine/player";
+import { treasureRecordOf, type TreasureRecord } from "../engine/player-record";
 import { guidePriceOf, premiumPriceOf } from "../engine/treasures";
-import { TREASURE_TRADE_MODES, type TreasureTradeMode } from "../engine/treasure-trade";
+import {
+  currentTreasureTrade,
+  TREASURE_TRADE_MODES,
+  type TreasureTradeMode,
+} from "../engine/treasure-trade";
 
 export type TreasureTradeIntent =
   | { type: "chooseTreasureMode"; mode: TreasureTradeMode }
@@ -25,23 +29,18 @@ export interface TreasureDecision {
 
 /** 城主的候选与报价沿用交割、升级规则。报价随选项集仅投给城主。 */
 export function treasureDecisionOf(engine: GameEngine): TreasureDecision {
-  const { def, ownerIdx } = engine.treasureVisitor!;
-  const owner = engine.players[ownerIdx];
-  const holding = findHolding(owner, def.id);
-  if (holding === null) throw new Error(`珍宝交易时，城 ${def.id} 不在 ${owner.guohao} 名下`);
+  const { def, owner } = currentTreasureTrade(engine);
+  const holding = requireHolding(owner, def.id);
   return {
     kind: "treasureOwner",
     tileIndex: engine.tileIndexOfProperty(def.id),
     visitorSeat: engine.activeIndex,
     modes: TREASURE_TRADE_MODES,
     fairUpgradesCity: canUpgrade(holding),
-    candidates: owner.treasures.map(({ id, name, level, desc }) => {
-      const guidePrice = guidePriceOf(level);
+    candidates: owner.treasures.map((treasure) => {
+      const guidePrice = guidePriceOf(treasure.level);
       return {
-        id,
-        name,
-        level,
-        desc,
+        ...treasureRecordOf(treasure),
         guidePrice,
         premiumPrice: premiumPriceOf(guidePrice, def, holding.level),
       };

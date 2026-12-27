@@ -2,8 +2,8 @@
 import type { GameEngine } from "./authority";
 import { logTreasureProceeds } from "./bankruptcy";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
-import type { TreasureOwnerAction } from "./treasure-trade";
-import { findHolding } from "./player";
+import { currentTreasureTrade, type TreasureOwnerAction } from "./treasure-trade";
+import { requireHolding } from "./player";
 import { formatMoney } from "./money";
 import { tryUpgradeHolding } from "./economy";
 import { formatCityUpgrade } from "./defense";
@@ -104,13 +104,11 @@ export function finishTreasureExploration(
  *  买家付清价款才交货。托管中的珍宝不可变卖抵债，买家破产时该珍宝回到牌堆。 */
 export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction): void {
   if (!g.assertPhase("AwaitingTreasureOwner", "ResolveTreasureOwner")) return;
-  const tv = g.treasureVisitor!;
-  const owner = g.players[tv.ownerIdx];
+  const { def, ownerIdx, owner } = currentTreasureTrade(g);
   const mover = g.activePlayer;
-  const def = tv.def;
 
   if (action.type === "skip") {
-    emitGameEvent(g, tv.ownerIdx, { kind: "treasureTradeSkipped", propertyId: def.id });
+    emitGameEvent(g, ownerIdx, { kind: "treasureTradeSkipped", propertyId: def.id });
     g.logEvent("system", owner.guohao, `${owner.guohao} 不交易`, `treasureSkip owner=${owner.id}`);
     g.treasureVisitor = null;
     g.endTurn();
@@ -122,13 +120,10 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
     g.warnCommand("tradeTreasureUnavailable", `珍宝 ${action.treasureId} 不在手中`);
     return;
   }
+  const holding = requireHolding(owner, def.id);
   const guidePrice = guidePriceOf(owner.treasures[tIdx].level);
-  // 交涉只在他人有主城触发(movement-flow 落城结算),城主必持有该城;缺失 = 引擎状态 bug
-  const holding = findHolding(owner, def.id)!;
-  const cityLevel = holding.level;
-
-  // 售价:fair=指导价;premium=坐地起价(per-level 加价/乘数)
-  const price = action.type === "fair" ? guidePrice : premiumPriceOf(guidePrice, def, cityLevel);
+  const price =
+    action.type === "fair" ? guidePrice : premiumPriceOf(guidePrice, def, holding.level);
 
   const treasure = owner.treasures.splice(tIdx, 1)[0];
 
@@ -143,7 +138,7 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
       `fairUpgrade prop=${def.id} owner=${owner.id} visitor=${mover.id} level=${holding.level}`,
     );
     g.dispatchMoment("PropertyUpgraded", {
-      subject: tv.ownerIdx,
+      subject: ownerIdx,
       propertyId: def.id,
       beforeUpgrade,
     });
@@ -155,13 +150,13 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
   const escrow = {
     treasure,
     buyerIdx: g.players.indexOf(mover),
-    sellerIdx: tv.ownerIdx,
+    sellerIdx: ownerIdx,
     price,
   };
   g.escrowTreasure = escrow;
   const r = g.payOrLiquidate(mover, owner, price);
   if (r === "liquidating") {
-    emitGameEvent(g, tv.ownerIdx, { kind: "treasureReserved", treasureId: treasure.id });
+    emitGameEvent(g, ownerIdx, { kind: "treasureReserved", treasureId: treasure.id });
     return;
   }
   g.deliverEscrow(); // 付款到账:交货;清算中的认破产由 declareBankruptcy 退宝

@@ -37,3 +37,10 @@ export function createPlayer(opts: CreatePlayerOpts): Player {
 
 export const findHolding = (player: Player, propertyId: string): PropertyHolding | null =>
   player.properties.find((p) => p.propertyId === propertyId) ?? null;
+
+/** 已确定城主的结算和抉择必须找到对应城池。 */
+export function requireHolding(player: Player, propertyId: string): PropertyHolding {
+  const holding = findHolding(player, propertyId);
+  if (holding === null) throw new Error(`城 ${propertyId} 不在 ${player.guohao} 名下`);
+  return holding;
+}
