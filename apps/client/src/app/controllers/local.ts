@@ -169,7 +169,6 @@ export class LocalController extends GameController {
       this.applyRoomFields(msg.seats);
       this.acceptSeatSummary(msg, receivedAtMonotonic);
       this.recordSeatLog(this.logIdentity(), msg, { receivedAt: Date.now(), receivedAtMonotonic });
-      this.syncPending();
       this.sync();
       return;
     }
@@ -195,7 +194,6 @@ export class LocalController extends GameController {
     this.observeCommandResult(msg, receivedAtMonotonic);
     this.outbox.discardFailed(msg.requestId);
     useGameStore.getState().pushHint(msg.error);
-    this.syncPending();
     this.sync();
   }
 

@@ -1,4 +1,5 @@
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { describe, it, expect } from "bun:test";
 import type { EnginePhase, TurnPhase } from "@dafung/core/engine/authority";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
@@ -51,12 +52,9 @@ class PolicyProbe extends GameController {
   }
   /** 探针豁免行军会话订阅(基类构造期装订):不往公共 gameStore 灌替身引擎态。 */
   protected override watchMarching(): void {}
-  /** 锁注入:pending 是基类 protected 字段(子类协议面写),探针借同族访问写。 */
-  setPending(v: boolean): void {
-    this.pending = v;
-  }
-  setDecisionPoint(point: string | null): void {
+  setDecisionPoint(point: string, submitted?: PlayerCommand): void {
     this.point = point;
+    if (submitted) this.outbox.encode(submitted, "TEST", this.mySeat, point);
   }
   get presenting(): boolean {
     return this.selfPresenting;
@@ -157,7 +155,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
               autoPilot,
               fxPlaying,
             });
-            probe.setPending(pending);
+            probe.setDecisionPoint("当前抉择", pending ? { type: "endDecision" } : undefined);
             expect(probe.interactive).toBe(!pending && !autoPilot && !fxPlaying);
           }
         }
@@ -237,7 +235,7 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
     ];
     for (const row of reactionRows) {
       for (const mySeat of [-1, 0]) {
-        for (const pending of [false, true]) {
+        for (const pending of row.queried && mySeat >= 0 ? [false, true] : [false]) {
           // 反应窗里仍可应答他人回合，行军演出由独立通路控制。
           const probe = new PolicyProbe(
             fakeSnapshot({
@@ -248,8 +246,12 @@ describe("控制器交互策略公式(#433 canAct 单源)", () => {
             }),
             { mySeat, fxPlaying: true },
           );
-          probe.setDecisionPoint(row.queried ? "反应窗" : null);
-          probe.setPending(pending);
+          if (row.queried) {
+            probe.setDecisionPoint(
+              "响应窗",
+              pending ? { type: "respondReaction", seat: mySeat, use: false } : undefined,
+            );
+          }
           const expected = row.view != null && row.queried && mySeat >= 0 && !pending;
           expect(probe.interactive).toBe(expected);
         }

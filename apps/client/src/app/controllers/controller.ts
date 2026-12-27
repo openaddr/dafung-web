@@ -108,13 +108,13 @@ export abstract class GameController {
 
   protected outbox = new PlayerCommandOutbox();
 
-  protected syncPending(): void {
-    this.pending = this.outbox.waitingFor(this.decisionPoint);
+  /** 受理后仍锁住原决策点。局面先推进时，新决策点无需等待旧回执。 */
+  private get pending(): boolean {
+    return this.outbox.waitingFor(this.decisionPoint);
   }
 
   protected receiveSeatEvents(msg: EventBatchMsg, at: number): void {
     this.acceptSeatEvents(msg, at);
-    this.syncPending();
     this.sync();
   }
 
@@ -129,7 +129,6 @@ export abstract class GameController {
     ) {
       useGameStore.getState().pushHint(msg.reason);
     }
-    this.syncPending();
     this.sync();
   }
 
@@ -307,7 +306,6 @@ export abstract class GameController {
     resetFxOrchestration();
     this.fx.broadcasts.clear();
     this.outbox = new PlayerCommandOutbox();
-    this.pending = false;
     this.authorityLogAnchor = null;
     this.forgetCommandRequests();
   }
@@ -414,7 +412,6 @@ export abstract class GameController {
     roomId: string,
     socket: { send(data: string): void },
   ): void {
-    if (command.type !== "setAutoPilot") this.pending = true;
     const request = this.diagnosticRequest(command.type);
     const at = performance.now();
     socket.send(this.outbox.encode(command, roomId, this.mySeat, decisionPoint, request.id));
@@ -470,9 +467,6 @@ export abstract class GameController {
     for (const listener of this.diagnosticListeners) listener(event);
   }
 
-  // ─── 交互策略状态(#433 上收;子类协议面读写)───
-  /** 在途命令锁:命令已发出、下行拍未回(防连点)。子类上行时置位、下行拍解锁。 */
-  protected pending = false;
   /** 事件批表现消费器。两种模式共用本座身份和串行播放通路。 */
   protected readonly fx = new SnapshotEffects(
     () => {
@@ -527,9 +521,7 @@ export abstract class GameController {
     return isMarching(player.id);
   }
 
-  /** 「行军中…」提示源(与按钮同源 canAct 的自我侧输入,#611 提示统一):本座位
-   *  动作在途 = 命令已发未回(pending)或本座位行军会话未落定(fxPlaying)。
-   *  托管中恒 false(自我侧无动作在途,不与托管指示抢话)。 */
+  /** 本席当前决策点的提交尚未结束，或本席行军仍未落定。 */
   protected get selfPresenting(): boolean {
     return this.pending || this.fxPlaying;
   }

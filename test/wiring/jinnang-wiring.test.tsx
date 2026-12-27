@@ -13,7 +13,7 @@ import { TESTIDS } from "@app/screens/game/testids";
 import { createRackPreview } from "@app/screens/game/use-hand-rack-gesture";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import type { GameEngine, GameCommand, SeatConfig } from "@dafung/core/engine/authority";
+import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty, type TileDef } from "@dafung/core/engine/board";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
@@ -53,6 +53,7 @@ import { answerRoundSkillDraft } from "../round-skill-answers";
 import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
+import { BoundarySocket } from "./boundary-socket";
 
 // 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
@@ -2131,7 +2132,7 @@ beforeAll(async () => {
   // 接线测试通过进程内引擎执行命令，再同步本席视图。
   const Base = ctrlMod.GameController;
   class WiringControllerImpl extends Base {
-    private pendingCommand: GameCommand | null = null;
+    private readonly socket = new BoundarySocket();
     private decisionNumber = 0;
     constructor(
       private readonly e: GameEngine,
@@ -2143,31 +2144,30 @@ beforeAll(async () => {
       return 0;
     }
 
-    protected override submitCommand(cmd: PlayerCommand): void {
+    protected override submitCommand(cmd: PlayerCommand, point: string): void {
+      if (this.deferCommands) this.sendSeatCommand(cmd, point, "TEST", this.socket);
+      else this.applyCommand(cmd);
+    }
+    private applyCommand(cmd: PlayerCommand): void {
       if (cmd.type === "pickCapital" || cmd.type === "setAutoPilot")
         throw new Error(`接线场景不接受 ${cmd.type}`);
-      if (this.deferCommands) {
-        // 传输边界分拍:与生产控制器同样先上 pending 锁,回包拍再执行真实命令。
-        this.pendingCommand = cmd;
-        this.pending = true;
-        this.sync();
-        return;
-      }
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
       this.resync(); // 权威应答开启新窗时，截止时刻随当前窗同步。
     }
     completeCommand(rejection?: string): void {
-      if (this.pendingCommand == null) throw new Error("接线测试:没有待回包命令");
-      const command = this.pendingCommand;
-      this.pendingCommand = null;
-      this.pending = false;
-      if (rejection === undefined) {
-        this.e.submitCommand(command);
-        this.resync();
-      } else {
-        useGameStore.getState().pushHint(rejection);
-        this.sync();
-      }
+      const { submission, requestId } = this.socket.sent.shift()!;
+      const receipt = {
+        type: "submissionResult",
+        submissionId: submission.submissionId,
+        requestId,
+      } as const;
+      this.acceptSubmissionResult(
+        rejection === undefined
+          ? { ...receipt, outcome: "accepted" }
+          : { ...receipt, outcome: "rejected", reason: rejection, reasonCode: "invalidCandidate" },
+        performance.now(),
+      );
+      if (rejection === undefined) this.applyCommand(submission.cmd);
     }
     // 测试侧重灌口(protected sync 的公开面;直写引擎后调)。
     resync(): void {

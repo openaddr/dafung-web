@@ -79,7 +79,6 @@ async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading
               { seq: current.seq, remainingMs: current.view.windowMs },
             );
       this.acceptSeatSummary(message, performance.now());
-      this.syncPending();
       this.sync();
     }
   }
