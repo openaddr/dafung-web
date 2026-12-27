@@ -64,6 +64,38 @@
   touch-action: pan-y;
 }
 
+/* 目标跟随草选更新，牌文自身保留阅读位置。普通使用限制仍在牌文下方。 */
+.match-card-action-reading > [role="status"]:not([data-target]) {
+  order: 1;
+}
+
+.match-target-summary,
+.match-target-object {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.match-target-summary {
+  padding: 2px 5px 4px;
+  color: var(--color-gold-bright);
+  font: 14px / 1.4 var(--font-wenkai);
+  text-wrap: pretty;
+}
+
+.match-target-summary > svg,
+.match-target-object {
+  flex: none;
+}
+
+[data-target="own"] > .match-target-summary {
+  color: color-mix(in srgb, var(--color-danger) 52%, var(--color-paper));
+}
+
+.match-card-action-reading:has(> [data-target]) > .match-card-reading {
+  min-block-size: 1lh;
+}
+
 .match-action-copy {
   padding: 2px 5px;
   color: var(--color-gold-bright);
@@ -71,12 +103,13 @@
   overflow-wrap: anywhere;
 }
 
-/* 选目标时只变沙盘，留给牌文的高度与选牌时一致。 */
+/* 矮横屏先收紧行距，给目标和规则各留出阅读位置。 */
 @container hand-reading (height < 90px) {
   .match-card-action-reading:has(> .match-card-reading) {
     padding-block: 1px;
   }
 
+  .match-target-summary,
   .match-action-copy,
   .match-card-action-reading > .match-card-reading {
     font-size: 12px;

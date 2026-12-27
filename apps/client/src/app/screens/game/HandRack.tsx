@@ -19,6 +19,7 @@ import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { refreshHandDraws } from "@app/fx/hand-draw";
 import { useIsNarrow } from "@app/hooks/use-media-query";
 import { RoundClose } from "@app/screens/shared/RoundClose";
+import { Sym } from "@app/screens/shared/Sym";
 import {
   JINNANG_CARDS,
   jinnangCardOf,
@@ -464,6 +465,7 @@ export const HandRack = memo(function HandRack({
       data-testid={reaction === undefined ? TESTIDS.jinnangRack : TESTIDS.reactionHand}
       aria-label="手牌架"
       className="stacked-hand"
+      data-dense={hand.length > 6 || undefined}
     >
       {hand.length > 0 ? (
         <div
@@ -508,18 +510,18 @@ export const HandRack = memo(function HandRack({
               ))}
             </div>
           ))}
-          {!targeting && groups.length > 1 && (
-            <div className="hand-group-position" role="status">
+          {groups.length > 1 && (
+            <div className="hand-group-position" role="status" aria-hidden={targeting}>
               <span className="sr-only">
                 锦囊第 {group + 1} 组，共 {groups.length} 组
               </span>
-              <span
-                aria-hidden="true"
-                style={{
-                  width: `${100 / groups.length}%`,
-                  transform: `translateX(${group * 100}%)`,
-                }}
-              />
+              {groups.map(([row], i) => (
+                <span key={row.first} aria-hidden="true" data-current={group === i || undefined} />
+              ))}
+              {!targeting && group > 0 && <Sym name="expand" className="hand-prev" />}
+              {!targeting && group + 1 < groups.length && (
+                <Sym name="expand" className="hand-next" />
+              )}
             </div>
           )}
           {!targeting && group + 1 < groups.length && (

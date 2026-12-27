@@ -1,39 +1,25 @@
-// 两排在木边内各借 4 像素，翻组和实际排牌共用同一宽度。
-const TWO_ROW_BLEED = 8;
+// 木边内两侧各借 4 像素。牌架只量实际牌宽，分排不受草选和牌文影响。
+const RACK_BLEED = 8;
+const MIN_TOUCH = 40;
+const MAX_COLUMNS = 4;
 
-/** first 是本组陈列序号，pitch 是同排相邻左沿的布局像素差。 */
-export function handRackRows(count: number, width: number, cardWidth: number) {
-  if (count === 0) return [];
-  if (count === 1) return [{ first: 0, count, pitch: 0 }];
-
-  const exposed = (width - cardWidth) / (count - 1);
-  // 单排至多压住四分之一张牌。牌名随整张牌叠放，不参与分排。
-  if (exposed >= 40 && exposed >= cardWidth * 0.75) {
-    return [{ first: 0, count, pitch: Math.min(exposed, cardWidth + 5) }];
-  }
-
-  const upper = Math.ceil(count / 2);
-  return [upper, count - upper].map((length, index) => ({
-    first: index * upper,
-    count: length,
-    // 两侧各借 4 像素，只有一张时由整排居中。
-    pitch:
-      length === 1
-        ? 0
-        : Math.min(cardWidth + 5, (width + TWO_ROW_BLEED - cardWidth) / (length - 1)),
-  }));
-}
-
-/** 按最挤的一排决定整组容量。尾组独立分排，first 始终指向全架陈列序号。 */
+/** first 是全架陈列序号，pitch 是同排相邻左沿的布局像素差。 */
 export function handRackGroups(count: number, width: number, cardWidth: number) {
-  const minimum = Math.max(30, cardWidth / 2);
-  const perRow = 1 + Math.floor((width + TWO_ROW_BLEED - cardWidth) / minimum);
-  const capacity = 2 * perRow;
+  const span = width + RACK_BLEED - cardWidth;
+  // 左邻抬起盖住一侧，右边的下一张仍压着另一侧。中间可点宽度为 2 × pitch − 牌宽。
+  const minPitch = (cardWidth + MIN_TOUCH) / 2;
+  const columns = Math.min(MAX_COLUMNS, 1 + Math.floor(span / minPitch));
+  const capacity = columns * 2;
+  const row = (first: number, count: number) => ({
+    first,
+    count,
+    pitch: count === 1 ? 0 : Math.min(cardWidth + 5, span / (count - 1)),
+  });
   return Array.from({ length: Math.ceil(count / capacity) }, (_, index) => {
-    const start = index * capacity;
-    return handRackRows(Math.min(count - start, capacity), width, cardWidth).map((row) => ({
-      ...row,
-      first: start + row.first,
-    }));
+    const first = index * capacity;
+    const length = Math.min(count - first, capacity);
+    if (length <= columns) return [row(first, length)];
+    const upper = Math.ceil(length / 2);
+    return [row(first, upper), row(first + upper, length - upper)];
   });
 }

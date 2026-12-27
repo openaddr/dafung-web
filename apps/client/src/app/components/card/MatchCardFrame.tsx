@@ -18,6 +18,7 @@ export function MatchCardFrame({
   ...props
 }: MatchCardFrameProps) {
   const classes = ["match-card-frame", className].filter(Boolean).join(" ");
+  const split = name.length > 5 ? Math.floor(name.length / 2) : 0;
   return (
     <div
       className={classes}
@@ -30,9 +31,12 @@ export function MatchCardFrame({
       <div
         className="match-card-frame-name"
         style={{ "--characters": name.length } as CSSProperties}
-        data-long={name.length > 5 || undefined}
+        data-long={split > 0 || undefined}
       >
-        <span>{name}</span>
+        <span>
+          {split > 0 && <span>{name.slice(0, split)}</span>}
+          {name.slice(split)}
+        </span>
       </div>
       {children}
     </div>

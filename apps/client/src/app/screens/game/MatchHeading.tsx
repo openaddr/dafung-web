@@ -26,7 +26,7 @@ interface MatchHeadingProps {
   responding: boolean;
 }
 
-function MatchSeal({ player }: { player: BoardSeat }) {
+export function MatchSeal({ player }: { player: Pick<BoardSeat, "guohao" | "colorIndex"> }) {
   const paint = playerSealPaint(player.colorIndex);
   return (
     <span
