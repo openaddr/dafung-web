@@ -95,6 +95,8 @@ export type MarchArrival = MarchActor & {
   tileIndex: number;
   cityName: string;
   interceptedBy?: { guohao: string; cardId: string };
+  /** 只在实际播出拦停时定时，重开播报不从头起枪。 */
+  stopBeat?: { at: number; duration: number };
   /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
   resumed?: true;
   capitalHalt: boolean;

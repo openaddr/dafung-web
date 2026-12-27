@@ -1,22 +1,16 @@
 import type { JinnangEffect } from "@dafung/core/engine/jinnang";
-import { rgba, Theme } from "@dafung/core/engine/theme";
 
-export type ActionArt =
-  | Extract<
-      JinnangEffect["kind"],
-      | "ambush"
-      | "peek"
-      | "skipDraw"
-      | "stealTreasure"
-      | "extraTurn"
-      | "skillSwap"
-      | "marchBonus"
-      | "cityDamageBonus"
-      | "fortify"
-      | "purify"
-    >
-  | "mend"
-  | "reinforce";
+export type ActionArt = Extract<
+  JinnangEffect["kind"],
+  | "ambush"
+  | "peek"
+  | "skipDraw"
+  | "stealTreasure"
+  | "extraTurn"
+  | "skillSwap"
+  | "marchBonus"
+  | "cityDamageBonus"
+>;
 
 const INK = "var(--color-bg-deep)";
 const GOLD = "var(--color-gold-bright)";
@@ -26,14 +20,30 @@ const RED = "var(--color-danger)";
 const IVORY = "var(--color-paper)";
 const WOOD = "var(--color-match-wood-rim)";
 
+/** 铁脊、刃口和红缨分层。交枪时两杆互为镜像，磨枪时让光顺着刃口走。 */
 function Spear() {
   return (
     <g stroke={INK} strokeWidth={7}>
-      <path d="M-7 99V-36H7V99Z" fill={WOOD} />
-      <path d="M0 -38Q-42 -26 -32 22L-20 6L-18 29L7 -31Z" fill={RED} />
-      <path d="M0 -110L20 -58L0 -29L-20 -58Z" fill={IVORY} />
-      <path d="M0 -93V-44L13 -59Z" stroke="none" fill={WOOD} />
-      <path d="M-10 -32H10" stroke={GOLD} />
+      <path d="M-8 98V-32H8V98Z" fill={WOOD} />
+      <path d="M-2 90V-22" stroke={GOLD} strokeWidth={3} />
+      <path
+        d="M1 -30C-38 -26 -18 5 -55 17Q-30 20 -19 6L-22 26Q-3 14 6 -25Z"
+        fill={RED}
+        strokeWidth={5}
+      />
+      <path d="M-21 3L-8 -20" stroke={GOLD} strokeWidth={3} />
+      <path d="M0 -124Q3 -99 24 -61L6 -30H-6L-24 -61Q-3 -99 0 -124Z" fill={IVORY} />
+      <path d="M0 -103L16 -61L0 -38Z" fill={WOOD} stroke="none" />
+      <path d="M-10 -30H10M-8 -17H8" stroke={GOLD} />
+    </g>
+  );
+}
+
+function Sparks() {
+  return (
+    <g className="fx-steel-sparks" fill={GOLD} stroke={INK} strokeWidth={2}>
+      <path d="M-26 -23L-87 -71L-37 -17Z M-32 1L-108 11L-42 12Z M32 13L103 36L40 6Z M27 -24L69 -73L34 -17Z" />
+      <path fill={IVORY} d="M-6 -38L7 -95L4 -33Z M31 -5L96 -22L42 1Z M-18 28L-49 74L-9 31Z" />
     </g>
   );
 }
@@ -104,14 +114,18 @@ export function JinnangArt({ art }: { art: ActionArt }) {
     case "ambush":
       return (
         <>
-          <g className="fx-block-blade">
-            <Spear />
+          <g className="fx-stop-ring" stroke={INK} fill="none" strokeWidth={12}>
+            <path d="M-77 -38A86 86 0 1 1 -76 40" />
+            <circle r={86} stroke={RED} strokeWidth={7} />
           </g>
-          <g transform="scale(-1 1)">
-            <g className="fx-block-blade">
-              <Spear />
+          {[-1, 1].map((side) => (
+            <g key={side} transform={`scale(${side} 1)`}>
+              <g className="fx-block-blade">
+                <Spear />
+              </g>
             </g>
-          </g>
+          ))}
+          <Sparks />
           <Gleam />
         </>
       );
@@ -177,89 +191,22 @@ export function JinnangArt({ art }: { art: ActionArt }) {
       );
     case "cityDamageBonus":
       return (
-        <g transform="rotate(39)">
+        <g transform="rotate(51) translate(0 33)">
           <Spear />
+          <path
+            className="fx-hone-edge"
+            d="M-15 -47L-23 -61L0 -120"
+            stroke={GOLD}
+            fill="none"
+            strokeWidth={8}
+            pathLength={1}
+          />
           <g className="fx-hone">
+            <path d="M-40 -28L-9 -25L-5 25L-38 28Z" stroke={INK} strokeWidth={6} fill={WOOD} />
+            <path d="M-32 -20L-18 -17L-16 11Z" fill={IVORY} />
+            <Sparks />
             <Gleam />
           </g>
-        </g>
-      );
-    case "fortify":
-      return (
-        <g className="fx-fortify">
-          <path
-            d="M0 -86Q37 -60 77 -60Q81 49 0 89Q-81 49 -77 -60Q-37 -60 0 -86Z"
-            fill={IVORY}
-            stroke={INK}
-            strokeWidth={10}
-          />
-          <path
-            d="M0 -62L55 -43Q52 30 0 64Q-52 30 -55 -43Z"
-            fill="var(--color-defense-shield)"
-            stroke={INK}
-            strokeWidth={6}
-          />
-          <path d="M0 -54L44 -36Q42 17 0 53Z" fill={INK} opacity={0.45} />
-          <path d="M0 -29L21 -2L0 31L-21 -2Z" fill={IVORY} />
-        </g>
-      );
-    case "mend":
-      return (
-        <g stroke={INK} strokeWidth={8}>
-          <path d="M-92 34H55V73H-92Z M-24 34V73" fill={LIGHT} />
-          <g transform="translate(53 23)">
-            <g className="fx-repair-hammer">
-              <path d="M-9 -98H10V30H-9Z" fill={WOOD} />
-              <rect x={-47} y={-109} width={94} height={45} rx={6} fill={GOLD} />
-              <path d="M-27 -106V-67M27 -105V-67" />
-            </g>
-          </g>
-          <g transform="translate(-39 26)">
-            <Gleam />
-          </g>
-        </g>
-      );
-    case "reinforce":
-      return (
-        <g stroke={INK} strokeWidth={8}>
-          {[-1, 1, 0].map((side) => (
-            <g
-              key={side}
-              transform={`translate(${side * 43} ${Math.abs(side) * 15 - 12}) rotate(${side * 20})`}
-            >
-              <g className="fx-aid-flag">
-                <path d="M-22 -73V65" strokeWidth={13} />
-                <path
-                  d="M-20 -63Q17 -82 50 -60L31 -31L50 -5Q16 -23 -20 -4Z"
-                  fill={side === 0 ? JADE : LIGHT}
-                />
-                <path d="M-5 -37H22M9 -50V-24" stroke={side === 0 ? IVORY : JADE} />
-              </g>
-            </g>
-          ))}
-        </g>
-      );
-    case "purify":
-      return (
-        <g strokeWidth={7} strokeLinejoin="round">
-          <path
-            className="fx-doused"
-            d="M-42 32Q-71 0 -39 -37L-24 -7Q-47 -52 6 -88Q4 -39 35 -12L42 -41Q73 1 36 32Z"
-            fill={rgba(Theme.cityArt.fireHalo)}
-            stroke={rgba(Theme.cityArt.burning.flame)}
-          />
-          <path
-            className="fx-quench"
-            d="M-107 12Q-51 48 -5 -2Q59 -76 97 -20Q61 -35 55 -7Q53 17 93 1Q1 112 -107 12Z"
-            stroke={JADE}
-            fill={LIGHT}
-          />
-          <path
-            className="fx-card-glint"
-            d="M-39 -24l-18 -18 M-4 -41L0 -71 M33 -37l12 -20"
-            stroke={IVORY}
-            strokeWidth={12}
-          />
         </g>
       );
   }

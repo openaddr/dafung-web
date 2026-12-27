@@ -51,20 +51,18 @@
   .fx-hone {
     animation-name: hone-blade;
   }
-  .fx-fortify {
-    animation-name: shield-rise;
+  .fx-steel-sparks {
+    animation-name: steel-sparks;
   }
-  .fx-repair-hammer {
-    animation-name: hammer-down;
+  .fx-stop-ring {
+    animation-name: stop-ring;
   }
-  .fx-aid-flag {
-    animation-name: aid-plant;
+  .fx-hone-edge {
+    stroke-dasharray: 1;
+    animation-name: edge-light;
   }
-  .fx-doused {
-    animation-name: flame-douse;
-  }
-  .fx-quench {
-    animation-name: water-sweep;
+  .fx-hone-amount {
+    animation: hone-amount calc(var(--card-beat) * 2) var(--card-delay) linear both;
   }
 }
 
@@ -176,16 +174,51 @@
 
 @keyframes blade-block {
   from {
-    rotate: -42deg;
-    translate: 68px -22px;
+    rotate: -29deg;
+    translate: 96px -35px;
   }
-  36% {
-    rotate: 47deg;
+  34% {
+    rotate: 52deg;
     translate: 0 0;
   }
-  50%,
+  46% {
+    rotate: 38deg;
+  }
+  58%,
   to {
-    rotate: 39deg;
+    rotate: 43deg;
+  }
+}
+
+@keyframes stop-ring {
+  0%,
+  32% {
+    opacity: 0;
+    scale: 0.52;
+  }
+  40% {
+    opacity: 1;
+  }
+  76%,
+  to {
+    opacity: 0;
+    scale: 1.4;
+  }
+}
+
+@keyframes steel-sparks {
+  0%,
+  33% {
+    opacity: 0;
+    scale: 0.12;
+  }
+  41% {
+    opacity: 1;
+  }
+  70%,
+  to {
+    opacity: 0;
+    scale: 1.28;
   }
 }
 
@@ -238,78 +271,46 @@
 }
 
 @keyframes hone-blade {
-  34% {
-    translate: 0 -10px;
-  }
-  80% {
-    translate: 0 -102px;
-  }
-}
-
-@keyframes shield-rise {
-  from {
-    translate: 0 31px;
-    scale: 0.1 0.85;
-  }
-  35% {
-    translate: 0 -6px;
-    scale: 1.06;
-  }
-  50% {
-    translate: 0 0;
-    scale: 1;
-  }
-}
-
-@keyframes hammer-down {
   0%,
-  14% {
-    rotate: -14deg;
-  }
-  43% {
-    rotate: -87deg;
-  }
-  63%,
-  to {
-    rotate: -56deg;
-  }
-}
-
-@keyframes aid-plant {
-  from {
-    translate: 0 -42px;
-  }
-  31% {
-    translate: 0 9px;
-  }
-  45%,
-  to {
-    translate: 0 0;
-  }
-}
-
-@keyframes flame-douse {
-  30% {
-    scale: 1;
-  }
-  56%,
-  to {
-    scale: 0;
-    translate: 0 24px;
-  }
-}
-
-@keyframes water-sweep {
-  from {
-    scale: 0.2;
-    translate: -88px 27px;
+  19% {
+    translate: -15px -27px;
   }
   51% {
-    scale: 1;
-    translate: 0 0;
+    translate: -10px -85px;
+  }
+  69%,
+  to {
+    translate: 0 -119px;
+  }
+}
+@keyframes edge-light {
+  0%,
+  22% {
+    stroke-dashoffset: 1;
+  }
+  63% {
+    stroke-dashoffset: 0;
+    opacity: 1;
   }
   to {
-    scale: 0.57;
-    translate: 64px -26px;
+    opacity: 0;
+  }
+}
+@keyframes hone-amount {
+  0%,
+  28% {
+    opacity: 0;
+    translate: 20px -46px;
+    scale: 0.5;
+  }
+  41%,
+  78% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -18px;
   }
 }

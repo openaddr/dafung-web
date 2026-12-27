@@ -1,7 +1,11 @@
 import { useMemo, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
-import { defenseAfterRecovery, shieldAfterFortification } from "@dafung/core/engine/defense";
+import {
+  cityDamageLoss,
+  defenseAfterRecovery,
+  shieldAfterFortification,
+} from "@dafung/core/engine/defense";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { isReactionCard, jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -34,11 +38,26 @@ export function jinnangUnavailableReason(option: ChoiceOption): string {
 }
 
 /** 牌文保持不变，只在目标城匾下预览实际会变化的数值。 */
-export function cityRecoveryPreview(cardId: string, { owner, tile }: SeatCity, round: number) {
+export function cityChangePreview(
+  cardId: string,
+  { owner, tile }: SeatCity,
+  { round, cityDamageBonus }: Pick<SeatView["snapshot"], "round" | "cityDamageBonus">,
+) {
   const { effect } = jinnangCardOf(cardId);
-  if (effect.kind !== "cityDefenseRecovery" && effect.kind !== "fortify") return undefined;
+  if (
+    effect.kind !== "cityDamage" &&
+    effect.kind !== "cityDefenseRecovery" &&
+    effect.kind !== "fortify"
+  )
+    return undefined;
   if (owner === null) throw new Error(`${cardId}目标城池 ${tile.name} 缺少城主`);
   const { defense, shield } = owner;
+  if (effect.kind === "cityDamage") {
+    // 有盾时保留防御＋护盾两项。这里只预估本击，不推演破城后的重建与归属。
+    if (cityDamageBonus === 0 || shield !== undefined) return undefined;
+    const { defenseLoss } = cityDamageLoss(owner, effect.damage, cityDamageBonus);
+    return `${defense}→${defense - defenseLoss}`;
+  }
   if (effect.kind === "fortify") {
     const after = shieldAfterFortification(shield, effect.amount, round);
     return `${shield === undefined ? 0 : shield.points}→${after.points}`;
@@ -89,12 +108,12 @@ export function useJinnangPlay(
     }
     return act({ type: "cancel" });
   };
-  const recoveryPreview =
+  const changePreview =
     pendingCard !== null && targets?.domain === "city" && targets.selected.length > 0
-      ? cityRecoveryPreview(
+      ? cityChangePreview(
           playedCardId(pendingCard),
           seatBoard.cities[targets.selected[0]],
-          snapshot.round,
+          snapshot,
         )
       : undefined;
   const onSelect = (option: ChoiceOption | null) => {
@@ -142,7 +161,8 @@ export function useJinnangPlay(
         pendingCard === null
           ? undefined
           : { cardId: pendingCard.cardId, handIndex: pendingCard.handIndex },
-      recoveryPreview,
+      cityChangePreview: changePreview,
+      damageBonus: preview.fireWallPreview?.affected.size === 0 ? 0 : snapshot.cityDamageBonus,
       detail: targets?.unavailableReason,
       // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
       readCard(held: ChoiceOption | undefined) {

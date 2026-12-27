@@ -59,3 +59,23 @@
   font-size: 13px;
   text-wrap: pretty;
 }
+
+/* 双枪合拢时只照亮原有进度和止步回执，不影响后续升级与成交。 */
+:where(html:not([data-reduced-motion])) .march-intercept {
+  border-radius: 0.25em;
+  animation-name: march-intercept;
+  animation-timing-function: linear;
+}
+@keyframes march-intercept {
+  0%,
+  23%,
+  to {
+    color: inherit;
+    background-color: transparent;
+  }
+  36%,
+  67% {
+    color: var(--color-gold-bright);
+    background-color: color-mix(in srgb, var(--color-gold-bright) 12%, transparent);
+  }
+}

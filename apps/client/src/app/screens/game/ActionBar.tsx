@@ -63,6 +63,7 @@ interface ReadingProps {
   detail?: string;
   readingCardId?: string;
   scope?: JinnangScope;
+  damageBonus?: number;
   stratagem?: {
     cardId: string;
     original: string;
@@ -76,13 +77,19 @@ interface ReadingProps {
 export function HandReading({
   preview,
   readCard,
+  damageBonus,
 }: {
+  damageBonus: number;
   preview: RackPreviewStore;
   readCard: (held: ChoiceOption | undefined) => (ReadingProps & { handIndex?: number }) | null;
 }) {
   const held = useStore(preview, ({ card }) => card?.option);
   const reading = readCard(held);
-  return reading === null ? null : <ActionReading key={reading.handIndex} {...reading} />;
+  if (reading === null && damageBonus > 0)
+    return <div className="match-action-copy">本回合攻城伤害 ＋{damageBonus}</div>;
+  return reading === null ? null : (
+    <ActionReading key={reading.handIndex} {...reading} damageBonus={damageBonus} />
+  );
 }
 
 export function ReactionReading({
@@ -142,9 +149,20 @@ function TargetSummary({ scope }: { scope: JinnangScope }) {
   );
 }
 
-export function ActionReading({ detail, readingCardId, scope, stratagem }: ReadingProps) {
+export function ActionReading({
+  detail,
+  readingCardId,
+  scope,
+  damageBonus,
+  stratagem,
+}: ReadingProps) {
   const summaryId = useId();
   const touch = useButtonTouch(stratagem?.active);
+  const effect =
+    readingCardId !== undefined && detail === undefined && damageBonus
+      ? jinnangCardOf(readingCardId).effect
+      : null;
+  const attack = effect?.kind === "cityDamage" || effect?.kind === "fireWall" ? effect : null;
   return (
     <div className="match-card-action-reading">
       {stratagem !== undefined && (
@@ -163,6 +181,13 @@ export function ActionReading({ detail, readingCardId, scope, stratagem }: Readi
       )}
       <div id={summaryId} role="status" aria-atomic="true" data-target={scope?.confirmation?.kind}>
         {scope && <TargetSummary scope={scope} />}
+        {attack && damageBonus !== undefined && (
+          <span className="match-attack-preview">
+            {attack.kind === "fireWall" ? "每城伤害 " : "伤害 "}
+            {attack.damage}
+            <b>＋{damageBonus}</b>＝{attack.damage + damageBonus}
+          </span>
+        )}
         {detail !== undefined && <div className="match-action-copy">{detail}</div>}
         {stratagem?.reason !== undefined && (
           <div className="match-action-copy">
@@ -173,7 +198,9 @@ export function ActionReading({ detail, readingCardId, scope, stratagem }: Readi
       {readingCardId !== undefined && (
         <JinnangReading
           cardId={readingCardId}
-          describedBy={detail !== undefined || scope !== undefined ? summaryId : undefined}
+          describedBy={
+            detail !== undefined || scope !== undefined || attack ? summaryId : undefined
+          }
         />
       )}
     </div>
