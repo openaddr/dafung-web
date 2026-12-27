@@ -1,11 +1,12 @@
 import type { TileDef } from "../engine/board";
 import type { LoadedMap } from "../engine/board-loader";
+import type { BroadcastRecord } from "../engine/broadcast-record";
 import { capitalSupplyAmountOf, cityIncomeOf } from "../engine/city-income";
 import { INITIAL_CITY_LEVEL } from "../engine/constants";
-import { fullDefenseOf } from "../engine/defense";
+import { cityProtectionCooldown, fullDefenseOf } from "../engine/defense";
 import { cityTradeTermsOf, type PropertyDef } from "../engine/economy";
 import type { GameEvent } from "../engine/game-events";
-import { GAMEPLAY_LOG_CATEGORIES, type LogEvent } from "../engine/model";
+import { GAMEPLAY_LOG_CATEGORIES, type CityBurning, type LogEvent } from "../engine/model";
 import type { HoldingRecord } from "../engine/player-record";
 import type { SeatPlayer } from "./seat-record";
 
@@ -170,13 +171,28 @@ export interface WarReportEntry {
   readonly round: number;
   readonly player: string | null;
   readonly brief: string;
+  readonly protection?: { readyRound: number; burning: CityBurning | null };
 }
 
 /** 只读座位日志中的玩法条目，保留其公开行号。 */
 export function readWarReport(log: readonly LogEvent[]): WarReportEntry[] {
   const entries: WarReportEntry[] = [];
-  for (const [offset, { category, round, player, brief }] of log.entries()) {
-    if (WAR_CATEGORIES.has(category)) entries.push({ offset, round, player, brief });
+  // 触发事实可能记在前一条行动，城损才随本条技能简报落下。逐城配对，不读后来的持有态。
+  let pending: Extract<BroadcastRecord, { kind: "skillFired" }> | undefined;
+  for (const [offset, { category, round, player, brief, broadcast }] of log.entries()) {
+    let protection: WarReportEntry["protection"];
+    if (broadcast !== undefined) {
+      for (const fact of broadcast) {
+        if (fact.kind === "skillFired" && fact.skillId === "kongchengji") pending = fact;
+        if (fact.kind !== "propertyDamaged" || pending === undefined) continue;
+        if (pending.propertyId !== fact.propertyId || pending.seat !== fact.seat)
+          throw new Error("空城计与城损回执的城池或城主不符");
+        protection = { readyRound: round + cityProtectionCooldown(), burning: fact.burning };
+        pending = undefined;
+      }
+    }
+    if (WAR_CATEGORIES.has(category))
+      entries.push({ offset, round, player, brief, ...(protection && { protection }) });
   }
   return entries;
 }

@@ -37,6 +37,7 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map<
   ["净化", { src: "/assets/jinnang/purify.webp", alt: "执羽扇的谋士站在雨后城墙上，远处薄雾散去" }],
   ["略胜一筹", { src: "/assets/jinnang/roll-bonus.webp", alt: "谋士在骰子旁添上一支竹筹" }],
   ["寻宝", { src: "/assets/jinnang/seek-treasure.webp", alt: "油灯照亮漆匣里的玉璧" }],
+  ["过河拆桥", { src: "/assets/jinnang/dismantle.webp", alt: "折断的木桥与湍流" }],
 ]);
 
 export const JINNANG_ART_URLS = [

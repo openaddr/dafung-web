@@ -196,9 +196,15 @@ Remove the small sign-like light marks from the wooden facing directly below the
 - **jinnang:roll-bonus**（略胜一筹）— 23362 B。汉末军帐中的一只手在象牙骰子旁添上竹筹，暖色灯光照着漆案。[画心](jinnang/roll-bonus.webp)
 - **jinnang:seek-treasure**（寻宝）— 28250 B。探宝人提灯走进长满青苔的石室，发现漆匣中裹在布里的玉璧。[画心](jinnang/seek-treasure.webp)
 
+## 过河拆桥画心
+
+内置 OpenAI ImageGen 单独生成，转为 420×420 WebP（质量 84），随本项目使用。[生成提示词](#过河拆桥与三项技能的生成提示词)
+
+- **jinnang:dismantle**（过河拆桥）— 47912 B。急流上的木桥从中折断，碎裂的桥板落入浪中。[画心](jinnang/dismantle.webp)
+
 ## 技能画心
 
-项目素材由内置 OpenAI ImageGen 生成，随本项目使用。两张图集按格裁切，转为 288 × 288 WebP。每项技能按 ID 登记同一张画心。 [手册与画心工单 #1838](https://github.com/openaddr/dafung-web/issues/1838)
+项目素材由内置 OpenAI ImageGen 生成，随本项目使用。图集按格裁切，单独生成的画心保留全幅，均转为 288 × 288 WebP。每项技能按 ID 登记同一张画心。 [手册与画心工单 #1838](https://github.com/openaddr/dafung-web/issues/1838)
 
 | 技能 | 取图位置 | 文件 | 字节 |
 | --- | --- | --- | --- |
@@ -211,6 +217,9 @@ Remove the small sign-like light marks from the wooden facing directly below the
 | 处变不惊 | 原型图集第三行第二格 | [chubianbujing.webp](skills/chubianbujing.webp) | 19878 |
 | 岁俸 | 新增图集第二行第三格 | [suifeng.webp](skills/suifeng.webp) | 27752 |
 | 英姿 | 原型图集第一行第二格 | [yingzi.webp](skills/yingzi.webp) | 27200 |
+| 制衡 | 单独生成 | [zhiheng.webp](skills/zhiheng.webp) | 17390 |
+| 草船借箭 | 单独生成 | [caochuanjiejian.webp](skills/caochuanjiejian.webp) | 29136 |
+| 空城计 | 单独生成 | [kongchengji.webp](skills/kongchengji.webp) | 27604 |
 
 ### 原型图集提示词
 
@@ -230,3 +239,16 @@ Bottom center: a sheathed sword partly wrapped in folded linen beneath closed wo
 Bottom right: an official bronze balance and two orderly silver ingots on a bamboo accounting register, subdued cinnabar cloth and amber paper, the image for 岁俸.
 Keep each rendering in the reference's realistic hand-painted game art tradition. A square section must contain only its own motif.
 ```
+
+## 过河拆桥与三项技能的生成提示词
+
+2026-12-27 分四次生成，均在以下通用提示词后追加对应场景。三项技能的 WebP 编码质量为 90。
+
+```text
+Use case: illustration-story. One original square full-bleed mobile Three Kingdoms card painting. Late Han China. Mature semi-realistic Chinese ink and mineral gouache on weathered rice paper, tangible dry brush marks, subdued historic pigments, warm directional light, simple soft background. Make silhouettes legible at 42px, keep the action centered, upper left quiet. No text, writing, symbols, seal, signatures, panels, frame, watermark, or photorealism.
+```
+
+- **过河拆桥**　A heavy timber footbridge across raging dark jade rapids snaps in the middle. View diagonally across the river from slightly above. The near half reaches from the lower left, the other from upper right. Focus on the conspicuous open central gap: jagged ochre planks break away from the dark beams, a piece of deck tumbles downward in white spray. A few old wooden railing posts, torn rope, hazy far mountains. No people.
+- **制衡**　Close frontal still life of an antique Chinese bronze balance. Both pans clearly suspended at equal height by fine cords from one level crossbeam. In the left pan a large golden bundle of blank rolled bamboo slips tied in vermilion. In the right pan a single hefty patinated bronze military tally shaped like a crouching tiger seen in profile. Elegant undecorated black lacquer stand. Large, distinct lit objects within middle 75% against plain pale smoky jade silk. No money, no other objects.
+- **草船借箭**　A single dark wooden Chinese river boat gliding toward us at a three-quarter angle in silver-blue dawn mist. In close-up the near side is lined with tall tied golden sheaves of straw. Dozens of dark arrows are stuck deeply in the straw, their shafts and feathered ends projecting diagonally upwards against the luminous fog. A simple small low canvas canopy, dark teal water and white bow wake. Focus on the shafts bristling from the straw. No people, no sails.
+- **空城计**　The Empty City stratagem. Dramatic close frontal view looking up at the broad, wide-open gates of an ancient Chinese fortified city. Directly above the arch, centered on the wall terrace, a lone calm bearded scholar in ivory robes and a black scholar's headcloth sits playing a long dark horizontal seven-string guqin zither with both hands. Make him prominent against a shadowed timber gatehouse. Below him, paired open vermilion doors reveal an empty sunlit road through the arch. Warm ochre stone, grey roof tiles. No other people, no signs.

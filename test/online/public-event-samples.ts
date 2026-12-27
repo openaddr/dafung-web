@@ -167,7 +167,7 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
       },
     },
     { kind: "skillGained", skillId: gainedSkillId, replacedSkillId: null },
-    { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40 },
+    { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40, discardedCardIds: ["投石"] },
     { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
     {
       kind: "skillActivated",
@@ -194,6 +194,7 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
     },
     { kind: "jinnangRestored", cardId: "横征暴敛" },
     { kind: "jinnangInflicted", cardId: "兵粮寸断", targetSeat: 1 },
+    { kind: "dismantleResolved", targetSeat: 1, discardedCardId: "冲车" },
     { kind: "turnDrawSkipped" },
     { kind: "jinnangReshuffled", count: 3 },
     { kind: "jinnangExhausted" },

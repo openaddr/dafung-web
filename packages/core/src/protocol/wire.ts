@@ -276,8 +276,20 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
       cmd.skillId.length > 0 &&
       (cmd.targets === undefined ||
         (Array.isArray(cmd.targets) && cmd.targets.every(Number.isSafeInteger))) &&
+      (cmd.cards === undefined ||
+        (Array.isArray(cmd.cards) &&
+          cmd.cards.every(
+            (card: unknown) =>
+              isRecord(card) &&
+              Number.isSafeInteger(card.handIndex) &&
+              typeof card.cardId === "string" &&
+              card.cardId.length > 0 &&
+              Object.keys(card).length === 2,
+          ))) &&
       (cmd.cancel === undefined || typeof cmd.cancel === "boolean") &&
-      Object.keys(cmd).every((key) => ["type", "skillId", "targets", "cancel"].includes(key))
+      Object.keys(cmd).every((key) =>
+        ["type", "skillId", "targets", "cards", "cancel"].includes(key),
+      )
     );
   if (cmd.type === "useJinnang") {
     const keys = ["type", "cardId", "asCardId", "handIndex", "targets", "cancel"];

@@ -7,6 +7,7 @@ import { SeatDownlink, type DownlinkKind } from "@dafung/core/room/seat-downlink
 import { engineFromRecord, type RoomRecord } from "@dafung/core/room/room-record";
 import { createClock } from "@sinonjs/fake-timers";
 import {
+  armBankrupt,
   armPhase,
   giveJinnang,
   giveTreasureFromDeck,
@@ -15,6 +16,7 @@ import {
   placePlayer,
   setCash,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
@@ -52,7 +54,7 @@ const stateFrameTypes = (messages: readonly ServerMsg[]) =>
   messages.filter(({ type }) => type !== "gameLog").map(({ type }) => type);
 
 // 电脑先手打出横征暴敛。本席用第一张起手牌识破，下一回合摸到的两张牌均非识破。
-const levyOpening = { seed: 37_733, mapId: "guanzhong", guohao: "魏" };
+const levyOpening = { seed: 127_590, mapId: "guanzhong", guohao: "魏" };
 type LevySeat = Pick<HeadlessPlayer, "view" | "act">;
 
 function chooseFirstCapital(player: LevySeat): number {
@@ -378,6 +380,108 @@ it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才�
     expect(replica().snapshot.players[2].skipNextDraw).toBe(true);
     const events = messages.flatMap((message) => (message.type === "events" ? message.events : []));
     expect(events.filter((event) => event.kind === "jinnangInflicted")).toHaveLength(1);
+  } finally {
+    connections.dismissRoom(room.roomId, token);
+  }
+});
+
+it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后一张", async () => {
+  const card = "过河拆桥";
+  const hand = ["军情密探", card, card, "兵粮寸断", "冲车", "冲车", card, card, "投石", "急行令"];
+  const { connections, room, token, engine, replica, sendCommand } = await playingRoom(
+    (game) => {
+      armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      giveJinnang(game, 0, hand);
+      giveJinnang(game, 1, ["冲车", "冲车", "急行令"]);
+      armBankrupt(game, 2);
+      for (const seat of [3, 4, 5]) giveJinnang(game, seat, []);
+      const [from, city] = unownedRoute(game, 2);
+      grantProperty(game, 1, city.propertyId, 3);
+      placePlayer(game, 0, from.index);
+    },
+    { seatCount: 6 },
+  );
+  const play = async (cardId: string, target: number) => {
+    const cmd = { type: "useJinnang", cardId, handIndex: 0 } as const;
+    expect(await sendCommand(cmd)).toEqual({ ok: true });
+    expect(await sendCommand({ ...cmd, targets: [target] })).toEqual({ ok: true });
+  };
+  try {
+    const select = { type: "useJinnang", cardId: card, handIndex: 2 } as const;
+    expect(await sendCommand(select)).toEqual({ ok: true });
+    expect(
+      replica().snapshot.choices.filter((c) => c.available && c.targetSeat !== undefined),
+    ).toMatchObject([{ targetSeat: 1 }]);
+    expect(await sendCommand({ ...select, cancel: true })).toEqual({ ok: true });
+    expect(replica().snapshot.players[0].jinnangHand).toEqual(hand);
+
+    await play("军情密探", 1);
+    // 房间种子 1 的下一次随机值约为 0.601，选中第二张冲车，不能按去重后的牌名抽取。
+    await play(card, 1);
+    expect(replica().snapshot.jinnangDiscard).toEqual(["军情密探", card, "冲车"]);
+    await play(card, 1);
+    expect(replica().snapshot.players[1].jinnangHandCount).toBe(1);
+    await play("兵粮寸断", 1);
+    const city = (engine.players[0].position + 1) % engine.board.count;
+    await play("冲车", city);
+    await play("冲车", city);
+    await play(card, 1);
+
+    const { players, choices, jinnangDiscard, turnPhase } = replica().snapshot;
+    expect(players[1]).toMatchObject({ jinnangHandCount: 0, skipNextDraw: true });
+    expect(jinnangDiscard.slice(-2)).toEqual([card, "急行令"]);
+    expect(players[0].jinnangHand).toEqual([card, "投石", "急行令"]);
+    expect(turnPhase).toBe("AwaitingJinnang");
+    expect(choices.find((c) => c.id === card)?.available).toBe(false);
+    expect(choices.find((c) => c.id === "投石")?.available).toBe(false);
+  } finally {
+    connections.dismissRoom(room.roomId, token);
+  }
+});
+
+it.each([2, 3])("单机六席已出 %i 张攻，制衡换来两张投石后沿用本回合额度", async (used) => {
+  const { connections, room, token, engine, replica, sendCommand, connect } = await playingRoom(
+    (game) => {
+      armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      game.gainSkill(0, "zhiheng");
+      giveJinnang(game, 0, [...Array<string>(used).fill("冲车"), "识破诡计", "识破诡计", "急行令"]);
+      for (let seat = 1; seat < 6; seat++) giveJinnang(game, seat, []);
+      setJinnangPiles(game, ["急行令", "投石", "投石"], []);
+      const [from, city] = unownedRoute(game, 2);
+      grantProperty(game, 1, city.propertyId, 3);
+      placePlayer(game, 0, from.index);
+    },
+    { seatCount: 6 },
+  );
+  const city = (engine.players[0].position + 1) % engine.board.count;
+  const attack = async (cardId: string) => {
+    const cmd = { type: "useJinnang", cardId, handIndex: 0 } as const;
+    expect(await sendCommand(cmd)).toEqual({ ok: true });
+    expect(await sendCommand({ ...cmd, targets: [city] })).toEqual({ ok: true });
+  };
+  try {
+    for (let i = 0; i < used; i++) await attack("冲车");
+    const exchange = { type: "useSkill", skillId: "zhiheng" } as const;
+    expect(await sendCommand(exchange)).toEqual({ ok: true });
+    const cards = replica().snapshot.players[0].jinnangHand.map((cardId, handIndex) => ({
+      cardId,
+      handIndex,
+    }));
+    expect(await sendCommand({ ...exchange, cards })).toEqual({ ok: true });
+    expect(replica().snapshot.players[0].jinnangHand).toEqual(["投石", "投石", "急行令"]);
+    expect(replica().snapshot.attackJinnangPlayed).toBe(used);
+    if (used === 2) await attack("投石");
+    expect(await sendCommand({ type: "useJinnang", cardId: "投石", handIndex: 0 })).toMatchObject({
+      ok: false,
+    });
+    connect();
+    const { players, choices, attackJinnangPlayed } = replica().snapshot;
+    expect(attackJinnangPlayed).toBe(engine.attackJinnangPlayed);
+    expect(players[0].jinnangHand).toEqual(
+      used === 2 ? ["投石", "急行令"] : ["投石", "投石", "急行令"],
+    );
+    expect(choices.find((c) => c.id === "投石")?.available).toBe(false);
+    expect(choices.find((c) => c.id === "急行令")?.available).toBe(true);
   } finally {
     connections.dismissRoom(room.roomId, token);
   }

@@ -1,4 +1,5 @@
 import { eventSeat } from "@dafung/core/engine/event-tiers";
+import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
@@ -11,7 +12,7 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
 }
 
 /** 窃取和交割都先派得宝。同一批有多次转手时，只把转移前最近一次得宝标为转手。 */
-export function treasureTransfers(events: readonly GameEvent[]) {
+export function treasureTransfers(events: readonly BroadcastEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
   const transferredGains = new Map<GameEvent, "treasureStolen" | "treasureTraded">();
   const trades = new Map<TreasureDelivery, TreasureRecord>();

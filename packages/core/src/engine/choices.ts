@@ -120,6 +120,7 @@ export function jinnangTargetOk(
     readonly players: readonly {
       readonly isBankrupt: boolean;
       readonly skipNextDraw: boolean;
+      readonly jinnangHandCount: number;
       readonly treasures: readonly unknown[];
     }[];
   },
@@ -131,6 +132,9 @@ export function jinnangTargetOk(
   if (target === user) return { ok: false, reason: "不能指定自己" };
   if (t.isBankrupt) return { ok: false, reason: "已出局" };
   switch (effect.kind) {
+    case "dismantle":
+      if (t.jinnangHandCount === 0) return { ok: false, reason: "没有锦囊手牌" };
+      break;
     case "skipDraw":
       if (t.skipNextDraw) return { ok: false, reason: "已中「兵粮寸断」" };
       break;
@@ -174,7 +178,7 @@ export interface SkillCityTarget {
 export function skillCityTargets(
   e: CityTargetBoard,
   userSeat: number,
-  skill: ActiveSkillDef,
+  skill: Extract<ActiveSkillDef, { target: "city" }>,
 ): SkillCityTarget[] {
   const range = skill.params?.range;
   if (range === undefined) throw new Error(`火攻技 ${skill.id} 缺射程参数 range(数据 bug)`); // 零兜底
@@ -375,6 +379,16 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     const skill = activeSkillOf(p, pendingSkill.skillId);
     if (skill === null) return [{ id: "cancel", label: "作罢", available: true }];
     const { reason } = activeSkillCooldown(e.round, heldSkillOf(p, skill.id), skill);
+    if (skill.target === "hand") {
+      const targets = p.jinnangHand.map((id, handIndex) => ({
+        id,
+        handIndex,
+        label: id,
+        available: reason === undefined,
+        reason,
+      }));
+      return [...targets, { id: "cancel", label: "作罢", available: true }];
+    }
     const targets: ChoiceOption[] = skillCityTargets(e, userSeat, skill).map((city) => ({
       id: cityTargetOptionId(city.tileIndex),
       label: city.name,
@@ -478,8 +492,12 @@ function activeSkillChoices(e: GameEngine): ChoiceOption[] {
     if (!isActiveSkill(skill)) continue;
     const cooldown = activeSkillCooldown(e.round, held, skill);
     let reason = cooldown.reason;
-    if (reason === undefined && skillCityTargets(e, e.activeIndex, skill).length === 0)
-      reason = "射程内无可烧之城";
+    if (reason === undefined) {
+      if (skill.target === "hand") {
+        if (p.jinnangHand.length === 0) reason = "没有可换的锦囊";
+      } else if (skillCityTargets(e, e.activeIndex, skill).length === 0)
+        reason = "射程内无可烧之城";
+    }
     out.push({
       id: skillOptionId(skill.id),
       label: skill.name,

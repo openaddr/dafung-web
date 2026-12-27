@@ -17,7 +17,7 @@ import { finalizeMatchStatistics } from "./match-statistics";
 import { LOG_CATEGORIES } from "./model";
 import type { ReactionPayload, ReactionView } from "./reaction-window";
 import type { TreasureDef } from "./treasures";
-import { firstTrend, type TrendName } from "./world-trend";
+import { firstTrend, WORLD_TRENDS, type TrendName } from "./world-trend";
 import type { Stratagem } from "./trend-stratagem";
 
 /** 塞指定锦囊指令(裸写形):把 seat 的锦囊手牌直写为 cards 终态。
@@ -39,6 +39,11 @@ export interface GiveTreasureOp {
   kind: "giveTreasure";
   seat: number;
   treasures: TreasureDef[];
+}
+
+export interface FilterTreasureDeckByLevelOp {
+  kind: "filterTreasureDeckByLevel";
+  level: number;
 }
 
 /** 改现金指令(裸写形):把 seat 的现金直写为 cash 终态。 */
@@ -190,6 +195,7 @@ export type PlantOp =
   | GiveJinnangOp
   | SetJinnangPilesOp
   | GiveTreasureOp
+  | FilterTreasureDeckByLevelOp
   | SetCashOp
   | PlacePlayerOp
   | GrantPropertyOp
@@ -229,6 +235,13 @@ export function giveTreasure(e: GameEngine, seat: number, treasures: TreasureDef
   const p = e.players[seat];
   if (p == null) throw new Error(`giveTreasure:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   p.treasures = [...treasures];
+}
+
+/** 探宝会从整堆随机抽取。只保留指定等级的剩余珍宝，抽取和拼点仍走引擎。 */
+export function filterTreasureDeckByLevel(e: GameEngine, level: number): void {
+  const deck = e.treasureDeck.filter((treasure) => treasure.level === level);
+  if (deck.length === 0) throw new Error(`filterTreasureDeckByLevel:牌堆中没有 ${level} 级珍宝`);
+  e.treasureDeck = deck;
 }
 
 /** 直接设置现金，避免触发技能、清算和收支日志。身价按当前现金计算。 */
@@ -333,6 +346,25 @@ export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
 /** 指定单项测试的首场，跳过抽取，仍由权威在轮首公布。 */
 export function armFirstTrend(e: GameEngine, name: TrendName): void {
   e.trend = firstTrend(name, e.round);
+}
+
+/** 只替换尚未公布的下一场排期，保留上一场的终榜与领奖回执，照常在轮首揭晓。 */
+export function armNextTrend(e: GameEngine, name: TrendName, startRound: number): void {
+  const next = e.trend;
+  if (next === null || next.phase !== "scheduled") throw new Error("尚无待公布的活动");
+  const pool = [next.name, ...next.remaining];
+  if (!pool.includes(name)) throw new Error(`本批活动中已没有${name}`);
+  const { announce, duration } = WORLD_TRENDS[name];
+  const revealRound = announce ? startRound - 1 : startRound;
+  if (!Number.isSafeInteger(startRound) || revealRound <= e.round)
+    throw new Error(`${name}的揭晓轮次须晚于当前第 ${e.round} 轮`);
+  e.trend = {
+    name,
+    phase: "scheduled",
+    startRound,
+    endRound: startRound + duration - 1,
+    remaining: pool.filter((candidate) => candidate !== name),
+  };
 }
 
 /** 指定本局剩余珍宝，保留同名不同件的实例编号和牌序。 */
@@ -484,6 +516,9 @@ export function applyPlant(e: GameEngine, op: PlantOp): void {
       return;
     case "giveTreasure":
       giveTreasure(e, op.seat, op.treasures);
+      return;
+    case "filterTreasureDeckByLevel":
+      filterTreasureDeckByLevel(e, op.level);
       return;
     case "setCash":
       setCash(e, op.seat, op.cash);

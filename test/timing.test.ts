@@ -12,6 +12,8 @@ import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { GameMoment } from "@dafung/core/engine/timing";
 import { testEngine } from "@dafung/core/engine/testing";
 import {
+  armDebt,
+  giveJinnang,
   grantProperty,
   giveTreasure,
   placePlayer,
@@ -879,14 +881,17 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
-    mover.cash = 0;
+    const discardedCardIds = ["火烧连营", "投石"];
+    setCash(e, e.activeIndex, 0);
+    giveJinnang(e, e.activeIndex, discardedCardIds);
+    armDebt(e, 200, null);
     const entries = recordMomentCtx(e);
-    e.pendingDebt = { amount: 200, creditor: null };
-    testEngine(e).forceTurnPhase("AwaitingBankruptcySettle");
-    e.declareBankruptcy();
+    expect(e.submitCommand({ type: "declareBankruptcy" })).toBeUndefined();
     expect(entries.filter((x) => x.moment === "PlayerBankrupt").map((x) => x.ctx)).toEqual([
-      { subject: e.players.indexOf(mover), creditorSeat: null, amount: 0 },
+      { subject: e.players.indexOf(mover), creditorSeat: null, amount: 0, discardedCardIds },
     ]);
+    expect(e.jinnangDiscard.slice(-discardedCardIds.length)).toEqual(discardedCardIds);
+    expect(mover.jinnangHand).toBeEmpty();
     expect(mover.isBankrupt).toBe(true);
     expect(e.isOver).toBe(true); // 2 人局:一人出局即终局(群雄尽灭)
     expect(entries.filter((x) => x.moment === "GameOver")).toHaveLength(1);

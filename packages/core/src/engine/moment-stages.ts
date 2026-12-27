@@ -1,5 +1,6 @@
 import type { GameEngine } from "./authority";
-import { EFFECTS } from "./effects";
+import { formatBorrowedCard } from "./borrow-arrows";
+import { EFFECTS, type EffectCtx } from "./effects";
 import { emitGameEvent, noteMomentEvent } from "./game-events";
 import { isTriggerSkill, skillById, skillCooldownLeft, type TriggerSkill } from "./skills";
 import { MOMENT_STAGES, type GameMoment, type MomentCtx, type MomentStage } from "./timing";
@@ -59,15 +60,26 @@ function fireMomentSkill(
   if (effect == null)
     throw new Error(`未知效果 EffectId "${skill.effect}"(技能 ${skillId}):注册表查不到=数据 bug`);
   const params = skill.params ?? {};
-  const fired = effect(g, { ...ctx, moment, owner: ownerSeat, skillId }, params);
+  const effectCtx: EffectCtx = { ...ctx, moment, owner: ownerSeat, skillId };
+  const fired = effect(g, effectCtx, params);
   if (typeof fired !== "boolean") throw new Error(`同步效果 ${skill.effect} 须返回布尔值`);
   if (!fired) return;
   held.lastFiredRound = g.round;
-  emitGameEvent(g, ownerSeat, { kind: "skillFired", skillId, moment });
+  const { protectedCity: city, collected } = effectCtx;
+  emitGameEvent(g, ownerSeat, {
+    kind: "skillFired",
+    skillId,
+    moment,
+    ...(city !== undefined && { propertyId: city.propertyId }),
+    ...collected,
+  });
+  let result = "";
+  if (city !== undefined) result = `，「${city.name}」保留 1 点防御值`;
+  if (collected !== undefined) result = `，${formatBorrowedCard(collected.borrowed)}`;
   g.logEvent(
     "skill",
     owner.guohao,
-    `${owner.guohao} 触发【${skill.name}】`,
+    `${owner.guohao} 触发【${skill.name}】${result}`,
     `skillFire owner=${owner.id} skill=${skillId} moment=${moment} subject=${g.players[ctx.subject].id} die=${ctx.die ?? "-"} amount=${ctx.amount ?? "-"} params=${JSON.stringify(params)}`,
   );
 }

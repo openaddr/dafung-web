@@ -219,10 +219,13 @@ export function extractBatchEvents(
         if (jinnangCardOf(table.root.cardId).targetDomain !== "reaction")
           cardCue.aim = cursors.jinnang.aim;
       }
-      if (table.kind === "skill") cardCue.aim = cardAimOf(board, tokens, table);
+      if (table.kind === "skill") {
+        cardCue.aim = cardAimOf(board, tokens, table);
+        events_.push({ kind: "landPulse", at: cardCue.aim.from });
+      }
       if (
         cursors.strike === null &&
-        (table.kind === "skill" ||
+        ((table.kind === "skill" && table.targets.kind === "city") ||
           (table.kind === "jinnang" &&
             ["cityDamage", "cityDefenseRecovery", "fortify", "fireWall", "purify"].includes(
               jinnangCardOf(table.root.cardId).effect.kind,
@@ -230,11 +233,6 @@ export function extractBatchEvents(
       ) {
         if (!cardCue.aim) throw new Error("攻城缺少原牌指向");
         cursors.strike = strikeOf(state, table, cardCue.aim);
-        if (table.kind === "skill")
-          events_.push({
-            kind: "landPulse",
-            at: cardCue.aim.from,
-          });
       }
       if (ev.kind !== "jinnangVoided") events_.push(cardCue);
     }
@@ -519,6 +517,8 @@ export function extractBatchEvents(
       case "skillFired": {
         if (ev !== cash.paidSkill) {
           const seat = eventSeat(state.players, ev);
+          if (ev.borrowed !== undefined)
+            events_.push({ kind: "handDraw", seat, count: 1, self: seat === selfSeat });
           if (!march.collectSkillBonus(ev, seat))
             events_.push({ kind: "passiveSkill", seat, skillId: ev.skillId });
         }
@@ -604,7 +604,8 @@ export function extractBatchEvents(
           skipNextDraw: false,
         });
         break;
-      // 公开牌已处理应答扣牌和主动技亮牌，夺宝在同批 treasureGained 中静音盖印。
+      // 公开牌已处理应答扣牌和主动技亮牌，弃牌随手牌变动和播报，夺宝在同批 treasureGained 中静音盖印。
+      case "dismantleResolved":
       case "reactionAnswered":
       case "skillActivated":
       case "treasureStolen":

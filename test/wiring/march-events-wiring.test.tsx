@@ -1020,6 +1020,7 @@ it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或�
     { kind: "placePlayer", seat: 1, position: landing.index },
     { kind: "grantProperty", seat: 0, propertyId: cityToVisit.propertyId, level: 1 },
     { kind: "giveTreasure", seat: 0, treasures: [] },
+    { kind: "filterTreasureDeckByLevel", level: 1 },
     { kind: "giveJinnang", seat: 0, cards: ["寻宝", "急行令"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计", "识破诡计"], discard: [] },
@@ -1054,6 +1055,8 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   await roll([
     { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 2).index },
     { kind: "grantProperty", seat: 1, propertyId: own.propertyId, level: 1 },
+    // 本席两次行军靠疾行走 6 格和 3 格，避免依赖轮首候选的顺序。
+    { kind: "armHeldSkill", seat: 0, skillId: "jixing" },
     { kind: "giveJinnang", seat: 0, cards: ["横征暴敛"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     {
@@ -1061,7 +1064,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
       deck: ["横征暴敛", "随机应变", "略胜一筹", "识破诡计"],
       discard: [],
     },
-    { kind: "pinDice", channel: "march", values: [6, 3, 2] },
+    { kind: "pinDice", channel: "march", values: [5, 3, 2] },
   ]);
   const mover = controller.seatView.snapshot.players[1];
   click(TESTIDS.seatLocate(0));
@@ -1069,6 +1072,8 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
+  // 在选技前核对回都补给与轮末收入，下一回合可能另有岁俸。
+  expect(controller.seatView.snapshot.players[1].cash).toBe(4315);
   await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot).toMatchObject({
     activeIndex: 0,
@@ -1115,7 +1120,6 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
-  expect(received).toBe(4315);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4200");
   await time.advance(FX.cashBumpMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(

@@ -194,7 +194,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
     const { credentials: host } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 7205 },
+      hostConfig: { seed: 34_526 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
@@ -232,7 +232,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 3,
       botIdx: new Set(),
-      hostConfig: { seed: 410_967 },
+      hostConfig: { seed: 173_201 },
     });
     const room = rooms.get(host.roomId);
     const respondent = room.join();
@@ -240,6 +240,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
     await pickCapitals(room, [host, respondent, other]);
+    expect(room.readSeatDetails(other, other.seat).hand).toContain("识破诡计");
 
     expect(decisionFor(room, host).decision).toMatchObject({
       kind: "playJinnang",
@@ -248,21 +249,21 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
         {
           kind: "card",
           cardId: "兵粮寸断",
-          handIndex: 1,
+          handIndex: 3,
           available: true,
           cardText: expect.any(String),
           cardTags: ["谋", "攻"],
         },
       ]),
     });
-    await act(room, host, { type: "selectCard", handIndex: 1 }, "draft");
+    await act(room, host, { type: "selectCard", handIndex: 3 }, "draft");
     await act(room, host, { type: "confirm" });
     const targetPoint = decisionFor(room, host).decisionPoint;
     await act(room, host, { type: "toggleTarget", id: 1 }, "draft");
     expect(decisionFor(room, host).decision).toMatchObject({
       kind: "playJinnang",
       stage: "target",
-      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 1 },
+      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 3 },
       targets: {
         domain: "seat",
         min: 1,
@@ -311,7 +312,8 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     });
     await act(room, respondent, { type: "pass" });
 
-    await act(room, host, { type: "selectCard", handIndex: 0 }, "draft");
+    // 打出临阵磨枪后只剩净化和半路杀出，直接进入掷骰阶段。
+    await act(room, host, { type: "selectCard", handIndex: 1 }, "draft");
     await act(room, host, { type: "confirm" });
     expect(projectMcpSeatDecision(room.observe(respondent))).toMatchObject({
       status: "waiting",
@@ -329,7 +331,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 1238, target: 3_100 },
+      hostConfig: { seed: 1997, target: 3_100 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();

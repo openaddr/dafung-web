@@ -8,7 +8,7 @@ import {
   visibleStrikeAction,
 } from "@app/fx/recent-broadcast";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import { useFxStore } from "@app/fx/fxStore";
+import { queuePendingReceipts, useFxStore } from "@app/fx/fxStore";
 import { useNetStore } from "@app/store/netStore";
 import { cityChangePreview } from "@app/screens/game/jinnang-play";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
@@ -37,7 +37,6 @@ import { MAP } from "../../scripts/engine-helpers";
 import { broadcastReceipts, recentReceipts } from "../broadcast-receipts";
 import { makeThreeSeatGame } from "../guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
-import { answerRoundSkillDraft } from "../round-skill-answers";
 import { recordAudio } from "../wiring/record-audio";
 
 afterEach(resetFxOrchestration);
@@ -111,6 +110,67 @@ function prepareCapitalFireBlast(defense: number) {
   engine.submitCommand(command);
   return { engine, command, capital, propertyId };
 }
+
+it("投石被空城计全部挡下仍公布本城零实扣，不播放退盾或扣防", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, 1);
+  setDefense(engine, 1, JINYANG, 1);
+  engine.gainSkill(1, "kongchengji");
+  giveJinnang(engine, 0, ["投石"]);
+  const { submit } = watchJinyang(engine);
+  const card = { type: "useJinnang", cardId: "投石" } as const;
+  const sink = createMemorySink();
+  await present(submit(card, { ...card, targets: [jinyangIndex] }), sink);
+  expect(
+    sink.calls.filter((call) => call.op === "siege" && call.frame.loss !== null),
+  ).toMatchObject([
+    {
+      frame: {
+        stage: "target",
+        strike: { tileIndex: jinyangIndex },
+        loss: { defense: 1, defenseLoss: 0, shieldLoss: 0, rewards: [] },
+      },
+    },
+  ]);
+});
+
+it.each(["点燃", "到期"])("单城%s遇空城计且零实扣，火焰标记照常变化并撤下旧城况", async (step) => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang", round: 2 });
+  grantProperty(engine, 1, JINYANG, 1);
+  setDefense(engine, 1, JINYANG, step === "点燃" ? 1 : 4);
+  engine.gainSkill(1, "kongchengji");
+  giveJinnang(engine, 0, ["火烧连营"]);
+  const { submit } = watchJinyang(engine);
+  const card = { type: "useJinnang", cardId: "火烧连营" } as const;
+  let batch = submit(card, { ...card, targets: [jinyangIndex] });
+  if (step === "到期") {
+    for (let i = 0; i < 4; i++) {
+      armPhase(engine, { turnPhase: "AwaitingDecision" });
+      batch = submit({ type: "endDecision" });
+    }
+  }
+  queuePendingReceipts(batch, false);
+  expect(strikePlaque(useFxStore.getState().strike, jinyangIndex)).toMatchObject({
+    fireMarks: step === "点燃" ? 0 : 3,
+  });
+  const { frames } = await strikeTimeline(batch);
+  expect(useFxStore.getState().strike.pending).toBeEmpty();
+  expect(frames).toMatchObject([
+    {
+      frame: {
+        strike: { tileIndex: jinyangIndex },
+        loss: {
+          defense: 1,
+          defenseLoss: 0,
+          shieldLoss: 0,
+          burning: { marks: step === "点燃" ? 3 : 2 },
+        },
+      },
+    },
+  ]);
+});
 
 it.each(["播放", "静显"])("火攻命中零防都城，跨批%s公开目标与零实扣，无声收尾", async (mode) => {
   const { engine, command, capital } = prepareCapitalFireBlast(0);
@@ -988,7 +1048,8 @@ it.each([
 
 it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响碎石", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  // 第 3 轮不选技，城主不会在燃烧到期前学到空城计。
+  armPhase(engine, { phase: "Playing", round: 2, activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 2);
   setDefense(engine, 1, JINYANG, 5);
   grantProperty(engine, 2, neighbor.propertyId, 1);
@@ -1012,7 +1073,6 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
     engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [tile.index] });
   }
   finishTurn();
-  answerRoundSkillDraft(engine);
   giveJinnang(engine, 0, ["临阵磨枪"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   expect(engine.submitCommand({ type: "useJinnang", cardId: "临阵磨枪" })).toBeUndefined();

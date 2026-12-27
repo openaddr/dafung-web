@@ -232,9 +232,9 @@ export const EVENT_TIERS = {
     why: "更新玩家持技，播报列出习得的技能",
   },
   playerBankrupt: {
-    fold: "fold+calibration",
+    fold: "must-fold",
     fx: "presented",
-    why: "破产出局清都城、持技和手牌。弃牌堆的原私有牌面由破产校准补齐，演出为破产仪式",
+    why: "破产出局清都城、持技和手牌，按公开次序入弃牌堆，演出为破产仪式",
   },
   skillFired: {
     fold: "must-fold",
@@ -244,7 +244,7 @@ export const EVENT_TIERS = {
   skillActivated: {
     fold: "must-fold",
     fx: "presented",
-    why: "折叠发动者的技能冷却，沙盘亮牌并指向目标城池。城损随 propertyDamaged 折叠",
+    why: "更新发动者的冷却。火攻指向目标城，制衡按席扣除所选手牌并公开弃牌",
   },
   // ── 锦囊族 ──
   jinnangDrawn: {
@@ -313,6 +313,11 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "为兵粮寸断的目标登记跳过下次摸牌，席位标记随生效播报揭晓",
   },
+  dismantleResolved: {
+    fold: "must-fold",
+    fx: "presented",
+    why: "过河拆桥结算，实际弃牌时扣除目标的锦囊并记入公开弃牌堆，空手时只播报结果",
+  },
   peekApplied: {
     fold: "declarative",
     fx: "presented",
@@ -361,7 +366,10 @@ export type FxPresentedKind = {
 // ─────────────────────── 双消费器共享批上下文(#430 票项 3)───────────────────────
 /** 行动者座位契约校验(零兜底):座位型事件恒带有效 seat;null/越界=产出侧 bug,
  *  当场炸出。fold(折叠目标解析)与 extract(表现锚定)共用同一校验与文案。 */
-export function eventSeat(players: readonly unknown[], ev: GameEvent): number {
+export function eventSeat(
+  players: readonly unknown[],
+  ev: Pick<GameEvent, "kind" | "seat">,
+): number {
   if (ev.seat === null || !Number.isInteger(ev.seat) || ev.seat < 0 || ev.seat >= players.length)
     throw new Error(`事件消费:${ev.kind} 无有效座位(seat=${ev.seat},产出侧契约违反)`);
   return ev.seat;

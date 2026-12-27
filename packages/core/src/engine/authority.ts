@@ -9,6 +9,7 @@ import {
   type ContestPrizes,
   type ContestPrizeReceipt,
 } from "./contest-prize";
+import type { ActiveSkillCommand } from "./active-skill-command";
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
@@ -18,6 +19,7 @@ import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
 import { dispatchMoment } from "./moment-stages";
 import { grantSkillCash, type EffectCtx } from "./effects";
+import { collectSiegeCard, type OriginalJinnang } from "./borrow-arrows";
 import { computeChoices, type ChoiceOption } from "./choices";
 import { chooseRoundSkill, endTurn } from "./turn-end";
 import { appendLogLine } from "./broadcast-record";
@@ -27,12 +29,12 @@ import { acquireSkill, drawSkillCandidates } from "./held-skills";
 import { SKILLS } from "./skills";
 import { serializeGame, restoreGameSnapshot, type GameSnapshot } from "./snapshot";
 import type { MapCatalog } from "./board-loader";
-import { jinnangCardOf } from "./jinnang";
 
 import type { Pindian } from "./pindian";
 import { settlePindian } from "./pindian-settlement";
 import {
   respondReaction,
+  type JinnangPlay,
   type MarchDecision,
   type PendingReaction,
   type ReactionAnswer,
@@ -162,7 +164,7 @@ export type GameCommand =
   | { type: "declareBankruptcy" }
   | { type: "confirmBankruptcySettle"; assets: BankruptcyAsset[] }
   | UseJinnangCommand
-  | { type: "useSkill"; skillId: string; targets?: number[]; cancel?: boolean }
+  | ActiveSkillCommand
   // 轮首选技和响应窗都可由多席分别提交，须显式携带座位。
   | ChooseRoundSkill
   | ({ type: "respondReaction" } & ReactionAnswer);
@@ -606,7 +608,7 @@ export class GameEngine {
       case "useJinnang":
         return this.resolveJinnang(cmd);
       case "useSkill":
-        return this.resolveSkill(cmd.skillId, cmd.targets, cmd.cancel);
+        return resolveSkill(this, cmd);
     }
   }
 
@@ -713,6 +715,14 @@ export class GameEngine {
     return drawJinnang(this, seat, count);
   }
 
+  /** 从弃牌堆收下攻城原牌，返回本席入手牌位。 */
+  collectSiegeCard(seat: number, original: OriginalJinnang): number {
+    const owner = this.players[seat];
+    const index = owner.jinnangHand.length;
+    collectSiegeCard(this.jinnangDiscard, owner, original, index);
+    return index;
+  }
+
   /** 普通锦囊可按牌名操作，指定手牌位置和妙计时传完整命令。 */
   resolveJinnang(command: UseJinnangCommand): void;
   resolveJinnang(cardId: string | null, targets?: number[], cancel?: boolean): void;
@@ -727,7 +737,7 @@ export class GameEngine {
 
   /** 按技能 ID 发动主动技。 */
   resolveSkill(skillId: string, targets?: number[], cancel?: boolean): void {
-    resolveSkill(this, skillId, targets, cancel);
+    resolveSkill(this, { skillId, targets, cancel });
   }
 
   /** 用牌收尾(#122/T3):薄委托 → jinnang-execution.settleJinnangExit(反应窗续结算亦经此)。 */
@@ -736,13 +746,8 @@ export class GameEngine {
   }
 
   /** 锦囊效果执行(#122):薄委托 → jinnang-execution.executeJinnang(反应窗识破续结算亦经此)。 */
-  executeJinnang(
-    user: Player,
-    userSeat: number,
-    def: ReturnType<typeof jinnangCardOf>,
-    targets: number[],
-  ): void {
-    executeJinnang(this, user, userSeat, def, targets);
+  executeJinnang(play: JinnangPlay): void {
+    executeJinnang(this, play);
   }
 
   /** 恢复快照中的行军路线，供后续行军事件使用。 */

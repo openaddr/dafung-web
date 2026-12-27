@@ -1083,7 +1083,12 @@ it.each(["合批", "跨批切页", "减动", "追平"])(
       game.pickCapital(game.currentSetupPlayerIndex, game.offeredCapitals[0]);
     for (let i = 0; i < 40; i++) {
       game.endTurn();
-      if (game.pendingRoundSkillDraft !== null) answerRoundSkillDraft(game);
+      if (game.pendingRoundSkillDraft === null) continue;
+      // 只看两次火烧的赏金，排除回合开始和被锦囊指向时的额外收入。
+      for (const { seat, candidates } of game.pendingRoundSkillDraft.offers) {
+        const skillId = candidates.find((id) => id !== "suifeng" && id !== "chubianbujing")!;
+        expect(game.chooseRoundSkill(seat, skillId)).toBeUndefined();
+      }
     }
     expect([game.round, game.turnNumber, game.activeIndex]).toEqual([7, 41, 4]);
     grantProperty(game, 1, "prop-wancheng", 1);

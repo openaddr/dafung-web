@@ -179,7 +179,12 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     jinnangHand: [],
     jinnangHandCount: 4,
   });
-  expect(actor.view.snapshot.players[1].jinnangHand).toEqual(["横征暴敛", "投石", "投石", "寻宝"]);
+  expect(actor.view.snapshot.players[1].jinnangHand).toEqual([
+    "横征暴敛",
+    "投石",
+    "投石",
+    "临阵磨枪",
+  ]);
   expect(actor.act({ type: "selectCard", handIndex: 1 })).toEqual({ status: "draft" });
   for (const type of ["confirm", "cancel"] as const) {
     expect(actor.act({ type })).toEqual({ status: "submitted" });

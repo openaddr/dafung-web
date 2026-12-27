@@ -136,6 +136,8 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
         use: me.jinnangHand.length >= 2,
         targets: byKeyDesc(({ t }) => t.cash).map(({ seat }) => seat),
       };
+    case "dismantle":
+      return { use: false };
     case "counter":
     case "ambush":
     case "pindianBonus":
@@ -203,6 +205,7 @@ function counterLossEstimate(engine: GameEngine, seat: number, cardId: string): 
       return me.treasures.length > 0
         ? Math.min(...me.treasures.map((t) => guidePriceOf(t.level)))
         : 0;
+    case "dismantle":
     case "peek":
     case "skillSwap":
     case "marchBonus":
@@ -290,6 +293,7 @@ export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangI
   const mySeat = engine.players.indexOf(me);
   const skill = activeSkillOf(me, skillId);
   if (!skill) throw new Error(`未知主动技:${skillId}(决策者未持有此技)`); // 同 jinnangCardOf 口径:查不到就炸
+  if (skill.target === "hand") return { use: false, targets: [] };
   const ranked = skillCityTargets(engine, mySeat, skill)
     .map((city) => {
       const def = engine.catalog.get(city.propertyId);

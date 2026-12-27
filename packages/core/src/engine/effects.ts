@@ -7,6 +7,8 @@
 //  - 返回 true = 生效(派发器记战报/冷却);false = 条件不满足,静默跳过(不记战报/冷却);
 //  - 零兜底:EffectId 查不到(派发器抛错)、必填 params 缺项(req 抛错)都是数据 bug,直接崩。
 import type { GameEngine } from "./authority";
+import type { TileDef } from "./board";
+import { canBorrowArrows, type SiegeJinnang } from "./borrow-arrows";
 import type { GameMoment, MomentCtx } from "./timing";
 import { emitGameEvent } from "./game-events";
 import { formatMoney } from "./money";
@@ -17,6 +19,10 @@ export interface EffectCtx extends MomentCtx {
   moment: GameMoment;
   owner: number;
   skillId: string;
+  /** 本次效果实际保住的城，供派发器写入同一份技能回执。 */
+  protectedCity?: Pick<TileDef, "propertyId" | "name">;
+  /** 触发草船借箭时，原城主收到的牌及其入手牌位。 */
+  collected?: { borrowed: SiegeJinnang; handIndex: number };
 }
 
 /** 同步效果函数返回本次是否生效。 */
@@ -65,6 +71,21 @@ export function grantSkillCash(
 }
 
 export const EFFECTS: Record<string, EffectFn> = {
+  borrowArrows: (engine, ctx) => {
+    if (ctx.siege === undefined) throw new Error("草船借箭：缺少攻城锦囊");
+    if (!canBorrowArrows(ctx.siege)) return false;
+    const handIndex = engine.collectSiegeCard(ctx.owner, ctx.siege);
+    ctx.collected = { borrowed: ctx.siege, handIndex };
+    return true;
+  },
+  /** 扣盾后本次原应打空整座城，剩下最后 1 点时也消耗本次机会。 */
+  preserveLastDefense: (engine, ctx) => {
+    if (ctx.pendingDamage === undefined || ctx.tileIndex === undefined)
+      throw new Error("空城计：缺少受击城池或待扣防御值");
+    ctx.protectedCity = engine.board.at(ctx.tileIndex);
+    ctx.pendingDamage.defenseLoss -= 1;
+    return true;
+  },
   /** 行军加成:BeforeMarch 时机累计步数,rollAndMove 掷骰后并入移动步数。params: { steps } */
   moveBonus: (engine, _ctx, params) => {
     engine.addMarchBonus(req(params, "steps"));

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import { SKILL_SWAP_CARD } from "@dafung/core/engine/jinnang";
-import { spentReactionCards } from "@app/fx/hand-draw";
+import { spentJinnangCards } from "@app/fx/hand-draw";
 import type { SeatAction, SeatView } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { HandPlayWindow, RackInspection } from "./HandRack";
@@ -49,10 +49,10 @@ export function useRackInspection(
     return useNetStore.subscribe(({ lastEvents }, previous) => {
       if (!lastEvents || lastEvents === previous.lastEvents) return;
       for (const event of lastEvents) {
-        for (const spent of spentReactionCards(event)) {
+        for (const spent of spentJinnangCards(event, snapshot.players)) {
           if (spent.seat !== selfSeat) continue;
           const { handIndex } = spent;
-          if (handIndex === undefined) throw new Error("本席响应缺少实扣牌位");
+          if (handIndex === undefined) throw new Error("本席锦囊离手缺少实扣牌位");
           if (handIndex <= rackInspection.handIndex) closeRackInspection();
           else
             setSavedRack(
@@ -66,7 +66,7 @@ export function useRackInspection(
         }
       }
     });
-  }, [rackInspection, selfSeat, closeRackInspection]);
+  }, [rackInspection, selfSeat, closeRackInspection, snapshot.players]);
   useLayoutEffect(() => {
     if (!savedRack) return;
     if (!rackInspection) return closeRackInspection();

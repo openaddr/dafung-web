@@ -196,16 +196,15 @@ function finalizeBankruptcy(
 ): void {
   p.heldSkills = [];
   p.skipNextDraw = false;
-  if (p.jinnangHand.length > 0) {
-    g.jinnangDiscard.push(...p.jinnangHand);
-    p.jinnangHand = [];
-  }
+  const discardedCardIds = p.jinnangHand.splice(0);
+  g.jinnangDiscard.push(...discardedCardIds);
   // 原都城回到无主，出局时一并结束都城身份。
   p.capitalIndex = -1;
   g.dispatchMoment("PlayerBankrupt", {
     subject: g.players.indexOf(p),
     creditorSeat: creditor ? g.players.indexOf(creditor) : null,
     amount: sweptCash,
+    discardedCardIds,
   }); // 时机·PlayerBankrupt：破产出局善后完成
 }
 

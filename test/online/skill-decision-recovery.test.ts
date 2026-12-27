@@ -4,9 +4,12 @@ import {
   armFirstTrend,
   armHeldSkill,
   armLanding,
+  armNextTrend,
   armPhase,
   giveJinnang,
   grantProperty,
+  placePlayer,
+  setDefense,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { submissionMsg } from "@dafung/core/protocol/wire";
@@ -225,15 +228,75 @@ it("第 8 轮起风，火烧连营确认后丢回执，重启归座时含己城�
   }
 });
 
+it("猛攻时刻冲车遇空城计，重启重发后三席只见一次保城、2 分与 10 两", async () => {
+  const room = await openHeadlessTestRoom([], (game) => {
+    armPhase(game, { round: 7 });
+    armFirstTrend(game, "猛攻时刻");
+    armLastLanding(game);
+    expect(game.submitCommand({ type: "endDecision" })).toBeUndefined();
+    const attacker = game.roundAnchor;
+    const owner = (attacker + 1) % 3;
+    const capital = game.board.at(game.players[owner].capitalIndex);
+    for (const seat of game.players.keys())
+      giveJinnang(game, seat, seat === attacker ? ["冲车"] : []);
+    placePlayer(game, attacker, capital.index);
+    setDefense(game, owner, capital.propertyId, 3);
+    game.gainSkill(owner, "kongchengji");
+    return { attacker, owner, capital };
+  });
+  const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
+  try {
+    const wires = await Promise.all(players.map(room.connect));
+    const { attacker, owner, capital } = room.scenario!;
+    const user = players[attacker];
+    const cash = user.view.snapshot.players[attacker].cash;
+    user.act({ type: "selectCard", handIndex: 0 });
+    expect(user.act({ type: "confirm" }).status).toBe("submitted");
+    await user.readUntil(eventFrame("jinnangTargetStepChanged"), "冲车选城");
+    user.act({ type: "toggleTarget", id: capital.index });
+    const saved = await loseAcceptedReceipt(room, wires, () => user.act({ type: "confirm" }));
+    room.restart();
+    await Promise.all(players.map(room.connect));
+    expect(await user.readUntil(isReceipt, "重发冲车")).toEqual(saved);
+    for (const player of players) {
+      const snapshot = player.view.snapshot;
+      expect(snapshot.players[owner]).toMatchObject({
+        properties: [
+          {
+            propertyId: capital.propertyId,
+            defense: 1,
+            damageRanking: [{ seat: attacker, damage: 2 }],
+          },
+        ],
+        heldSkills: [{ skillId: "kongchengji", lastFiredRound: 8 }],
+      });
+      expect(snapshot.players[attacker].cash).toBe(cash + 10);
+      expect(snapshot.trendContest?.scores).toEqual(
+        players.map((p) => (p.seat === attacker ? 2 : 0)),
+      );
+      const report = player.queries.warReport.filter(({ round }) => round === 8);
+      expect(report.filter(({ brief }) => brief.includes("触发【空城计】"))).toMatchObject([
+        { brief: expect.stringContaining(`「${capital.name}」保留 1 点防御值`) },
+      ]);
+      expect(report.filter(({ brief }) => brief.includes("使用锦囊【冲车】"))).toMatchObject([
+        { brief: expect.stringContaining("扣防 2 点") },
+      ]);
+    }
+  } finally {
+    await room.close();
+  }
+});
+
 it.each(["不断线", "摸牌前后重启"])(
   "第 13 轮才揭晓五谷丰登，%s都只摸三张且牌面仅本人可见",
   async (mode) => {
     const cards = ["投石", "布防", "急行令"];
     const room = await openHeadlessTestRoom([], (game) => {
-      // 固定开局三席都参与第 7 轮选技，东风结束后间隔三轮，抽中五谷丰登。
+      // 三席都参与第 7 轮选技，东风结束后指定下一场，仍由权威在开轮时揭晓。
       prepareEastWind(game, null);
       for (let round = 6; round < 12; round++) {
         game.submitCommand({ type: "endDecision" });
+        if (round === 9) armNextTrend(game, "五谷丰登", 13);
         if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
         armLastLanding(game);
       }

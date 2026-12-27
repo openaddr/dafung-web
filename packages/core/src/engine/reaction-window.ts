@@ -2,6 +2,7 @@
 // 被询问席通过 GameEngine.respondReaction 应答，收窗后回到挂起的结算点。
 import type { MovePath } from "./board";
 import type { GameEngine } from "./authority";
+import type { OriginalJinnang } from "./borrow-arrows";
 import { botReactionDecision } from "./bot";
 import { jinnangCardOf, matchesReactionWindow } from "./jinnang";
 import { emitGameEvent } from "./game-events";
@@ -131,11 +132,11 @@ export type MarchDecision =
   | { seat: number; use: false }
   | (ReactionPlay & { use: true; targetTileIndex: number });
 
-interface JinnangPlay {
+export interface JinnangPlay {
   userSeat: number;
   cardId: string;
-  /** 妙计的实牌在弃牌堆中的位置，不随同名弃牌或后续识破改变。 */
-  original?: { cardId: string; discardIndex: number };
+  /** 妙计和攻城锦囊共用出牌时的原牌及弃牌位置，识破链沿用同一份记录。 */
+  original?: OriginalJinnang;
   /** 出牌命令已确定的目标参数，随根锦囊保存至链终。 */
   targets: number[];
 }
@@ -421,7 +422,7 @@ function resolveReactionWindow(g: GameEngine, pr: PendingReaction, play?: Reacti
     throw new Error("识破窗结算：挂起载荷与公告不符");
   if (play === undefined) {
     if (payload.kind === "counter") settleCounterStands(g, payload);
-    else executeRootJinnang(g, payload);
+    else g.executeJinnang(payload);
     return;
   }
 
@@ -525,7 +526,7 @@ function settleCounterStands(
       `reactionCounterRestore card=${root.cardId} user=${rootUser.id}`,
     );
     emitGameEvent(g, root.userSeat, { kind: "jinnangRestored", cardId: root.cardId });
-    executeRootJinnang(g, root);
+    g.executeJinnang(root);
     return;
   }
 
@@ -544,10 +545,6 @@ function settleCounterStands(
     result: { kind: "whole", userSeat: root.userSeat, verdict },
   });
   g.settleJinnangExit();
-}
-
-function executeRootJinnang(g: GameEngine, { userSeat, cardId, targets }: JinnangPlay): void {
-  g.executeJinnang(g.players[userSeat], userSeat, jinnangCardOf(cardId), targets);
 }
 
 /** 未采用的应答只留在权威日志，原有手牌位置未变。 */

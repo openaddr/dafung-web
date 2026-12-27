@@ -69,6 +69,7 @@ export function useResourcePages(
       ? undefined
       : {
           ...jinnang.hand,
+          targeting: jinnang.action.targeting,
           onSelect: (option) => {
             resourceOffsets.current.set("skills", scrollTop("技能牌架"));
             resourceOffsets.current.delete("skill-draft");
@@ -86,7 +87,9 @@ export function useResourcePages(
               resourceOffsets.current.set("jinnang", top);
               resourceOffsets.current.set("jinnang-target", top);
             }
-            jinnang.action.onPlay();
+            const submitted = jinnang.action.onPlay();
+            if (submitted && seatView.jinnang?.confirmAction === "selectCards")
+              changeResourceTab("jinnang");
           },
         };
 

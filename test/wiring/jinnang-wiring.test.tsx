@@ -880,6 +880,36 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
   expect(snap().jinnangDiscard).toContain("急行令");
 });
 
+it("两张冲车后制衡换来两张投石，手牌架和选牌读屏都保留本回合最后一次攻", () => {
+  const { el, snap } = startGame((game) => {
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armHeldSkill(game, 0, "zhiheng");
+    const target = game.players[1].capitalIndex;
+    placePlayer(game, 0, target);
+    giveJinnang(game, 1, []);
+    giveJinnang(game, 0, ["冲车", "冲车", "急行令", "识破诡计", "布防"]);
+    setJinnangPiles(game, ["投石", "投石"], []);
+    const ram = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+    for (let i = 0; i < 2; i++) {
+      expect(game.submitCommand(ram)).toBeUndefined();
+      expect(game.submitCommand({ ...ram, targets: [target] })).toBeUndefined();
+    }
+  });
+  const tap = (id: string) => click(q(el, id)!);
+  tap(TESTIDS.pileSkills);
+  tap(TESTIDS.skillCard("zhiheng"));
+  tap(TESTIDS.actionbarPlay);
+  tap(TESTIDS.jinnangCard("急行令"));
+  tap(TESTIDS.jinnangCard("识破诡计"));
+  tap(TESTIDS.actionbarTarget);
+  expect(snap().players[0].jinnangHand).toEqual(["布防", "投石", "投石"]);
+  const count = "本回合还可打 1 张「攻」";
+  expect(el.textContent).toContain(count);
+  tap(TESTIDS.jinnangCard("投石"));
+  const description = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
+  expect(document.getElementById(description)!.textContent).toContain(count);
+});
+
 function attackPreviews(el: HTMLElement) {
   return MAP.board.tiles
     .filter(({ index }) =>
@@ -888,13 +918,18 @@ function attackPreviews(el: HTMLElement) {
     .map(({ index }) => index);
 }
 
-it("两次磨枪后投石草选带加成，改选盾城保留原盾，不预扣防御", () => {
+it("两次磨枪后投石草选区分空城计可用和已用，改选盾城保留原盾", () => {
   let route: TileDef[];
   const { el } = startGame((e) => {
-    route = unownedRoute(e, 2);
-    const [plain, guarded] = route;
-    for (const tile of route) grantProperty(e, 1, tile.propertyId, 1);
-    setDefense(e, 1, plain.propertyId, 4);
+    route = unownedRoute(e, 4);
+    const [guarded, ...unshielded] = route;
+    grantProperty(e, 1, guarded.propertyId, 1);
+    unshielded.forEach((city, i) => {
+      grantProperty(e, i + 1, city.propertyId, 1);
+      setDefense(e, i + 1, city.propertyId, 4);
+    });
+    armHeldSkill(e, 2, "kongchengji");
+    armHeldSkill(e, 3, "kongchengji", { lastFiredRound: e.round });
     armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
     giveJinnang(e, 1, ["布防"]);
     const shield = { type: "useJinnang", cardId: "布防" } as const;
@@ -905,7 +940,7 @@ it("两次磨枪后投石草选带加成，改选盾城保留原盾，不预扣�
     for (let i = 0; i < 2; i++)
       e.submitCommand({ type: "useJinnang", cardId: "临阵磨枪", handIndex: 0 });
   });
-  const [plain, guarded] = route!;
+  const [guarded, plain, saved, spent] = route!;
   click(q(el, TESTIDS.jinnangToggle)!);
   click(q(el, TESTIDS.jinnangCard("投石"))!);
   expect(el.textContent).toContain("3＋2＝5");
@@ -913,6 +948,10 @@ it("两次磨枪后投石草选带加成，改选盾城保留原盾，不预扣�
   const city = (tile: TileDef) => el.querySelector(TESTIDS.cityTarget(tile.index))!;
   click(city(plain));
   expect(city(plain).getAttribute("aria-description")).toContain("预计变化 4→0");
+  click(city(saved));
+  expect(city(saved).getAttribute("aria-description")).toContain("预计变化 4→1");
+  click(city(spent));
+  expect(city(spent).getAttribute("aria-description")).toContain("预计变化 4→0");
   click(city(guarded));
   expect(city(guarded).getAttribute("aria-description")).not.toContain("预计变化");
   expect(city(guarded).getAttribute("aria-description")).toContain("护盾 6");

@@ -1,4 +1,5 @@
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
+import type { SkillHandCard } from "../engine/active-skill-command";
 import { sameBankruptcyAsset, type BankruptcyAsset } from "../engine/bankruptcy";
 import { isSkillOption, type ChoiceOption } from "../engine/choices";
 import { contestPrizeUnavailableReason, type ContestPrizes } from "../engine/contest-prize";
@@ -81,7 +82,7 @@ export type SeatIntentResult =
   | { status: "unavailable"; reason: string };
 
 export interface JinnangInteractionView {
-  readonly stage: "hand" | "target";
+  readonly stage: "hand" | "target" | "exchange";
   readonly pendingJinnang: PendingJinnang | null;
   readonly pendingSkill: PendingActiveSkill | null;
   readonly options: readonly ChoiceOption[];
@@ -89,8 +90,14 @@ export interface JinnangInteractionView {
   readonly selectedOption: ChoiceOption | null;
   /** 草选或房间保留的实牌位置。 */
   readonly selectedHandIndex: number | null;
+  readonly exchangeCards: readonly SkillHandCard[];
   readonly targets: (TargetStep & ReturnType<typeof targetSelection>) | null;
-  readonly confirmAction: "selectTargets" | "confirmTarget" | "playCard" | "useSkill";
+  readonly confirmAction:
+    | "selectTargets"
+    | "selectCards"
+    | "confirmTarget"
+    | "playCard"
+    | "useSkill";
   readonly canConfirm: boolean;
   readonly confirmUnavailableReason: string | null;
   readonly canCancel: boolean;
@@ -159,7 +166,7 @@ export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatI
 function currentTargets(
   { pendingJinnang: card, pendingSkill }: JinnangDecisionOptions,
   choices: readonly ChoiceOption[],
-): TargetStep | null {
+): TargetStep | "exchange" | null {
   if (card !== null) {
     const cardId = playedCardId(card);
     const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(cardId).targetDomain];
@@ -172,6 +179,7 @@ function currentTargets(
   if (pendingSkill === null) return null;
   const skill = skillById(pendingSkill.skillId);
   if (!isActiveSkill(skill)) throw new Error(`技能【${skill.name}】没有目标段`);
+  if (skill.target === "hand") return "exchange";
   return {
     domain: skill.target,
     ...SINGLE_TARGET,
@@ -202,7 +210,7 @@ function confirmAction(
   if (isSkillOption(selected)) {
     const skill = skillById(selected.skillId);
     if (!isActiveSkill(skill)) throw new Error(`出牌选项【${skill.name}】不是主动技`);
-    return "selectTargets";
+    return skill.target === "hand" ? "selectCards" : "selectTargets";
   }
   return jinnangCardAction(playedCardId(selected));
 }
@@ -242,6 +250,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     manual: boolean;
   } | null = null;
   private selected: ChoiceOption | null = null;
+  private exchangeCards: SkillHandCard[] = [];
   private selectedBankruptcyAssets: BankruptcyAsset[] = [];
   private targetDraft: TargetDraft | null = null;
   private reactionCard: ReactionCardOption | null = null;
@@ -301,7 +310,10 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     );
     if (this.mutedReactionTurn !== reactionTurnOf(state)) this.mutedReactionTurn = null;
     const muted = this.mutedReactionTurn !== null;
-    if (newDecision || !open) this.selected = null;
+    if (newDecision || !open) {
+      this.selected = null;
+      this.exchangeCards = [];
+    }
     if (reactionDecision === null || muted) this.reactionCard = null;
     else if (newDecision) {
       // 只在新询问开始时草选。同窗再发布时，空选可能是玩家主动撤销的结果。
@@ -411,15 +423,24 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (open) {
       const { pendingJinnang, pendingSkill } = decisionOptions;
       const { choices } = snapshot;
-      const targets = this.applyTargetDraft(currentTargets(decisionOptions, choices));
+      const step = currentTargets(decisionOptions, choices);
+      const exchanging = step === "exchange";
+      const targets = this.applyTargetDraft(exchanging ? null : step);
       const options =
         targets === null
-          ? choices.filter((option) => option.id !== "pass" && option.asCardId === undefined)
+          ? choices.filter(
+              (option) =>
+                option.id !== "pass" && option.id !== "cancel" && option.asCardId === undefined,
+            )
           : [];
       const stratagem =
         choices.find(
           (option): option is ChoiceOption & { asCardId: string } => option.asCardId !== undefined,
         ) ?? null;
+      if (exchanging && reconnect)
+        this.exchangeCards = this.exchangeCards.filter(({ cardId, handIndex }) =>
+          options.some((o) => o.available && o.id === cardId && o.handIndex === handIndex),
+        );
       const selection = this.selected;
       let selectedOption: ChoiceOption | null = null;
       if (selection !== null) {
@@ -437,20 +458,23 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       let confirmUnavailableReason: string | null = null;
       if (!enabled) confirmUnavailableReason = "本座此刻不能操作";
       else if (targets !== null && !targets.canConfirm) confirmUnavailableReason = "请先选择目标";
-      else if (targets === null && selectedOption === null) confirmUnavailableReason = "请先选牌";
+      else if (exchanging && this.exchangeCards.length === 0)
+        confirmUnavailableReason = "请至少选择一张锦囊";
+      else if (step === null && selectedOption === null) confirmUnavailableReason = "请先选牌";
       jinnang = {
-        stage: targets === null ? "hand" : "target",
+        stage: exchanging ? "exchange" : targets === null ? "hand" : "target",
         pendingJinnang,
         pendingSkill,
         options,
         stratagem,
         selectedOption,
         selectedHandIndex: pendingJinnang?.handIndex ?? selectedOption?.handIndex ?? null,
+        exchangeCards: this.exchangeCards,
         targets,
         confirmAction: confirmAction(decisionOptions, selectedOption),
         canConfirm: confirmUnavailableReason === null,
         confirmUnavailableReason,
-        canCancel: enabled && (targets !== null || selectedOption !== null),
+        canCancel: enabled && (step !== null || selectedOption !== null),
         canPass: enabled && choices.some((option) => option.id === "pass" && option.available),
       };
     }
@@ -814,8 +838,17 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
           if (play.reason === undefined) throw new Error(`选项 ${play.id} 缺少不可用原因`);
           return unavailable(play.reason);
         }
-        this.selected =
-          play === option ? option : { ...play, id: option.id, handIndex: option.handIndex };
+        if (jinnang.stage === "exchange" && intent.type === "selectCard") {
+          const { handIndex } = intent;
+          const remaining = this.exchangeCards.filter((card) => card.handIndex !== handIndex);
+          this.exchangeCards =
+            remaining.length === this.exchangeCards.length
+              ? [...remaining, { handIndex, cardId: option.id }]
+              : remaining;
+        } else {
+          this.selected =
+            play === option ? option : { ...play, id: option.id, handIndex: option.handIndex };
+        }
         this.publish(state);
         return { status: "draft" };
       }
@@ -832,7 +865,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         return send({ type: "useJinnang", cardId: null });
       case "cancel":
         if (!jinnang.canCancel) return unavailable("尚未选牌");
-        if (targets !== null) return send({ ...pendingCommand(jinnang), cancel: true });
+        if (jinnang.stage !== "hand") return send({ ...pendingCommand(jinnang), cancel: true });
         this.selected = null;
         this.publish(state);
         return { status: "draft" };
@@ -841,6 +874,12 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       case "confirm":
         if (jinnang.confirmUnavailableReason !== null)
           return unavailable(jinnang.confirmUnavailableReason);
+        if (jinnang.stage === "exchange")
+          return send({
+            type: "useSkill",
+            skillId: jinnang.pendingSkill!.skillId,
+            cards: this.exchangeCards,
+          });
         if (targets === null) return send(optionCommand(selectedOption!));
         return send({ ...pendingCommand(jinnang), targets: [...targets.selected] });
     }

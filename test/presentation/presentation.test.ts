@@ -596,7 +596,15 @@ describe("事件→动效映射表(合成批)", () => {
     // 破产(S7):仪式事件(三拍 sink 编排,extract 侧不再直出 bankrupt 音)
     expect(
       synth(e, [
-        { kind: "playerBankrupt", seat: 1, round: 1, turn: 1, creditorSeat: null, sweptCash: 0 },
+        {
+          kind: "playerBankrupt",
+          seat: 1,
+          round: 1,
+          turn: 1,
+          creditorSeat: null,
+          sweptCash: 0,
+          discardedCardIds: [],
+        },
       ]),
     ).toEqual([
       {

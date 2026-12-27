@@ -63,6 +63,47 @@ it("奇谋百出跨轮保留本场牌名，恢复后投石、冲车不重算，�
   }
 });
 
+it("过河拆桥被识破双方各得一分，制衡换来的第二张不重复计分，反识破归本人", () => {
+  const g = makeThreeSeatGame();
+  finishSetupWithoutJinnang(g);
+  armPhase(g, { activeIndex: 2, round: 7, turnNumber: 21 });
+  armFirstTrend(g, "奇谋百出");
+  g.gainSkill(0, "zhiheng");
+  giveJinnang(g, 0, ["冲车"]);
+  giveJinnang(g, 1, ["识破诡计", "识破诡计", "冲车"]);
+  setJinnangPiles(g, ["识破诡计", "过河拆桥", "冲车", "过河拆桥"], []);
+  finishTurn(g);
+
+  const counter = { type: "respondReaction", cardId: "识破诡计", handIndex: 0, use: true } as const;
+  play(g, "过河拆桥", 1);
+  expect(g.snapshot().trendContest?.scores).toEqual([1, 0, 0]);
+  expect(g.submitCommand({ ...counter, seat: 1 })).toBeUndefined();
+  expect(g.players[1].jinnangHand).toEqual(["识破诡计", "冲车"]);
+  expect(g.snapshot().trendContest?.scores).toEqual([1, 1, 0]);
+
+  const skill = { type: "useSkill", skillId: "zhiheng" } as const;
+  const cards = [0, 1].map((handIndex) => ({ handIndex, cardId: "冲车" }));
+  expect(g.submitCommand(skill)).toBeUndefined();
+  expect(g.submitCommand({ ...skill, cards })).toBeUndefined();
+  expect(g.players[0].jinnangHand).toEqual(["过河拆桥", "识破诡计"]);
+  play(g, "过河拆桥", 1);
+  expect(g.submitCommand({ ...counter, seat: 1 })).toBeUndefined();
+  expect(g.snapshot().trendContest?.scores).toEqual([1, 1, 0]);
+  expect(g.submitCommand({ ...counter, seat: 0 })).toBeUndefined();
+  expect(g.players[1].jinnangHand).toEqual([]);
+  expect(g.jinnangDiscard.at(-1)).toBe("冲车");
+  expect(projectSeatSummary(g, 0).trendContest).toMatchObject({
+    scores: [2, 1, 0],
+    scoredCards: [
+      { seat: 0, cardId: "过河拆桥" },
+      { seat: 0, cardId: "识破诡计" },
+    ],
+  });
+  expect(projectSeatSummary(g, 1).trendContest).toMatchObject({
+    scoredCards: [{ seat: 1, cardId: "识破诡计" }],
+  });
+});
+
 it("奇谋百出在额外回合沿用牌名，取消目标和破产弃牌都不计分", () => {
   const g = makeThreeSeatGame();
   finishSetupWithoutJinnang(g);

@@ -405,6 +405,64 @@ it("预告时点燃，起风后逐次增伤，末席额外回合结清才停风�
   ]);
 });
 
+it("风前点燃两城，风中火攻续火和原火到期各保一城，下一笔燃烧照常降级", () => {
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", activeIndex: 3, round: 7 });
+  armFirstTrend(g, "东风已至");
+  setJinnangPiles(g, Array(20).fill("投石"), []);
+  grantProperty(g, 0, CITY, 2);
+  setDefense(g, 0, CITY, 9);
+  grantProperty(g, 2, LATER_CITY, 2);
+  setDefense(g, 2, LATER_CITY, 5);
+  g.gainSkill(0, "kongchengji");
+  g.gainSkill(2, "kongchengji");
+  g.gainSkill(1, "huogong");
+  placePlayer(g, 1, TILE);
+  playJinnang(g, "火烧连营", TILE);
+  finishTurn(g);
+  playJinnang(g, "布防", TILE);
+  finishTurn(g);
+
+  // 第一城剩 6 盾 6 防。东风和临阵磨枪各加 1 点才足以触发保护。
+  playJinnang(g, "临阵磨枪");
+  submit(g, { type: "useSkill", skillId: "huogong" });
+  submit(g, { type: "useSkill", skillId: "huogong", targets: [TILE] });
+  expect(g.gameEvents.filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+    {
+      propertyId: CITY,
+      shieldLoss: 6,
+      defenseLoss: 5,
+      defense: 1,
+      burning: { sourceSeat: 1, progress: 1, marks: 3 },
+      damageRanking: [
+        { seat: 1, damage: 11 },
+        { seat: 3, damage: 3 },
+      ],
+    },
+  ]);
+  expect(g.players[0].heldSkills).toEqual([{ skillId: "kongchengji", lastFiredRound: 8 }]);
+  finishTurn(g);
+  const tick = finishTurn(g);
+  expect(tick.filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+    { propertyId: CITY, sourceSeat: 1, impact: "demolished", defenseLoss: 1, burning: null },
+    {
+      propertyId: LATER_CITY,
+      sourceSeat: 3,
+      previousDefense: 2,
+      defenseLoss: 1,
+      defense: 1,
+      burning: { sourceSeat: 3, progress: 0, marks: 2 },
+    },
+  ]);
+  expect(g.players[2].heldSkills).toEqual([{ skillId: "kongchengji", lastFiredRound: 8 }]);
+  for (let i = 0; i < 3; i++) finishTurn(g);
+  expect(findHolding(g.players[2], LATER_CITY)).toMatchObject({
+    level: 1,
+    defense: 40,
+    burning: null,
+  });
+});
+
 it("多城到期在回合结束技能之后结算，轮末收入按新城主发放并参与判胜", () => {
   const turnBefore = registerTestSkill(
     "test-burn-turn-before",
@@ -545,7 +603,8 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
 it("主动破产也完成实际回合并取消额外回合，由存活的旧伤来源接城", () => {
   const g = makeEngine();
 
-  armPhase(g, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  // 从第 2 轮跨到第 3 轮，期间没有轮首选技改变城主的保城机会。
+  armPhase(g, { phase: "Playing", round: 2, activeIndex: 1, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 2, CITY, 1);
   setDefense(g, 2, CITY, 7);
   playJinnang(g, "火烧连营", TILE);
