@@ -3,7 +3,7 @@ import { recordingSeat } from "./recording-seat";
 import { TREASURES } from "@dafung/core/engine/treasures";
 // 用内存持久化直接验证房间占座、掉线、解散与托管。
 import { submitAutopilot } from "./room-autopilot";
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals, submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
@@ -128,10 +128,7 @@ async function playingRoom(
   const guestToken = reg.joinSeat(roomId).token;
   reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  const e = () => reg.get(roomId)!.engine!;
-  for (let i = 0; i < 20 && e().phase === "Setup"; i++)
-    await submitCapitalForSetup(reg, roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
-  expect(e().phase).toBe("Playing");
+  await finishRoomCapitals(reg, roomId);
   return { roomId, token: created.token, guestToken };
 }
 

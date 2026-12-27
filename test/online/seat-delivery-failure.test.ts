@@ -7,7 +7,7 @@ import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { seatEndpoint } from "../../apps/server/src/seat-endpoint";
 import { MAP } from "../../scripts/engine-helpers";
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals, submitCapitalForSetup } from "./room-capitals";
 
 /** 控制 Bun 的发送结果，close 回调由测试另行触发，验证连接当场失效。 */
 function socket(
@@ -102,16 +102,9 @@ it("房主的事件批被拒发即离线移交，已排队的来宾仍收到同�
 
 async function awaitingPurchase() {
   const game = twoPlayerRoom();
-  const { rooms, room, roomId, token } = game;
+  const { rooms, roomId, token } = game;
   await rooms.startGame(roomId, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      rooms,
-      roomId,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const engine = await finishRoomCapitals(rooms, roomId);
   const seat = engine.roundAnchor;
   const city = engine.board.tiles.find(({ propertyId }) => engine.findOwner(propertyId) === null)!;
   setCash(engine, seat, MAP.catalog.get(city.propertyId)!.purchasePrice + 500);

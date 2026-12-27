@@ -27,6 +27,22 @@ export async function submitCapitalForSetup(
   if (result.outcome === "rejected") throw new Error(result.reason);
 }
 
+/** 全真人房逐席提交首个候选。每席只选一次，全部选完应已进入对局。 */
+export async function finishRoomCapitals(registry: RoomRegistry, roomId: string) {
+  const engine = registry.get(roomId)!.engine!;
+  for (let picks = 0; picks < engine.players.length && engine.phase === "Setup"; picks++) {
+    await submitCapitalForSetup(
+      registry,
+      roomId,
+      engine.currentSetupPlayerIndex,
+      engine.offeredCapitals[0],
+    );
+  }
+  if (engine.phase !== "Playing")
+    throw new Error(`全真人房选都后未进入对局，当前阶段 ${engine.phase}`);
+  return engine;
+}
+
 /** 三个真人座位完成选都，保留各席令牌供恢复测试重新入座。 */
 export async function startThreeSeatRoom(registry: RoomRegistry) {
   const { room, token } = registry.createRoom({
@@ -38,13 +54,6 @@ export async function startThreeSeatRoom(registry: RoomRegistry) {
   const tokens = [token, registry.joinSeat(roomId).token, registry.joinSeat(roomId).token];
   registry.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
   await registry.startGame(roomId, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      registry,
-      roomId,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const engine = await finishRoomCapitals(registry, roomId);
   return { room, engine, roomId, tokens };
 }

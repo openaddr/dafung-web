@@ -8,7 +8,7 @@
 //   ④ 节拍形状:空批 events=null;withSnapshot=false snapshot=null(联机非校准
 //      flush 免 O(log) 白序列化);withSnapshot=true 恒有摘要。
 // 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals } from "./room-capitals";
 import { describe, it, expect } from "bun:test";
 import { RecentBroadcast, readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
@@ -55,9 +55,7 @@ async function roomAtPlaying(seatCount = 2) {
   for (let seat = 1; seat < seatCount; seat++) reg.joinSeat(roomId);
   reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  const e = reg.get(roomId)!.engine!;
-  for (let i = 0; i < 20 && e.phase === "Setup"; i++)
-    await submitCapitalForSetup(reg, roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]);
+  const e = await finishRoomCapitals(reg, roomId);
   // 房主再摸两张，核对手牌内容和公开张数的座位投影。
   e.drawJinnang(0, 2);
   const online = new Set(created.room.seats.map((_, seat) => seat));

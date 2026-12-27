@@ -1,4 +1,4 @@
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals } from "./room-capitals";
 import { describe, it, expect } from "bun:test";
 import {
   assembleDownlinkShot,
@@ -163,9 +163,7 @@ async function roomAtPlaying() {
   reg.joinSeat(roomId);
   reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  const e = reg.get(roomId)!.engine!;
-  for (let i = 0; i < 20 && e.phase === "Setup"; i++)
-    await submitCapitalForSetup(reg, roomId, e.currentSetupPlayerIndex, e.offeredCapitals[0]);
+  const e = await finishRoomCapitals(reg, roomId);
   // 房主再摸两张，核对手牌内容和公开张数的座位投影。
   e.drawJinnang(0, 2);
   return { reg, roomId, token: created.token };
