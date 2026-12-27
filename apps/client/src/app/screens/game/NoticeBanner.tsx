@@ -17,7 +17,8 @@ import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
 import { seatRail, visibleSeatAnchor } from "@app/fx/seat-cash";
 import {
-  strikeFrames,
+  ownFire,
+  strikeReceiptFrames,
   type StrikeFrame,
   type StrikeLoss,
   type StrikeReward,
@@ -541,12 +542,6 @@ function StrikeValues({
   );
 }
 
-function ownFire({ loss }: StrikeFrame) {
-  return (
-    (loss?.origin === "fireWall" || loss?.origin === "burning") && loss.sourceSeat === loss.owner
-  );
-}
-
 /** 多城在同一次实际命中后分别揭晓。到期燃烧也保留每座城自己的施火者。 */
 function StrikeFacts({
   frame,
@@ -668,9 +663,7 @@ function StrikeReceipt({
     );
   }
   const { fireSource } = strike;
-  const cities = strikeFrames(frame);
-  // 只改回执阅读顺序，降级和接城仍按引擎的结算顺序。
-  cities.sort((a, b) => Number(ownFire(b)) - Number(ownFire(a)));
+  const cities = strikeReceiptFrames(frame);
   const label =
     strike.cardId === null
       ? CITY_ACTION[loss.origin]

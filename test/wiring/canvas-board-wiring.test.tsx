@@ -492,13 +492,21 @@ it("关中图可用宽高变化后，城格触区、同城选人入口和草选�
       expect(options).toHaveLength(count);
       act(() => options[count - 1].click());
     };
-    browse();
+    browse(0);
+    const location = host.querySelector('[role="status"]')!;
     const capitalTarget = svg.querySelector(TESTIDS.city(capital))!;
     expect(capitalTarget.getAttribute("aria-description")).toContain(
       "同城魏、蜀、吴、燕、陇、晋、汉、秦",
     );
     await lastSeat(8);
     expect(located).toEqual([7]);
+    browse(located[0]);
+    expect(location.textContent).toBe(`秦在${board.at(capital).name} · 城主为魏`);
+    expect(capitalTarget.getAttribute("aria-description")).toContain("当前所选棋子所在城");
+    expect(capitalTarget.getAttribute("aria-description")).not.toContain("当前所选席位名下城池");
+    expect(
+      svg.querySelector(TESTIDS.city(seats[7].capitalIndex))!.getAttribute("aria-description"),
+    ).toContain("当前所选席位名下城池");
     placePlayer(game, 2, game.players[2].capitalIndex);
     browse(7);
     expect(capitalTarget.getAttribute("aria-description")).toContain(
@@ -880,8 +888,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityTarget.hasAttribute("data-city-fire")).toBe(false);
     expect(cityTarget.textContent).not.toContain("30");
     expect(cityDecodes).toHaveLength(beforeDraft);
-    // 只增减护盾时同步切换读数，不再栅格化整座城池。
-    act(() => renderBoard(citySceneOf(beforeFortify), beforeFortify));
+    // 切到城主的定位时，归属描边不能拖住同拍的护盾读数。
+    const held = citySceneOf(beforeFortify);
+    act(() =>
+      renderBoard({ ...held, state: { ...held.state, isSeatHolding: true } }, beforeFortify),
+    );
     await act(async () => {
       runFrames();
       await Bun.sleep(0);

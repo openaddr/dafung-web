@@ -31,7 +31,7 @@ import { lastMarchRoad, marchInspectionOf, sameMarchArrival } from "./presentati
 import { marchRoad } from "./effect-viewport";
 
 /** 最近走到的城格，起步前为出发槽位。 */
-export const marchPos = new Map<string, BoardAnchor>();
+export const marchPos = new Map<string, BoardAnchor & { atInspection?: boolean }>();
 const tokenCenters = new WeakMap<HTMLElement, CityCenters>();
 
 /** 摘要只还原仍有效的暂驻或已走末段。没有行军会话，也不派发落地效果。 */
@@ -128,7 +128,7 @@ interface MarchSession {
     order?: Animation;
     arrival: number;
   }[];
-  travel?: { animation: Animation; points: MarchPoint[]; sync?: () => void };
+  travel?: { animation: Animation; points: MarchPoint[]; walked: number; sync?: () => void };
 }
 const sessions = new Map<string, MarchSession>();
 let marchBatch = 0;
@@ -195,6 +195,14 @@ export function isMarching(playerId: string): boolean {
 export function syncMarchPosition(playerId: string): void {
   const travel = sessions.get(playerId)?.travel;
   if (travel?.sync) travel.sync();
+}
+
+/** 只交付已经起笔的这一格。首帧就绪前、拦检暂驻和落定时均没有在途终点。 */
+export function marchStepEnd(token: HTMLElement): BoardPos | undefined {
+  const travel = sessions.get(token.dataset.tokenPlayer!)?.travel;
+  if (!travel?.sync) return;
+  const next = travel.points[travel.walked + 1];
+  return next && anchorPosition(tokenCenters.get(token)!, next.anchor);
 }
 
 /** 仍在排队的额外回合也要暂藏落点。 */
@@ -317,7 +325,13 @@ function anchorSession(moverId: string, legs: MarchLeg[]): void {
     startTile: start.tileIndex,
     roads: [],
   });
-  const anchor = { tileIndex: start.tileIndex, offset: start.offset };
+  // 只有棋子真的等过答复才保留暂驻。提前放行的续段仍在原会话中。
+  const { marchReadout } = useFxStore.getState();
+  const atInspection =
+    marchReadout?.stage === "inspection" &&
+    marchReadout.turn === start.turn &&
+    marchReadout.tileIndex === start.tileIndex;
+  const anchor = { tileIndex: start.tileIndex, offset: start.offset, atInspection };
   marchPos.set(moverId, anchor);
   if (typeof document !== "undefined") {
     const token = document.querySelector<HTMLElement>(
@@ -482,7 +496,8 @@ export async function animateMove(
     endMarch(moverId, session, "detached");
     return;
   }
-  const points: MarchPoint[] = [{ anchor: marchPos.get(moverId)!, at: 0 }];
+  const origin = marchPos.get(moverId)!;
+  const points: MarchPoint[] = [{ anchor: origin, at: 0 }];
   const scale = getCatchupScale();
   let duration = 0;
   let maxFrameMs = MARCH.maxFrameMs;
@@ -501,7 +516,8 @@ export async function animateMove(
   });
   // WebView 可能在主线程收到 ready 前已合成多格。先让棋子在出发槽位等待读数。
   animation.pause();
-  session.travel = { animation, points };
+  const travel = { animation, points, walked: 0 };
+  session.travel = travel;
   await waitForTravel(animation, session.playback.signal);
   if (!alive() || !token.isConnected) {
     endMarch(moverId, session, "detached");
@@ -533,10 +549,9 @@ export async function animateMove(
   cues?.start(timeline);
 
   // 定位只能读取已经交付给棋子的那一帧。追帧时一次仍可交付多格，每格只计一次。
-  let walked = 0;
   const advance = (at: number) => {
-    while (alive() && walked < keyframes.length && points[walked + 1].at <= at) {
-      const index = walked++;
+    while (alive() && travel.walked < keyframes.length && points[travel.walked + 1].at <= at) {
+      const index = travel.walked++;
       marchPos.set(moverId, keyframes[index].to);
       if (flow) session.roads[index].svg.dataset.traversed = "";
       if (index === 0) depart();
@@ -563,6 +578,16 @@ export async function animateMove(
           const before = clock.elapsed;
           clock.elapsed = Math.min(duration, elapsed);
           for (const seek of clock.effects) seek(clock.elapsed, before);
+          // 收窗和首帧都可能还停在原地。第一次实际位移才更新离城读数，已经过格则随过格更新。
+          if (
+            origin.atInspection &&
+            before === 0 &&
+            clock.elapsed > 0 &&
+            clock.elapsed < points[1].at
+          ) {
+            marchPos.set(moverId, { ...origin, atInspection: false });
+            useFxStore.setState(({ marching }) => ({ marching: new Set(marching) }));
+          }
           if (first && leg.trace) {
             leg.trace.playback = {
               readyAt,
@@ -573,7 +598,7 @@ export async function animateMove(
             sampleFirstPosition(leg.trace, animation, points);
           }
           advance(clock.elapsed);
-          if (walked === keyframes.length || !alive()) return finish();
+          if (travel.walked === keyframes.length || !alive()) return finish();
           frame = requestAnimationFrame(paint);
         };
         let frame = requestAnimationFrame(paint);

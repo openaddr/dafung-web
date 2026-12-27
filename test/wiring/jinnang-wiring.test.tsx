@@ -1110,17 +1110,30 @@ function seatPointer(button: Element, type: string, clientY = 0) {
 it("席位轻点切换定位，滑动不查人，长按半秒直达单席且跨席重开记住上次分类", async () => {
   using back = androidBack();
   clock = installControlledClock();
-  const { el, snap } = startGame((e) => armPhase(e, { activeIndex: 0, turnPhase: "Roll" }));
+  const { el, snap, engine } = startGame((e) => armPhase(e, { activeIndex: 0, turnPhase: "Roll" }));
   const seat = (index: number) => q(el, TESTIDS.seatLocate(index))!;
   const overview = () => q(document, TESTIDS.warlordsOverview);
+  const { guohao, capitalIndex } = snap().players[1];
+  const capital = el.querySelector(TESTIDS.city(capitalIndex))!;
+  const location = el.querySelector('#board-wrap [role="status"]')!;
   using hit = spyOn(document, "elementFromPoint").mockReturnValue(seat(1));
-  for (const located of ["true", "false"]) {
+  const tapSeat = () => {
     seatPointer(seat(1), "pointerdown");
     seatPointer(seat(1), "pointerup");
     seatPointer(seat(1), "click");
-    expect(seat(1).getAttribute("aria-pressed")).toBe(located);
     expect(overview()).toBeNull();
-  }
+  };
+  tapSeat();
+  expect(seat(1).getAttribute("aria-pressed")).toBe("true");
+  expect(location.textContent).toBe(
+    `${guohao}在${engine.board.at(capitalIndex).name} · 城主为${guohao}`,
+  );
+  expect(capital.getAttribute("aria-description")).toContain("当前所选棋子所在城");
+  expect(capital.getAttribute("aria-description")).toContain("当前所选席位名下城池");
+  tapSeat();
+  expect(seat(1).getAttribute("aria-pressed")).toBe("false");
+  expect(location.textContent).toBe("");
+  expect(capital.getAttribute("aria-description")).not.toContain("当前所选");
   seatPointer(seat(1), "pointerdown");
   seatPointer(seat(1), "pointermove", 30);
   await clock.advance(600);
@@ -1169,7 +1182,7 @@ it("长按已定位席直达单席，返回保留定位和分类位置，选人�
   expect(location.textContent).toBe("");
   click(locate);
   expect(locate.getAttribute("aria-pressed")).toBe("true");
-  expect(location.textContent).toBe(`${player.guohao} · ${engine.board.at(player.position).name}`);
+  expect(location.textContent).toBe(`${player.guohao}在${engine.board.at(player.position).name}`);
   expect(overview()).toBeNull();
   expect(
     el

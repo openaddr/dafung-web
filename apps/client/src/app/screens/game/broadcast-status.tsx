@@ -4,7 +4,7 @@ import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { useFxStore } from "@app/fx/fxStore";
 import type { ArrivalContext } from "@app/fx/presentation";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction, type BroadcastGroup } from "@app/fx/recent-broadcast";
 import type { SeatView } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
 import { landReceipt } from "./LandDecisionPanel";
@@ -166,15 +166,21 @@ export function useBroadcastStatus(
           secondary={`余银 ${formatMoney(receipt.balance)}`}
         />
       );
-    if (waitingForTrade)
+    if (waitingForTrade) {
+      const trade = groups
+        .find(({ kind, turn }) => kind === "turn" && turn === waitingTrade.landing.turn)
+        ?.actions.find((action) => action.tradeUpgrade);
       return (
         <TreasureTradeWaiting
           city={waitingTrade.city}
           visitor={waitingTrade.visitor}
           landing={waitingTrade.landing}
           debt={snapshot.pendingDebt}
+          settling={seatView.bankruptcy !== null}
+          upgrade={trade && visibleStrikeAction(trade, playback).tradeUpgrade?.completed}
         />
       );
+    }
     if (verdict !== null && !publicFrame?.strike)
       return (
         <BroadcastStatus

@@ -159,14 +159,25 @@ export const BoardView = memo(function BoardView({
     if (!marching.has(locatedPlayer.id)) return locatedPlayer.position;
     return marchPos.get(locatedPlayer.id)!.tileIndex;
   });
-  const timeline = useFxStore(({ marchReadout, marching }) =>
+  const moving = useFxStore(({ marchReadout, marching }) =>
     locatedPlayer &&
     marching.has(locatedPlayer.id) &&
     marchReadout?.stage === "moving" &&
     marchReadout.seat === locatedSeat
-      ? marchReadout.timeline
+      ? marchReadout
       : undefined,
   );
+  const waiting = useFxStore(({ marchReadout, marching }) => {
+    if (!locatedPlayer) return false;
+    if (marching.has(locatedPlayer.id))
+      return marchPos.get(locatedPlayer.id)!.atInspection === true;
+    return (
+      marchReadout?.stage === "inspection" &&
+      marchReadout.seat === locatedSeat &&
+      marchReadout.tileIndex === locatedTile
+    );
+  });
+  const timeline = moving?.timeline;
   const selectedPawns = pawnTargets?.selected ?? previewPawns;
   // 读屏与同城入口只列驻留棋子，行军中不提前读出副本终点。
   const stationed = useMemo(
@@ -187,10 +198,6 @@ export const BoardView = memo(function BoardView({
     }
     return indexes;
   }, [stationed, locatedTile, selectedPawns]);
-  const location =
-    locatedPlayer !== undefined && locatedTile !== undefined
-      ? `${locatedPlayer.guohao} · ${board.at(locatedTile).name}`
-      : null;
   const announcedFire = announcedCities?.fireWall;
   const sourceTileIndex = fireWallResult
     ? fireWallResult.strike.fireSource!.tileIndex
@@ -263,10 +270,18 @@ export const BoardView = memo(function BoardView({
     // 逐城看实扣。火源可能只退盾（没有破防判词），同批邻城仍会扣防。
     const damaged =
       damage &&
-      strikeFrames(damage).filter(
-        ({ loss }) =>
-          loss?.beforeLevel !== undefined && (loss.shieldLoss > 0 || loss.defenseLoss > 0),
-      );
+      strikeFrames(damage).flatMap(({ strike, loss, stage }) => {
+        if (!loss || (loss.shieldLoss === 0 && loss.defenseLoss === 0)) return [];
+        // 退盾拍不提前读出下一拍的扣防，无盾城也等到自己受击。
+        const shielding = stage === "shield";
+        return [
+          {
+            tile: strike.tileIndex,
+            shieldLoss: shielding && loss.shieldLoss === 0 ? undefined : loss.shieldLoss,
+            defenseLoss: shielding && loss.defenseLoss > 0 ? undefined : loss.defenseLoss,
+          },
+        ];
+      });
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
       const { owner } = seatCity;
@@ -300,6 +315,9 @@ export const BoardView = memo(function BoardView({
       if (tile.index === marchTargetTileIndex) reactionTarget = "ambush";
       else if (tile.index === inspectionTile) reactionTarget = "march";
       else if (targeted) reactionTarget = announcedFire === undefined ? "city" : "fire";
+      const preview =
+        targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index);
+      const result = preview ? undefined : damaged?.find((hit) => hit.tile === tile.index);
       const state: TileVisualState = {
         ...holding,
         isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
@@ -309,12 +327,9 @@ export const BoardView = memo(function BoardView({
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
         // 公开后各环沿用原计实际影响的城池，无主火源和免伤城只标范围。
-        defenseReadout:
-          targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index)
-            ? "preview"
-            : damaged?.some((hit) => hit.strike.tileIndex === tile.index)
-              ? "result"
-              : null,
+        defenseReadout: preview ? "preview" : result ? "result" : null,
+        shieldLoss: result?.shieldLoss,
+        defenseLoss: result?.defenseLoss,
         recoveryPreview: cityPickedTileIndex === tile.index ? recoveryPreview : undefined,
         isCityPicked:
           cityPickedTileIndex === tile.index ||
@@ -359,6 +374,24 @@ export const BoardView = memo(function BoardView({
     marchTargetTileIndex,
   ]);
 
+  function locationAt(tileIndex: number) {
+    // 城匾按公开交接逐城换主，不能提前读出座位副本的批末归属。
+    const { tile, state } = cities[tileIndex];
+    const { guohao } = locatedPlayer!;
+    if (waiting) return `${guohao}暂驻${tile.name}`;
+    // 续行的第零格可能是刚离开的拦检城。只把整次行军的起点和本段末格当作停留。
+    if (moving && tileIndex !== moving.origin && tileIndex !== timeline?.stops.at(-1)!.tileIndex)
+      return `${guohao}经过${tile.name}`;
+    const position = `${guohao}在${tile.name}`;
+    return state.ownerGuohao === null ? position : `${position} · 城主为${state.ownerGuohao}`;
+  }
+  const location = locatedTile === undefined ? null : locationAt(locatedTile);
+  // 逐格文字也只生成到当前步，不能把前方拦停城预先排进可见行下方。
+  const locationSteps = moving?.timeline?.stops
+    .slice(0, moving.walked - moving.approach.length + 1)
+    .map(({ tileIndex }) => locationAt(tileIndex))
+    .join("\n");
+
   const viewport = layout.projection?.viewport;
   // 只在本席攻城草选时指向实际指定格。即便火烧范围全免伤，指定格也不变。
   const draftLine =
@@ -400,7 +433,11 @@ export const BoardView = memo(function BoardView({
         pixelRatio={area?.dpr}
         layout={layout}
         cities={cities}
-        movingLocation={timeline && locatedTile}
+        seatLocation={
+          locatedTile === undefined
+            ? undefined
+            : { tileIndex: locatedTile, moving: timeline !== undefined }
+        }
         quickLookTile={quickLookTile}
         targetsOnly={targetsOnly}
         onTileClick={onTileClick}
@@ -427,8 +464,8 @@ export const BoardView = memo(function BoardView({
       {timeline && (
         <BoardHost id="bv-locate">
           <span ref={outline} className="bv-march-location">
-            <svg width={140 * TILE_SCALE} height={100 * TILE_SCALE} viewBox="-70 -50 140 100">
-              <SeatLocationOutline />
+            <svg width={148 * TILE_SCALE} height={100 * TILE_SCALE} viewBox="-74 -50 148 100">
+              <SeatLocationOutline locating />
             </svg>
           </span>
         </BoardHost>
@@ -481,9 +518,7 @@ export const BoardView = memo(function BoardView({
                 ref={cityLabel}
                 aria-hidden="true"
                 className="march-step-strip"
-                data-steps={timeline.stops
-                  .map(({ tileIndex }) => `${locatedPlayer!.guohao} · ${board.at(tileIndex).name}`)
-                  .join("\n")}
+                data-steps={locationSteps}
               />
             </span>
           </>

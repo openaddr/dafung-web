@@ -145,6 +145,14 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
   },
 ];
 
+/** 展开的珍宝实例在目录编号末尾带流水号。 */
+export function treasureCatalogEntryOf(id: string) {
+  const catalogId = id.replace(/-\d+$/u, "");
+  const entry = TREASURES.find((treasure) => treasure.id === catalogId);
+  if (entry === undefined) throw new Error(`珍宝实例 ${id} 不在 TREASURES 目录`);
+  return entry;
+}
+
 /** 珍宝等级对应的指导价（两）。 */
 export const TREASURE_PRICE: Record<number, number> = {
   1: 100,

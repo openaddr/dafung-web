@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import {
   armDebt,
   armPhase,
+  armVisitor,
   giveJinnang,
   giveTreasure,
   grantProperty,
@@ -12,6 +13,7 @@ import {
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
+import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
@@ -109,6 +111,49 @@ it("军情密探同决策点重连保留合法草选，换决策点丢弃草选"
     point: "新目标段",
   });
   expect(engine.players[0].jinnangHand).toEqual(["军情密探", "火烧连营", "军情密探"]);
+});
+
+it("单款多件只预选首件，同款改选保留方式，撤销后同一步重连不填回", () => {
+  const engine = playingEngine();
+  const [city] = unownedRoute(engine, 1);
+  grantProperty(engine, 0, city.propertyId, 1);
+  armVisitor(engine, city.propertyId, 0);
+  armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingTreasureOwner" });
+  const items = createTreasureDeck().filter(({ name }) => name === "胡饼");
+  giveTreasure(engine, 0, items);
+  const seat = new SeatInteraction(() => {
+    throw new Error("交易草选不应发送指令");
+  });
+  const frame = {
+    seat: 0,
+    snapshot: projectSeatSummary(engine, 0),
+    interactive: true,
+    autopilotOn: false,
+    decisionPoint: "本次交易",
+    decisionOptions: treasureDecisionOf(engine),
+  };
+  seat.publish(frame);
+  expect(seat.view.treasure).toMatchObject({
+    selectedTreasure: { id: items[0].id },
+    mode: null,
+    canConfirm: false,
+  });
+  seat.act({ type: "chooseTreasureMode", mode: "premium" });
+  seat.act({ type: "selectTreasure", treasureId: items[1].id });
+  seat.publish(frame, { reconnect: true });
+  expect(seat.view.treasure).toMatchObject({
+    selectedTreasure: { id: items[1].id },
+    mode: "premium",
+    canConfirm: true,
+  });
+  expect(seat.act({ type: "back" }).status).toBe("draft");
+  seat.publish(frame, { reconnect: true });
+  expect(seat.view.treasure).toMatchObject({
+    selectedTreasure: null,
+    mode: null,
+    canConfirm: false,
+  });
+  expect(seat.act({ type: "confirm" }).status).toBe("unavailable");
 });
 
 it("清算摘要按当前库存保留仍可变卖的珍宝实例", () => {

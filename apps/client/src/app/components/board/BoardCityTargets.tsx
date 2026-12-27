@@ -53,7 +53,7 @@ const CityReadout = memo(function CityReadout({
       />
     );
   }
-  // 本席草选和撤选立即反映在匾上，归属与防御仍与当前可见的城楼一起更换。
+  // 草选和定位描边立即反映在匾上，归属与防御仍与当前可见的城楼一起更换。
   const plaque =
     city === painted
       ? state
@@ -62,13 +62,17 @@ const CityReadout = memo(function CityReadout({
           capitalCandidateOrder: null,
           isCityPicked: state.isCityPicked,
           isCityTarget: state.isCityTarget,
+          isSeatHolding: state.isSeatHolding,
           firePreview: state.firePreview,
+          reactionTarget: state.reactionTarget,
           defenseReadout: state.defenseReadout,
           recoveryPreview: state.recoveryPreview,
         };
   return (
     <>
-      {state.isCityTarget && <CityOutline tier={painted.tier} state={plaque} />}
+      {(state.isCityTarget || state.isSeatHolding) && (
+        <CityOutline tier={painted.tier} state={plaque} />
+      )}
       <g transform={plaqueTransform(projection.scale)}>
         <CityNamePlaque
           name={tile.name}

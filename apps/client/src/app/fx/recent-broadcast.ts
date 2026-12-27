@@ -22,6 +22,7 @@ import {
   createCitySettlementCursor,
   recordMatchNotice,
   recordTreasureTrade,
+  tradeCityLevel,
   type CitySettlementReadout,
 } from "./city-settlement";
 import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
@@ -111,7 +112,7 @@ export interface BroadcastAction {
   readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout; seq: number };
   readonly refusedBy?: string;
   /** 公道买卖先升级，挂债后仍属于同一次交涉。 */
-  readonly tradeUpgrade?: string;
+  readonly tradeUpgrade?: { completed: string; retained: string };
   readonly bankruptcy?: { seat: number; title: string; secondary?: string };
   readonly levy?: { first: GameEvent; before: CitySettlementReadout; seq: number };
   readonly march: BroadcastMarch | null;
@@ -234,7 +235,11 @@ export function visibleStrikeAction(
     return action;
   // 公道买卖的升级与交割可跨批。升级待播只延后城况，收付始终取实际交割回执。
   if (action.source.kind === "trade")
-    return { ...action, receipts: action.receipts.filter((row) => row.kind !== "city") };
+    return {
+      ...action,
+      tradeUpgrade: undefined,
+      receipts: action.receipts.filter((row) => row.kind !== "city"),
+    };
   if (frame?.group && frame.group.cities[0].strike === strike.target) {
     const cities = strikeFrames(frame);
     const receipts = action.receipts
@@ -278,6 +283,15 @@ export function visibleStrikeAction(
       })
     : strike.before.filter((row) => row.kind === "notice");
   return { ...action, receipts };
+}
+
+function tradeUpgradeReceipt(
+  board: Board,
+  { propertyId, newLevel }: Extract<GameEvent, { kind: "propertyUpgraded" }>,
+) {
+  const city = board.at(tileIndexOfProperty(board, propertyId)).name;
+  const level = tradeCityLevel(newLevel);
+  return { completed: `${city}已升至${level}`, retained: `${city}保留${level}` };
 }
 
 const TURNS_PER_PAGE = 5;
@@ -420,16 +434,24 @@ class BroadcastWindow {
           }),
           ...(event.kind === "propertyUpgraded" &&
             action.source.kind === "trade" && {
-              tradeUpgrade: `${state.board.at(tileIndexOfProperty(state.board, event.propertyId)).name}已升至 ${event.newLevel} 级`,
+              tradeUpgrade: tradeUpgradeReceipt(state.board, event),
             }),
           ...(event.kind === "playerBankrupt" && {
-            bankruptcy: { seat: eventSeat(state.players, event), title: notice!.title },
+            bankruptcy: {
+              seat: eventSeat(state.players, event),
+              title: notice!.title,
+              secondary: notice!.secondary,
+            },
           }),
           ...(event.kind === "treasureReturnedToDeck" &&
             action.bankruptcy && {
               bankruptcy: {
                 ...action.bankruptcy,
-                secondary: [notice!.title, action.tradeUpgrade].filter(Boolean).join(" · "),
+                title: `破产 · ${event.treasure.name}未成交`,
+                secondary:
+                  [action.bankruptcy.secondary, action.tradeUpgrade?.retained]
+                    .filter(Boolean)
+                    .join(" · ") || undefined,
               },
             }),
           ...(event.kind === "propertyBought" &&

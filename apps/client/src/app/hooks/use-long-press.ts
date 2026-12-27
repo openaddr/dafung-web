@@ -15,10 +15,12 @@ export interface PressTrace {
 export function onPressInterrupted(cancel: () => void) {
   window.addEventListener("blur", cancel);
   window.addEventListener("resize", cancel);
+  window.addEventListener("dafung-safe-area", cancel);
   document.addEventListener("visibilitychange", cancel);
   return () => {
     window.removeEventListener("blur", cancel);
     window.removeEventListener("resize", cancel);
+    window.removeEventListener("dafung-safe-area", cancel);
     document.removeEventListener("visibilitychange", cancel);
   };
 }

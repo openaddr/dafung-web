@@ -665,7 +665,7 @@ export abstract class GameController {
         interactive: this.interactive,
         reactionDeadlineAt: this.reactionDeadline?.deadlineAt ?? null,
       },
-      { reconnect },
+      { reconnect, acceptedSaleMode: this.outbox.acceptedSaleMode },
     );
     useGameStore.setState({
       snapshot: seatView.snapshot,

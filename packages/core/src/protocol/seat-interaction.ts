@@ -4,6 +4,7 @@ import { isSkillOption, type ChoiceOption } from "../engine/choices";
 import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, SINGLE_TARGET } from "../engine/jinnang";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import { isActiveSkill, skillById } from "../engine/skills";
+import { treasureCatalogEntryOf } from "../engine/treasures";
 import type { SeatSnapshot } from "./seat-record";
 import type { BankruptcyDecision } from "../room/bankruptcy-decisions";
 import type { SkillSwapDecision } from "../room/skill-swap-decisions";
@@ -103,6 +104,7 @@ interface TreasureInteractionView {
   readonly decision: TreasureDecision;
   readonly mode: Exclude<TreasureTradeMode, "skip"> | null;
   readonly selectedTreasure: TreasureTradeCandidate | null;
+  readonly canCancel: boolean;
   readonly canConfirm: boolean;
 }
 
@@ -213,8 +215,9 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
   private newSwapSkill: string | null = null;
   private oldSwapSkill: string | null = null;
   private treasureDraft: {
-    mode: Exclude<TreasureTradeMode, "skip"> | null;
+    mode: TreasureInteractionView["mode"];
     treasureId: string | null;
+    manual: boolean;
   } | null = null;
   private selected: ChoiceOption | null = null;
   private selectedBankruptcyAssets: BankruptcyAsset[] = [];
@@ -231,7 +234,13 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     return this.published;
   }
 
-  publish(state: SeatInteractionState<S>, { reconnect = false } = {}): SeatInteractionView<S> {
+  publish(
+    state: SeatInteractionState<S>,
+    {
+      reconnect = false,
+      acceptedSaleMode = null,
+    }: { reconnect?: boolean; acceptedSaleMode?: TreasureInteractionView["mode"] } = {},
+  ): SeatInteractionView<S> {
     const { seat, snapshot, decisionPoint, decisionOptions, interactive, autopilotOn } = state;
     const previous = this.published;
     const ownsJinnangPhase = decisionOptions?.kind === "playJinnang" && decisionPoint !== null;
@@ -310,22 +319,33 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       decisionPoint !== null && decisionOptions?.kind === "treasureOwner" && !autopilotOn
         ? decisionOptions
         : null;
-    if (newDecision || treasureDecision === null) this.treasureDraft = null;
     let treasure: TreasureInteractionView | null = null;
-    if (treasureDecision !== null) {
+    if (treasureDecision === null) this.treasureDraft = null;
+    else {
+      // 同一步重连只校验已有选择。空选也可能是换宝或主动撤销的结果。
+      if (newDecision) {
+        const { candidates } = treasureDecision;
+        const kinds = new Set(candidates.map(({ id }) => treasureCatalogEntryOf(id).id));
+        this.treasureDraft = {
+          mode: acceptedSaleMode,
+          treasureId: kinds.size === 1 ? candidates[0].id : null,
+          manual: false,
+        };
+      }
       const draft = this.treasureDraft;
       const mode =
         draft?.mode != null && treasureDecision.modes.includes(draft.mode) ? draft.mode : null;
       const selectedTreasure =
         treasureDecision.candidates.find(({ id }) => id === draft?.treasureId) ?? null;
       this.treasureDraft =
-        mode === null && selectedTreasure === null
+        draft === null || (mode === null && selectedTreasure === null)
           ? null
-          : { mode, treasureId: selectedTreasure?.id ?? null };
+          : { mode, treasureId: selectedTreasure?.id ?? null, manual: draft.manual };
       treasure = {
         decision: treasureDecision,
         mode,
         selectedTreasure,
+        canCancel: interactive && this.treasureDraft?.manual === true,
         canConfirm: interactive && mode !== null && selectedTreasure !== null,
       };
     }
@@ -503,7 +523,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       this.publish(state);
       return { status: "draft" };
     }
-    if (this.treasureDraft !== null && (intent.type === "cancel" || intent.type === "back")) {
+    if (treasure?.canCancel && (intent.type === "cancel" || intent.type === "back")) {
       this.treasureDraft = null;
       this.publish(state);
       return { status: "draft" };
@@ -577,7 +597,11 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         return unavailable("本次交易没有此选项");
       if (intent.mode === "skip")
         return send({ type: "resolveTreasureOwner", action: { type: "skip" } });
-      this.treasureDraft = { mode: intent.mode, treasureId: treasure.selectedTreasure?.id ?? null };
+      this.treasureDraft = {
+        mode: intent.mode,
+        treasureId: treasure.selectedTreasure?.id ?? null,
+        manual: true,
+      };
       this.publish(state);
       return { status: "draft" };
     }
@@ -587,7 +611,16 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         !treasure.decision.candidates.some(({ id }) => id === intent.treasureId)
       )
         return unavailable("本次交易没有这件珍宝");
-      this.treasureDraft = { mode: treasure.mode, treasureId: intent.treasureId };
+      const previous = treasure.selectedTreasure;
+      this.treasureDraft = {
+        mode:
+          previous === null ||
+          treasureCatalogEntryOf(previous.id).id === treasureCatalogEntryOf(intent.treasureId).id
+            ? treasure.mode
+            : null,
+        treasureId: intent.treasureId,
+        manual: true,
+      };
       this.publish(state);
       return { status: "draft" };
     }

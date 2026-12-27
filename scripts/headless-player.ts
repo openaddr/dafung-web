@@ -155,6 +155,8 @@ export class HeadlessPlayer {
     if (message.type === "snapshot") {
       if (message.roomId !== this.roomId) throw new Error("座位摘要与入座房间不符");
       if (message.mapId === null) throw new Error("座位摘要缺少地图");
+      if (this.replica !== null && this.replica.snapshot.gameId !== message.gameId)
+        this.outbox = new PlayerCommandOutbox();
       this.map = loadMap(message.mapId);
       this.replica = new SeatReplica(message);
       this.autoPilotOn = message.seats[this.seat].autoPilot;
@@ -228,7 +230,7 @@ export class HeadlessPlayer {
         ...decision,
         reactionDeadlineAt: this.deadline?.at ?? null,
       },
-      { reconnect },
+      { reconnect, acceptedSaleMode: this.outbox.acceptedSaleMode },
     );
   }
 }

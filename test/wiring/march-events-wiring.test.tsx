@@ -240,6 +240,7 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
   plant([
     { kind: "grantProperty", seat: 1, propertyId: second.propertyId, level: 1 },
     { kind: "setDefense", seat: 1, propertyId: second.propertyId, defense: 1 },
+    { kind: "placePlayer", seat: 1, position: second.index },
     { kind: "placePlayer", seat: 0, position: start.index },
     { kind: "setCash", seat: 0, cash: 1750 },
     ...cards,
@@ -288,10 +289,17 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
   const turn = controller.seatView.snapshot.turnNumber;
   expect(button(TESTIDS.actionButton("buy")).disabled).toBe(false);
   expect(rail.textContent).toContain(`购后余银${received - 1800} 两`);
+  // 定位驻留棋子。屋面仍在交接时，不能按副本提前报出新城主。
+  click(TESTIDS.seatLocate(1));
+  const location = host.querySelector('#board-wrap [role="status"]')!;
+  const former = controller.seatView.snapshot.players[1].guohao;
+  const city = host.querySelector(TESTIDS.city(second.index))!;
+  expect(location.textContent).toBe(`${former}在${second.name} · 城主为${former}`);
+  expect(city.getAttribute("aria-description")).toContain("当前所选席位名下城池");
   await time.advance(vacated + CITY_STRIKE.vacateMs - performance.now());
-  expect(
-    host.querySelector(TESTIDS.city(second.index))!.getAttribute("aria-description"),
-  ).toContain("魏持有");
+  expect(location.textContent).toBe(`${former}在${second.name} · 城主为魏`);
+  expect(city.getAttribute("aria-description")).toContain("魏持有");
+  expect(city.getAttribute("aria-description")).not.toContain("当前所选席位名下城池");
   await act(async () => nextFrame());
   await time.frames(CITY_STRIKE.takeoverMs);
   expect(rail.textContent).toContain(first.name);
@@ -361,14 +369,15 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
   const location = host.querySelector('#board-wrap [role="status"]')!;
   expect(liveBroadcast(rail)?.textContent).toBeUndefined();
   expect(rail.querySelector('[aria-label="已走 0 格，计划 6 格"]')).not.toBeNull();
-  expect(location.textContent).toBe(`魏 · ${capital.name}`);
+  expect(location.textContent).toBe(`魏在${capital.name} · 城主为魏`);
   expect(sounds).toContain("diceLand");
   await act(async () => nextFrame());
+  expect(location.textContent).toBe(`魏在${capital.name} · 城主为魏`);
   for (const step of [1, 2, 3, 4, 5, 6]) {
     await time.frames(MARCH.maxSegMs);
     expect(rail.textContent).toContain(`${step}/6`);
     if (step === 1) {
-      expect(location.textContent).toBe(`魏 · ${first.name}`);
+      expect(location.textContent).toBe(`魏经过${first.name}`);
       expect(
         host.querySelector(TESTIDS.city(first.index))?.hasAttribute("data-city-seat-location"),
       ).toBe(true);
@@ -385,10 +394,10 @@ it("沙盘定位跟随已走城格，行军中切席或取消定位都不跳步"
       );
       if (!pawn) throw new Error("购地抉择期间在途棋子缺少定位入口");
       act(() => pawn.click());
-      expect(location.textContent).toBe(`魏 · ${own.name}`);
+      expect(location.textContent).toBe(`魏经过${own.name}`);
     }
   }
-  expect(location.textContent).toBe(`魏 · ${landing.name}`);
+  expect(location.textContent).toBe(`魏在${landing.name}`);
   expect(sounds).not.toContain("jinnangDraw");
 });
 
@@ -416,7 +425,7 @@ it("长停后点左席或在途国号按可见步定位", async () => {
     else act(() => pawn.querySelector("button")!.click());
     const tile = map.board.at(capital.index + step);
     const location = host.querySelector("#bv-seat-location")!;
-    expect(location.textContent).toBe(`魏 · ${tile.name}`);
+    expect(location.textContent).toBe(`魏经过${tile.name}`);
     // 临时打开的定位框和城名直接接上棋子的当前帧。
     const name = location.querySelector('[data-steps][aria-hidden="true"]')?.getAnimations()[0];
     const outline = host.querySelector(".bv-march-location")?.getAnimations()[0];
@@ -834,6 +843,14 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   expect(request.textContent).toMatch(/原骰 2 点.*疾行\+1.*2\/3/);
 
   click(TESTIDS.reactionMinimize);
+  const deadline = controller.seatView.reactionDeadlineAt;
+  expect(deadline).toBeNumber();
+  click(TESTIDS.seatLocate(1));
+  const location = host.querySelector('#board-wrap [role="status"]')!;
+  expect(location.textContent).toBe(`${mover.guohao}暂驻${checkpoint.name}`);
+  click(TESTIDS.seatLocate(1));
+  expect(location.textContent).toBe("");
+  expect(controller.seatView.reactionDeadlineAt).toBe(deadline);
   const inspection = liveBroadcast(rail);
   expect(inspection?.textContent).toContain(mover.guohao);
   expect(inspection?.textContent).toContain(`暂停于${checkpoint.name}`);
@@ -1075,7 +1092,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   if (!pawn) throw new Error("缺少在途棋子随身的定位入口");
   act(() => pawn.click());
   expect(host.querySelector('#board-wrap [role="status"]')!.textContent).toBe(
-    `${mover.guohao} · ${own.name}`,
+    `${mover.guohao}经过${own.name}`,
   );
 
   click(TESTIDS.pileBroadcast);

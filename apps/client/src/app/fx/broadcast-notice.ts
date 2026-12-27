@@ -53,6 +53,7 @@ export interface BroadcastNotice {
   readonly text: string;
   readonly seat: number | null;
   readonly title: string;
+  readonly secondary?: string;
   readonly prevented?: string;
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
 }
@@ -142,12 +143,15 @@ export function formatBroadcastNotice(
       };
     }
     case "playerBankrupt": {
+      const seat = actor();
       const amount = formatMoney(event.sweptCash);
-      const destination =
-        event.creditorSeat === null
-          ? `余银 ${amount}归银行`
-          : `${name(event.creditorSeat)}实收 ${amount}`;
-      return notice(`破产 · ${destination}`, actor());
+      if (event.creditorSeat === null) return notice(`破产 · 余银 ${amount}归银行`, seat);
+      if (event.sweptCash === 0) return notice("破产", seat, `${name(seat)}破产 · 无余银`);
+      const destination = `${name(event.creditorSeat)}收余银 ${amount}`;
+      return {
+        ...notice("破产", seat, `${name(seat)}破产 · ${destination}`),
+        secondary: destination,
+      };
     }
     case "jinnangAnnounced":
       return notice(`打出「${event.cardId}」`, actor());

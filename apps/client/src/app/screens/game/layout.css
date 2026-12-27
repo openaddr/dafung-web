@@ -113,20 +113,20 @@
   background: var(--color-gold);
 }
 
-/* 屏外席的国号与实收贴沙盘上下沿，避开相邻席的余额。查城、滚动照常。 */
+/* 与沙盘左沿对齐。逐笔按完整宽度择空，量好之前不显示，不占定位或席位条的空间。 */
 .seat-edge-receipts {
   position: absolute;
-  inset: 0 auto auto 100%;
-  display: flex;
-  flex-wrap: wrap;
-  width: max-content;
-  max-width: calc(var(--safe-width) / 2);
+  inset: 0 auto 0 100%;
   pointer-events: none;
 }
-.seat-edge-receipts.below {
+.seat-edge-receipts.below > span {
   inset-block: auto 0;
 }
 .seat-edge-receipts > span {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  visibility: hidden;
   padding-inline: 4px;
   background: var(--color-panel);
   color: var(--color-paper);

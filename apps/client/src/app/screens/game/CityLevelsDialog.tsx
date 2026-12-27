@@ -145,7 +145,9 @@ function CityLevels({ city, candidate }: { city: SeatCity; candidate: boolean })
         </table>
       </div>
       <footer className="city-levels-note">
-        <p>坐地起价按指导价先乘后加。公道买卖成交后，未满级的城池升一级。</p>
+        <p>
+          坐地起价按指导价先乘后加，不升级。公道买卖获受理后，未满级的城池升一级。访客付清后才交货收款。
+        </p>
       </footer>
     </>
   );

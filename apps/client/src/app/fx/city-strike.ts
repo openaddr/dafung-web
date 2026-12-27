@@ -603,6 +603,17 @@ export function strikeFrames(frame: StrikeFrame): StrikeFrame[] {
   });
 }
 
+export function ownFire({ loss }: StrikeFrame) {
+  return (
+    (loss?.origin === "fireWall" || loss?.origin === "burning") && loss.sourceSeat === loss.owner
+  );
+}
+
+/** 先按结算次序确定每城已揭晓的结果，再让误伤的己城优先占位。 */
+export function strikeReceiptFrames(frame: StrikeFrame) {
+  return strikeFrames(frame).sort((a, b) => Number(ownFire(b)) - Number(ownFire(a)));
+}
+
 export function pendingCities(item: StrikePlayback["pending"][number]): StrikeCity[] {
   if (item.kind !== "strikeResult") return [];
   if (item.group) return item.group.cities;
@@ -655,14 +666,6 @@ export function strikePlaque(
     fireProgress: fire ? fire.progress : 0,
   };
   switch (stage) {
-    case "vacated":
-      return {
-        ...marks,
-        ownerColorIndex: null,
-        level: beforeLevel,
-        defense: 0,
-        shieldPoints: shield,
-      };
     case "taken":
     case "retained":
     case "paid": {
@@ -682,6 +685,7 @@ export function strikePlaque(
     case "shield":
       return { ...marks, level: beforeLevel, defense: beforeDefense, shieldPoints: shield };
     case "defense":
+    case "vacated":
     case "capitalBreach":
       return {
         ...marks,

@@ -41,12 +41,14 @@ export function CityNamePlaque({
   highlight,
   maxWidth = CITY_PLAQUE.width,
   transition,
+  lowered = false,
 }: {
   name: string;
   state: TileVisualState;
   highlight: CityHighlight;
   maxWidth?: number;
   transition?: PlaqueTransition;
+  lowered?: boolean;
 }) {
   const { level, defense, shieldPoints, isCityPicked } = state;
   const seat = state.ownerColorIndex === null ? null : playerSealPaint(state.ownerColorIndex);
@@ -56,6 +58,8 @@ export function CityNamePlaque({
   const frame = { x: -width / 2, y, width, height: owned ? height + barHeight : height, rx: 3.5 };
   const highlightEdge = highlight === null ? null : highlightEdges[highlight];
   const candidate = state.isCityTarget && !isCityPicked && state.firePreview === null;
+  // 待答沿用目标角框，青边只标定位席名下的城池。火烧仍按实际受击范围描边。
+  const waiting = state.reactionTarget === "march" || state.reactionTarget === "city";
   // 起点也可能受击。角框和深底标出起点，外沿仍要表达实际受击和误伤。
   const hit = highlight === "affected" || highlight === "own";
   const accent = isCityPicked && !hit ? Theme.goldBright : highlightEdge;
@@ -79,7 +83,7 @@ export function CityNamePlaque({
           </pattern>
         </defs>
       )}
-      {isCityPicked && (state.isCityTarget || state.firePreview !== null) && (
+      {(waiting || (isCityPicked && (state.isCityTarget || state.firePreview !== null))) && (
         <TargetCorners width={maxWidth} bottom={y + frame.height + 1} />
       )}
       {candidate && (
@@ -131,6 +135,8 @@ export function CityNamePlaque({
             height={frame.height - 2}
             rx={1.5}
             fill={rgba(seat.fill)}
+            stroke={lowered ? rgba(Theme.goldBright) : undefined}
+            strokeWidth={3}
           />
           <text
             x={frame.x + gradeWidth / 2 + 0.5}
@@ -154,7 +160,19 @@ export function CityNamePlaque({
           {state.recoveryPreview !== undefined ? (
             <CityDefenseReadout width={width} value={state.recoveryPreview} />
           ) : state.defenseReadout ? (
-            <CityDefenseReadout width={width} value={defense} shieldPoints={shieldPoints} />
+            <CityDefenseReadout
+              width={width}
+              value={defense}
+              shieldPoints={shieldPoints}
+              shieldLoss={state.shieldLoss}
+              highlight={
+                transition?.kind === "shield" && state.shieldLoss
+                  ? "shield"
+                  : transition?.kind === "defense" && state.defenseLoss
+                    ? "defense"
+                    : undefined
+              }
+            />
           ) : null}
         </>
       )}
@@ -308,16 +326,28 @@ function CityDefensePaint({
 
 function CityDefenseReadout({
   value,
-  shieldPoints,
+  shieldPoints = 0,
+  shieldLoss = 0,
+  highlight,
   width,
 }: {
   value: number | string;
   shieldPoints?: number;
+  shieldLoss?: number;
+  highlight?: "shield" | "defense";
   width: number;
 }) {
-  const digits =
-    String(value).length * 15 +
-    (shieldPoints !== undefined && shieldPoints > 0 ? 18 + String(shieldPoints).length * 15 : 0);
+  // 以命中前的盾位定下防御数字的中心。盾位变短或整段撤下时，防御读数不重新居中。
+  const digits = (n: number | string) => String(n).length * 15;
+  const beforeShield = shieldPoints + shieldLoss;
+  const reserve = beforeShield > 0 ? 18 + digits(beforeShield) : 0;
+  const scale = Math.min(1, (width - 4) / (digits(value) + reserve));
+  const edge = (digits(value) - reserve) / 2;
+  const slot = (x: number, size: number) => ({
+    x: x * scale,
+    textLength: size * scale,
+    lengthAdjust: "spacingAndGlyphs",
+  });
   return (
     <text
       y={CITY_PLAQUE.readoutY}
@@ -325,19 +355,29 @@ function CityDefenseReadout({
       fontFamily="monospace"
       fontSize={CITY_PLAQUE.readoutSize}
       fontWeight={700}
-      textLength={Math.min(digits, width - 4)}
-      lengthAdjust="spacingAndGlyphs"
       fill={rgba(colors.ink)}
       stroke={rgba(colors.readoutStroke)}
       strokeWidth={4}
       strokeLinejoin="round"
       paintOrder="stroke"
     >
-      {value}
-      {shieldPoints !== undefined && shieldPoints > 0 && (
+      <tspan
+        {...slot(-reserve / 2, digits(value))}
+        data-city-hit={highlight === "defense" || undefined}
+      >
+        {value}
+      </tspan>
+      {shieldPoints > 0 && (
         <>
-          <tspan fontSize={18}>＋</tspan>
-          {shieldPoints}
+          <tspan {...slot(edge + 9, 18)} fontSize={18}>
+            ＋
+          </tspan>
+          <tspan
+            {...slot(edge + 18 + digits(shieldPoints) / 2, digits(shieldPoints))}
+            data-city-hit={highlight === "shield" || undefined}
+          >
+            {shieldPoints}
+          </tspan>
         </>
       )}
     </text>

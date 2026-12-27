@@ -26,6 +26,10 @@ export function cityLevelReading(level: number, defense: number) {
   return `${level}级 ${defense}/${fullDefenseOf(level)}`;
 }
 
+export function tradeCityLevel(level: number) {
+  return `${level.toLocaleString("zh-CN-u-nu-hanidec")}级`;
+}
+
 export function cityDamageComparison(
   { ownerDamage, sourceDamage }: CityDecision,
   owner: string,

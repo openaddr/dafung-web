@@ -23,6 +23,7 @@ import { Motion } from "@dafung/core/engine/theme";
 import {
   armDebt,
   armPhase,
+  armVisitor,
   giveJinnang,
   giveTreasure,
   grantProperty,
@@ -872,6 +873,89 @@ async function mountSettlement(authority: GameEngine) {
   };
   return { socket, sounds, summary, deliver, clock: connectionClock };
 }
+
+it("联机交易只沿用本人获受理的方式，改选被拒后拒售不改记忆，同房间新局清空", async () => {
+  using back = androidBack();
+  const game = playingAuthority(2, ["甲", "乙"]);
+  const { socket, summary } = await mountSettlement(game);
+  const deck = createTreasureDeck();
+  const [first, second] = deck.filter(({ name }) => name === "胡饼");
+  const hat = deck.find(({ name }) => name === "草帽")!;
+  const visit = (current: GameEngine, decisionPoint: string, items: typeof deck) =>
+    act(async () => {
+      const city = current.board.at(current.players[1].capitalIndex);
+      giveTreasure(current, 1, items);
+      placePlayer(current, 0, city.index);
+      armVisitor(current, city.propertyId, 1);
+      armPhase(current, { activeIndex: 0, turnPhase: "AwaitingTreasureOwner" });
+      socket.receive({
+        ...summary(current),
+        decisionPoint,
+        decisionOptions: treasureDecisionOf(current),
+      });
+    });
+  const accept = (submissionId: string) =>
+    act(async () =>
+      socket.receive({ type: "submissionResult", submissionId, outcome: "accepted" }),
+    );
+  const premium = TESTIDS.treasureTradeMode("premium");
+  const confirm = TESTIDS.treasureTradeConfirm;
+  await visit(game, "初次交易", [first, second]);
+  await click(premium);
+  await act(async () => {
+    control(confirm).click();
+    control(confirm).click();
+  });
+  expect(socket.sent).toHaveLength(1);
+  const sale = socket.sent[0].submission;
+  expect(sale.cmd).toEqual({
+    type: "resolveTreasureOwner",
+    action: { type: "premium", treasureId: first.id },
+  });
+  await accept(sale.submissionId);
+
+  await visit(game, "再次交易", [second]);
+  expect(control(premium).getAttribute("aria-pressed")).toBe("true");
+  expect(control(confirm).disabled).toBe(false);
+  back.press();
+  await click(TESTIDS.modalRestore);
+  expect(control(confirm).disabled).toBe(false);
+  expect(socket.sent).toHaveLength(1);
+  await click(TESTIDS.treasureTradeMode("fair"));
+  await click(confirm);
+  const refused = socket.sent[1].submission;
+  expect(refused.cmd).toEqual({
+    type: "resolveTreasureOwner",
+    action: { type: "fair", treasureId: second.id },
+  });
+  await act(async () =>
+    socket.receive({
+      type: "submissionResult",
+      submissionId: refused.submissionId,
+      outcome: "rejected",
+      reasonCode: "invalidCandidate",
+      reason: "本次报价未受理",
+    }),
+  );
+  await click(TESTIDS.treasureTradeSkip);
+  const skip = socket.sent[2].submission;
+  expect(skip.cmd).toEqual({ type: "resolveTreasureOwner", action: { type: "skip" } });
+  await accept(skip.submissionId);
+
+  await visit(game, "比价", [hat, second]);
+  expect(control(confirm).disabled).toBe(true);
+  await click(TESTIDS.treasureTradeItem(hat.id));
+  expect(control(premium).getAttribute("aria-pressed")).toBe("true");
+  expect(control(confirm).disabled).toBe(false);
+  await click(TESTIDS.treasureTradeItem(second.id));
+  await visit(game, "比价", [hat, second]);
+  expect(control(premium).getAttribute("aria-pressed")).toBe("false");
+  expect(control(confirm).disabled).toBe(true);
+  const next = playingAuthority(3, ["甲", "乙"]);
+  await visit(next, "初次交易", [first]);
+  expect(controller.seatView.treasure).toMatchObject({ mode: null, canConfirm: false });
+  await waitForGameArchive(next.gameId);
+});
 
 it("旁观席收到牌库最后一张的消息，播放摸牌时才更新张数", async () => {
   const game = playingAuthority(2, ["甲", "乙"]);
@@ -2176,7 +2260,7 @@ it("锦囊页不插入清偿玉玺的收付，播报页保留至下一笔答复"
   await click(TESTIDS.pileBroadcast);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(nextOwner.guohao);
   expect(status()).toContain(`${buyer.guohao}得${seal.name}`);
-  expect(status()).toContain(`${seller.guohao}收2400 两`);
+  expect(status()).toContain(`${seller.guohao}收 +2400 两`);
   await act(async () => nextFrame());
   await clock.frames(MARCH.maxSegMs);
   expect(status()).toContain(seal.name);
@@ -2204,7 +2288,7 @@ it("飞钱途中开启减动，清偿玉玺与下一笔待答同显，成交时�
   await click(TESTIDS.pileBroadcast);
   expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(nextOwner.guohao);
   expect(status()).toContain(`${buyer.guohao}得${seal.name}`);
-  expect(status()).toContain(`${seller.guohao}收2400 两`);
+  expect(status()).toContain(`${seller.guohao}收 +2400 两`);
   const next = nextOwner.treasures[0];
   game.submitCommand({
     type: "resolveTreasureOwner",
@@ -2213,7 +2297,7 @@ it("飞钱途中开启减动，清偿玉玺与下一笔待答同显，成交时�
   await deliver(game.gameEvents);
   expect(status()).not.toContain(seal.name);
   expect(status()).toContain(`${seller.guohao}得${next.name}`);
-  expect(status()).toContain(`${nextOwner.guohao}收100 两`);
+  expect(status()).toContain(`${nextOwner.guohao}收 +100 两`);
 });
 
 it("卖城付清玉玺时，已开总览与播报按笔交接，重收旧抵达不冲掉下一笔", async () => {
@@ -2726,7 +2810,7 @@ it.each(["合批", "途中报价"])("第三席看完访客行军，归座留住�
   const visitor = 2;
   armPhase(authority, { activeIndex: visitor, turnPhase: "Roll" });
   placePlayer(authority, visitor, owner.capitalIndex - 6);
-  setCash(authority, visitor, 0);
+  setCash(authority, visitor, 40);
   pinDice(authority, "march", [6]);
   const { deliver, clock, socket, summary } = await mountSettlement(authority);
   const waiting = () => control(TESTIDS.treasureTradeWaiting).textContent;
@@ -2751,7 +2835,8 @@ it.each(["合批", "途中报价"])("第三席看完访客行军，归座留住�
   expect(controller.seatView.bankruptcy).toBeNull();
   expect(control(TESTIDS.topbarOverview).textContent).toContain(authority.players[visitor].guohao);
   expect(control(TESTIDS.seatLocate(visitor)).getAttribute("aria-current")).toBe("true");
-  expect(waiting()).toContain("待付款");
+  expect(waiting()).toContain(`待付${owner.guohao} 100 两`);
+  expect(waiting()).not.toContain("已升至");
   expect(waiting()).toContain(`${walked}/6`);
   await act(async () => nextFrame());
   for (let step = walked + 1; step <= 6; step++) {
@@ -2769,23 +2854,29 @@ it.each(["合批", "途中报价"])("第三席看完访客行军，归座留住�
     sockets[1].receive(summary());
   });
   expect(waiting()).toContain("6/6");
-  expect(waiting()).toContain("待付款");
+  expect(waiting()).toContain(`待付${owner.guohao} 100 两`);
+  expect(waiting()).toContain("已升至二级");
   expect(useFxStore.getState().marching.size).toBe(0);
 });
 
 it("提交后断线和校准期间保留清算正文与草选，拒绝回执后恢复操作", async () => {
   const { GameScreen } = await import("@app/screens/game/GameScreen");
-  const authority = startAuthority();
-  while (authority.phase === "Setup") {
-    expect(
-      authority.pickCapital(authority.currentSetupPlayerIndex, authority.offeredCapitals[0]).ok,
-    ).toBe(true);
-  }
-  armPhase(authority, { activeIndex: 1 });
+  const authority = playingAuthority(2, ["甲", "乙"]);
+  const [start, city] = unownedRoute(authority, 2);
+  const bread = createTreasureDeck().find(({ name }) => name === "胡饼")!;
   const hu = authority.treasureDeck.find(({ name }) => name === "小斛")!;
+  armPhase(authority, { activeIndex: 1, turnPhase: "Roll" });
+  placePlayer(authority, 1, start.index);
+  grantProperty(authority, 0, city.propertyId, 2);
+  giveTreasure(authority, 0, [bread]);
   giveTreasure(authority, 1, [hu]);
-  setCash(authority, 1, 500);
-  armDebt(authority, 600, 0);
+  setCash(authority, 1, 40);
+  pinDice(authority, "march", [1]);
+  authority.submitCommand({ type: "rollAndMove" });
+  authority.submitCommand({
+    type: "resolveTreasureOwner",
+    action: { type: "fair", treasureId: bread.id },
+  });
   const summary = {
     type: "snapshot" as const,
     ...ROOM,
@@ -2803,6 +2894,8 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
     root.render(<GameScreen />);
   });
 
+  const account = () => control(SCROLL_TESTIDS.bankruptcyDebt).textContent;
+  expect(account()).toMatch(/应付.*100 两.*胡饼托管中.*已升至三级.*现银 40 两.*缺口 60 两/);
   const treasureTab = [
     ...control(SCROLL_TESTIDS.bankruptcyScroll).querySelectorAll('[role="tab"]'),
   ].find((tab) => tab.textContent === "珍宝");
@@ -2838,6 +2931,7 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
 
   await act(async () => sockets[1].receive(summary));
   expect(document.querySelector(`[data-testid="${TESTIDS.connectionBanner}"]`)).toBeNull();
+  expect(account()).toMatch(/胡饼托管中.*已升至三级/);
   expect(viewport()?.scrollTop).toBe(32);
   expect(sockets[1].sent).toEqual([sent]);
   expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(true);
