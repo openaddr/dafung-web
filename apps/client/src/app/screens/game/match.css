@@ -6,6 +6,7 @@
 @import "../../fx/fire-wall.css";
 @import "../../fx/city-strike.css";
 @import "../../fx/stone-shot.css";
+@import "../../fx/battering-ram.css";
 @import "../../fx/jinnang-motion.css";
 @import "../../fx/bankruptcy-exit.css";
 @import "../../fx/fx.css";
@@ -35,6 +36,7 @@
 @import "./round-skill-draft.css";
 @import "./treasure-trade-panel.css";
 @import "./notice-banner.css";
+@import "./counter-verdict.css";
 @import "./war-report.css";
 @import "./peek-modal.css";
 @import "./scroll/bankruptcy-scroll.css";

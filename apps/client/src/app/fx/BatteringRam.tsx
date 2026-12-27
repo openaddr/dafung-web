@@ -4,30 +4,101 @@ import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
 
-const RADIUS = 26;
-const KICK = 54;
+const RADIUS = 29;
+const KICK = 78;
 const INK = "var(--color-bg-deep)";
-const BRASS = "var(--color-gold-bright)";
+const BRASS = "var(--color-card-gold)";
+const LIGHT = "var(--color-paper)";
 const TIMBER = "var(--color-match-wood-rim)";
+const WOOD = "var(--color-match-wood-surface)";
+const RED = "var(--color-danger)";
 
 function Wheel({ x }: { x: number }) {
   return (
-    <g transform={`translate(${x} 48)`}>
+    <g transform={`translate(${x} 43)`}>
       <g className="fx-ram-wheel">
-        <circle r={RADIUS} stroke={INK} strokeWidth={8} fill="var(--color-match-wood-surface)" />
-        <circle r={RADIUS - 5} stroke={TIMBER} strokeWidth={6} fill="none" />
+        <circle r={RADIUS} stroke={INK} strokeWidth={8} fill={WOOD} />
         <path
-          d="M-20 0H20 M0 -20V20 M-14 -14L14 14 M-14 14L14 -14"
-          strokeWidth={5}
-          stroke={BRASS}
+          d="M-22 0H22 M0 -22V22 M-16 -16L16 16 M-16 16L16 -16"
+          strokeWidth={6}
+          stroke={TIMBER}
         />
-        <circle r={7} fill={BRASS} stroke={INK} strokeWidth={4} />
+        <circle r={23} stroke="var(--color-gold-bright)" strokeWidth={5} fill="none" />
+        <circle r={10} fill={BRASS} stroke={INK} strokeWidth={5} />
       </g>
     </g>
   );
 }
 
-/** 车头原点就是城门。沿实线推进，反向时翻正车轮。转角由行程和轮径确定。 */
+function Carriage() {
+  return (
+    <g strokeLinejoin="round" stroke={INK} strokeWidth={8}>
+      <path d="M-211 35L-169 -63H-96L-59 35Z" fill={WOOD} />
+      <path d="M-169 -51L-196 26M-106 -51L-75 26" stroke={TIMBER} strokeWidth={13} />
+      <path d="M-212 -89Q-137 -69 -59 -89L-81 -50H-188Z" fill={RED} />
+      <path d="M-209 -84Q-140 -69 -64 -84L-77 -69Q-131 -58 -196 -69Z" fill={BRASS} stroke="none" />
+      <path d="M-226 18H-51V40H-226Z" fill={TIMBER} />
+      <Wheel x={-184} />
+      <Wheel x={-91} />
+      <g className="fx-ram-beam">
+        <path d="M-220 -18H-30V17H-220Z" fill={TIMBER} />
+        <path d="M-213 -8H-49" stroke="var(--color-gold-bright)" strokeWidth={8} />
+        <path d="M-172 -21V21M-111 -21V21" strokeWidth={16} />
+        <path d="M-70 -29H-31L0 -12V12L-31 29H-70Z" fill={BRASS} />
+        <path d="M-60 -23H-33L-7 -9H-60Z" fill={LIGHT} stroke="none" />
+        <path d="M-60 6H-6L-32 22H-60Z" fill="var(--color-gold-deep)" stroke="none" />
+        <path d="M-51 -26V26" />
+      </g>
+    </g>
+  );
+}
+
+// 城门与木屑留在落点。车身反弹时，火星只向受力一侧迸出。
+function GateStrike() {
+  return (
+    <>
+      <g className="fx-city-gate" strokeLinejoin="round">
+        <path
+          d="M-26 51V-14Q-26 -75 25 -75Q73 -75 73 -14V51Z"
+          stroke={INK}
+          fill={WOOD}
+          strokeWidth={10}
+        />
+        <path d="M-14 48V-14Q-14 -63 25 -63T61 -14V48" stroke={RED} strokeWidth={9} fill="none" />
+        <path d="M23 -63V49 M-9 -29H58 M-9 28H58" stroke={BRASS} strokeWidth={7} />
+      </g>
+      <g
+        className="fx-ram-splinters"
+        fill={TIMBER}
+        stroke={INK}
+        strokeWidth={6}
+        strokeLinejoin="round"
+      >
+        <path d="M48 -61L99 -121L85 -79Z M88 4L138 -17L130 1Z M47 25L100 34L92 49Z" />
+        <path d="M-25 -67L-41 -114L-18 -99Z M91 -46L151 -74L125 -47Z" fill={BRASS} />
+      </g>
+    </>
+  );
+}
+
+function Contact() {
+  return (
+    <g className="fx-ram-contact" strokeLinejoin="round">
+      <path
+        d="M-54 -89L4 -40L46 -133L37 -46L128 -89L58 -18L147 23L39 14L27 50L-9 19L-83 45L-37 -6L-94 -52L-29 -37Z"
+        fill={BRASS}
+        stroke={INK}
+        strokeWidth={10}
+      />
+      <path
+        d="M-28 -54L6 -22L32 -76L27 -16L83 -44L30 -4L84 7L21 9L13 28L-6 8L-48 20L-22 -5L-58 -33L-13 -20Z"
+        fill={LIGHT}
+      />
+    </g>
+  );
+}
+
+/** 撞木前端是原点。纵道从盘内侧斜切到城门，车轮朝下，车尾让开城匾和余防。 */
 export function BatteringRam({
   gate,
   dx,
@@ -43,53 +114,49 @@ export function BatteringRam({
   nearby: boolean;
   impact: boolean;
 }) {
-  const run = Math.min(distance * 0.63, 302);
-  const travel = impact ? KICK : run;
-  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-  const side = dx < 0 ? -1 : 1;
-  const at = (back: number, across: number) => ({
-    x: gate.x - back * dx - across * dy,
-    y: gate.y - back * dy + across * dx,
+  const vertical = Math.abs(dx) < 0.45;
+  const side = (vertical ? gate.x : dx) < 0 ? -1 : 1;
+  const tilt = Math.max(-0.065, Math.min(0.2, dy));
+  // 先从纵路入弯，再沿门前短直道推进。回弹从直道开始，不再过弯。
+  const turn = vertical && !impact ? Math.sign(dy) : 0;
+  const travel = impact ? KICK : Math.min(distance * 0.54, nearby ? 148 : 206);
+  const origin = { x: gate.x, y: gate.y - 25 };
+  const at = (x: number, y: number) => ({
+    x: origin.x + side * (x * Math.cos(tilt) - y * Math.sin(tilt)),
+    y: origin.y + x * Math.sin(tilt) + y * Math.cos(tilt),
   });
+  // 车头转向时，留出尾迹绕车头扫过的范围。
+  const top = turn > 0 ? -395 : impact ? -163 : -100;
+  const bottom = turn < 0 ? 395 : 85;
   const box = pathEffectBox(
-    [0, travel + 250].flatMap((back) => [at(back, -85), at(back, 85)]),
-    6,
+    [-travel - 300, impact ? 188 : 0].flatMap((x) => [at(x, top), at(x, bottom)]),
+    8,
   );
   const style = {
     "--ram-distance": `${-travel}px`,
+    "--ram-turn": `${turn * 51}deg`,
+    "--ram-entry": `${-turn * 100}px`,
     "--ram-spin": `${-travel / RADIUS}rad`,
     "--ram-beat": `${impact ? CITY_STRIKE.breachMs : CITY_STRIKE.line(nearby)}ms`,
   } as CSSProperties;
   return (
     <FxViewport box={box} style={style}>
-      <g transform={`translate(${gate.x} ${gate.y}) rotate(${angle}) scale(1 ${side})`}>
-        <g className="fx-city-ram" data-impact={impact || undefined} strokeLinejoin="round">
-          {!impact && <path d="M-250 -18h77l-12 10z M-238 11h57v7z M-216 58h30v7z" fill={BRASS} />}
-          <path
-            d="M-195 37L-144 -58H-94L-52 37Z"
-            fill="var(--color-match-wood-surface)"
-            stroke={INK}
-            strokeWidth={8}
-          />
-          <path d="M-143 -49L-178 32 M-98 -49L-68 32" stroke={TIMBER} strokeWidth={10} />
-          <path
-            d="M-173 -67Q-116 -57 -65 -67L-77 -43H-161Z"
-            stroke={INK}
-            strokeWidth={7}
-            fill="var(--color-danger)"
-          />
-          <path d="M-159 -52H-80" stroke={BRASS} strokeWidth={6} />
-          <path d="M-200 27H-42V47H-200Z" fill={TIMBER} stroke={INK} strokeWidth={7} />
-          <Wheel x={-166} />
-          <Wheel x={-78} />
-          <g className="fx-ram-beam" stroke={INK} strokeWidth={7}>
-            <path d="M-204 -18H-25V18H-204Z" fill={TIMBER} />
-            <path d="M-197 -8H-28" stroke={BRASS} strokeWidth={6} />
-            <path d="M-155 -22V22M-89 -22V22" strokeWidth={14} />
-            <path d="M-49 -22H-21L0 -6V9L-21 25H-49Z" fill={BRASS} />
-            <path d="M-39 7H-8L-24 18H-39Z" stroke="none" fill="var(--color-gold-deep)" />
-          </g>
+      <g
+        transform={`translate(${origin.x} ${origin.y}) scale(${side} 1) rotate(${(tilt * 180) / Math.PI})`}
+      >
+        {impact && <GateStrike />}
+        <g className="fx-city-ram" data-impact={impact || undefined}>
+          {!impact && (
+            <path
+              d="M-284 -36L-209 -46L-218 -29Z M-264 4L-216 -5V7Z M-271 59L-206 42L-215 61Z"
+              fill={BRASS}
+              stroke={WOOD}
+              strokeWidth={4}
+            />
+          )}
+          <Carriage />
         </g>
+        {impact && <Contact />}
       </g>
     </FxViewport>
   );

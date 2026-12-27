@@ -11,96 +11,103 @@ interface FireBeat {
   duration: number;
 }
 
-/** 两城之间的一道火舌。火尾沿来路拉长，转角处由下一段接走，竖向段让开城匾。 */
+// 横向火舌掠过城门之间的驿道。纵向绕过城下防盾值和下一城头顶的实扣。
+function frontPath(a: BoardPos, b: BoardPos) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const vertical = Math.abs(dy) > Math.abs(dx);
+  const side = vertical ? (a.x < 0 ? 1 : -1) : Math.sign(dx);
+  const from = { x: a.x + side * 98, y: a.y - 42 };
+  const to = { x: b.x + (vertical ? side : -side) * 98, y: b.y - 42 };
+  const edge = vertical ? 222 : 157;
+  const p = { x: a.x + side * edge, y: a.y - 4 };
+  const q = { x: b.x + (vertical ? side : -side) * edge, y: b.y - 4 };
+  const d = `M${from.x} ${from.y} C${p.x} ${p.y} ${q.x} ${q.y} ${to.x} ${to.y}`;
+  return { d, box: pathEffectBox([from, p, q, to], 25) };
+}
+
+const HEAD = { x: 0, y: 0, width: 166, height: 104 };
+
 export function FireFront({
   from,
   to,
   delay,
   duration,
 }: FireBeat & { from: BoardPos; to: BoardPos }) {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const length = Math.hypot(dx, dy);
-  const tilt = (Math.atan2(dy, dx) * 180) / Math.PI;
-  const style = {
-    "--fire-run": `${length}px`,
-    animationDelay: `${delay}ms`,
-    animationDuration: `${duration}ms`,
-  } as CSSProperties;
+  const { d, box } = frontPath(from, to);
+  const beat = { animationDelay: `${delay}ms`, animationDuration: `${duration}ms` };
+  const flight = { ...beat, offsetPath: `path("${d}")`, offsetAnchor: "132px 52px" };
   return (
-    <FxViewport box={pathEffectBox([from, to], 52)}>
-      <g transform={`translate(${from.x} ${from.y}) rotate(${tilt})`}>
-        <g className="fx-fire-front" style={style}>
-          <g transform={`scale(${Math.min(1, length / 155)} 1)`}>
-            <path
-              d="M-150 -32 Q-95 1 -70 -19 L-97 -43 Q-67 -40 -34 -30 C20 -42 40 32 -28 34 Q-64 33 -122 17 L-75 13Z"
-              fill={rgba(burnFill)}
-              stroke={rgba(burning.flame)}
-              strokeWidth={6}
-              strokeLinejoin="round"
-            />
-            <path
-              d="M-126 -20 Q-64 13 -16 -16 Q22 -13 2 12 Q-25 39 -95 7 L-58 5Z"
-              fill={rgba(friendlyFireLight)}
-            />
-            <path d="M-62 4 Q-36 2 -7 -6 Q5 0 -7 9Z" fill={rgba(burning.ink)} />
-          </g>
+    <>
+      <FxViewport box={box}>
+        <g className="fx-fire-trace" fill="none" strokeLinecap="round" style={beat}>
+          <path d={d} pathLength={1} stroke={rgba(burning.flame)} strokeWidth={38} />
+          <path d={d} pathLength={1} stroke={rgba(fireHalo)} strokeWidth={24} />
+          <path d={d} pathLength={1} stroke={rgba(friendlyFireLight)} strokeWidth={10} />
         </g>
-      </g>
-    </FxViewport>
-  );
-}
-
-/** 红焰、金心和飞火各走一条曲线。焰底始终贴在建筑上，留出下方城名和防盾条。 */
-export function RoofFlames({ at, delay, duration }: FireBeat & { at: BoardPos }) {
-  const style = {
-    "--fire-delay": `${delay}ms`,
-    "--fire-life": `${duration}ms`,
-  } as CSSProperties;
-  return (
-    <FxViewport box={{ x: at.x - 155, y: at.y - 224, width: 310, height: 240 }} style={style}>
-      <g transform={`translate(${at.x} ${at.y - 5})`}>
-        <g className="fx-roof-flames">
-          <ellipse cx={0} cy={-53} rx={127} ry={74} opacity={0.28} fill={rgba(fireHalo)} />
+      </FxViewport>
+      <FxViewport className="fx-fire-front" box={HEAD} style={flight}>
+        <g transform="translate(132 52)">
           <path
-            d="M-85 -15Q-139 -47 -112 -130Q-105 -88 -75 -78L-48 -14 M70 -14Q77 -86 107 -102L119 -138Q139 -68 94 -14Z"
-            fill={rgba(burnFill)}
-            stroke={rgba(burning.flame)}
-            strokeWidth={6}
-            strokeLinejoin="round"
-          />
-          <path
-            d="M-95 -36Q-116 -52 -110 -92L-84 -52Z M90 -30Q86 -60 115 -96Q116 -48 90 -30Z"
-            fill={rgba(friendlyFireLight)}
-          />
-          <path
-            d="M-86 -8 C-127 -36 -77 -73 -106 -106 Q-69 -96 -58 -64 C-27 -97 -67 -129 3 -181 C-13 -122 35 -126 26 -80 Q56 -98 58 -135 C106 -87 60 -65 101 -83 Q128 -35 80 -8 Q0 8 -86 -8Z"
+            d="M-123 -13L-57 -17L-91 -41Q-40 -26 -8 -31C35 -29 40 21 -1 29L-92 40L-62 19Z"
             fill={rgba(burnFill)}
             stroke={rgba(burning.flame)}
             strokeWidth={7}
             strokeLinejoin="round"
           />
           <path
-            d="M-76 -8 Q-90 -27 -86 -65 Q-66 -36 -45 -42 C-26 -51 -49 -90 -16 -126 C-16 -75 35 -90 16 -46 Q54 -66 58 -87 Q74 -59 67 -41 L96 -51 Q97 -20 66 -8Z"
+            d="M-99 -9L-17 -16Q3 -37 21 -5Q19 18 -17 20L-68 27L-44 11Z"
             fill={rgba(fireLight)}
+          />
+          <path d="M-60 -3L-12 -13Q19 -15 10 6L-15 13Z" fill={rgba(burning.ink)} />
+        </g>
+      </FxViewport>
+    </>
+  );
+}
+
+/** 焰底贴城门。外侧两缕先卷起，明亮的焰心随后收尖，留出上方扣值和下方城匾。 */
+export function RoofFlames({ at, delay, duration }: FireBeat & { at: BoardPos }) {
+  const style = {
+    "--fire-delay": `${delay}ms`,
+    "--fire-life": `${duration}ms`,
+  } as CSSProperties;
+  return (
+    <FxViewport box={{ x: at.x - 171, y: at.y - 213, width: 342, height: 224 }} style={style}>
+      <g transform={`translate(${at.x} ${at.y - 5})`}>
+        <g className="fx-roof-flames">
+          <ellipse cx={0} cy={-54} rx={135} ry={64} opacity={0.32} fill={rgba(fireHalo)} />
+          <path
+            d="M-98 -5Q-134 -30 -120 -108Q-114 -76 -73 -66Q-79 -117 -51 -131Q-62 -99 -37 -84Q-34 -136 27 -158Q1 -120 40 -81Q66 -97 64 -130Q100 -110 91 -63L127 -98Q136 -34 94 -5Z"
+            fill={rgba(burnFill)}
+            stroke={rgba(burning.flame)}
+            strokeWidth={10}
+            strokeLinejoin="round"
+          />
+          <path
+            d="M-99 -9Q-111 -32 -108 -70L-68 -42L-54 -92L-29 -65L-3 -115Q38 -81 32 -51L68 -94L73 -38L110 -68Q102 -25 82 -8Z"
+            fill={rgba(fireHalo)}
           />
           <g className="fx-fire-heart">
             <path
-              d="M-62 -6 Q-69 -19 -67 -41 C-12 -9 -43 -69 -6 -100 C-16 -56 34 -57 23 -30 Q48 -33 60 -55 Q70 -20 45 -6Z"
+              d="M-81 -7Q-103 -26 -98 -57Q-82 -33 -63 -37C-38 -56 -74 -81 -40 -98Q-44 -70 -20 -58Q-21 -97 6 -126C-3 -86 43 -85 27 -46Q63 -57 60 -91Q87 -70 72 -36L98 -52Q97 -26 71 -7Z"
               fill={rgba(friendlyFireLight)}
             />
             <path
-              d="M-29 -5 Q-34 -22 -5 -52 Q-4 -30 22 -21 L38 -26 Q34 -8 20 -5Z"
+              d="M-63 -10L-68 -36L-37 -24L-34 -50L-13 -38L6 -84Q37 -50 19 -33L58 -52L45 -13Z"
               fill={rgba(burning.ink)}
             />
           </g>
         </g>
-        <g className="fx-fire-sparks" strokeLinecap="round" strokeWidth={11}>
-          <path d="M-99 -46l-17 -23 M70 -59l15 -33 M-37 -86l8 -24" stroke={rgba(burning.flame)} />
-          <path
-            d="M-70 -71l-8 -19 M15 -102l15 -22 M91 -34l21 -12"
-            stroke={rgba(friendlyFireLight)}
-          />
+        <g
+          className="fx-fire-sparks"
+          fill={rgba(friendlyFireLight)}
+          stroke={rgba(burning.flame)}
+          strokeWidth={5}
+          strokeLinejoin="round"
+        >
+          <path d="M-122 -46L-140 -85L-117 -68Z M-72 -92L-83 -119L-61 -111Z M97 -63L124 -94L118 -68Z" />
+          <path d="M-22 -90L-10 -126L-4 -107Z M64 -81L83 -121L79 -93Z" fill={rgba(burning.ink)} />
         </g>
       </g>
     </FxViewport>

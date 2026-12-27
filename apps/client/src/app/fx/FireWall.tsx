@@ -124,8 +124,8 @@ export function FireWall({
             </g>
           </FxViewport>
         )}
-        {sweep && road && road[0].inset + road[1].inset < 1 && (
-          <FireFront from={road[0]} to={road[1]} delay={(i - 1) * leg} duration={leg} />
+        {sweep && prior && (
+          <FireFront from={prior} to={position} delay={(i - 1) * leg} duration={leg} />
         )}
         {sweep && hit?.loss && (hit.loss.shieldLoss > 0 || hit.loss.defenseLoss > 0) && (
           <RoofFlames at={position} delay={leg * i} duration={CITY_STRIKE.fireSweepMs - travel} />
