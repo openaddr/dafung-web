@@ -36,7 +36,7 @@ export function finishMatch(g: GameEngine, result: MatchResult): void {
       `victory winner=${winner.id} reason=${reason} netWorth=${worth}`,
     );
     g.dispatchMoment("GameOver", { subject: g.players.indexOf(winner) });
-    summary = `终局:${winner.guohao} 称帝(${reason === "LastStanding" ? "群雄尽灭" : "富甲天下"}),历 ${g.round} 轮 ${g.turnNumber} 回合`;
+    summary = `终局:${winner.guohao} 称帝(${reason === "LastStanding" ? "群雄尽灭" : "身价达标"}),历 ${g.round} 轮 ${g.turnNumber} 回合`;
   }
   g.logEvent(
     "final",

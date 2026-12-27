@@ -1,6 +1,7 @@
 // 单机和联机共用的表现事件提取器。按引擎 GameEvent 批次生成有序的 PresentationEvent。
 // 提取时定格当时的城格和槽位偏移，播放时只用显示城心投影（ADR-0029）。
 // 行军、归账、珍宝共用这次顺序分发。每条权威事件的演出起点在分发前记下。
+import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import type { CityDamageImpact } from "@dafung/core/engine/city-damage";
@@ -8,6 +9,7 @@ import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { eventSeat, eventSeatPlayer, type FxPresentedKind } from "@dafung/core/engine/event-tiers";
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { createCashExtractor, type CashCursors, type BatchState } from "./cash-extract";
+import { nextReceiptIndex } from "./settlement-receipt";
 import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
 import {
   addReward,
@@ -156,6 +158,7 @@ export function extractBatchEvents(
   previousInspection: MarchInspection | null = null,
   previousReaction: Pick<SeatReaction, "seq" | "view"> | null = null,
   pendingPayments: readonly PendingPayment[] = [],
+  previousTies: MatchStatistics["duels"] = [],
 ): PresentationEvent[] {
   const events_: PresentationEvent[] = [];
   cursors.cueStarts = [];
@@ -175,8 +178,9 @@ export function extractBatchEvents(
   const board = state.board;
   const readPublicCard = createPublicCardReader(state.gameId, events, previousReaction, tokens);
   let duelShown =
-    previousReaction?.view.kind === "pindian" && previousReaction.view.preview.kind === "victory";
+    previousReaction?.view.kind === "pindian" && previousReaction.view.preview.kind !== "treasure";
   let gainSeal: SealEvent | undefined;
+  const sharedPrizeSeal = new Set<string>();
   let fireSource: CityStrike["fireSource"];
   let burningTurn: number | undefined;
   const groups = new Map<string, StrikeResult & { loss: StrikeLoss }>();
@@ -340,7 +344,9 @@ export function extractBatchEvents(
           (ev.origin === "burning" && ev.impact === "hit")
             ? null
             : CITY_DAMAGE_SOUND[ev.impact];
-        const loss = strikeLoss(state, action, ev, events, i, sound);
+        // 攻陷的播报条目由易主回执创建，其余城损即时报出。
+        const eventIndex = ev.impact === "conquest" ? nextReceiptIndex(events, i) : i;
+        const loss = strikeLoss(state, action, ev, events, eventIndex, sound);
         if (loss.beforeShield > 0)
           loss.shieldExpiresRound =
             ev.shield === null
@@ -348,8 +354,6 @@ export function extractBatchEvents(
                   ?.expiresRound
               : ev.shield.expiresRound;
         cash.recordHit(ev.propertyId, loss);
-        // 攻陷的播报条目由下一条易主回执创建。
-        const eventIndex = loss.takeover === null ? i : i + 1;
         const result = {
           kind: "strikeResult",
           turn: ev.turn,
@@ -419,8 +423,15 @@ export function extractBatchEvents(
         gainSeal = undefined;
         break;
       }
+      case "contestPrizeGranted": {
+        // 同次领奖在获奖席的棋位只盖一次得印，各件触发的技能和银两仍逐笔处理。
+        if (ev.prize.kind === "treasure")
+          for (const { id } of ev.prize.treasures.slice(1)) sharedPrizeSeal.add(id);
+        break;
+      }
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
+        if (sharedPrizeSeal.delete(ev.treasureId)) break;
         const transfer = transfers.transferredGains.get(ev);
         if (transfer === "treasureTraded") break;
         const seal = sealEvent(tokens[seat].position, "得", "gold", transfer ? null : "stamp");
@@ -562,25 +573,17 @@ export function extractBatchEvents(
         const sides: DuelSide[] = [...ev.sides]
           .sort((a, b) => a.seat - b.seat)
           .map((roll) => duelSide(roll, state.players));
-        let shown: DuelSide[] | null = null;
-        if (duelShown) {
-          const final = events.find((event) => event.kind === "gameOver");
-          // 没有终局时，下一轮活窗直接接管沙盘，不排签面演出。
-          if (final) {
-            if (!final.statistics) throw new Error("决胜拼点收窗缺少终局统计");
-            const rounds = events.slice(i).filter((event) => event.kind === "duelResolved");
-            shown = settledDuelSides(
-              ev.sides,
-              final.statistics.duels.slice(0, -rounds.length),
-              state.players,
-            );
-          }
-        }
+        // 只复用上一窗已经亮出的原骰与退签，不拿本批尚待揭晓的结果补签。
+        const shown = duelShown ? settledDuelSides(ev.sides, previousTies, state.players) : null;
         events_.push({
           kind: "duelSigns",
+          contest: ev.contest,
+          turn: ev.turn,
           sides,
           winnerSeat: ev.winnerSeat,
-          ...(ev.seat === null ? { forVictory: { rolls: ev.sides, selfSeat, shown } } : {}),
+          rolls: ev.sides,
+          selfSeat,
+          shown,
         });
         duelShown = false;
         if (cardCue !== undefined) events_.push(cardCue);

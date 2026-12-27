@@ -16,6 +16,8 @@ function waitingText(
   online: boolean,
 ): string | null {
   if (snapshot.phase !== "Playing") return null;
+  // 领奖进度由竞赛榜单随拼点判词揭晓，不能从权威决策席提前读出胜者。
+  if (snapshot.turnPhase === "AwaitingContestPrize") return null;
   if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
     const draft = snapshot.roundSkillDraft;
     const round = `第 ${snapshot.round} 轮`;

@@ -17,6 +17,8 @@ import { finalizeMatchStatistics } from "./match-statistics";
 import { LOG_CATEGORIES } from "./model";
 import type { ReactionPayload, ReactionView } from "./reaction-window";
 import type { TreasureDef } from "./treasures";
+import { firstTrend, type TrendName } from "./world-trend";
+import type { Stratagem } from "./trend-stratagem";
 
 /** 塞指定锦囊指令(裸写形):把 seat 的锦囊手牌直写为 cards 终态。
  *  cards=牌目录 id(中文牌名);空数组=清空手牌;重复牌原样保留(牌库同 id 多副本)。 */
@@ -85,13 +87,14 @@ export interface GiveTreasureFromDeckOp {
   count: number;
 }
 
-/** 只设置场景需要的相位、回合编号和行动席。 */
+/** 只设置场景需要的相位、轮次、回合编号和行动席。 */
 export interface ArmPhasePatch {
   /** 对局大相位(Setup/Playing/GameOver)。 */
   phase?: EnginePhase;
   /** 回合状态机相位(权威 TurnPhase 全集)。 */
   turnPhase?: TurnPhase;
   turnNumber?: number;
+  round?: number;
   /** 活跃座位(0 基,越界炸)。 */
   activeIndex?: number;
 }
@@ -194,6 +197,8 @@ export type PlantOp =
   | ArmHeldSkillOp
   | GiveTreasureFromDeckOp
   | ArmPhaseOp
+  | { kind: "armFirstTrend"; name: TrendName }
+  | { kind: "armStratagem"; cardId: Stratagem["cardId"] }
   | ArmBankruptOp
   | ArmDebtOp
   | ArmGameOverOp
@@ -305,8 +310,8 @@ function assertSeat(who: string, e: GameEngine, seat: number): void {
 
 /** 跳过中间步骤，直接构造指定回合的前态。 */
 export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
-  const { phase, turnPhase, turnNumber, activeIndex } = patch;
-  if ([phase, turnPhase, turnNumber, activeIndex].every((field) => field === undefined))
+  const { phase, turnPhase, turnNumber, round, activeIndex } = patch;
+  if ([phase, turnPhase, turnNumber, round, activeIndex].every((field) => field === undefined))
     throw new Error("armPhase:空补丁(至少指定一个相位字段)");
   if (phase !== undefined && !ENGINE_PHASES.includes(phase))
     throw new Error(`armPhase:未知相位 ${phase}`);
@@ -314,12 +319,39 @@ export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
     throw new Error(`armPhase:未知回合相位 ${turnPhase}`);
   if (turnNumber !== undefined && (!Number.isSafeInteger(turnNumber) || turnNumber < 0))
     throw new Error(`armPhase:无效回合编号 ${turnNumber}`);
+  if (round !== undefined && (!Number.isSafeInteger(round) || round < 1))
+    throw new Error(`armPhase:无效轮次 ${round}`);
   if (activeIndex !== undefined) assertSeat("armPhase", e, activeIndex);
 
   if (phase !== undefined) e.phase = phase;
   if (turnPhase !== undefined) e.turnPhase = turnPhase;
   if (turnNumber !== undefined) e.turnNumber = turnNumber;
+  if (round !== undefined) e.round = round;
   if (activeIndex !== undefined) e.activeIndex = activeIndex;
+}
+
+/** 指定单项测试的首场，跳过抽取，仍由权威在轮首公布。 */
+export function armFirstTrend(e: GameEngine, name: TrendName): void {
+  e.trend = firstTrend(name, e.round);
+}
+
+/** 指定本局剩余珍宝，保留同名不同件的实例编号和牌序。 */
+export function setTreasureDeck(e: GameEngine, deck: readonly TreasureDef[]): void {
+  if (new Set(deck.map(({ id }) => id)).size !== deck.length)
+    throw new Error("setTreasureDeck:珍宝实例编号重复");
+  e.treasureDeck = [...deck];
+}
+
+/** 首场东风已结束，当前轮已揭晓锦囊妙计。 */
+export function armStratagem(e: GameEngine, cardId: Stratagem["cardId"]): void {
+  e.trend = {
+    name: "锦囊妙计",
+    phase: "active",
+    startRound: e.round,
+    endRound: e.round,
+    remaining: firstTrend("东风已至", 9).remaining.filter((name) => name !== "锦囊妙计"),
+    stratagem: { cardId, usedSeats: [] },
+  };
 }
 
 /** 【判词(破产终局族 armBankrupt/armDebt/armGameOver 共一处,#1301)】破产由缴支
@@ -473,6 +505,12 @@ export function applyPlant(e: GameEngine, op: PlantOp): void {
       return;
     case "armPhase":
       armPhase(e, op);
+      return;
+    case "armFirstTrend":
+      armFirstTrend(e, op.name);
+      return;
+    case "armStratagem":
+      armStratagem(e, op.cardId);
       return;
     case "armBankrupt":
       armBankrupt(e, op.seat);

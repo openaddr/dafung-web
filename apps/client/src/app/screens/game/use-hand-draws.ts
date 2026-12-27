@@ -33,7 +33,8 @@ export function useHandDraws(
   const draws = useFxStore((s) => s.handDraws);
   useLayoutEffect(() => {
     if (reduced) return;
-    const panel = panelRef.current!;
+    // 切页和安全区变化都可能切换滚动层。捕获两层的滚动，绘制时再读当前视口。
+    const body = panelRef.current!.closest(".match-panel-body")!;
     const active = new Set<Animation>();
     let frame: number | null = null;
 
@@ -50,7 +51,7 @@ export function useHandDraws(
       // 建都还在落印时右栏尚未展开。由四签挂载那一拍交付开局摸牌。
       const tab = entry.current;
       if (tab === null || document.hidden) return;
-      const cards = visibleCards(panel);
+      const cards = visibleCards(panelRef.current!);
       const duration = FX.handDrawMs;
       let delay = 0;
       for (const cue of draws.reveal(new Set(cards.keys()))) {
@@ -124,6 +125,12 @@ export function useHandDraws(
       }
       active.clear();
     }
+    function onPress({ target }: Event) {
+      if (target instanceof Node && panelRef.current!.contains(target)) stop();
+    }
+    function onScroll({ target }: Event) {
+      if (target === panelRef.current) refreshHandDraws();
+    }
     const detach = attachHandDraws({
       draws,
       refresh,
@@ -133,11 +140,11 @@ export function useHandDraws(
         stop();
       },
     });
-    panel.addEventListener("pointerdown", stop, true);
-    panel.addEventListener("scroll", refreshHandDraws);
+    body.addEventListener("pointerdown", onPress, true);
+    body.addEventListener("scroll", onScroll, true);
     return () => {
-      panel.removeEventListener("pointerdown", stop, true);
-      panel.removeEventListener("scroll", refreshHandDraws);
+      body.removeEventListener("pointerdown", onPress, true);
+      body.removeEventListener("scroll", onScroll, true);
       detach();
     };
   }, [panelRef, selfSeat, reduced, draws]);

@@ -105,6 +105,7 @@ type CardState = "available" | "unavailable" | "reaction" | "target" | "inspect"
 
 export interface HandPlayWindow {
   options: readonly ChoiceOption[];
+  stratagem?: (ChoiceOption & { asCardId: string }) | null;
   targeting: boolean;
   selected: ChoiceOption | null;
   selectedHandIndex: number | null;
@@ -160,6 +161,7 @@ const RackButton = memo(function RackButton({
   preview,
   glow,
   reason,
+  stratagem,
   measured,
   read,
 }: {
@@ -172,6 +174,7 @@ const RackButton = memo(function RackButton({
   preview: RackPreviewStore;
   glow: boolean;
   reason?: string;
+  stratagem?: string;
   measured: boolean;
   read: RefObject<(index: number) => void>;
 }) {
@@ -198,7 +201,7 @@ const RackButton = memo(function RackButton({
   }
   const action = selected
     ? "取消选择"
-    : reason !== undefined
+    : reason !== undefined && stratagem === undefined
       ? "查看牌文"
       : state === "reaction"
         ? "选择应答锦囊"
@@ -214,7 +217,9 @@ const RackButton = memo(function RackButton({
       data-card-state={state}
       data-raised={raised || undefined}
       aria-label={`${cardId}，第 ${index + 1} 张`}
-      aria-description={reason === undefined ? action : `${action}，${reason}`}
+      aria-description={[action, reason, stratagem === undefined ? undefined : `可当作${stratagem}`]
+        .filter(Boolean)
+        .join("，")}
       aria-haspopup={selected === undefined ? "dialog" : undefined}
       aria-pressed={selected}
       className={"stacked-hand-card" + (charging || glow ? " press-glow" : "")}
@@ -333,7 +338,7 @@ export const HandRack = memo(function HandRack({
     const state: CardState = targeting
       ? "target"
       : option !== undefined
-        ? option.available
+        ? option.available || playWindow?.stratagem?.available
           ? "available"
           : "unavailable"
         : reaction !== undefined
@@ -516,6 +521,9 @@ export const HandRack = memo(function HandRack({
                   preview={preview}
                   glow={detailKey === card.key}
                   reason={card.unavailableReason}
+                  stratagem={
+                    playWindow?.stratagem?.available ? playWindow.stratagem.asCardId : undefined
+                  }
                   measured={size !== null}
                   read={read}
                 />

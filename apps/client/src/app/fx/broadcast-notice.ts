@@ -103,6 +103,17 @@ export function formatBroadcastNotice(
       return event.burning === null
         ? notice(`「${city(event.propertyId)}」清除燃烧 ${event.cleared.marks} 枚`)
         : null;
+    case "contestPrizeGranted": {
+      // 银两和锦囊直接沿用实收和摸牌回执。珍宝按组列名，技能实收另列。
+      if (event.prize.kind !== "treasure") return null;
+      const seat = actor();
+      const { treasures } = event.prize;
+      return notice(
+        `竞赛奖励 · 珍宝 ${treasures.length} 件`,
+        seat,
+        `${name(seat)} 领取竞赛奖励 · ${treasures.map((item) => item.name).join("、")}`,
+      );
+    }
     case "cashChanged": {
       const { delta, reason } = event;
       if (
@@ -116,11 +127,12 @@ export function formatBroadcastNotice(
         return null;
       const seat = actor();
       const gain = delta > 0;
+      const prize = reason === "contest-prize";
       return {
         ...notice(
-          gain ? "银两到账" : "失去银子",
+          prize ? "竞赛奖励 · 银两" : gain ? "银两到账" : "失去银子",
           seat,
-          `${name(seat)} ${gain ? "+" : "−"}${formatMoney(Math.abs(delta))}`,
+          `${name(seat)} ${prize ? "领取竞赛奖励 " : ""}${gain ? "+" : "−"}${formatMoney(Math.abs(delta))}`,
         ),
         figure: { kind: "money", amount: delta },
       };
@@ -187,8 +199,13 @@ export function formatBroadcastNotice(
       return notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
     case "jinnangDrawn": {
       const seat = actor();
+      const prize = event.origin === "contest-prize";
       return {
-        ...notice("摸锦囊", seat, `${name(seat)} 摸 ${event.count} 张锦囊`),
+        ...notice(
+          prize ? "竞赛奖励 · 锦囊" : "摸锦囊",
+          seat,
+          `${name(seat)} ${prize ? "领取竞赛奖励" : "摸"} ${event.count} 张锦囊`,
+        ),
         figure: { kind: "cards", count: event.count },
       };
     }

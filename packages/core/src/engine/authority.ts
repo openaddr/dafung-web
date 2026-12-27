@@ -1,5 +1,14 @@
 // 权威引擎壳保留状态、命令路由、快照和战报。各机制的结算由对应领域模块处理（ADR-0019）。
 import type { ChooseRoundSkill, PendingRoundSkillDraft } from "./round-skill-draft";
+import type { WorldTrend } from "./world-trend";
+import type { TrendContest } from "./trend-contest";
+import {
+  chooseContestPrize,
+  contestWinner,
+  type ChooseContestPrize,
+  type ContestPrizes,
+  type ContestPrizeReceipt,
+} from "./contest-prize";
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
@@ -39,6 +48,7 @@ import {
   resolveJinnang,
   settleJinnangExit,
   type PendingJinnang,
+  type UseJinnangCommand,
   type PendingActiveSkill,
 } from "./jinnang-execution";
 // 付款、清算和交割托管在 bankruptcy.ts，破产时的资产处置复用 economy.ts。
@@ -123,6 +133,7 @@ export const TURN_PHASES = [
   "AwaitingBankruptcySettle",
   "AwaitingReaction",
   "AwaitingRoundSkillDraft",
+  "AwaitingContestPrize",
   "Land",
   "EndTurn",
   "GameOver",
@@ -135,6 +146,7 @@ export type VictoryReason = "None" | "TargetNetWorth" | "LastStanding" | "aborte
 
 /** 权威引擎执行的命令。 */
 export type GameCommand =
+  | ChooseContestPrize
   | ({ type: "resolveSkillSwap" } & SkillSwapAnswer)
   | { type: "rollAndMove" }
   | { type: "buyProperty" }
@@ -149,13 +161,7 @@ export type GameCommand =
     }
   | { type: "declareBankruptcy" }
   | { type: "confirmBankruptcySettle"; assets: BankruptcyAsset[] }
-  | {
-      type: "useJinnang";
-      cardId: string | null;
-      handIndex?: number;
-      targets?: number[];
-      cancel?: boolean;
-    }
+  | UseJinnangCommand
   | { type: "useSkill"; skillId: string; targets?: number[]; cancel?: boolean }
   // 轮首选技和响应窗都可由多席分别提交，须显式携带座位。
   | ChooseRoundSkill
@@ -199,6 +205,10 @@ export class GameEngine {
   round = 1; // 全桌按固定座次走一圈才进入下一轮。技能冷却以轮计。
   // public:供 snapshot/联机序列化(轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移)。
   roundAnchor = 0; // 固定的轮次锚点(draftOrder[0]),不随破产漂移
+  trend: WorldTrend | null = null;
+  trendContest: TrendContest | null = null;
+  contestPrizes: ContestPrizes | null = null;
+  contestPrize: ContestPrizeReceipt | null = null;
   // 当前活跃玩家的额外回合，等待本回合收尾，仅随权威快照保存。
   pendingExtraTurn?: true;
   treasureDeck: TreasureDef[] = []; // 珍宝牌堆(剩余可抽)
@@ -352,10 +362,9 @@ export class GameEngine {
   get jinnangDeckCount(): number {
     return this.jinnangDeck.length;
   }
-  /** 当前决策归属哪个座位:大部分相位 = activeIndex;
-   *  AwaitingTreasureOwner(珍宝交涉)= 城主(treasureVisitor.ownerIdx,可能 ≠ 访客)。
-   *  收口此查询,避免各驱动方(network-client / room / engine-helpers / state)各自手抄推导。 */
+  /** 珍宝交涉由城主决定，竞赛领奖由获奖者决定，不改变当前回合的行动席。 */
   get decisionOwner(): number {
+    if (this.turnPhase === "AwaitingContestPrize") return contestWinner(this);
     return this.turnPhase === "AwaitingTreasureOwner"
       ? (this.treasureVisitor?.ownerIdx ?? this.activeIndex)
       : this.activeIndex;
@@ -566,6 +575,8 @@ export class GameEngine {
       JSON.stringify(cmd),
     );
     switch (cmd.type) {
+      case "chooseContestPrize":
+        return chooseContestPrize(this, cmd.index);
       case "chooseRoundSkill":
         return this.chooseRoundSkill(cmd.seat, cmd.skillId);
       case "respondReaction":
@@ -593,7 +604,7 @@ export class GameEngine {
       case "confirmBankruptcySettle":
         return this.confirmBankruptcySettle(cmd.assets);
       case "useJinnang":
-        return this.resolveJinnang(cmd.cardId, cmd.targets, cmd.cancel, cmd.handIndex);
+        return this.resolveJinnang(cmd);
       case "useSkill":
         return this.resolveSkill(cmd.skillId, cmd.targets, cmd.cancel);
     }
@@ -702,14 +713,16 @@ export class GameEngine {
     return drawJinnang(this, seat, count);
   }
 
-  /** 用锦囊(#122/T2):薄委托 → jinnang-execution.resolveJinnang。 */
+  /** 普通锦囊可按牌名操作，指定手牌位置和妙计时传完整命令。 */
+  resolveJinnang(command: UseJinnangCommand): void;
+  resolveJinnang(cardId: string | null, targets?: number[], cancel?: boolean): void;
   resolveJinnang(
-    cardId: string | null,
+    card: UseJinnangCommand | string | null,
     targets?: number[],
     cancel?: boolean,
-    handIndex?: number,
   ): void {
-    resolveJinnang(this, cardId, targets, cancel, handIndex);
+    if (typeof card === "object" && card !== null) return resolveJinnang(this, card);
+    resolveJinnang(this, { type: "useJinnang", cardId: card, targets, cancel });
   }
 
   /** 按技能 ID 发动主动技。 */

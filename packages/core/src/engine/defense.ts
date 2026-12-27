@@ -18,6 +18,7 @@ import { recordMatchCityAttack, recordMatchCityBlock } from "./match-statistics"
 import { holdingRecordOf } from "./player-record";
 import { findHolding } from "./player";
 import type { CityBurning, CityShield, Player, PropertyHolding } from "./model";
+import { trendDamageBonus } from "./world-trend";
 
 /** 1–4 级满防。等级越低，城防越厚。 */
 const DEFENSE_BY_LEVEL = [40, 30, 20, 10] as const;
@@ -366,7 +367,8 @@ function settleCityDamage(
       rewards: [],
     };
   }
-  const bonus = source === g.activePlayer ? g.cityDamageBonus : 0;
+  const turnBonus = source === g.activePlayer ? g.cityDamageBonus : 0;
+  const bonus = turnBonus + trendDamageBonus(g.trend, damageSource.kind);
   const { shieldLoss, defenseLoss } = cityDamageLoss(h, damage, bonus);
   const shield =
     previousShield === undefined || previousShield.points === shieldLoss

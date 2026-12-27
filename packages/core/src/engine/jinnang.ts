@@ -273,6 +273,14 @@ export function jinnangCardOf(id: string): JinnangCardDef {
   return def;
 }
 
+/** 选牌命令和目标段保留原牌名，选目标与结算一律按本次牌效。 */
+export function playedCardId(
+  play: { asCardId?: string } & ({ cardId: string } | { id: string }),
+): string {
+  if (play.asCardId !== undefined) return play.asCardId;
+  return "cardId" in play ? play.cardId : play.id;
+}
+
 /** 骰序洗牌(Fisher-Yates,骰子驱动):同 seed 同序,开局牌库与耗尽洗回共用单源。 */
 export function diceShuffle<T>(arr: T[], dice: { nextFloat(): number }): T[] {
   for (let i = arr.length - 1; i > 0; i--) {

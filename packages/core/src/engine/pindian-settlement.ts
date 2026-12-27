@@ -1,4 +1,5 @@
 import type { GameEngine } from "./authority";
+import { continueContestDuel } from "./contest-settlement";
 import { pindianBonusOf } from "./jinnang";
 import { settleDuelRolls, type Pindian } from "./pindian";
 import type { ReactionCardSpend } from "./reaction-window";
@@ -36,5 +37,7 @@ export function settlePindian(
     finishTreasureExploration(g, pindian, sides[0]);
     return;
   }
-  continueVictoryDuel(g, settleDuelRolls(g, sides, null).leadingSeats);
+  const leaders = settleDuelRolls(g, sides, pindian);
+  if (pindian.kind === "contest") continueContestDuel(g, leaders);
+  else continueVictoryDuel(g, leaders);
 }

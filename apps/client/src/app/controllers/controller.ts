@@ -240,9 +240,9 @@ export abstract class GameController {
     if (snapshot.pendingReaction !== null) this.fx.dismissBankruptcyExits();
     if (decision.decisionPoint === null) return;
     if (snapshot.pendingReaction !== null) useFxStore.getState().alignCapitals();
-    // 决胜只需本轮原骰，开窗和应答都不打断末回合的回都、燃烧与归账。
+    // 竞赛和决胜只需本轮原骰，开窗和应答都不打断末回合的回都、燃烧与归账。
     const view = snapshot.pendingReaction?.view;
-    if (view?.kind === "pindian" && view.preview.kind === "victory") return;
+    if (view?.kind === "pindian" && view.preview.kind !== "treasure") return;
     const inspection = marchInspectionOf(snapshot);
     if (inspection !== null) this.alignMarch(inspection.seat);
     if (

@@ -18,6 +18,7 @@ import { findHolding } from "@dafung/core/engine/player";
 import {
   armBankrupt,
   armDebt,
+  armFirstTrend,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -108,11 +109,11 @@ function finishTurn(g: GameEngine, observe?: () => void): GameEvent[] {
   return turnEnd;
 }
 
-function playJinnang(g: GameEngine, cardId: string, target: number): void {
+function playJinnang(g: GameEngine, cardId: string, target?: number): void {
   giveJinnang(g, g.activeIndex, [cardId]);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   submit(g, { type: "useJinnang", cardId });
-  submit(g, { type: "useJinnang", cardId, targets: [target] });
+  if (target !== undefined) submit(g, { type: "useJinnang", cardId, targets: [target] });
 }
 
 function cityReceipts(broadcast: RecentBroadcast) {
@@ -354,6 +355,53 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
       holding: { seat: 1, defense: 24, burning: null },
       cash: [{ seat: 3, amount: 5, kind: "damage" }],
     },
+  ]);
+});
+
+it("预告时点燃，起风后逐次增伤，末席额外回合结清才停风，之后的燃烧恢复原伤害", () => {
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", activeIndex: 3, round: 6 });
+  armFirstTrend(g, "东风已至");
+  setJinnangPiles(g, Array(32).fill("投石"), []);
+  grantProperty(g, 1, CITY, 1);
+  const other = board.at(TILE + 4);
+  grantProperty(g, 1, other.propertyId, 1);
+  finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurn(g);
+  expect(g.round).toBe(7);
+  playJinnang(g, "火烧连营", TILE);
+  expect(findHolding(g.players[1], CITY)?.defense).toBe(37);
+
+  // 第 8 轮第三席的临阵磨枪不加成末席的燃烧。
+  for (let i = 0; i < 3; i++) finishTurn(g);
+  playJinnang(g, "临阵磨枪");
+  expect(finishTurn(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+    { round: 8, origin: "burning", defenseLoss: 2 },
+  ]);
+  finishTurn(g);
+  finishTurn(g);
+  expect(finishTurn(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+    { round: 9, origin: "burning", defenseLoss: 2 },
+  ]);
+
+  // 新火在第 10 轮到期，旧火的最后一枚标记恰逢第 9 轮额外回合收尾。
+  playJinnang(g, "火烧连营", other.index);
+  finishTurn(g);
+  playJinnang(g, "挟天子以令诸侯");
+  finishTurn(g);
+  expect(g).toMatchObject({ round: 9, activeIndex: 3, trend: { phase: "active" } });
+  playJinnang(g, "临阵磨枪");
+  const replica = replicaOf(g, 2);
+  const events = finishTurn(g, () => receive(g, replica, 2));
+  expect(
+    events.filter((e) => e.kind === "propertyDamaged" || e.kind === "trendChanged"),
+  ).toMatchObject([
+    { round: 9, origin: "burning", propertyId: CITY, defenseLoss: 3 },
+    { round: 9, kind: "trendChanged", trend: null },
+  ]);
+  expect(replica.snapshot).toMatchObject({ round: 10, trend: null });
+  expect(finishTurn(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+    { round: 10, origin: "burning", propertyId: other.propertyId, defenseLoss: 1 },
   ]);
 });
 

@@ -237,7 +237,7 @@ it.each([6, 8])("%d 席换到末席才跟随，手动回看首席后到账和翻
   await settle();
 });
 
-it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主和实收并保留草选", async () => {
+it.each(["急行令", "净化"])("冲车后续选%s，按原牌或妙计草选时立即对齐易主和实收", async (next) => {
   const engine = seedPlayingEngine();
   const [start, , target] = unownedRoute(
     engine,
@@ -245,9 +245,10 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
     ([, , city]) => engine.catalog.get(city.propertyId)!.tier === "县",
   );
   for (const op of [
-    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang", round: 13 },
+    { kind: "armStratagem", cardId: "急行令" },
     { kind: "placePlayer", seat: 0, position: start.index },
-    { kind: "giveJinnang", seat: 0, cards: ["冲车", "急行令"] },
+    { kind: "giveJinnang", seat: 0, cards: ["冲车", next] },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "grantProperty", seat: 1, propertyId: target.propertyId, level: 1 },
     { kind: "setDefense", seat: 1, propertyId: target.propertyId, defense: 1 },
@@ -273,8 +274,12 @@ it("本席可续牌时仍看见冲车亮牌，第一次选牌立即对齐易主�
   // 冲车已结算。旧确认钮的尾随点击不能在新的决策点变成「结束出牌」。
   click(oldConfirm);
   expect(engine.turnPhase).toBe("AwaitingJinnang");
-  const card = () => q(el, TESTIDS.jinnangCard("急行令"))!;
+  const card = () => q(el, TESTIDS.jinnangCard(next))!;
   click(card());
+  if (next === "净化") {
+    expect(cash()).toBe(before);
+    click(q(el, TESTIDS.stratagemToggle)!);
+  }
   expect(card().getAttribute("aria-pressed")).toBe("true");
   expect(city()).toContain("魏持有，1 级，防御 40／40");
   expect(el.querySelectorAll(".strike-receipt")).toHaveLength(0);
@@ -425,7 +430,7 @@ it.each([
   },
 );
 
-function openRoundWithIncome() {
+function openRoundWithIncome(ops: PlantOp[] = []) {
   const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
   // 已满五技，轮末归账后直接进入本席出牌阶段。
   for (const seat of engine.players.keys())
@@ -438,6 +443,7 @@ function openRoundWithIncome() {
     { kind: "giveJinnang", seat: 0, cards: ["冲车"] },
     { kind: "giveJinnang", seat: 1, cards: ["识破诡计"] },
     { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingDecision" },
+    ...ops,
   ] satisfies PlantOp[])
     applyPlant(engine, op);
   const { controller, el } = mountBattle(engine);
@@ -445,6 +451,53 @@ function openRoundWithIncome() {
   act(() => controller.play({ type: "endDecision" }));
   return { controller, el, sounds, target };
 }
+
+it("矮屏活动下新锦囊滚入视口才亮一次，切页和取消目标各回原位", async () => {
+  // happy-dom 不排版。题头与四签之间剩 82px，足以看见活动和第一排的一部分。
+  const style = document.head.appendChild(document.createElement("style"));
+  style.textContent = `[data-testid="${TESTIDS.jinnangHand}"] { width: 155px; }
+    [data-hand-index] { width: 40px; }`;
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
+  const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 155 });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, value: 127 });
+  try {
+    const { el } = openRoundWithIncome([
+      { kind: "armPhase", round: 7 },
+      { kind: "armFirstTrend", name: "猛攻时刻" },
+      { kind: "giveJinnang", seat: 0, cards: Array(4).fill("投石") },
+      { kind: "setJinnangPiles", deck: ["投石"], discard: [] },
+    ]);
+    const viewport = el.querySelector<HTMLElement>(".match-panel-body")!;
+    const rack = el.querySelector<HTMLElement>(".match-panel-content")!;
+    const card = el.querySelector<HTMLElement>('[data-hand-index="4"]')!;
+    viewport.getBoundingClientRect = () => new DOMRect(0, 44, 171, 82);
+    rack.getBoundingClientRect = () => new DOMRect(0, 84 - viewport.scrollTop, 171, 120);
+    card.getBoundingClientRect = () => new DOMRect(0, 146 - viewport.scrollTop, 40, 53);
+    using glow = spyOn(card, "animate");
+    await act(() => Promise.resolve());
+    await clock.advance(FX.drawAfterCoinMs);
+    await act(nextFrame);
+    expect(glow).not.toHaveBeenCalled();
+    viewport.scrollTop = 76;
+    viewport.dispatchEvent(new Event("scroll"));
+    await act(nextFrame);
+    expect(glow).toHaveBeenCalledTimes(1);
+    click(card);
+    click(q(el, TESTIDS.actionbarPlay)!);
+    viewport.scrollTop = 30;
+    click(q(el, TESTIDS.pileTreasures)!);
+    viewport.scrollTop = 0;
+    click(q(el, TESTIDS.jinnangToggle)!);
+    expect(viewport.scrollTop).toBe(30);
+    click(q(el, TESTIDS.actionbarCancel)!);
+    expect(viewport.scrollTop).toBe(76);
+  } finally {
+    style.remove();
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", height);
+  }
+});
 
 it.each(["正常出队", "立即草选", "减少动态效果"])(
   "轮首立即可出牌，守城归账与摸牌各响一次（%s）",

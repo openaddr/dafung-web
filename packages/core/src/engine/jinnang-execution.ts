@@ -16,6 +16,7 @@ import {
   JINNANG_TARGET_SELECTIONS,
   JINNANG_TURN_DRAW,
   jinnangCardOf,
+  playedCardId,
 } from "./jinnang";
 import { formatMoney } from "./money";
 import { heldSkillOf } from "./held-skills";
@@ -28,6 +29,8 @@ import {
   type ReactionViewSeed,
 } from "./reaction-window";
 import { emitGameEvent } from "./game-events";
+import { trendDrawBonus } from "./world-trend";
+import { spendStratagem } from "./trend-stratagem";
 import {
   applyCityDamage,
   applyDirectFireDamage,
@@ -40,11 +43,21 @@ import {
 import { findHolding } from "./player";
 import type { Player } from "./model";
 
-// 出牌阶段的待决载荷
+/** cardId 和 handIndex 指认实牌。只有使用妙计才提交本轮公布的 asCardId。 */
+export interface UseJinnangCommand {
+  type: "useJinnang";
+  cardId: string | null;
+  handIndex?: number;
+  asCardId?: string;
+  targets?: number[];
+  cancel?: boolean;
+}
+
 /** 锦囊目标段保留已选牌位。目标由操作席草选，确认时整组提交。 */
 export interface PendingJinnang {
   cardId: string;
   handIndex: number;
+  asCardId?: string;
 }
 
 /** 出牌阶段选定的主动技，随权威存档恢复目标步骤。 */
@@ -58,7 +71,7 @@ export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
 
 /** 从牌库抽牌。牌库空时洗回弃牌，两堆都空且一张也没有摸到才发 jinnangExhausted。
  *  对局日志只记张数。JinnangGained 时机每次入手派发一次，只携实际张数。 */
-function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
+export function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
   const p = g.players[seat];
   if (!p || p.isBankrupt) return [];
   const cards: string[] = [];
@@ -117,7 +130,7 @@ export function beginTurnJinnang(g: GameEngine): void {
       `turnDrawSkipped player=${player.id}`,
     );
   } else {
-    const cardIds = drawJinnangCards(g, g.activeIndex, JINNANG_TURN_DRAW);
+    const cardIds = drawJinnangCards(g, g.activeIndex, JINNANG_TURN_DRAW + trendDrawBonus(g.trend));
     if (cardIds.length > 0)
       emitGameEvent(g, g.activeIndex, { kind: "jinnangDrawn", count: cardIds.length, cardIds });
   }
@@ -142,10 +155,7 @@ function emitJinnangTargetStep(g: GameEngine): void {
  *  代为作罢该技(驱动方兜子状态安全),其余锦囊命令属跨子状态误用,警告拒绝。 */
 export function resolveJinnang(
   g: GameEngine,
-  cardId: string | null,
-  targets?: number[],
-  cancel?: boolean,
-  handIndex?: number,
+  { cardId, targets, cancel, handIndex, asCardId }: UseJinnangCommand,
 ): void {
   if (!g.assertPhase("AwaitingJinnang", "resolveJinnang")) return;
   const p = g.activePlayer;
@@ -153,6 +163,7 @@ export function resolveJinnang(
   const pending = g.pendingJinnang;
 
   if (
+    (asCardId !== undefined && (cardId == null || handIndex === undefined)) ||
     (handIndex !== undefined && (cardId == null || g.pendingSkill)) ||
     (targets !== undefined && (!pending || cardId == null || cancel))
   ) {
@@ -161,7 +172,7 @@ export function resolveJinnang(
   }
   if (pending) {
     if (
-      (cardId != null && cardId !== pending.cardId) ||
+      (cardId != null && (cardId !== pending.cardId || asCardId !== pending.asCardId)) ||
       (handIndex !== undefined && handIndex !== pending.handIndex)
     ) {
       g.warnCommand("targetStepMismatch", "命令指向的锦囊与已选手牌不同");
@@ -187,7 +198,7 @@ export function resolveJinnang(
 
   // ── 目标段:提交目标 / 作罢 ──
   if (pending) {
-    const def = jinnangCardOf(pending.cardId);
+    const def = jinnangCardOf(playedCardId(pending));
     if (cancel || cardId == null) {
       g.logEvent(
         "system",
@@ -223,7 +234,7 @@ export function resolveJinnang(
       }
     }
     g.pendingJinnang = null;
-    settleJinnangPlay(g, p, userSeat, def, pending.handIndex, targets);
+    settleJinnangPlay(g, p, userSeat, def, pending, targets);
     return;
   }
 
@@ -240,25 +251,33 @@ export function resolveJinnang(
   }
   // 只给牌名的既有命令按从左到右的顺序出第一张同名牌。
   const index = handIndex === undefined ? p.jinnangHand.indexOf(cardId) : handIndex;
-  const option = computeChoices(g, "AwaitingJinnang").find(
-    (o) => o.handIndex === index && o.id === cardId,
-  );
-  if (!option) {
+  if (p.jinnangHand[index] !== cardId) {
     g.warnCommand("jinnangUnavailable", `${p.guohao} 手牌位置 ${index} 无锦囊【${cardId}】`);
     return;
   }
-  if (!option.available) {
-    g.warnCommand("jinnangUnavailable", `${p.guohao} 锦囊【${cardId}】不可用:${option.reason}`);
+  const option = computeChoices(g, "AwaitingJinnang").find((o) =>
+    asCardId === undefined ? o.handIndex === index : o.asCardId === asCardId,
+  );
+  if (option === undefined) {
+    g.warnCommand("jinnangUnavailable", "本轮没有可用的妙计机会");
     return;
   }
-  const def = jinnangCardOf(cardId);
+  if (!option.available) {
+    g.warnCommand(
+      "jinnangUnavailable",
+      `${p.guohao} 锦囊【${option.label}】不可用:${option.reason}`,
+    );
+    return;
+  }
+  const play = { cardId, handIndex: index, ...(asCardId === undefined ? {} : { asCardId }) };
+  const def = jinnangCardOf(playedCardId(play));
   if (JINNANG_TARGET_SELECTIONS[def.targetDomain] !== null) {
-    g.pendingJinnang = { cardId, handIndex: index };
+    g.pendingJinnang = play;
     emitJinnangTargetStep(g);
     return;
   }
   // 无目标段:立即宣布执行
-  settleJinnangPlay(g, p, userSeat, def, index, []);
+  settleJinnangPlay(g, p, userSeat, def, play, []);
 }
 
 function requireCityTileIndex(def: ReturnType<typeof jinnangCardOf>, targets: number[]): number {
@@ -289,10 +308,12 @@ function settleJinnangPlay(
   user: Player,
   userSeat: number,
   def: ReturnType<typeof jinnangCardOf>,
-  handIndex: number,
+  { cardId, handIndex, asCardId }: PendingJinnang,
   targets: number[],
 ): void {
-  consumeJinnangCard(g, user, def.id, handIndex); // 出牌即扣账，被识破也不回手。
+  if (asCardId !== undefined) g.trend = spendStratagem(g.trend, userSeat, asCardId);
+  const discardIndex = g.jinnangDiscard.length;
+  consumeJinnangCard(g, user, cardId, handIndex); // 出牌即扣账，被识破也不回手。
   if (def.tags.includes("攻")) g.attackJinnangPlayed += 1;
   let announcedSeats: number[];
   let reactionTargets: JinnangReactionView["targets"];
@@ -326,6 +347,7 @@ function settleJinnangPlay(
   g.dispatchMoment("JinnangAnnounced", {
     subject: userSeat,
     cardId: def.id,
+    ...(asCardId === undefined ? {} : { originalCardId: cardId }),
     handIndex,
     targetSeats: announcedSeats,
     ...(reactionTargets.kind === "city" ? { targetTiles: reactionTargets.ids } : {}),
@@ -349,6 +371,7 @@ function settleJinnangPlay(
     kind: "jinnang",
     userSeat,
     cardId: def.id,
+    ...(asCardId === undefined ? {} : { original: { cardId, discardIndex } }),
     targets: [...targets],
   };
   openReactionWindow(g, view, payload); // bot 全代答时窗在开窗调用内即席结算

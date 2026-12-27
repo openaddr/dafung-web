@@ -1,5 +1,12 @@
 import { expect, it } from "bun:test";
-import { giveJinnang, grantProperty, placePlayer, setDefense } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  armStratagem,
+  giveJinnang,
+  grantProperty,
+  placePlayer,
+  setDefense,
+} from "@dafung/core/engine/planter";
 import {
   type EventBatchMsg,
   type ServerMsg,
@@ -7,10 +14,94 @@ import {
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, openHeadlessTestRoom } from "./headless-player-room";
 
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
   message.type === "submissionResult";
+
+it("用右侧净化当投石攻远城，目标段只给本人，双席同步原牌弃置与本轮机会", async () => {
+  const room = await openHeadlessTestRoom([], (engine) => {
+    armPhase(engine, { round: 13 });
+    armStratagem(engine, "投石");
+    giveJinnang(engine, 0, ["净化", "急行令", "净化"]);
+    const [origin, , , target] = unownedRoute(engine, 4);
+    placePlayer(engine, 0, origin.index);
+    grantProperty(engine, 1, target.propertyId, 1);
+    setDefense(engine, 1, target.propertyId, 20);
+    return target;
+  });
+  const actor = new HeadlessPlayer(room.id, 0);
+  const peer = new HeadlessPlayer(room.id, 1);
+  try {
+    const wire = await room.connect(actor);
+    const other = await room.connect(peer);
+    const { propertyId, index } = room.scenario!;
+    const card = { cardId: "净化", handIndex: 2, asCardId: "投石" };
+    const cmd = { type: "useJinnang", ...card } as const;
+    const submit = {
+      roomId: room.id,
+      seat: 0,
+      submissionId: "妙计选牌",
+      decisionPoint: actor.view.decisionPoint!,
+      cmd,
+    };
+    wire.sendSubmission({
+      ...submit,
+      submissionId: "擅改公布名称",
+      cmd: { ...cmd, asCardId: "急行令" },
+    });
+    expect(await actor.readUntil(isReceipt, "拒绝改名")).toMatchObject({
+      outcome: "rejected",
+      reasonCode: "invalidCandidate",
+    });
+    wire.sendSubmission(submit);
+    expect(
+      await actor.readUntil(
+        (message) => isReceipt(message) || message.type === "error",
+        "妙计选牌回执",
+      ),
+    ).toMatchObject({ outcome: "accepted" });
+    await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "投石选城");
+    expect(actor.view.jinnang?.pendingJinnang).toEqual(card);
+    expect(actor.view.jinnang?.targets?.available).toContainEqual(
+      expect.objectContaining({ id: index }),
+    );
+    expect(peer.view.snapshot.pendingJinnang).toBeNull();
+    expect(
+      other.batches
+        .flatMap(({ events }) => events)
+        .some((event) => event.kind === "jinnangTargetStepChanged"),
+    ).toBe(false);
+    wire.sendSubmission({
+      ...submit,
+      submissionId: "妙计攻城",
+      decisionPoint: actor.view.decisionPoint!,
+      cmd: { ...cmd, targets: [index] },
+    });
+    for (const player of [actor, peer]) {
+      const batch = await player.readUntil(eventFrame("jinnangAnnounced"), "投石命中");
+      expect(batch.events).toContainEqual(
+        expect.objectContaining({
+          kind: "jinnangAnnounced",
+          cardId: "投石",
+          originalCardId: "净化",
+          targetTiles: [index],
+        }),
+      );
+      const { players, trend, jinnangDiscard } = player.view.snapshot;
+      expect(players[1].properties).toContainEqual(
+        expect.objectContaining({ propertyId, defense: 17 }),
+      );
+      expect(players[0].jinnangHand).toEqual(player === actor ? ["净化", "急行令"] : []);
+      expect(jinnangDiscard).toEqual(["净化"]);
+      expect(trend?.stratagem).toEqual({ cardId: "投石", usedSeats: [0] });
+    }
+  } finally {
+    actor.close();
+    peer.close();
+    await room.close();
+  }
+});
 
 async function submitTargetStep(player: HeadlessPlayer, action: "confirm" | "cancel") {
   const originalPoint = player.view.decisionPoint;
@@ -32,6 +123,139 @@ async function submitTargetStep(player: HeadlessPlayer, action: "confirm" | "can
     return accepted && stepChanged;
   }, "座位锦囊回执和下一步选项");
 }
+
+it("冲车妙计短断保留两格内选城，回执丢失后重发只扣一次，识破不退机会", async () => {
+  const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
+    armPhase(engine, { round: 13 });
+    armStratagem(engine, "冲车");
+    giveJinnang(engine, 0, ["净化", "急行令"]);
+    const [far, near, , origin] = unownedRoute(engine, 4);
+    placePlayer(engine, 0, origin.index);
+    grantProperty(engine, 1, near.propertyId, 1);
+    grantProperty(engine, 1, far.propertyId, 1);
+    return { near, far };
+  });
+  const actor = new HeadlessPlayer(room.id, 0);
+  const peer = new HeadlessPlayer(room.id, 1);
+  try {
+    const { near, far } = room.scenario!;
+    await room.connect(actor);
+    const defenderWire = await room.connect(peer);
+    expect(actor.act({ type: "selectStratagem", handIndex: 0 })).toEqual({ status: "draft" });
+    await submitTargetStep(actor, "confirm");
+    expect(actor.act({ type: "toggleTarget", id: far.index }).status).toBe("unavailable");
+    expect(actor.act({ type: "toggleTarget", id: near.index }).status).toBe("draft");
+    const actorWire = await room.connect(actor);
+    expect(actor.view.jinnang).toMatchObject({
+      pendingJinnang: { cardId: "净化", asCardId: "冲车", handIndex: 0 },
+      targets: { selected: [near.index] },
+    });
+    actorWire.sendSubmission({
+      roomId: room.id,
+      seat: 0,
+      submissionId: "冲车越界",
+      decisionPoint: actor.view.decisionPoint!,
+      cmd: {
+        type: "useJinnang",
+        cardId: "净化",
+        handIndex: 0,
+        asCardId: "冲车",
+        targets: [far.index],
+      },
+    });
+    expect(await actor.readUntil(isReceipt, "拒绝三格外目标")).toMatchObject({
+      outcome: "rejected",
+      reasonCode: "invalidCandidate",
+    });
+    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["净化", "急行令"]);
+    expect(actor.view.snapshot.trend?.stratagem?.usedSeats).toEqual([]);
+    const lost = room.dropNextReceipt();
+    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
+    const accepted = await lost;
+    expect(accepted.outcome).toBe("accepted");
+    await Promise.all([actorWire, defenderWire].map((wire) => wire.waitClosed(2000)));
+    room.restart();
+    await room.connect(peer);
+    await room.connect(actor);
+    expect(await actor.readUntil(isReceipt, "重发冲车")).toEqual(accepted);
+    expect(peer.view.snapshot.pendingReaction?.view).toMatchObject({
+      cardId: "冲车",
+      targets: { kind: "city", ids: [near.index] },
+    });
+    expect(peer.act({ type: "confirm" }).status).toBe("submitted");
+    for (const player of [actor, peer]) {
+      await player.readUntil(eventFrame("jinnangVoided"), "冲车被识破");
+      const { players, trend, jinnangDiscard } = player.view.snapshot;
+      expect(players[1].properties).toContainEqual(
+        expect.objectContaining({
+          propertyId: near.propertyId,
+          defense: 40,
+        }),
+      );
+      expect(trend?.stratagem).toEqual({ cardId: "冲车", usedSeats: [0] });
+      expect(jinnangDiscard).toEqual(["净化", "识破诡计"]);
+    }
+    expect(actor.act({ type: "selectStratagem", handIndex: 0 }).status).toBe("unavailable");
+    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["急行令"]);
+  } finally {
+    actor.close();
+    peer.close();
+    await room.close();
+  }
+});
+
+it("把投石当作寻宝，探宝应答中恢复，重发应答后两席只见一次得宝和原牌弃置", async () => {
+  const room = await openHeadlessTestRoom([], (engine) => {
+    armPhase(engine, { round: 13 });
+    armStratagem(engine, "寻宝");
+    giveJinnang(engine, 0, ["投石", "略胜一筹", "急行令"]);
+    engine.dice.setRngState(46); // 原骰六点，探得七级传国玉玺。
+  });
+  const actor = new HeadlessPlayer(room.id, 0);
+  const peer = new HeadlessPlayer(room.id, 1);
+  try {
+    await room.connect(actor);
+    await room.connect(peer);
+    const initial = actor.view.snapshot.players[0].treasures.map(({ id }) => id);
+    expect(actor.act({ type: "selectStratagem", handIndex: 0 }).status).toBe("draft");
+    expect(actor.view.jinnang?.confirmAction).toBe("playCard");
+    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
+    expect(await actor.readUntil(isReceipt, "寻宝回执")).toMatchObject({ outcome: "accepted" });
+    const batch = await peer.readUntil(eventFrame("reactionOpened"), "探宝拼点");
+    expect(batch.events).toContainEqual(
+      expect.objectContaining({ kind: "jinnangAnnounced", cardId: "寻宝", originalCardId: "投石" }),
+    );
+    room.restart();
+    const wires = [await room.connect(actor), await room.connect(peer)];
+    expect(actor.view.snapshot.pendingReaction?.view).toMatchObject({
+      kind: "pindian",
+      preview: { kind: "treasure", rolls: [{ seat: 0, roll: 6 }], treasure: { id: "seal-1" } },
+    });
+    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["略胜一筹", "急行令"]);
+    const lost = room.dropNextReceipt();
+    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
+    const receipt = await lost;
+    expect(receipt.outcome).toBe("accepted");
+    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    await room.connect(peer);
+    await room.connect(actor);
+    expect(await actor.readUntil(isReceipt, "重发略胜一筹")).toEqual(receipt);
+    for (const player of [actor, peer]) {
+      const { players, trend, jinnangDiscard, pendingReaction } = player.view.snapshot;
+      expect(players[0].treasures.map(({ id }) => id)).toEqual([...initial, "seal-1"]);
+      expect(players[0].jinnangHand).toEqual(player === actor ? ["急行令"] : []);
+      expect(trend?.stratagem).toEqual({ cardId: "寻宝", usedSeats: [0] });
+      expect(jinnangDiscard).toEqual(["投石", "略胜一筹"]);
+      expect(pendingReaction).toBeNull();
+    }
+    expect(actor.view.jinnang?.stratagem).toBeNull();
+    expect(actor.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+  } finally {
+    actor.close();
+    peer.close();
+    await room.close();
+  }
+});
 
 it("军情密探同一步重连保留目标草选，按原牌位提交且窥探牌面只交付本席", async () => {
   const hand = ["军情密探", "兵粮寸断", "军情密探"];

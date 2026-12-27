@@ -12,6 +12,7 @@ import {
   jinnangCardOf,
   matchesReactionWindow,
   pindianBonusOf,
+  playedCardId,
   type JinnangEffect,
 } from "./jinnang";
 import {
@@ -42,6 +43,7 @@ export const BOT_ATTENDED_PHASES: ReadonlySet<TurnPhase> = new Set([
   "AwaitingTreasureOwner",
   "AwaitingBankruptcySettle",
   "AwaitingRoundSkillDraft",
+  "AwaitingContestPrize",
   "AwaitingReaction", // 开窗即席代答，驱动器停等人类，不走 botAct
 ]);
 
@@ -299,7 +301,11 @@ export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangI
 }
 
 /** 从引擎发布的候选里按策略偏好凑齐一组目标。 */
-function commitJinnangTargets(engine: GameEngine, cardId: string): void {
+function commitJinnangTargets(
+  engine: GameEngine,
+  play: NonNullable<GameEngine["pendingJinnang"]>,
+): void {
+  const cardId = playedCardId(play);
   const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(cardId).targetDomain];
   if (selection === null) throw new Error(`锦囊【${cardId}】没有目标段`);
   const prefs = jinnangIntent(engine, cardId).targets ?? [];
@@ -313,10 +319,10 @@ function commitJinnangTargets(engine: GameEngine, cardId: string): void {
     )
     .slice(0, selection.max);
   if (targets.length < selection.min) {
-    engine.resolveJinnang(cardId, undefined, true);
+    engine.resolveJinnang({ type: "useJinnang", ...play, cancel: true });
     return;
   }
-  engine.resolveJinnang(cardId, targets);
+  engine.resolveJinnang({ type: "useJinnang", ...play, targets });
 }
 
 /** 按偏好提交一座权威选项集允许的城池。 */
@@ -340,7 +346,7 @@ function driveJinnang(engine: GameEngine): void {
     // 中途接管:上一调用停在锦囊目标段,先续推完这一张
     const cardId = engine.pendingJinnang.cardId;
     const count = engine.activePlayer.jinnangHandCount;
-    commitJinnangTargets(engine, cardId);
+    commitJinnangTargets(engine, engine.pendingJinnang);
     if (engine.activePlayer.jinnangHandCount === count) tried.add(cardId);
   }
   if (engine.pendingSkill) {
@@ -372,7 +378,7 @@ function driveJinnang(engine: GameEngine): void {
     } else {
       const count = me.jinnangHandCount;
       engine.resolveJinnang(chosen.id);
-      if (engine.pendingJinnang) commitJinnangTargets(engine, chosen.id);
+      if (engine.pendingJinnang) commitJinnangTargets(engine, engine.pendingJinnang);
       if (me.jinnangHandCount === count) tried.add(chosen.id);
     }
   }
@@ -391,6 +397,10 @@ export function botAct(engine: GameEngine): void {
   const p = engine.activePlayer;
 
   switch (engine.turnPhase) {
+    case "AwaitingContestPrize":
+      // 与轮首选技同样按候选顺序代答，发放仍由获奖席的公开命令完成。
+      engine.submitCommand({ type: "chooseContestPrize", index: 0 });
+      break;
     case "AwaitingRoundSkillDraft": {
       const { seat, skillId } = botRoundSkillCommand(engine, botDecisionSeatOf(engine));
       engine.chooseRoundSkill(seat, skillId);

@@ -1,7 +1,13 @@
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
 import { sameBankruptcyAsset, type BankruptcyAsset } from "../engine/bankruptcy";
 import { isSkillOption, type ChoiceOption } from "../engine/choices";
-import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, SINGLE_TARGET } from "../engine/jinnang";
+import { contestPrizeUnavailableReason, type ContestPrizes } from "../engine/contest-prize";
+import {
+  JINNANG_TARGET_SELECTIONS,
+  jinnangCardOf,
+  playedCardId,
+  SINGLE_TARGET,
+} from "../engine/jinnang";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import { isActiveSkill, skillById } from "../engine/skills";
 import { treasureCatalogEntryOf } from "../engine/treasures";
@@ -62,7 +68,9 @@ export type SeatIntent =
   | { type: "addBankruptcyAsset" | "removeBankruptcyAsset"; asset: BankruptcyAsset }
   | { type: "declareBankruptcy" }
   | { type: "selectRoundSkill"; skillId: string }
+  | { type: "selectContestPrize"; index: number }
   | { type: "selectCard"; handIndex: number }
+  | { type: "selectStratagem"; handIndex: number }
   | { type: "selectSkill"; optionId: string }
   | { type: "toggleTarget"; id: number }
   | { type: "muteReactions" }
@@ -77,6 +85,7 @@ export interface JinnangInteractionView {
   readonly pendingJinnang: PendingJinnang | null;
   readonly pendingSkill: PendingActiveSkill | null;
   readonly options: readonly ChoiceOption[];
+  readonly stratagem: (ChoiceOption & { asCardId: string }) | null;
   readonly selectedOption: ChoiceOption | null;
   /** 草选或房间保留的实牌位置。 */
   readonly selectedHandIndex: number | null;
@@ -119,6 +128,12 @@ export interface RoundSkillDraftInteractionView extends RoundSkillDecision {
   selectedSkillId: string | null;
 }
 
+export interface ContestPrizeInteractionView {
+  readonly candidates: ContestPrizes;
+  readonly selectedIndex: number | null;
+  readonly canConfirm: boolean;
+}
+
 type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSeat>> & {
   readonly playable: readonly ReactionCardOption[];
   readonly selectedCard: ReactionCardOption | null;
@@ -134,6 +149,7 @@ export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatI
   readonly capital: CapitalInteractionView | null;
   readonly treasure: TreasureInteractionView | null;
   readonly roundSkillDraft: RoundSkillDraftInteractionView | null;
+  readonly contestPrize: ContestPrizeInteractionView | null;
   readonly skillSwap: SkillSwapInteractionView | null;
   readonly bankruptcy: BankruptcyInteractionView | null;
   readonly jinnang: JinnangInteractionView | null;
@@ -145,8 +161,9 @@ function currentTargets(
   choices: readonly ChoiceOption[],
 ): TargetStep | null {
   if (card !== null) {
-    const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(card.cardId).targetDomain];
-    if (selection === null) throw new Error(`锦囊【${card.cardId}】没有目标段`);
+    const cardId = playedCardId(card);
+    const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(cardId).targetDomain];
+    if (selection === null) throw new Error(`锦囊【${cardId}】没有目标段`);
     return {
       ...selection,
       candidates: targetCandidates(choices, selection.domain),
@@ -167,7 +184,12 @@ function optionCommand(option: ChoiceOption) {
     return { type: "useSkill" as const, skillId: option.skillId };
   }
   if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
-  return { type: "useJinnang" as const, cardId: option.id, handIndex: option.handIndex };
+  return {
+    type: "useJinnang" as const,
+    cardId: option.id,
+    handIndex: option.handIndex,
+    ...(option.asCardId === undefined ? {} : { asCardId: option.asCardId }),
+  };
 }
 
 function confirmAction(
@@ -182,7 +204,7 @@ function confirmAction(
     if (!isActiveSkill(skill)) throw new Error(`出牌选项【${skill.name}】不是主动技`);
     return "selectTargets";
   }
-  return jinnangCardAction(selected.id);
+  return jinnangCardAction(playedCardId(selected));
 }
 
 /** 指下预览和松手后的草选使用同一张牌的目标规则。 */
@@ -193,8 +215,7 @@ export function jinnangCardAction(cardId: string) {
 }
 
 function pendingCommand({ pendingJinnang: card, pendingSkill }: JinnangInteractionView) {
-  if (card !== null)
-    return { type: "useJinnang" as const, cardId: card.cardId, handIndex: card.handIndex };
+  if (card !== null) return { type: "useJinnang" as const, ...card };
   const { skillId } = pendingSkill!;
   return { type: "useSkill" as const, skillId };
 }
@@ -211,6 +232,7 @@ function declineReaction(seat: number): PlayerCommand {
 export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> {
   private published: SeatInteractionView<S> | null = null;
   private selectedRoundSkillId: string | null = null;
+  private selectedPrizeIndex: number | null = null;
   private selectedCapital: number | null = null;
   private newSwapSkill: string | null = null;
   private oldSwapSkill: string | null = null;
@@ -255,6 +277,19 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     if (newDecision) this.selectedRoundSkillId = null;
     const roundSkillDraft =
       draft === null ? null : { ...draft, selectedSkillId: this.selectedRoundSkillId };
+    const prizeOptions =
+      decisionPoint !== null && !autopilotOn && decisionOptions?.kind === "contestPrize"
+        ? decisionOptions.candidates
+        : null;
+    if (newDecision || prizeOptions === null) this.selectedPrizeIndex = null;
+    const contestPrize =
+      prizeOptions === null
+        ? null
+        : {
+            candidates: prizeOptions,
+            selectedIndex: this.selectedPrizeIndex,
+            canConfirm: interactive && this.selectedPrizeIndex !== null,
+          };
     const reactionDecision =
       decisionPoint !== null && decisionOptions?.kind === "respondReaction" && !autopilotOn
         ? decisionOptions
@@ -377,17 +412,26 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       const { pendingJinnang, pendingSkill } = decisionOptions;
       const { choices } = snapshot;
       const targets = this.applyTargetDraft(currentTargets(decisionOptions, choices));
-      const options = targets === null ? choices.filter((option) => option.id !== "pass") : [];
+      const options =
+        targets === null
+          ? choices.filter((option) => option.id !== "pass" && option.asCardId === undefined)
+          : [];
+      const stratagem =
+        choices.find(
+          (option): option is ChoiceOption & { asCardId: string } => option.asCardId !== undefined,
+        ) ?? null;
       const selection = this.selected;
-      const selectedOption =
-        selection === null
-          ? null
-          : (options.find(
-              (option) =>
-                option.available &&
-                option.id === selection.id &&
-                option.handIndex === selection.handIndex,
-            ) ?? null);
+      let selectedOption: ChoiceOption | null = null;
+      if (selection !== null) {
+        const card = options.find(
+          (option) => option.id === selection.id && option.handIndex === selection.handIndex,
+        );
+        if (card !== undefined) {
+          if (selection.asCardId === undefined) selectedOption = card.available ? card : null;
+          else if (stratagem?.available && stratagem.asCardId === selection.asCardId)
+            selectedOption = { ...stratagem, id: card.id, handIndex: card.handIndex };
+        }
+      }
       this.selected = selectedOption;
       const enabled = interactive && decisionPoint !== null;
       let confirmUnavailableReason: string | null = null;
@@ -399,6 +443,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         pendingJinnang,
         pendingSkill,
         options,
+        stratagem,
         selectedOption,
         selectedHandIndex: pendingJinnang?.handIndex ?? selectedOption?.handIndex ?? null,
         targets,
@@ -464,6 +509,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       bankruptcy,
       skillSwap,
       roundSkillDraft,
+      contestPrize,
       jinnang,
       reaction,
     };
@@ -533,6 +579,26 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       this.submit(command, decisionPoint);
       return { status: "submitted" };
     };
+    const { contestPrize } = state;
+    if (intent.type === "selectContestPrize") {
+      const { index } = intent;
+      const reason = contestPrizeUnavailableReason(contestPrize && contestPrize.candidates, index);
+      if (reason !== null) return unavailable(reason);
+      this.selectedPrizeIndex = this.selectedPrizeIndex === index ? null : index;
+      this.publish(state);
+      return { status: "draft" };
+    }
+    if (contestPrize !== null) {
+      const { selectedIndex } = contestPrize;
+      if (selectedIndex === null) return unavailable("请先选择竞赛奖励");
+      if (intent.type === "confirm")
+        return send({ type: "chooseContestPrize", index: selectedIndex });
+      if (intent.type !== "cancel" && intent.type !== "back")
+        return unavailable("当前需要确认竞赛奖励");
+      this.selectedPrizeIndex = null;
+      this.publish(state);
+      return { status: "draft" };
+    }
     const roundDraft =
       state.decisionOptions?.kind === "roundSkillDraft" ? state.roundSkillDraft : null;
     if (intent.type === "selectRoundSkill") {
@@ -733,19 +799,23 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     const { selectedOption, targets } = jinnang;
     switch (intent.type) {
       case "selectCard":
+      case "selectStratagem":
       case "selectSkill": {
         if (targets !== null) return unavailable("请先结束当前目标步骤");
         const option = jinnang.options.find((choice) =>
-          intent.type === "selectCard"
+          intent.type !== "selectSkill"
             ? choice.handIndex !== undefined && choice.handIndex === intent.handIndex
             : isSkillOption(choice) && choice.id === intent.optionId,
         );
         if (option === undefined) return unavailable("本席没有此选项");
-        if (!option.available) {
-          if (option.reason === undefined) throw new Error(`选项 ${option.id} 缺少不可用原因`);
-          return unavailable(option.reason);
+        const play = intent.type === "selectStratagem" ? jinnang.stratagem : option;
+        if (play === null) return unavailable("本轮没有可用的妙计机会");
+        if (!play.available) {
+          if (play.reason === undefined) throw new Error(`选项 ${play.id} 缺少不可用原因`);
+          return unavailable(play.reason);
         }
-        this.selected = option;
+        this.selected =
+          play === option ? option : { ...play, id: option.id, handIndex: option.handIndex };
         this.publish(state);
         return { status: "draft" };
       }

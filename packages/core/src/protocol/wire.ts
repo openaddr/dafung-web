@@ -1,9 +1,14 @@
 // 单机与联机共用的 JSON 协议。上行解析与提交异常由 InboundResult 报告，
 // 已完成的裁决经 submissionResult 交还发起者。发送异常交给连接处理。
 import type { ChooseRoundSkill } from "../engine/round-skill-draft";
+import type { ChooseContestPrize, ContestPrizes } from "../engine/contest-prize";
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
 import type { GameEvent } from "../engine/game-events";
-import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
+import type {
+  PendingActiveSkill,
+  PendingJinnang,
+  UseJinnangCommand,
+} from "../engine/jinnang-execution";
 import type { LogEvent } from "../engine/model";
 import type { SkillSwapAnswer } from "../engine/skill-swap";
 import type { SkillSwapDecision } from "../room/skill-swap-decisions";
@@ -36,14 +41,9 @@ export type AutopilotCommand = { type: "setAutoPilot"; on: boolean };
 
 export type PlayerCommand =
   | { type: "pickCapital"; tileIndex: number }
-  | {
-      type: "useJinnang";
-      cardId: string | null;
-      handIndex?: number;
-      targets?: number[];
-      cancel?: boolean;
-    }
+  | UseJinnangCommand
   | ChooseRoundSkill
+  | ChooseContestPrize
   | ({ type: "respondReaction" } & SeatReactionAnswer)
   | ({ type: "resolveSkillSwap" } & SkillSwapAnswer)
   | LandDecisionCommand
@@ -104,6 +104,7 @@ export type JinnangDecisionOptions = {
 };
 
 export type DecisionOptions =
+  | { kind: "contestPrize"; candidates: ContestPrizes }
   | { kind: "pickCapital"; options: readonly CapitalOption[] }
   | JinnangDecisionOptions
   | SkillSwapDecision
@@ -232,6 +233,8 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
     );
   }
   if (cmd.type === "pickCapital") return Number.isSafeInteger(cmd.tileIndex);
+  if (cmd.type === "chooseContestPrize")
+    return Number.isSafeInteger(cmd.index) && Object.keys(cmd).length === 2;
   if (cmd.type === "setAutoPilot")
     return typeof cmd.on === "boolean" && Object.keys(cmd).length === 2;
   if (isLandDecisionCommand(cmd)) return Object.keys(cmd).length === 1;
@@ -277,10 +280,11 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
       Object.keys(cmd).every((key) => ["type", "skillId", "targets", "cancel"].includes(key))
     );
   if (cmd.type === "useJinnang") {
-    const keys = ["type", "cardId", "handIndex", "targets", "cancel"];
+    const keys = ["type", "cardId", "asCardId", "handIndex", "targets", "cancel"];
     return (
       Object.keys(cmd).every((key) => keys.includes(key)) &&
       (cmd.cardId === null || typeof cmd.cardId === "string") &&
+      (cmd.asCardId === undefined || (typeof cmd.asCardId === "string" && cmd.cardId !== null)) &&
       (cmd.handIndex === undefined || Number.isSafeInteger(cmd.handIndex)) &&
       (cmd.targets === undefined ||
         (Array.isArray(cmd.targets) && cmd.targets.every(Number.isSafeInteger))) &&

@@ -12,6 +12,8 @@ import {
 import type { VictoryReason } from "@dafung/core/engine/authority";
 import { skillById } from "@dafung/core/engine/skills";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
+import type { TrendContest } from "@dafung/core/engine/trend-contest";
+import type { ContestPrizeReceipt } from "@dafung/core/engine/contest-prize";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
@@ -25,6 +27,7 @@ import type { SnapshotPlayer } from "@app/store/gameStore";
 import { signedMoney } from "../CitySettlementPanel";
 import { DuelReceipts } from "../DuelReceipts";
 import { TileThumb } from "../TileThumb";
+import { TrendStandings } from "../TrendStandings";
 import { BannerButton } from "./BannerShell";
 import { MatchStatisticsDialog, StatisticsBar, type StatisticsView } from "./MatchStatisticsDialog";
 import { SCROLL_TESTIDS as T } from "./testids";
@@ -35,6 +38,8 @@ type VictoryResult = {
   winner: SnapshotPlayer;
   players: SnapshotPlayer[];
   statistics: MatchStatistics;
+  trendContest: TrendContest | null;
+  contestPrize: ContestPrizeReceipt | null;
   bankruptcy?: BroadcastAction["bankruptcy"];
   selfSeat: number;
   round: number;
@@ -361,14 +366,18 @@ function VictoryScroll({
 /** players 由路由层值等稳定，终局封场后无关交互拍不会重建画卷。 */
 export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenProps) {
   const aborted = props.winReason === "aborted";
+  const contest = aborted ? null : props.trendContest;
+  const showContest = !aborted && contest !== null && contest.phase === "finished";
   const reducedMotion = usePrefersReducedMotion();
   const [statisticsView, setStatisticsView] = useState<StatisticsView>(null);
+  const [contestOpen, setContestOpen] = useState(false);
   const [fireworks, setFireworks] = useState(true);
   const openStatistics = (seat: number | null) => {
     setFireworks(false);
     setStatisticsView({ seat });
   };
-  const available = statisticsView === null && !props.restarting;
+  const inspecting = statisticsView !== null || contestOpen;
+  const available = !inspecting && !props.restarting;
   const touch = useButtonTouch(available);
   const gameId = aborted ? null : props.gameId;
   const celebrating = useFxStore(
@@ -408,7 +417,7 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
           aria-modal="true"
           aria-busy={props.restarting}
           aria-label="终局"
-          inert={statisticsView !== null}
+          inert={inspecting}
           className="victory-anim-overlay fixed inset-0 z-40"
         >
           <div className="victory-layout" inert={props.restarting}>
@@ -436,7 +445,23 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
                 />
               </div>
             )}
-            <footer className="victory-restart">
+            <footer className="victory-restart" data-contest={showContest || undefined}>
+              {showContest && (
+                <TrendStandings
+                  contest={contest}
+                  prize={props.contestPrize}
+                  players={props.players}
+                  selfSeat={props.selfSeat}
+                  round={props.round}
+                  review={{
+                    open: contestOpen,
+                    onOpenChange(open) {
+                      if (open) setFireworks(false);
+                      setContestOpen(open);
+                    },
+                  }}
+                />
+              )}
               {!aborted && (
                 <BannerButton
                   touch={touch}

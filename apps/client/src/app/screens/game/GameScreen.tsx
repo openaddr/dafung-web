@@ -20,6 +20,7 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { Theme } from "@dafung/core/engine/theme";
 import { useVictoryPrelude, useMatchPresentation } from "./match-presentation";
 import { LiveDuel } from "./DuelReceipts";
+import { useDuelOverlay } from "@app/fx/DuelSignsOverlay";
 import { useCityInspection } from "./city-inspection";
 import { useFxStore } from "@app/fx/fxStore";
 import { useMatchInspection } from "./match-inspection";
@@ -153,10 +154,16 @@ function GameScreenLive({
   const seats = useMatchSeats(seatView, map);
   const { capitalBoard, seatBoard, tokenBoard, selfPlayer, hand, warlords } = seats;
   const liveWindow = snapshot.pendingReaction?.view;
+  const duel = useDuelOverlay();
+  const contestVerdictPending = useFxStore(({ pendingDuels }) =>
+    pendingDuels.some(({ contest }) => contest === snapshot.trendContest?.name),
+  );
   const { victoryPrelude, duelPrelude, winnerPending, gameOver } = useVictoryPrelude(snapshot);
   // 终局已交付，查看统计和再战都在本机完成，无需等待房间重新连通。
   const connectionBlocked = connDown && !gameOver;
-  const scrollDecision = decisionScrollOf(seatView);
+  // 拼点判词未落时，连同榜单一起暂缓领奖操作和获奖席的行动高亮。
+  const prizePending = contestVerdictPending && snapshot.turnPhase === "AwaitingContestPrize";
+  const scrollDecision = prizePending ? null : decisionScrollOf(seatView);
   const landOptions =
     seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
   // 已确认席的摘要仍含本席候选。只有仍获授权的决策点占用右栏。
@@ -176,7 +183,9 @@ function GameScreenLive({
       const result = controller.dispatchIntent(intent, decisionPoint);
       if (
         result.status === "draft" &&
-        (intent.type === "selectCard" || intent.type === "selectSkill")
+        (intent.type === "selectCard" ||
+          intent.type === "selectStratagem" ||
+          intent.type === "selectSkill")
       ) {
         // 控制器已对齐上次城损，只撤去其回执，保留其他待归账的收支。
         const { strike } = useFxStore.getState();
@@ -426,6 +435,23 @@ function GameScreenLive({
   const { cardDialogMotion, announcedTargets, marching, exploration } = publicCards;
   const strikeFrame = seats.playback.frame;
   const showResources = opening === null && !gameOver;
+  const showTrend =
+    showRoundSkill ||
+    (showResources &&
+      !resourcePanelsHidden &&
+      (!peeking || (parkedDecision && snapshot.trendContest !== null)));
+  // 榜单可照常查阅。判词前只暂缓显示领奖者，归座没有待播签面，直接显示已确认的结果。
+  const trendView =
+    contestVerdictPending && snapshot.trendContest?.phase === "finished"
+      ? {
+          seat: selfSeat,
+          snapshot: {
+            ...snapshot,
+            contestPrize: null,
+            trendContest: { ...snapshot.trendContest, winnerSeat: null },
+          },
+        }
+      : seatView;
   const handEntry = useHandDraws(selfSeat, panelContent, showResources);
   const showHandRack = showResources && resourceTab === "jinnang";
   const handSuspended = resourcePanelsHidden || peeking || gameDialogOpen || connDown;
@@ -528,7 +554,7 @@ function GameScreenLive({
         : selfSeat
       : snapshot.decisionOwner;
   const activeSeat =
-    opening !== null
+    opening !== null || prizePending
       ? null
       : presentingProgress !== null
         ? presentingProgress.seat
@@ -651,15 +677,26 @@ function GameScreenLive({
           )}
           {response.hint}
         </section>
-        {duelPrelude ? (
-          <LiveDuel board={seatBoard} />
+        {liveWindow?.kind === "pindian" && liveWindow.preview.kind !== "treasure" ? (
+          <LiveDuel
+            board={seatBoard}
+            rolls={liveWindow.preview.rolls}
+            turn={snapshot.turnNumber}
+            contest={liveWindow.preview.kind === "contest" ? liveWindow.preview.name : null}
+          />
         ) : (
-          liveWindow?.kind === "pindian" &&
-          liveWindow.preview.kind === "victory" && (
-            <LiveDuel rolls={liveWindow.preview.rolls} board={seatBoard} />
+          duel !== null && (
+            <LiveDuel
+              board={seatBoard}
+              overlay={duel.overlay}
+              turn={duel.turn}
+              contest={duel.contest}
+            />
           )
         )}
         <MatchPanel
+          trendView={showTrend ? trendView : null}
+          handVisible={showHandRack && !resourcePanelsHidden}
           heading={
             <MatchHeading
               round={roundInHeading ? visibleRound : null}

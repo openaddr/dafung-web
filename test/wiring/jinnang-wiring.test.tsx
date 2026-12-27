@@ -28,6 +28,8 @@ import { tileIndexOfProperty, type TileDef } from "@dafung/core/engine/board";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import {
   armBankrupt,
+  armFirstTrend,
+  armStratagem,
   armHeldSkill,
   armLanding,
   armDebt,
@@ -1917,13 +1919,171 @@ it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受�
   await settle();
 });
 
-it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单独发动", () => {
+it.each([
+  { reply: "识破", counter: true, defense: 40, burning: null, discard: ["布防", "识破诡计"] },
+  { reply: "放行", counter: false, defense: 37, burning: { sourceSeat: 0 }, discard: ["布防"] },
+])(
+  "布防当火烧连营，预览己城误伤，城主$reply，按整张结算",
+  async ({ counter, defense, burning, discard }) => {
+    let route: TileDef[];
+    const { el, engine, snap, writeEngine } = startGame((e) => {
+      armPhase(e, { round: 13, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      armStratagem(e, "火烧连营");
+      route = unownedRoute(e, 3);
+      grantProperty(e, 0, route[1].propertyId, 1);
+      grantProperty(e, 1, route[2].propertyId, 1);
+      setBot(e, 1, false);
+      giveJinnang(e, 0, ["布防"]);
+      giveJinnang(e, 1, ["识破诡计"]);
+    });
+    const [source, own, enemy] = route!;
+    click(q(el, TESTIDS.jinnangToggle)!);
+    click(q(el, TESTIDS.jinnangCard("布防"))!);
+    click(q(el, TESTIDS.stratagemToggle)!);
+    click(q(el, TESTIDS.actionbarPlay)!);
+    click(el.querySelector(TESTIDS.cityTarget(source.index))!);
+    const summary = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
+    expect(document.getElementById(summary)!.textContent).toContain(
+      `${source.name}起 · 2 城受击，含己城${own.name}`,
+    );
+    expect(attackPreviews(el)).toEqual([own.index, enemy.index].sort((a, b) => a - b));
+    expect(snap().players[0].jinnangHand).toEqual(["布防"]);
+    click(q(el, TESTIDS.actionbarTarget)!);
+    expect(snap().pendingReaction?.view).toMatchObject({
+      cardId: "火烧连营",
+      targets: {
+        ids: [own.index, enemy.index],
+        fireWall: { sourceTileIndex: source.index, ownTiles: [own.index] },
+      },
+    });
+    writeEngine((e) => e.respondReaction(1, counter, counter ? "识破诡计" : undefined));
+    await settle();
+    for (const [seat, tile] of [own, enemy].entries()) {
+      const city = snap().players[seat].properties.find((h) => h.propertyId === tile.propertyId);
+      expect(city).toMatchObject({ defense, burning });
+    }
+    expect(engine.attackJinnangPlayed).toBe(1);
+    expect(snap().jinnangDiscard).toEqual([...discard]);
+    expect(snap().trend?.stratagem?.usedSeats).toEqual([0]);
+  },
+);
+
+it("把火烧连营当作布防时只能选己城，城下预览与结算都给盾", async () => {
+  const { el, engine, snap } = startGame((e) => {
+    armPhase(e, { round: 13, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armStratagem(e, "布防");
+    giveJinnang(e, 0, ["火烧连营"]);
+  });
+  const own = engine.players[0].capitalIndex;
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("火烧连营"))!);
+  click(q(el, TESTIDS.stratagemToggle)!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  expect(el.querySelector(TESTIDS.cityTarget(engine.players[1].capitalIndex))).toBeNull();
+  click(el.querySelector(TESTIDS.cityTarget(own))!);
+  expect(el.querySelector(TESTIDS.city(own))!.getAttribute("aria-description")).toContain("0→6");
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await settle();
+  expect(snap().players[0].properties).toContainEqual(
+    expect.objectContaining({
+      propertyId: engine.board.at(own).propertyId,
+      shield: { points: 6, expiresRound: 14 },
+    }),
+  );
+  expect(snap().jinnangDiscard).toEqual(["火烧连营"]);
+  expect(snap().trend?.stratagem?.usedSeats).toEqual([0]);
+});
+
+it("安卓把右侧净化当冲车，确认前可核对原牌和城池，系统返回保留牌与机会", async () => {
+  using back = androidBack();
+  const hand = ["净化", "急行令", "净化"];
+  const { el, engine, snap } = startGame((e) => {
+    armPhase(e, { round: 13, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armStratagem(e, "冲车");
+    giveJinnang(e, 0, hand);
+    giveJinnang(e, 1, []);
+    placePlayer(e, 0, e.players[1].capitalIndex);
+  });
+  const tile = engine.players[1].capitalIndex;
+  const choose = () => {
+    click(el.querySelectorAll(`[data-testid="${TESTIDS.jinnangCard("净化")}"]`)[1]);
+    expect(q(el, TESTIDS.actionbarPlay)?.hasAttribute("disabled")).toBe(true);
+    const toggle = q(el, TESTIDS.stratagemToggle);
+    expect(toggle).not.toBeNull();
+    click(toggle!);
+    expect(q(el, TESTIDS.selectedJinnangText)?.getAttribute("aria-label")).toBe("冲车牌文");
+    click(q(el, TESTIDS.actionbarPlay)!);
+    click(el.querySelector(TESTIDS.cityTarget(tile))!);
+    expect(q(el, TESTIDS.jinnangTargetCard)?.getAttribute("data-hand-index")).toBe("2");
+    expect(q(el, TESTIDS.worldTrend)?.getAttribute("aria-label")).toContain("净化当作冲车");
+    expect(el.querySelector('[aria-label="目标城池"]')?.textContent).toContain(
+      engine.board.at(tile).name,
+    );
+  };
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("急行令"))!);
+  click(q(el, TESTIDS.stratagemToggle)!);
+  expect(q(el, TESTIDS.actionbarPlay)?.textContent).toBe("选择目标");
+  click(q(el, TESTIDS.stratagemToggle)!);
+  expect(q(el, TESTIDS.actionbarPlay)?.textContent).toBe("出牌");
+  choose();
+  back.press();
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual(hand);
+  expect(snap().trend?.stratagem?.usedSeats).toEqual([]);
+  choose();
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual(["净化", "急行令"]);
+  expect(snap().jinnangDiscard).toEqual(["净化"]);
+  expect(snap().trend?.stratagem?.usedSeats).toEqual([0]);
+  expect(q(el, TESTIDS.worldTrend)?.getAttribute("aria-label")).toContain("已用");
+});
+
+it("选好投石目标后查猛攻排名，安卓返回保留目标，确认出牌只计一次实扣", async () => {
+  using back = androidBack();
+  const { el, engine, snap } = startGame((e) => {
+    const last = (e.roundAnchor + e.players.length - 1) % e.players.length;
+    armPhase(e, { round: 6, activeIndex: last, turnPhase: "AwaitingDecision" });
+    armFirstTrend(e, "猛攻时刻");
+    setJinnangPiles(e, Array(32).fill("投石"), []);
+    e.submitCommand({ type: "endDecision" });
+    answerRoundSkillDraft(e);
+    for (let seat = 0; seat < e.players.length; seat++) {
+      armPhase(e, { turnPhase: "AwaitingDecision" });
+      e.submitCommand({ type: "endDecision" });
+    }
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    for (let seat = 0; seat < e.players.length; seat++)
+      giveJinnang(e, seat, seat === 0 ? ["投石"] : []);
+  });
+  const tile = engine.players[1].capitalIndex;
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("投石"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(el.querySelector(TESTIDS.cityTarget(tile))!);
+  click(q(el, TESTIDS.worldTrend)!);
+  await settle();
+  expect(modalQ(TESTIDS.trendStandings)).not.toBeNull();
+  back.press();
+  await settle();
+  expect(modalQ(TESTIDS.trendStandings)).toBeNull();
+  expect(el.querySelector(TESTIDS.cityTargetPicked(tile))).not.toBeNull();
+  expect(snap().players[0].jinnangHand).toEqual(["投石"]);
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual([]);
+  expect(snap().trendContest?.scores).toEqual([3, 0, 0, 0]);
+});
+
+it("东风中火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单独发动", () => {
   const city = tileIndexOfProperty(MAP.board, "prop-xianyang");
   const { el, engine, snap } = startGame((e) => {
     for (let seat = 0; seat < e.players.length; seat++) {
       giveJinnang(e, seat, seat === 0 ? ["火烧连营"] : []);
     }
-    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armPhase(e, { round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armFirstTrend(e, "东风已至");
     e.gainSkill(0, "huogong");
     placePlayer(e, 0, city);
     grantProperty(e, 1, "prop-xianyang", 2);
@@ -1950,6 +2110,9 @@ it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单�
   const source = el.querySelector(TESTIDS.cityTarget(ownedSource))!;
   const defenseBefore = snap().players[0].properties.map(({ defense }) => defense);
   click(source);
+  const wind = () => q(el, TESTIDS.worldTrend)?.getAttribute("aria-label");
+  expect(wind()).toContain("东风已至");
+  expect(wind()).toContain("己城");
   expect(source.getAttribute("data-city-fire")).toBe("own");
   expect(source.hasAttribute("data-city-fire-source")).toBe(true);
   expect(
@@ -2008,6 +2171,7 @@ it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单�
     engine.players[1].guohao + engine.board.at(city).name,
   );
   expect(confirm().textContent).toBe("发动");
+  expect(wind()).toContain("生效中");
   click(q(el, TESTIDS.actionbarCancel)!);
   expect(attackPreviews(el)).toEqual([]);
   expect(viewport.scrollTop).toBe(29);
@@ -2025,6 +2189,9 @@ it("火烧连营跨页保留目标，取消恢复牌架滚动，火攻仍可单�
     }),
   );
   expect(skill().getAttribute("aria-label")).toContain("冷却剩 5 轮");
+  expect(snap().players[1].properties.find((p) => p.propertyId === "prop-xianyang")?.defense).toBe(
+    19,
+  );
   expect(snap().players[0].jinnangHand).toEqual(["火烧连营"]);
 });
 
@@ -2544,13 +2711,14 @@ describe("锦囊可见性", () => {
   });
 });
 
-it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等待其他席", async () => {
+it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢复战报并等待其他席", async () => {
   using back = androidBack();
   const reader = 2;
   const room = await openJinnangRoom(["急行令"], (game) => {
     leaveCooldownCandidates(game, reader);
     // 座位 0 是固定座次的末席，结束城防抉择后直接结算轮末。
-    armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
+    armPhase(game, { phase: "Playing", round: 6, activeIndex: 0, turnPhase: "AwaitingDecision" });
+    armFirstTrend(game, "东风已至");
     const city = ["prop-jinyang", "prop-youzhou", "prop-liaodong", "prop-wujun"].find(
       (id) => game.findOwner(id) === null,
     )!;
@@ -2566,6 +2734,7 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
       (s) => s.snapshot?.turnPhase === "AwaitingDecision",
       reader,
     );
+    expect(q(el, TESTIDS.worldTrend)).toBeNull();
     await act(async () => {
       for (const peer of [mover, next]) await room.connect(peer);
     });
@@ -2605,6 +2774,10 @@ it("安卓查阅战报时优先确认轮首候选，随后可恢复战报并等�
     );
     click(q(el, TESTIDS.seatLocateCancel)!);
     const shell = q(el, TESTIDS.roundSkillDraft)!;
+    const forecast = q(el, TESTIDS.worldTrend)!;
+    expect(forecast.textContent).toContain("东风已至");
+    expect(forecast.getAttribute("role")).toBe("status");
+    expect(forecast.getAttribute("aria-label")).toContain("预告");
     const confirm = q(shell, TESTIDS.roundSkillConfirm) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     const candidate = q(shell, TESTIDS.skillCard(chosen.id))!;

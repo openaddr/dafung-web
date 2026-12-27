@@ -3,6 +3,7 @@ import { emitGameEvent } from "./game-events";
 import { matchesReactionWindow, PINDIAN_BONUS_CARD } from "./jinnang";
 import { openReactionWindow } from "./reaction-window";
 import { skillDieFaces } from "./skills";
+import type { TrendContest } from "./trend-contest";
 import type { TreasureDef } from "./treasures";
 import { treasureRecordOf, type TreasureRecord } from "./player-record";
 
@@ -12,8 +13,10 @@ export interface PindianRoll {
   bonus?: number;
 }
 
+type Duel = { kind: "victory" } | { kind: "contest"; name: TrendContest["name"] };
+
 export type Pindian = { rolls: PindianRoll[] } & (
-  | { kind: "victory" }
+  | Duel
   | {
       kind: "treasure";
       tileIndex: number;
@@ -24,7 +27,7 @@ export type Pindian = { rolls: PindianRoll[] } & (
 );
 
 export type PindianPreview = { rolls: PindianRoll[] } & (
-  | { kind: "victory" }
+  | Duel
   | { kind: "treasure"; tileIndex: number; treasure: TreasureRecord }
 );
 
@@ -32,7 +35,7 @@ export function pindianValue(roll: number, bonus = 0): number {
   return roll + bonus;
 }
 
-export function rollDuelSides(g: GameEngine, seats: readonly number[]): PindianRoll[] {
+function rollDuelSides(g: GameEngine, seats: readonly number[]): PindianRoll[] {
   return seats.map((seat) => ({ seat, roll: g.dice.rollDie(skillDieFaces(g, seat)) }));
 }
 
@@ -47,7 +50,7 @@ export function openPindianWindow(g: GameEngine, pindian: Pindian): boolean {
   const preview: PindianPreview =
     kind === "treasure"
       ? { kind, rolls, tileIndex: pindian.tileIndex, treasure: treasureRecordOf(pindian.treasure) }
-      : { kind, rolls };
+      : pindian;
   const userSeat = kind === "treasure" ? rolls[0].seat : g.activeIndex;
   openReactionWindow(
     g,
@@ -57,12 +60,23 @@ export function openPindianWindow(g: GameEngine, pindian: Pindian): boolean {
   return true;
 }
 
-export function settleDuelRolls(g: GameEngine, sides: PindianRoll[], initiator: number | null) {
+export function settleDuelRolls(g: GameEngine, sides: PindianRoll[], duel: Duel) {
   const highest = Math.max(...sides.map(({ roll, bonus }) => pindianValue(roll, bonus)));
   const leadingSeats = sides
     .filter(({ roll, bonus }) => pindianValue(roll, bonus) === highest)
     .map(({ seat }) => seat);
   const winnerSeat = leadingSeats.length === 1 ? leadingSeats[0] : null;
-  emitGameEvent(g, initiator, { kind: "duelResolved", sides, winnerSeat });
-  return { leadingSeats, winnerSeat };
+  const contest = duel.kind === "contest" ? duel.name : null;
+  emitGameEvent(g, null, { kind: "duelResolved", contest, sides, winnerSeat });
+  return leadingSeats;
+}
+
+/** 两种拼点共用掷骰、应答与重掷。开窗后由应答结算接续本次拼点。 */
+export function playDuel(g: GameEngine, duel: Duel, contenders: readonly number[]): number | null {
+  while (contenders.length > 1) {
+    const rolls = rollDuelSides(g, contenders);
+    if (openPindianWindow(g, { ...duel, rolls })) return null;
+    contenders = settleDuelRolls(g, rolls, duel);
+  }
+  return contenders[0];
 }

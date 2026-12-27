@@ -3,7 +3,7 @@ import type { Board } from "@dafung/core/engine/board";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import { defenseAfterRecovery, shieldAfterFortification } from "@dafung/core/engine/defense";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
-import { isReactionCard, jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { isReactionCard, jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { SeatAction, SeatView } from "@app/store/gameStore";
 import { jinnangCardAction } from "@dafung/core/protocol/seat-interaction";
@@ -58,7 +58,7 @@ export function useJinnangPlay(
   const { jinnang, interactive, decisionPoint, snapshot } = view;
   const preview = useMemo(() => jinnangPreview(view, board, seatBoard), [view, board, seatBoard]);
   if (jinnang === null) return null;
-  const { options, selectedOption, targets, canConfirm } = jinnang;
+  const { options, selectedOption, targets, canConfirm, stratagem } = jinnang;
   const readingOption =
     reading !== null && reading.decisionPoint === decisionPoint && selectedOption === null
       ? options.find(
@@ -92,44 +92,46 @@ export function useJinnangPlay(
   const recoveryPreview =
     pendingCard !== null && targets?.domain === "city" && targets.selected.length > 0
       ? cityRecoveryPreview(
-          pendingCard.cardId,
+          playedCardId(pendingCard),
           seatBoard.cities[targets.selected[0]],
           snapshot.round,
         )
       : undefined;
+  const onSelect = (option: ChoiceOption | null) => {
+    if (!canSelect) return;
+    if (option === null) {
+      cancel();
+      return;
+    }
+    if (isSkillOption(option)) {
+      if (!option.available) return;
+      setReading(null);
+      act({ type: "selectSkill", optionId: option.id });
+      return;
+    }
+    if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
+    if (option.available) {
+      setReading(null);
+      act({ type: "selectCard", handIndex: option.handIndex });
+      return;
+    }
+    if (selectedOption !== null && act({ type: "cancel" }).status !== "draft") return;
+    setReading({
+      decisionPoint,
+      cardId: option.id,
+      handIndex: option.handIndex,
+    });
+  };
   return {
     skillReady: canSelect && options.some((option) => isSkillOption(option) && option.available),
     hand: {
       options,
+      stratagem,
       targeting: targets !== null,
       selected,
       selectedHandIndex: readingOption?.handIndex ?? jinnang.selectedHandIndex,
       canSelect,
-      onSelect(option: ChoiceOption | null) {
-        if (!canSelect) return;
-        if (option === null) {
-          cancel();
-          return;
-        }
-        if (isSkillOption(option)) {
-          if (!option.available) return;
-          setReading(null);
-          act({ type: "selectSkill", optionId: option.id });
-          return;
-        }
-        if (option.handIndex === undefined) throw new Error(`锦囊选项 ${option.id} 缺少手牌位置`);
-        if (option.available) {
-          setReading(null);
-          act({ type: "selectCard", handIndex: option.handIndex });
-          return;
-        }
-        if (selectedOption !== null && act({ type: "cancel" }).status !== "draft") return;
-        setReading({
-          decisionPoint,
-          cardId: option.id,
-          handIndex: option.handIndex,
-        });
-      },
+      onSelect,
     },
     targetStep: targets,
     action: {
@@ -146,7 +148,7 @@ export function useJinnangPlay(
       readCard(held: ChoiceOption | undefined) {
         if (pendingCard !== null) {
           return {
-            readingCardId: pendingCard.cardId,
+            readingCardId: playedCardId(pendingCard),
             handIndex: pendingCard.handIndex,
             detail: targets?.unavailableReason,
             scope: preview.scope,
@@ -154,7 +156,30 @@ export function useJinnangPlay(
         }
         const card = held === undefined ? selected : held;
         if (card === null || isSkillOption(card)) return null;
-        const name = { readingCardId: card.id, handIndex: card.handIndex };
+        const { handIndex } = card;
+        if (handIndex === undefined) throw new Error(`锦囊 ${card.id} 缺少手牌位置`);
+        const name = {
+          readingCardId: playedCardId(card),
+          handIndex,
+          stratagem:
+            stratagem === null || held !== undefined
+              ? undefined
+              : {
+                  cardId: stratagem.asCardId,
+                  original: card.id,
+                  active: card.asCardId !== undefined,
+                  disabled: !canSelect || !stratagem.available,
+                  reason: stratagem.reason,
+                  toggle() {
+                    if (card.asCardId !== undefined) {
+                      onSelect(options.find((option) => option.handIndex === handIndex)!);
+                      return;
+                    }
+                    setReading(null);
+                    act({ type: "selectStratagem", handIndex });
+                  },
+                },
+        };
         if (!card.available) return { ...name, detail: jinnangUnavailableReason(card) };
         const { levy } = card;
         // 按住时用权威城况校验候选并计数。落印前，城名与国号跟随沙盘揭晓。

@@ -4,8 +4,15 @@ import {
   eventSeatPlayer,
   type FoldHandledKind,
 } from "../engine/event-tiers";
-import { nextExploration, type GameEvent, type GameEventBody } from "../engine/game-events";
+import {
+  nextContestPrize,
+  nextExploration,
+  type GameEvent,
+  type GameEventBody,
+} from "../engine/game-events";
 import { netWorth } from "../engine/networth";
+import { recordContestCards } from "../engine/trend-contest";
+import { spendStratagem } from "../engine/trend-stratagem";
 import { applySkillGain, heldSkillOf } from "../engine/held-skills";
 import type { HoldingRecord } from "../engine/player-record";
 import type { SeatPlayer, SeatSnapshot } from "./seat-record";
@@ -62,6 +69,9 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
     next.round = event.round;
     next.turnNumber = event.turn;
     next.lastExploration = nextExploration(next.lastExploration, event);
+    next.contestPrize = nextContestPrize(next.contestPrize, event);
+    if (next.trendContest?.name === "奇谋百出")
+      next.trendContest = recordContestCards(next.trendContest, event);
     next.events.push(event.kind === "peekApplied" ? { ...event, hand: [] } : event);
     switch (event.kind) {
       case "gameStarted":
@@ -90,6 +100,21 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "roundStarted":
         next.activeIndex = event.activeIndex;
         next.roundAnchor = eventSeat(players, event);
+        break;
+      case "trendChanged":
+        next.trend = event.trend;
+        break;
+      case "trendContestChanged":
+        next.trendContest =
+          event.contest?.name === "奇谋百出" &&
+          next.trendContest?.name === "奇谋百出" &&
+          event.contest.startRound === next.trendContest.startRound
+            ? { ...event.contest, scoredCards: next.trendContest.scoredCards }
+            : event.contest;
+        break;
+      case "contestPrizeGranted":
+        // 回执由 nextContestPrize 更新，银两、锦囊和珍宝各随对应事件入账。
+        eventSeat(players, event);
         break;
       case "roundSkillDraftOpened":
       case "roundEnded":
@@ -232,7 +257,14 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       }
       case "jinnangAnnounced":
         if (event.reaction !== true) {
-          consumeCard(next, actor(event), event.cardId, event.handIndex);
+          if (event.originalCardId !== undefined)
+            next.trend = spendStratagem(next.trend, eventSeat(players, event), event.cardId);
+          consumeCard(
+            next,
+            actor(event),
+            event.originalCardId === undefined ? event.cardId : event.originalCardId,
+            event.handIndex,
+          );
           next.pendingJinnang = null;
         }
         break;

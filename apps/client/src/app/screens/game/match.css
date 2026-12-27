@@ -21,6 +21,7 @@
 @import "./match-actions.css";
 @import "./reaction-banner.css";
 @import "./match-panel.css";
+@import "./trend-standings.css";
 @import "./recent-broadcast.css";
 @import "./march-progress.css";
 @import "./layout.css";
@@ -41,6 +42,7 @@
 @import "./peek-modal.css";
 @import "./scroll/bankruptcy-scroll.css";
 @import "./scroll/skill-swap-scroll.css";
+@import "./scroll/contest-prize-scroll.css";
 @import "./scroll/match-statistics.css";
 @import "./scroll/victory.css";
 @import "./dialog-peek.css";

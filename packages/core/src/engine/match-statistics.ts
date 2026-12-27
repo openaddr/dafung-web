@@ -161,7 +161,8 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       seatStatistics(game, seat).turns += 1;
       break;
     case "duelResolved":
-      game.matchStatistics.duels.push({ sides: event.sides, winnerSeat: event.winnerSeat });
+      if (event.contest === null)
+        game.matchStatistics.duels.push({ sides: event.sides, winnerSeat: event.winnerSeat });
       break;
     case "cashChanged":
       recordMatchCash(game, seat, event.delta, cashSource(event.reason));
@@ -190,7 +191,7 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       seatStatistics(game, seat).city.repaired += event.delta;
       break;
     case "jinnangDrawn":
-      seatStatistics(game, seat).cards.drawn += event.count;
+      if (event.origin !== "contest-prize") seatStatistics(game, seat).cards.drawn += event.count;
       break;
     case "jinnangAnnounced":
       if (event.reaction !== true) seatStatistics(game, seat).cards.played += 1;

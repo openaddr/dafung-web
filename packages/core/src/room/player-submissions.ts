@@ -41,6 +41,7 @@ function capitalDecisionPoint(e: GameEngine): string | null {
 }
 
 const SINGLE_OWNER_DECISIONS = {
+  AwaitingContestPrize: "contestPrize",
   AwaitingSkillSwap: "skillSwap",
   AwaitingJinnang: "jinnang",
   AwaitingDecision: "land",
@@ -141,6 +142,13 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
     const reason = reactionAnswerError(e, e.pendingReaction!, cmd);
     return reason === null ? null : { reasonCode: "invalidCandidate", reason };
   }
+  if (cmd.type === "chooseContestPrize")
+    return singleOwnerSubmissionError(
+      room,
+      submission,
+      "AwaitingContestPrize",
+      "只有获奖席可以选择竞赛奖励",
+    );
   if (cmd.type === "resolveSkillSwap") {
     return singleOwnerSubmissionError(
       room,

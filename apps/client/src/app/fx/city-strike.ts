@@ -14,6 +14,7 @@ import type {
   SellerCash,
 } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
+import { nextReceiptIndex } from "./settlement-receipt";
 
 type Tokens = readonly Pick<
   SeatPresentationState["players"][number],
@@ -517,7 +518,7 @@ export function strikeLoss(
   strike: CityStrike,
   hit: Hit,
   events: readonly GameEvent[],
-  index: number,
+  eventIndex: number,
   sound: CityDamageSound | null,
 ): StrikeLoss {
   if (hit.seat === null || state.board.at(strike.tileIndex).propertyId !== hit.propertyId)
@@ -530,9 +531,9 @@ export function strikeLoss(
     )
   )
     throw new Error(`攻城缺少城况或实扣：${hit.propertyId}`);
-  const takeover = hit.impact === "conquest" ? cityTakeover(state, hit, events[index + 1]) : null;
+  const takeover = hit.impact === "conquest" ? cityTakeover(state, hit, events[eventIndex]) : null;
   if (hit.origin === "jinnang" && defenseLoss > 0 && hit.impact !== "capitalBreached") {
-    const payment = events[index + (takeover === null ? 1 : 2)];
+    const payment = events[nextReceiptIndex(events, eventIndex)];
     if (
       payment?.kind !== "cashChanged" ||
       payment.reason !== "city-damage" ||

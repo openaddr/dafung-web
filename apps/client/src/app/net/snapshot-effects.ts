@@ -23,7 +23,7 @@ import type {
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
 import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
-import { RecentBroadcast } from "@app/fx/recent-broadcast";
+import { duelTies, RecentBroadcast } from "@app/fx/recent-broadcast";
 import { queuePendingReceipts, useFxStore } from "@app/fx/fxStore";
 import type { PublicCardsCue } from "@app/fx/public-cards";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -51,7 +51,7 @@ function pendingHit(hit: PresentationEvent | undefined) {
 /** 待播块:play() 入队的表现单元(一批 = 一块)。 */
 interface QueuedChunk {
   readonly turn: number;
-  readonly victoryWindowTurn: number | undefined;
+  readonly duelWindowTurn: number | undefined;
   /** 非零时队列还在播合批中的较早回合。 */
   lastTurnStart: number;
   /** 入队时刻(校准辅尺基准:批龄 = 出队时刻 − 本值)。 */
@@ -312,6 +312,7 @@ export class SnapshotEffects {
     this.publicCardsTiming = { readUntil: 0 };
     if (useFxStore.getState().pendingExplorations.length > 0)
       useFxStore.setState({ pendingExplorations: [] });
+    if (useFxStore.getState().pendingDuels.length > 0) useFxStore.setState({ pendingDuels: [] });
     useFxStore.getState().settlePublicCards(queued.flatMap((chunk) => chunk.publicCards));
     return queued;
   }
@@ -343,7 +344,7 @@ export class SnapshotEffects {
       if (chunk.turn !== turn) return [];
       return chunk.events.slice(chunk.lastTurnStart).filter((event) => {
         // 平局后已用新响应窗亮过下一轮原骰，不重播上一轮。
-        if (event.kind === "duelSigns" && event.forVictory) return false;
+        if (event.kind === "duelSigns" && event.contest === null) return false;
         if (event.kind === "tokenMoved" || event.kind === "diceRolled")
           return !event.march || !chunk.alignedMarchTurns.has(event.march.turn);
         if (event.kind === "marchReadout") return !chunk.alignedMarchTurns.has(event.readout.turn);
@@ -367,7 +368,8 @@ export class SnapshotEffects {
     presentation: PresentationEvent[],
     pendingDuels: readonly DuelSignsEvent[],
   ) {
-    const pending = { phase: "prelude", gameId, hasDuel: pendingDuels.length > 0 } as const;
+    const firstVictory = pendingDuels.find((duel) => duel.contest === null);
+    const pending = { phase: "prelude", gameId, hasDuel: firstVictory !== undefined } as const;
     const scroll = () => {
       // 先收回上一拍的余音和未触发的回调，再为画卷登记一次鼓声和落印短号。
       const audio = getAudio();
@@ -379,7 +381,7 @@ export class SnapshotEffects {
         playTheme: audio.defer("victory"),
       } as const;
     };
-    const cutoff = pending.hasDuel ? presentation.indexOf(pendingDuels[0]) : presentation.length;
+    const cutoff = firstVictory ? presentation.indexOf(firstVictory) : presentation.length;
     const prelude = presentation.slice(0, cutoff);
     useFxStore.setState({ victoryPresentation: pending, pendingDuels });
     return { pending, scroll, prelude, duels: presentation.slice(cutoff) };
@@ -417,6 +419,7 @@ export class SnapshotEffects {
     // 再被拽回);行军 keyframes 随表现事件直传 sink(不变量①提取即定格,播放零引擎
     // 读取)——后续座位局面变化也不影响在途序列,合并批多段行军各播各段。
     const selfSeat = this.getSelfSeat();
+    const priorView = previousReaction?.view;
     const extracted = extractBatchEvents(
       {
         gameId,
@@ -431,6 +434,13 @@ export class SnapshotEffects {
       previousInspection,
       previousReaction,
       useFxStore.getState().strike.pending,
+      priorView?.kind === "pindian" && priorView.preview.kind !== "treasure"
+        ? duelTies(
+            this.broadcasts.store.getState(),
+            events[0].turn,
+            priorView.preview.kind === "contest" ? priorView.preview.name : null,
+          )
+        : [],
     );
     // 终局只是同一实际回合的下一批。保留已入队的行军和归账，画卷挂载时再封场。
     const backlog = this.queued.size + 1;
@@ -469,9 +479,9 @@ export class SnapshotEffects {
       }
     }
     if (victory === undefined && presentation.length === 0) return;
-    const { explorations } = receipts;
+    const { explorations, duels } = receipts;
     const first = presentation[0];
-    const finale = victory ? this.stageVictory(gameId, presentation, receipts.victoryDuels) : null;
+    const finale = victory ? this.stageVictory(gameId, presentation, duels) : null;
     const previous = Array.from(this.queued).at(-1);
     // 只与紧邻的同席同回合掷骰交叠，不能越过尚在排队的亮牌、应答或结算。
     const overlap =
@@ -486,11 +496,11 @@ export class SnapshotEffects {
         : null;
     const chunk: QueuedChunk = {
       turn: events.at(-1)!.turn,
-      victoryWindowTurn: events.find(
+      duelWindowTurn: events.find(
         (event) =>
           event.kind === "reactionOpened" &&
           event.view.kind === "pindian" &&
-          event.view.preview.kind === "victory",
+          event.view.preview.kind !== "treasure",
       )?.turn,
       lastTurnStart: this.cursors.lastTurnStart,
       enqueuedAt: nowMs(),
@@ -508,12 +518,19 @@ export class SnapshotEffects {
       .filter((e) => e.kind === "reactionOpened" || (e.kind === "reactionAnswered" && e.spentCards))
       .at(-1);
     if (lastWindow?.kind === "reactionOpened") this.finishCounters();
+    // 后一轮原骰已随活窗亮出，之前的平局留在签下，不让演出盖住应答。
+    if (finale === null && duels.length && lastWindow?.kind !== "reactionOpened")
+      useFxStore.setState({ pendingDuels: fx.pendingDuels.concat(duels) });
     const settle = (completed: boolean) => {
       if (!this.queued.delete(chunk)) return;
       // 提前交还的攻城可能跳过了命中拍。
       chunk.impact?.release();
       const fx = useFxStore.getState();
       fx.settlePublicCards(chunk.publicCards);
+      if (duels.length && fx.pendingDuels.length)
+        useFxStore.setState({
+          pendingDuels: fx.pendingDuels.filter((row) => !duels.includes(row)),
+        });
       // 只清退本批原行，连探中延后揭晓的回执已换成带 reveal 的新行。
       if (explorations.length && fx.pendingExplorations.length)
         useFxStore.setState({
@@ -607,7 +624,7 @@ export class SnapshotEffects {
     await present(chunk.events, this.fxSink, {
       isCurrent: () => this.queued.has(chunk),
       queuedCapitals: true,
-      supplyBeforeDuel: chunk.victoryWindowTurn,
+      supplyBeforeDuel: chunk.duelWindowTurn,
       priorStrike: settlement,
       onEvent: (index) => {
         chunk.nextEvent = index + 1;

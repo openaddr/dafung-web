@@ -63,6 +63,14 @@ interface ReadingProps {
   detail?: string;
   readingCardId?: string;
   scope?: JinnangScope;
+  stratagem?: {
+    cardId: string;
+    original: string;
+    active: boolean;
+    disabled: boolean;
+    reason?: string;
+    toggle: () => void;
+  };
 }
 
 export function HandReading({
@@ -134,13 +142,33 @@ function TargetSummary({ scope }: { scope: JinnangScope }) {
   );
 }
 
-export function ActionReading({ detail, readingCardId, scope }: ReadingProps) {
+export function ActionReading({ detail, readingCardId, scope, stratagem }: ReadingProps) {
   const summaryId = useId();
+  const touch = useButtonTouch(stratagem?.active);
   return (
     <div className="match-card-action-reading">
+      {stratagem !== undefined && (
+        <TargetActionButton
+          {...touch}
+          className="match-stratagem-toggle"
+          data-testid={TESTIDS.stratagemToggle}
+          aria-label={`把${stratagem.original}当作${stratagem.cardId}`}
+          aria-pressed={stratagem.active}
+          aria-description={stratagem.reason}
+          disabled={stratagem.disabled}
+          onClick={stratagem.toggle}
+        >
+          当作{stratagem.cardId}
+        </TargetActionButton>
+      )}
       <div id={summaryId} role="status" aria-atomic="true" data-target={scope?.confirmation?.kind}>
         {scope && <TargetSummary scope={scope} />}
         {detail !== undefined && <div className="match-action-copy">{detail}</div>}
+        {stratagem?.reason !== undefined && (
+          <div className="match-action-copy">
+            {stratagem.cardId} · {stratagem.reason}
+          </div>
+        )}
       </div>
       {readingCardId !== undefined && (
         <JinnangReading

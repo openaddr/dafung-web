@@ -12,6 +12,7 @@ import { botReactionDecision } from "@dafung/core/engine/bot";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
 import {
   armPhase,
+  armStratagem,
   armReaction,
   giveJinnang,
   giveTreasure,
@@ -21,6 +22,7 @@ import {
   setBot,
   setCash,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 
 import { armJinnang } from "./jinnang-hand";
@@ -91,6 +93,32 @@ function marchUp(opts: {
 }
 
 describe("识破诡计(JinnangAnnounced 响应窗)", () => {
+  it("妙计冲车反识破中途恢复仍能定位本次净化，链终按冲车扣防且只算一次攻", () => {
+    const e = makeEngine(42, SEATS3);
+    const city = e.board.at(4);
+    armPhase(e, { phase: "Playing", round: 13, turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    armStratagem(e, "冲车");
+    placePlayer(e, 0, 2);
+    grantProperty(e, 1, city.propertyId, 1);
+    setJinnangPiles(e, [], ["净化"]);
+    giveJinnang(e, 0, ["净化", "识破诡计"]);
+    giveJinnang(e, 1, ["识破诡计"]);
+    const play = { type: "useJinnang", cardId: "净化", handIndex: 0, asCardId: "冲车" } as const;
+    e.submitCommand(play);
+    e.submitCommand({ ...play, targets: [city.index] });
+    e.respondReaction(1, true, "识破诡计", 0);
+    const restored = makeEngine(42, SEATS3);
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+    expect(restored.snapshot().pendingReaction?.payload).toMatchObject({
+      kind: "counter",
+      root: { cardId: "冲车", original: { cardId: "净化", discardIndex: 1 } },
+    });
+    restored.respondReaction(0, true, "识破诡计", 0);
+    expect(restored.attackJinnangPlayed).toBe(1);
+    expect(restored.players[1].properties).toMatchObject([{ defense: 31 }]);
+    expect(restored.jinnangDiscard).toEqual(["净化", "净化", "识破诡计", "识破诡计"]);
+  });
+
   it.each([
     ["投石只扣两点时，电脑保留识破", 40, false, false],
     ["投石将攻陷时，城主用识破取消城损", 2, true, false],

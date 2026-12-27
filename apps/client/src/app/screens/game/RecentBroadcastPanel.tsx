@@ -7,6 +7,7 @@ import {
 } from "@app/components/ui/collapsible";
 import { useGameStore } from "@app/store/gameStore";
 import { useFxStore, type ExplorationStep } from "@app/fx/fxStore";
+import { duelTitle } from "@app/fx/presentation";
 import { hasMarchTurn } from "@app/fx/useMarch";
 import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
 import { inspectedPayments } from "@app/fx/settlement-reading";
@@ -165,10 +166,10 @@ function actionSummary(
     const winner = duel.sides.find(({ seat }) => seat === duel.winnerSeat);
     if (duel.winnerSeat !== null && winner === undefined) throw new Error("拼点结果缺少胜出席");
     return winner === undefined
-      ? { title: "决胜拼点", secondary: "平局" }
+      ? { title: duelTitle(duel.contest), secondary: "平局" }
       : {
           seat: board.seats[winner.seat],
-          title: "决胜拼点胜出",
+          title: `${duelTitle(duel.contest)}胜出`,
           figure: `${pindianValue(winner.roll, winner.bonus)} 点`,
         };
   }
@@ -438,9 +439,7 @@ export function RecentBroadcastPanel({
                 )
                   return null;
                 const pending =
-                  duel === null
-                    ? -1
-                    : pendingDuels.findIndex((ev) => ev.forVictory?.rolls === duel.sides);
+                  duel === null ? -1 : pendingDuels.findIndex((ev) => ev.rolls === duel.sides);
                 if (pending > 0) return null;
                 // 没有城损和实收的终判只关联原窗，不能让同批下一张牌一起落定。
                 const { verdict } = action;
@@ -491,7 +490,7 @@ export function RecentBroadcastPanel({
                         : visible;
                 const summary =
                   pending === 0
-                    ? { title: "决胜拼点" }
+                    ? { title: duelTitle(duel!.contest) }
                     : moving
                       ? marchSummary({ ...march, arrival: null }, seatBoard)
                       : actionSummary(

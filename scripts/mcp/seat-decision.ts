@@ -1,5 +1,5 @@
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
 import type { JinnangInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { TargetSelection, TargetStep } from "@dafung/core/protocol/target-selection";
@@ -142,7 +142,12 @@ function handSelection(option: ChoiceOption) {
   }
   const { id: cardId, handIndex } = option;
   if (handIndex === undefined) throw new Error(`锦囊 ${cardId} 缺少手牌位置`);
-  return { kind: "card" as const, cardId, handIndex };
+  return {
+    kind: "card" as const,
+    cardId,
+    handIndex,
+    ...(option.asCardId === undefined ? {} : { asCardId: option.asCardId }),
+  };
 }
 
 function handOption(option: ChoiceOption) {
@@ -170,16 +175,20 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
       ...base,
       stage,
       options: options.map(handOption),
+      ...(jinnang.stratagem === null ? {} : { stratagem: jinnang.stratagem }),
       selected: selectedOption === null ? null : handSelection(selectedOption),
     };
   }
   if (targets === null) throw new Error("出牌目标步骤缺少候选");
   const step = { ...base, stage, targets: currentTargets(targets, view) };
   if (pendingJinnang !== null) {
-    const { cardId, handIndex } = pendingJinnang;
     return {
       ...step,
-      selected: { kind: "card" as const, cardId, handIndex, cardText: jinnangCardOf(cardId).text },
+      selected: {
+        kind: "card" as const,
+        ...pendingJinnang,
+        cardText: jinnangCardOf(playedCardId(pendingJinnang)).text,
+      },
     };
   }
   if (pendingSkill === null) throw new Error("出牌目标步骤缺少已选锦囊或技能");
@@ -232,6 +241,7 @@ function currentDecision(view: SeatView) {
       canConfirm: capital.canConfirm,
     };
   if (view.skillSwap !== null) return view.skillSwap;
+  if (view.contestPrize !== null) return { kind: "contestPrize" as const, ...view.contestPrize };
   if (jinnang !== null) return jinnangDecision(jinnang, view);
   if (decisionOptions?.kind === "landDecision") {
     const { kind, landing, options } = decisionOptions;

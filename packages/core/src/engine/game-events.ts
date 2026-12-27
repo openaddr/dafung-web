@@ -15,6 +15,9 @@
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
 import type { GameEngine, GameCommand, VictoryReason } from "./authority";
 import type { BankruptcyAsset } from "./bankruptcy";
+import type { ContestPrizeReceipt } from "./contest-prize";
+import type { PublicTrend } from "./world-trend";
+import { cancelTrendContest, recordTrendEvent, type TrendContest } from "./trend-contest";
 import { recordBroadcast } from "./broadcast-record";
 import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
@@ -55,6 +58,7 @@ export const CMD_BRIEF: Record<GameCommand["type"], string> = {
   useJinnang: "用锦囊",
   useSkill: "出技",
   chooseRoundSkill: "确认轮首技能",
+  chooseContestPrize: "确认竞赛奖励",
   respondReaction: "响应窗应答",
 };
 
@@ -268,7 +272,7 @@ export interface TreasureExploredBody {
     | { kind: "empty" }
     | { kind: "gained" | "missed"; treasure: TreasureRecord; die: number; bonus?: number };
 }
-/** 得宝(拼点探宝/交割收货)。 */
+/** 得宝。竞赛奖励与其他获得方式均为每件一条。 */
 export interface TreasureGainedBody {
   kind: "treasureGained";
   treasureId: string;
@@ -369,9 +373,10 @@ export interface SkillActivatedBody {
   targetPropertyId: string;
   targetTileIndex: number;
 }
-/** 摸牌阶段实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
+/** 摸牌或领奖实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
 export interface JinnangDrawnBody {
   kind: "jinnangDrawn";
+  origin?: "contest-prize";
   count: number;
   cardIds?: string[];
 }
@@ -399,6 +404,8 @@ export interface JinnangTargetStepChangedBody {
 export interface JinnangAnnouncedBody {
   kind: "jinnangAnnounced";
   cardId: string;
+  /** 使用锦囊妙计时弃入牌堆的原牌，普通出牌省略。 */
+  originalCardId?: string;
   /** 仅出牌席收到其离手前的手牌位置。反应牌随应答扣账。 */
   handIndex?: number;
   /** 反应牌的实际消耗已随收窗应答交付。 */
@@ -432,10 +439,10 @@ export type ReactionAnsweredBody =
       spentCards?: ReactionCardSpend[];
     }
   | { kind: "reactionAnswered"; spentCards: ReactionCardSpend[] };
-/** 公开拼点结算，包含本次各参与座位的点数及胜者；平局 winnerSeat=null。
- *  用于决胜拼点。 */
+/** 公开各席点数，平局 winnerSeat=null。竞赛拼点标明活动，整局决胜时 contest=null。 */
 export interface DuelResolvedBody {
   kind: "duelResolved";
+  contest: TrendContest["name"] | null;
   sides: PindianRoll[];
   winnerSeat: number | null;
 }
@@ -478,6 +485,9 @@ export type GameEventBody =
   | TurnEndedBody
   | TurnStartedBody
   | RoundEndedBody
+  | { kind: "trendChanged"; trend: PublicTrend | null }
+  | { kind: "trendContestChanged"; contest: TrendContest | null }
+  | { kind: "contestPrizeGranted"; prize: ContestPrizeReceipt }
   | { kind: "roundSkillDraftOpened" }
   | RoundStartedBody
   | GameOverBody
@@ -534,6 +544,15 @@ export type GameEvent = GameEventBody & GameEventBase;
 
 export type LastExploration = Extract<GameEvent, { kind: "treasureExplored" }> | null;
 
+/** 公开到账回执与本场榜单同时保留，下一场揭晓时随榜单清除。 */
+export function nextContestPrize(
+  previous: ContestPrizeReceipt | null,
+  event: GameEvent,
+): ContestPrizeReceipt | null {
+  if (event.kind === "trendContestChanged") return null;
+  return event.kind === "contestPrizeGranted" ? event.prize : previous;
+}
+
 /** 权威与各席只在下一次公开行动时收起探宝回执。私有选牌和批次切换均不影响。 */
 export function nextExploration(previous: LastExploration, event: GameEvent): LastExploration {
   switch (event.kind) {
@@ -556,9 +575,11 @@ export function nextExploration(previous: LastExploration, event: GameEvent): La
 export function emitGameEvent(g: GameEngine, seat: number | null, body: GameEventBody): void {
   const event: GameEvent = { ...body, seat, round: g.round, turn: g.turnNumber };
   g.lastExploration = nextExploration(g.lastExploration, event);
+  g.contestPrize = nextContestPrize(g.contestPrize, event);
   recordMatchEvent(g, event);
   recordBroadcast(g, event);
   g.gameEvents.push(event);
+  recordTrendEvent(g, event);
 }
 
 /** 开新批(编排入口调用:submitCommand / botAct / 开局驱动):弃当前批,从此刻起
@@ -663,6 +684,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
   JinnangAnnounced: (_g, ctx) => ({
     kind: "jinnangAnnounced",
     cardId: requireMomentField(ctx.cardId, "JinnangAnnounced.cardId"),
+    ...(ctx.originalCardId === undefined ? {} : { originalCardId: ctx.originalCardId }),
     ...(ctx.handIndex !== undefined ? { handIndex: ctx.handIndex } : {}),
     ...(ctx.reaction === true ? { reaction: true } : {}),
     targetSeats: [...requireMomentField(ctx.targetSeats, "JinnangAnnounced.targetSeats")],
@@ -688,5 +710,7 @@ export function noteMomentEvent(g: GameEngine, moment: GameMoment, ctx: MomentCt
 export function abortGame(g: GameEngine, reason: string): void {
   if (g.isOver) return; // 幂等(非兜底:重复出口以首因为准)
   beginGameEventBatch(g); // 编排级转移(#375 批界):abort 由脚本直呼(不经 submitCommand/botAct),自行开批
+  cancelTrendContest(g);
+  g.contestPrizes = null;
   finishMatch(g, { reason: "aborted", winner: null, abortReason: reason });
 }

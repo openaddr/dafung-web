@@ -4,6 +4,8 @@ export const TESTIDS = {
   // ── 对局菜单与席位格 ──
   /** 题头国号印打开玩家详情弹窗。 */
   topbarOverview: "topbar-overview",
+  worldTrend: "world-trend",
+  trendStandings: "trend-standings",
   /** 三横菜单打开设置弹层。 */
   settingsButton: "settings-button",
   /** 设置钮上的战报未读金点,打开抽屉即清;已读游标归 GameScreen 本地态。 */
@@ -119,6 +121,7 @@ export const TESTIDS = {
   actionbar: "actionbar",
   /** 卡牌段主按钮「选择目标」「出牌」或「发动」。 */
   actionbarPlay: "actionbar-play",
+  stratagemToggle: "stratagem-toggle",
   /** 无草选时的「结束出牌」按钮。 */
   actionbarPass: "actionbar-pass",
   /** 目标段主按钮，锦囊按草选显示确认动作，主动技显示「发动」。 */
