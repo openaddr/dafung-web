@@ -9,6 +9,16 @@ export function formatMoney(cash: number): string {
   return `${cash} 两`;
 }
 
+/** 按整数份数折算银两，未取整的份额也用于分池调差。先乘后除保留半两，乘积可能溢出时先除。 */
+export function moneyShare(amount: number, part: number, total: number): number {
+  if (part === total) return amount;
+  return amount < Number.MAX_VALUE / part ? (amount * part) / total : (amount / total) * part;
+}
+
+export function roundedMoneyPercent(amount: number, percent: number): number {
+  return Math.round(moneyShare(amount, percent, 100));
+}
+
 /** 收入入账后须保有有限的现金余额。 */
 export function cashAfterGain(cash: number, amount: number, description: string): number {
   const balance = cash + amount;

@@ -5,6 +5,7 @@ import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
+import { applyCityDamage } from "@dafung/core/engine/defense";
 import {
   armPhase,
   giveJinnang,
@@ -83,6 +84,29 @@ it("轮末按大额购入价发放 4 级非都城的守城收益", () => {
     delta: 7.5e306,
   });
   expect(e.players[0].cash).toBe(7.5e306);
+});
+
+it("投石攻陷高价城时，发放攻陷奖励并按 1 比 39 分配结算奖励", () => {
+  const e = makeEngine(highPriceMap);
+  armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(e, 1, contestedCity, 1);
+  applyCityDamage(e, e.players[1], contestedCity, 39, e.players[2]);
+  giveJinnang(e, 0, ["投石"]);
+  submit(e, { type: "useJinnang", cardId: "投石" });
+  submit(e, {
+    type: "useJinnang",
+    cardId: "投石",
+    targets: [tileIndexOfProperty(e.board, contestedCity)],
+  });
+
+  expect(e.gameEvents.filter((event) => event.kind === "cashChanged")).toMatchObject([
+    { seat: 0, reason: "city-damage", delta: 5 },
+    { seat: 0, reason: "city-conquest", delta: 2.5e306 },
+    { seat: 0, reason: "city-conquest-pool", delta: 1.25e305 },
+    { seat: 2, reason: "city-conquest-pool", delta: 4.875e306 },
+  ]);
+  expect(e.players[0].cash).toBe(2.625e306);
+  expect(e.players[2].cash).toBe(4.875e306);
 });
 
 it("轮末现金加上守城收益超出有限范围时，到账前报告", () => {
