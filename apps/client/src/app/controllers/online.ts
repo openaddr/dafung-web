@@ -368,7 +368,6 @@ export class OnlineController extends GameController {
       this.acceptSeatSummary(msg, receivedAtMonotonic, recovering, this.disconnectedMarch);
       this.disconnectedMarch = null;
       const retries = recovering ? this.outbox.unacknowledged : [];
-      this.syncPending();
       this.anchorGameLog(msg, { receivedAt, receivedAtMonotonic });
       this.completeCalibration(recovering);
       if (retries.length > 0) {
@@ -420,7 +419,6 @@ export class OnlineController extends GameController {
     sock?.close();
     this.mapLoad = null;
     this.suspendSession();
-    this.syncPending();
     this.connectionStatus = "failed";
     useNetStore.getState().setConnectionFailure(failure);
     this.sync();
