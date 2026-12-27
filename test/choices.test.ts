@@ -1,8 +1,15 @@
 // 落格时只剩跳过就自动结束回合。清偿不可用时，玩家仍须确认破产（ADR-0013）。
 import { describe, it, expect } from "bun:test";
-import type { GameEngine } from "@dafung/core/engine/authority";
-import type { SeatConfig } from "@dafung/core/engine/authority";
-import { grantProperty, armDebt, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
+import type { PendingLandKind } from "@dafung/core/engine/movement-flow";
+import {
+  grantProperty,
+  armDebt,
+  armLanding,
+  armPhase,
+  giveTreasure,
+  setCash,
+} from "@dafung/core/engine/planter";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { freeProperty } from "./city-route";
 import { botAct } from "@dafung/core/engine/bot";
@@ -13,18 +20,35 @@ const opt = (opts: ChoiceOption[], id: string): ChoiceOption | undefined =>
   opts.find((o) => o.id === id);
 
 /** 通过 pendingLand 设置购地或城防升级的上下文。 */
-function armDecision(e: GameEngine, kind: "PropertyAvailable" | "OwnProperty", propId: string) {
-  testEngine(e).armDecision(kind, propId);
+function armDecision(e: GameEngine, kind: PendingLandKind, propertyId: string) {
+  armLanding(e, { kind, propertyId });
+  armPhase(e, { turnPhase: "AwaitingDecision" });
 }
 
 // ─────────────────────── 注册表:各相位选项集 ───────────────────────
 describe("选项集注册表(choices.ts)", () => {
+  it("待决策落格缺少记录时报告错误，不能只给放弃", () => {
+    const e = makeEngine(1);
+    finishSetup(e);
+    armLanding(e, null);
+    armPhase(e, { turnPhase: "AwaitingDecision" });
+    expect(() => e.choicesFor()).toThrow("当前无待决策落格");
+  });
+
+  it("己城升级记录指向他人城时报告归属错误", () => {
+    const e = makeEngine(1);
+    finishSetup(e);
+    const { def } = freeProperty(e);
+    grantProperty(e, (e.activeIndex + 1) % e.players.length, def.id, 1);
+    armDecision(e, "OwnProperty", def.id);
+    expect(() => e.choicesFor()).toThrow(`城 ${def.id} 不在 ${e.activePlayer.guohao} 名下`);
+  });
+
   it("购地:买得起 → buy+skip 两选均可用", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const p = e.activePlayer;
     const { def } = freeProperty(e);
-    p.cash = def.purchasePrice;
+    setCash(e, e.activeIndex, def.purchasePrice);
     armDecision(e, "PropertyAvailable", def.id);
     const opts = e.choicesFor();
     expect(opts.map((o) => o.id)).toEqual(["buy", "skip"]);
@@ -35,9 +59,8 @@ describe("选项集注册表(choices.ts)", () => {
   it("购地:买不起 → buy 不可用 reason 银两不足,只剩 skip", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const p = e.activePlayer;
     const { def } = freeProperty(e);
-    p.cash = def.purchasePrice - 1;
+    setCash(e, e.activeIndex, def.purchasePrice - 1);
     armDecision(e, "PropertyAvailable", def.id);
     const buy = opt(e.choicesFor(), "buy")!;
     expect(buy.available).toBe(false);
@@ -76,10 +99,9 @@ describe("选项集注册表(choices.ts)", () => {
   it("未注册相位(Roll/Land)返回空数组", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const t = testEngine(e);
-    t.forceTurnPhase("Roll");
+    armPhase(e, { turnPhase: "Roll" });
     expect(e.choicesFor()).toEqual([]);
-    t.forceTurnPhase("Land");
+    armPhase(e, { turnPhase: "Land" });
     expect(e.choicesFor()).toEqual([]);
   });
 });
@@ -88,10 +110,9 @@ describe("落格抉择与默认行为", () => {
   it("银两不足落无主城:不进 AwaitingDecision + 战报 + 宣告事件(reason=insufficient-cash)", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const p = e.activePlayer;
     const { tile, def } = freeProperty(e);
     const turn0 = e.turnNumber;
-    p.cash = def.purchasePrice - 1;
+    setCash(e, e.activeIndex, def.purchasePrice - 1);
     testEngine(e).landActiveAt(tile.index); // 场景组合:摆位 + Land + 落格结算
     expect(e.turnPhase).not.toBe("AwaitingDecision");
     expect(e.turnNumber).toBe(turn0 + 1); // 直接结束回合
@@ -126,9 +147,8 @@ describe("落格抉择与默认行为", () => {
   it("银两足够时进入购地抉择", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const p = e.activePlayer;
     const { tile, def } = freeProperty(e);
-    p.cash = def.purchasePrice;
+    setCash(e, e.activeIndex, def.purchasePrice);
     testEngine(e).landActiveAt(tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
     expect(e.snapshot().events.some((ev) => ev.kind === "propertyRejected")).toBe(false);
@@ -156,7 +176,7 @@ describe("bot 对齐:决策经选项集过滤后行为不回归", () => {
     finishSetup(e);
     const p = e.activePlayer;
     const { def } = freeProperty(e);
-    p.cash = def.purchasePrice * 2;
+    setCash(e, e.activeIndex, def.purchasePrice * 2);
     armDecision(e, "PropertyAvailable", def.id);
     const props0 = p.properties.length;
     botAct(e);
@@ -182,9 +202,8 @@ describe("快照 choices 派生字段", () => {
   it("snapshot.choices 与 choicesFor() 一致;恢复 round-trip 后重算一致", () => {
     const e1 = makeEngine(9);
     finishSetup(e1);
-    const p = e1.activePlayer;
     const { def } = freeProperty(e1);
-    p.cash = def.purchasePrice - 1; // 买不起 → buy 不可用带 reason
+    setCash(e1, e1.activeIndex, def.purchasePrice - 1);
     armDecision(e1, "PropertyAvailable", def.id);
     const s1 = e1.snapshot();
     expect(s1.choices).toEqual(e1.choicesFor());

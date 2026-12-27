@@ -418,10 +418,11 @@ export function botAct(engine: GameEngine): void {
       // ADR-0013:先经 choicesFor 选项集注册表过滤可用项(与引擎自动执行同一口径,防第三套
       // 判断漂移),再按启发式选择。引擎已保证进入该相位时 ≥2 真实选项,此处过滤是收敛口径。
       const avail = engine.choicesFor().filter((o) => o.available);
-      const def = engine.pendingLand != null ? engine.pendingLandDef() : null; // 决策上下文(spec #107 C2)
-      if (avail.some((o) => o.id === "buy") && def) {
-        if (p.cash > def.purchasePrice * 1.5) engine.buyProperty();
-        else engine.endDecision();
+      if (
+        avail.some((o) => o.id === "buy") &&
+        p.cash > engine.pendingLandDef().purchasePrice * 1.5
+      ) {
+        engine.buyProperty();
       } else if (avail.some((o) => o.id === "upgrade")) {
         // 城防升级免费，有可用选项就升级。
         engine.upgradeProperty();

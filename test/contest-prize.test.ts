@@ -11,6 +11,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { MAP } from "../scripts/engine-helpers";
+import { finishTurn } from "./turn-end";
 
 function makeContest(dice = createDice(7)) {
   return new GameEngine(MAP.board, MAP.catalog, dice, {
@@ -26,12 +27,8 @@ function beforeSettlement(cash: number, dice = createDice(7)) {
   const g = makeContest(dice);
   armPhase(g, { phase: "Playing", activeIndex: 2, round: 7, turnNumber: 21 });
   armFirstTrend(g, "富甲天下");
-  for (let turn = 0; turn < 6; turn++) {
-    armPhase(g, { turnPhase: "AwaitingDecision" });
-    g.submitCommand({ type: "endDecision" });
-  }
+  for (let turn = 0; turn < 6; turn++) finishTurn(g);
   setCash(g, 1, cash);
-  armPhase(g, { turnPhase: "AwaitingDecision" });
   return g;
 }
 
@@ -43,7 +40,7 @@ it("六张锦囊与最高三件合计 900 两时只发一次银两，到账后�
     g,
     [5, 2, 1].map((level) => deck.find((t) => t.level === level)!),
   );
-  g.submitCommand({ type: "endDecision" });
+  finishTurn(g);
   expect(g.contestPrizes).toBeNull();
   expect(g.contestPrize).toEqual({ kind: "cash", seat: 1, cash: 1000 });
   expect(g.trendContest).toMatchObject({ phase: "finished", scores: [0, 4000, 0] });
@@ -60,8 +57,7 @@ it("兵粮寸断不拦领奖，确认后才将牌库两张和弃牌五张摸进�
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   g.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
   g.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1] });
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  g.submitCommand({ type: "endDecision" });
+  finishTurn(g);
   expect(g.contestPrizes?.[1]).toEqual({ kind: "jinnang", count: 7, unavailableReason: null });
   expect(g.jinnangDeckCount).toBe(2);
   expect(g.jinnangDiscard).toHaveLength(5);
@@ -75,8 +71,7 @@ it("兵粮寸断不拦领奖，确认后才将牌库两张和弃牌五张摸进�
   expect(g.jinnangDeckCount).toBe(0);
   expect(g.jinnangDiscard).toHaveLength(0);
   expect(g.round).toBe(10);
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  g.submitCommand({ type: "endDecision" });
+  finishTurn(g);
   expect(g.gameEvents).toContainEqual(
     expect.objectContaining({ kind: "turnDrawSkipped", seat: 1 }),
   );
@@ -92,7 +87,7 @@ it("锦囊差一张不可选，珍宝指导价 600、300、100 恰好可领，�
     [5, 3, 1].map((level) => deck.find((t) => t.level === level)!),
   );
   const treasures = g.snapshot().treasureDeck;
-  g.submitCommand({ type: "endDecision" });
+  finishTurn(g);
   const pending = g.snapshot();
   expect(pending.contestPrizes?.[2]).toEqual({
     kind: "treasure",
@@ -133,7 +128,7 @@ it("仅含玉玺的三组达标，同名不同件各自按等宽区间抽取，�
   ] as const) {
     const g = beforeSettlement(14000, { ...createDice(7), nextFloat: () => draw });
     setTreasureDeck(g, [seal, a, b, c]);
-    g.submitCommand({ type: "endDecision" });
+    finishTurn(g);
     expect(g.contestPrizes?.[2].treasures.map(({ id }) => id)).toEqual([
       seal.id,
       first.id,
@@ -151,7 +146,7 @@ it("恢复待领奖时核对候选及两类牌堆余量，不准重复实例、�
   const g = beforeSettlement(14000);
   setTreasureDeck(g, createTreasureDeck());
   setJinnangPiles(g, Array(7).fill("投石"), []);
-  g.submitCommand({ type: "endDecision" });
+  finishTurn(g);
   const pending = g.snapshot();
   const [cash, cards, prize] = pending.contestPrizes!;
   const [a, b, c] = prize.treasures;
@@ -180,7 +175,7 @@ it("珍宝不足时，恢复仍拒绝在不可领候选中夹带锦囊牌面", (
   const g = beforeSettlement(14000);
   setTreasureDeck(g, []);
   setJinnangPiles(g, Array(7).fill("投石"), []);
-  g.submitCommand({ type: "endDecision" });
+  finishTurn(g);
   const pending = JSON.parse(JSON.stringify(g.snapshot()));
   const restored = makeContest();
   restored.restoreFromSnapshot(pending);

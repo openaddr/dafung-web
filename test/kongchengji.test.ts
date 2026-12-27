@@ -18,6 +18,7 @@ import { autoSetup, createEngine } from "../scripts/engine-helpers";
 import { makeThreeSeatGame } from "./guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 import { answerRoundSkillDraft } from "./round-skill-answers";
+import { finishTurn as endTurnBatch } from "./turn-end";
 
 function openZhongyuan(count: 6 | 8) {
   const game = createEngine(
@@ -44,9 +45,11 @@ function openZhongyuan(count: 6 | 8) {
 
 function connectSeats(game: GameEngine) {
   const replicas = game.players.map((_, seat) => seatReplicaForTest(game, seat));
+  const applyBatch = () =>
+    replicas.forEach((replica, seat) => applySeatEventsForTest(replica, game, seat));
   function submit(command: GameCommand) {
     expect(game.submitCommand(JSON.parse(JSON.stringify(command)))).toBeUndefined();
-    replicas.forEach((replica, seat) => applySeatEventsForTest(replica, game, seat));
+    applyBatch();
   }
   function playAt(cardId: string, tile: number) {
     submit({ type: "useJinnang", cardId });
@@ -61,7 +64,7 @@ function connectSeats(game: GameEngine) {
       expect(snapshot.turnPhase).toBe(rejoined.turnPhase);
     });
   }
-  return { submit, playAt, checkReconnect };
+  return { submit, applyBatch, playAt, checkReconnect };
 }
 
 function reportedSkills(game: GameEngine) {
@@ -71,8 +74,8 @@ function reportedSkills(game: GameEngine) {
 }
 
 function finishTurn(game: GameEngine, activeIndex = game.activeIndex) {
-  armPhase(game, { activeIndex, turnPhase: "AwaitingDecision" });
-  expect(game.submitCommand({ type: "endDecision" })).toBeUndefined();
+  armPhase(game, { activeIndex });
+  endTurnBatch(game);
   if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
 }
 
@@ -202,10 +205,10 @@ it.each([2, 1])("八人中原：都城仅剩 1 防，敌方燃烧到期消耗现
   const city = () => findHolding(game.players[owner], capital.propertyId);
   expect(city()?.burning).toMatchObject({ marks, sourceSeat: attacker, progress: 2 });
   setDefense(game, owner, capital.propertyId, 1);
-  armPhase(game, { turnPhase: "AwaitingDecision" });
-  const { submit, checkReconnect } = connectSeats(game);
+  const { applyBatch, checkReconnect } = connectSeats(game);
   const round = game.round;
-  submit({ type: "endDecision" });
+  endTurnBatch(game);
+  applyBatch();
   expect(city()).toMatchObject({
     defense: 1,
     burning: marks === 2 ? { marks: 1, progress: 0, sourceSeat: attacker } : null,

@@ -48,6 +48,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { grantIncomeCity, unownedRoute } from "../city-route";
+import { finishTurn } from "../turn-end";
 import { prepareContestDuel } from "../contest-duel";
 import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
@@ -334,8 +335,7 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   const sounds = observeSounds();
   expect(find(T.victoryScreen) === null).toBe(true);
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playCurrentBatch();
   });
 
@@ -450,8 +450,7 @@ async function mountVictory() {
   setCash(engine, 0, engine.targetNetWorth);
   const controller = mount(engine);
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playCurrentBatch();
   });
   return engine;
@@ -587,8 +586,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   };
 
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playCurrentBatch();
   });
   const sign = (seat: number) => find(TESTIDS.duelSign(seat), document.body);
@@ -677,8 +675,7 @@ it("决胜时长按已定位席查看单席，判词仍在原拍揭晓", async (
   const seat = find<HTMLButtonElement>(TESTIDS.seatLocate(2))!;
   await act(async () => seat.click());
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playCurrentBatch();
   });
   const touch = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
@@ -710,8 +707,7 @@ it("旁观席留在战报时，已收到的胜者随签面判词揭晓", async (
   await act(async () => find(TESTIDS.settingsButton, document.body)!.click());
   await act(async () => find(TESTIDS.settingsWarReport, document.body)!.click());
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playCurrentBatch();
   });
   expect(controller.seatView.snapshot.winner).toBe(engine.players[2].id);
@@ -738,19 +734,16 @@ it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留�
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   engine.submitCommand({ type: "useSkill", skillId: "huogong" });
   engine.submitCommand({ type: "useSkill", skillId: "huogong", targets: [city.index] });
-  for (let i = 0; i < 3; i++) {
-    armPhase(engine, { turnPhase: "AwaitingDecision" });
-    engine.submitCommand({ type: "endDecision" });
-  }
+  for (let i = 0; i < 3; i++) finishTurn(engine);
   for (const seat of engine.players.keys()) giveJinnang(engine, seat, []);
   setCash(engine, 0, engine.targetNetWorth - 75);
   setCash(engine, 1, engine.targetNetWorth - 5);
   pinDice(engine, "duel", [5, 4]);
-  armPhase(engine, { turnPhase: "AwaitingDecision" });
+  armPhase(engine, { turnPhase: "EndTurn" });
   const controller = mount(engine);
   const sounds = observeSounds();
   await act(async () => {
-    engine.submitCommand({ type: "endDecision" });
+    finishTurn(engine);
     controller.playDuelBatch(0);
   });
   expect(sounds).toEqual(["cityBreach"]);
@@ -1002,8 +995,7 @@ it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签�
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, []);
   pinDice(engine, "duel", [4, 5, 6, 2]);
-  beginGameEventBatch(engine);
-  engine.endTurn();
+  finishTurn(engine);
   engine.submitCommand({
     type: "respondReaction",
     seat: 0,
@@ -1495,8 +1487,7 @@ async function closeThreeSeatDuel() {
   const verdict = () =>
     find(TESTIDS.duelOverlay, document.body)!.querySelector('[role="status"]')!.textContent;
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playDuelBatch(0);
   });
   expect(reading(1)).toBe("青，原骰 4 点");
@@ -1601,8 +1592,7 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   const sounds = observeSounds();
   const points = (seat: number) => find(TESTIDS.duelSign(seat), document.body)?.textContent?.trim();
   await act(async () => {
-    beginGameEventBatch(engine);
-    engine.endTurn();
+    finishTurn(engine);
     controller.playDuelBatch(4000);
   });
   const first = controller.seatView.reaction!;
