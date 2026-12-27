@@ -9,7 +9,7 @@
 import { submitAutopilot } from "./room-autopilot";
 import { finishRoomCapitals, submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RoomRegistry } from "@dafung/core/room/room";
 import type { RoomLogSink } from "@dafung/core/room/room";
@@ -39,11 +39,14 @@ function tmpDir(label: string): string {
 }
 
 /** 开一局双人房(全真人),选都完毕进 Playing。 */
-async function playingRoom(reg: RoomRegistry): Promise<string> {
+async function playingRoom(
+  reg: RoomRegistry,
+  hostConfig: RoomRecord["hostConfig"] = { seed: 42, target: 16000 },
+): Promise<string> {
   const created = reg.createRoom({
     seatCount: 2,
     botIdx: new Set(),
-    hostConfig: { seed: 42, target: 16000 }, // 压低达标线:跑到终局族回到旧局长量级(见 room.test.ts playingRoom)
+    hostConfig,
   });
   const roomId = created.room.roomId;
   reg.joinSeat(roomId);
@@ -318,6 +321,35 @@ describe("RoomRegistry · 崩溃恢复", () => {
     expect(restored.jinnangDiscard).toEqual(["横征暴敛"]);
     expect(rebooted.validateSeat(roomId, 0, token)).toBe(true);
     expect(await rebooted.submitFromSeat(roomId, 0, submission)).toEqual(accepted);
+  });
+
+  it("地图默认目标改变时，保留冲突存档并继续恢复房主自定目标的房间", async () => {
+    const dir = tmpDir("target-change");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const persistence = new FileRoomPersistence(dir);
+      const original = new RoomRegistry(persistence);
+      const fromMap = await playingRoom(original, { seed: 42 });
+      const custom = await playingRoom(original, { seed: 42, target: 40000 });
+      const file = join(dir, `${fromMap}.json`);
+      const before = readFileSync(file);
+
+      const restored = new RoomRegistry(persistence);
+      expect(restored.restoreAll(() => ({ ...MAP, targetNetWorth: MAP.targetNetWorth + 1 }))).toBe(
+        1,
+      );
+      expect(restored.get(fromMap)).toBeUndefined();
+      expect(restored.get(custom)!.engine!.targetNetWorth).toBe(40000);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(fromMap),
+        expect.stringContaining("targetNetWorth"),
+      );
+      expect(readFileSync(file)).toEqual(before);
+      expect(new RoomRegistry(persistence).restoreAll(testMapProvider)).toBe(2);
+    } finally {
+      warn.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("文件名与房间码不符时，告警并保留原文件，不会重复恢复同一房间", () => {
