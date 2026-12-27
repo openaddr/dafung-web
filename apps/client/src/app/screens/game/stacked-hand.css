@@ -239,7 +239,8 @@
     [data-raised]
   )
   > .match-card-frame {
-  filter: saturate(55%) brightness(83%);
+  border-color: var(--card-ink-dim);
+  filter: saturate(18%) brightness(77%);
 }
 
 .stacked-hand-card[data-card-state="reaction"]:not([data-raised]) > .match-card-frame::after {
@@ -252,11 +253,11 @@
 }
 
 .stacked-hand-card[data-raised] > .match-card-frame {
-  outline: 2px solid var(--color-gold-bright);
-  border-color: var(--card-xin);
+  outline: 2px solid var(--color-card-gold);
+  border-color: var(--color-seat-candidate-surface);
   box-shadow:
     0 3px 5px var(--color-bg-deep),
-    0 1px 6px var(--color-gold);
+    0 1px 7px var(--color-gold);
   transition-duration: var(--dur-hand-raise);
 }
 

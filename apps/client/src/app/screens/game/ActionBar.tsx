@@ -43,7 +43,18 @@ function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?:
       aria-describedby={describedBy}
       tabIndex={0}
     >
-      {card.text}
+      {/* 保留目录原文。距离与单位一起换行，强调结算数值和额外回合。 */}
+      {card.text
+        .split(/(第 \d+(?:、\d+)* 格|\+?\d+(?: [点格项两])?|额外回合|城池|结算|造成|前方)/u)
+        .map((part, index) =>
+          index % 2 === 0 ? (
+            part
+          ) : (
+            <span key={index} data-effect={/^(?:\+?\d|额外回合)/u.test(part) || undefined}>
+              {part}
+            </span>
+          ),
+        )}
     </div>
   );
 }

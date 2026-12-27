@@ -79,11 +79,19 @@
 .stacked-hand-card .match-card-frame-name {
   --visible-name: calc(var(--match-card-width) - var(--covered-start) - var(--covered-end) - 4px);
   padding-inline: var(--covered-start) var(--covered-end);
-  font-size: min(16px, var(--visible-name) / var(--characters));
+  /* 矮题签上的两三字牌名也要给上沿墨线留白。 */
+  font-size: min(16px, var(--card-legend) - 1px, var(--visible-name) / var(--characters));
 }
 
 .stacked-hand-card + .stacked-hand-card:not([data-raised]) > .match-card-frame {
   border-inline-start-color: var(--card-ink);
+}
+
+/* 密探的月轮贴右边。以未被遮住的画幅取景，缩窄时让出左肩，保留城楼和月轮。 */
+.stacked-hand-card [data-jinnang="军情密探"] .match-card-frame-art > canvas {
+  width: calc(100% - var(--covered-start) - var(--covered-end));
+  margin-inline-start: var(--covered-start);
+  object-position: right center;
 }
 
 /* 只在手牌架把「挟天子 / 以令诸侯」分两行，画心和纸边共享同一留高。 */
@@ -134,9 +142,10 @@
 .match-card-frame[data-jinnang] {
   background: linear-gradient(
     115deg,
-    var(--color-gold-bright),
-    var(--card-ink-dim) 48%,
-    var(--color-lacquer-gold) 86%,
+    var(--color-seat-candidate-surface),
+    var(--color-gold) 22%,
+    var(--card-ink-dim) 50%,
+    var(--color-gold-bright) 86%,
     var(--card-paper-deep)
   );
 }
@@ -147,8 +156,8 @@
   inset: 0;
   border-radius: inherit;
   box-shadow:
-    inset 0 1px 1px color-mix(in srgb, var(--color-gold-bright) 44%, transparent),
-    inset 0 -2px 4px color-mix(in srgb, var(--card-ink) 46%, transparent);
+    inset 0 1px 1px color-mix(in srgb, var(--color-gold-bright) 60%, transparent),
+    inset 0 -2px 4px color-mix(in srgb, var(--card-ink) 60%, transparent);
   pointer-events: none;
 }
 
@@ -161,21 +170,26 @@
 .match-card-frame[data-jinnang] .match-card-frame-name {
   background: linear-gradient(
     var(--card-paper-deep),
-    var(--card-xin) 28%,
-    var(--color-seat-candidate-surface) 85%,
+    var(--color-paper) 22%,
+    var(--card-xin) 72%,
     var(--card-paper-deep)
   );
   box-shadow:
-    0 -1px var(--card-ink-dim),
-    inset 0 1px var(--color-gold-bright);
+    0 -1px var(--card-ink),
+    inset 0 1px var(--color-seat-candidate-surface),
+    inset 0 -1px var(--color-gold-wash);
   color: var(--color-bg-deep);
 }
 
 .stacked-hand-card[data-raised] .match-card-frame[data-jinnang] .match-card-frame-name {
-  background: linear-gradient(var(--color-seat-candidate-surface), var(--color-gold) 85%);
+  background: linear-gradient(
+    var(--color-gold-bright),
+    var(--color-card-gold) 46%,
+    var(--color-gold-deep)
+  );
   box-shadow:
-    0 -1px var(--color-gold-deep),
-    inset 0 1px var(--card-xin);
+    0 -1px var(--card-ink),
+    inset 0 1px var(--color-seat-candidate-surface);
 }
 
 .card-art-error {

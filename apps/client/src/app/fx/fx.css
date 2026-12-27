@@ -211,6 +211,13 @@
   stroke-width: var(--fx-jline-feather-stroke);
   stroke-miterlimit: var(--fx-line-miter-limit);
 }
+/* 浅山和驿道上保留箭尖的墨边，即使虚线末端恰好断在空隙也能看出方向。 */
+.fx-jline-preview .fx-svg-jline-feather {
+  fill: var(--color-gold-bright);
+  stroke: var(--color-bg-deep);
+  stroke-linejoin: round;
+  stroke-width: calc(var(--fx-jline-feather-stroke) * 0.62);
+}
 .fx-jline-preview :is(.fx-svg-jline-halo, .fx-svg-jline-stroke),
 .fx-jline-pending :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
   stroke-dasharray: 34 36;

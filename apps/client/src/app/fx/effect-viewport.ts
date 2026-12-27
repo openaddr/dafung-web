@@ -1,4 +1,5 @@
 import type { BoardPos } from "@dafung/core/engine/board";
+import { targetCornerTop } from "@app/components/board/city-plaque-geometry";
 import { CITY_ART_BOX, TILE_SCALE } from "@app/components/board/city-scene";
 import { anchorPosition, type BoardLayout } from "@app/components/board/board-viewport";
 import type { CardLine } from "./city-strike";
@@ -107,7 +108,7 @@ interface JinnangRoute {
 
 /** 起止位置始终取公告，墨线让开棋面和城匾。同格两棋之间留出一小段可辨方向的笔画。 */
 export function jinnangRoute(
-  { centers, fit }: BoardLayout,
+  { centers, fit, projection }: BoardLayout,
   anchors: CardLine,
   start: number,
   end: number,
@@ -120,15 +121,23 @@ export function jinnangRoute(
   // 斜跨和选人仍按两端连线裁切，避免把多目标线挤到同一排。
   const origin = centers[anchors.from.tileIndex];
   if (anchors.to.offset === undefined && origin.y === b.y && origin.x !== b.x) {
-    const lift = Math.min(290, end + Math.abs(dx) * 0.1);
-    const roof = Math.max(fit.y + LINE_PAINT.jinnang.haloStroke / 2, b.y - lift);
+    // 小屏城匾相对城楼放大，按实际角框上沿收笔，箭羽和两角之间留出一笔墨宽。
+    const stroke = LINE_PAINT.jinnang.haloStroke;
+    const top = fit.y + stroke;
+    const tip =
+      projection === null
+        ? b.y - end
+        : b.y + targetCornerTop(projection.plaque.scale) * TILE_SCALE - stroke;
+    const to = { x: b.x, y: Math.max(top, Math.min(b.y - end, tip)) };
+    const lift = Math.min(140, Math.max(68, Math.abs(dx) * 0.1));
+    const roof = Math.max(fit.y + stroke / 2, to.y - lift);
     const from = { x: a.x + (Math.sign(dx) * start) / 2, y: a.y - (start * Math.sqrt(3)) / 2 };
-    const to = { x: b.x, y: b.y - end };
     const inset = (to.x - from.x) / 4;
+    const approach = Math.sign(inset) * Math.min(Math.abs(inset), end / 2);
     return {
       from,
       to,
-      curve: { first: { x: from.x + inset, y: roof }, last: { x: to.x - inset, y: roof } },
+      curve: { first: { x: from.x + inset, y: roof }, last: { x: to.x - approach, y: roof } },
     };
   }
   const length = Math.hypot(dx, dy);

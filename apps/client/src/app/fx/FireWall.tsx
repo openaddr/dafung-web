@@ -1,7 +1,7 @@
 import { Fragment, type CSSProperties } from "react";
 import type { BoardPos } from "@dafung/core/engine/board";
 import { rgba, Theme } from "@dafung/core/engine/theme";
-import { plaqueBottom } from "@app/components/board/city-plaque-geometry";
+import { visiblePlaqueBottom } from "@app/components/board/city-plaque-geometry";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { BoardLayout } from "@app/components/board/board-viewport";
@@ -12,6 +12,7 @@ import { FireFront, RoofFlames } from "./FireSweep";
 import { CITY_STRIKE } from "./timings";
 
 const EDGE = 18;
+const ROAD_WIDTH = 24;
 const HALF = 142;
 const TOP = -54;
 const BOTTOM = 30;
@@ -25,7 +26,7 @@ const ARCS = [-1, 1]
   })
   .join(" ");
 
-/** 只画相邻两座城之间露出的驿道。纵向路段的下端留出城匾和确数。 */
+/** 只画相邻两座城之间露出的驿道。纵向路段从上方城匾和确数下方开始。 */
 function roadEnd(a: BoardPos, b: BoardPos, readout: number) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -53,7 +54,8 @@ export function FireWall({
   const { centers, projection } = layout;
   const reduced = usePrefersReducedMotion();
   if (!projection) return null;
-  const readout = plaqueBottom(projection.plaque.scale) * TILE_SCALE + EDGE / 2;
+  const roadInset = (tile: number) =>
+    visiblePlaqueBottom(projection.plaque.scale, cities[tile].state) * TILE_SCALE + ROAD_WIDTH;
   const step = spreadMs / (tiles.length - 1);
   // 同批各城同时扣值。火头按驿道顺序经过，退盾、扣防、交割时保持同一簇火。
   const sweep = hits.length > 0 && !reduced;
@@ -64,7 +66,10 @@ export function FireWall({
     const position = centers[tile];
     const { x, y } = position;
     const prior = i === 0 ? null : centers[tiles[i - 1]];
-    const road = prior && [roadEnd(prior, position, readout), roadEnd(position, prior, readout)];
+    const road = prior && [
+      roadEnd(prior, position, roadInset(tiles[i - 1])),
+      roadEnd(position, prior, roadInset(tile)),
+    ];
     const hit = hits.find(({ strike }) => strike.tileIndex === tile);
     const impact = hit && !hit.aligned && hit.stage !== "paid";
     const affected = state.firePreview === "affected" || state.firePreview === "own";
@@ -72,7 +77,7 @@ export function FireWall({
     return (
       <Fragment key={tile}>
         {road && road[0].inset + road[1].inset < 1 && (
-          <FxViewport box={pathEffectBox(road, EDGE / 2)}>
+          <FxViewport box={pathEffectBox(road, ROAD_WIDTH / 2)}>
             <g
               className={spreadMs > 0 ? "fx-fire-road" : undefined}
               style={{
@@ -80,7 +85,7 @@ export function FireWall({
                 animationDuration: `${step}ms`,
               }}
             >
-              {[EDGE, EDGE / 2].map((width) => (
+              {[ROAD_WIDTH, ROAD_WIDTH * 0.6].map((width) => (
                 <line
                   key={width}
                   x1={road[0].x}
@@ -88,7 +93,7 @@ export function FireWall({
                   x2={road[1].x}
                   y2={road[1].y}
                   strokeWidth={width}
-                  stroke={rgba(width === EDGE ? fireEdge : fireLight)}
+                  stroke={rgba(width === ROAD_WIDTH ? fireEdge : fireLight)}
                   pathLength={1}
                   strokeLinecap="round"
                 />

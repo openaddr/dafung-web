@@ -51,7 +51,7 @@
 }
 
 .match-panel:has(> .match-panel-footer .match-card-action-reading)::before {
-  opacity: 0.34;
+  opacity: 0.3;
 }
 
 /* 木纹亮处也要看清收支和城损。只提亮读数，保留牌印、倒计时和席色。 */
@@ -158,8 +158,7 @@
   touch-action: manipulation;
 }
 
-.match-wing .dialog-control > span,
-.match-menu::before {
+.match-wing .dialog-control > span {
   border-radius: 4px;
   border-color: var(--color-gold-wash);
   background: linear-gradient(var(--color-paper-hi), var(--color-paper-lo));
@@ -201,8 +200,8 @@
   z-index: -1;
   content: "";
   inset: 6px 4px;
-  border-width: 1px;
-  border-style: solid;
+  border: 1px solid color-mix(in srgb, var(--color-gold-wash) 38%, transparent);
+  border-radius: 4px;
   pointer-events: none;
 }
 

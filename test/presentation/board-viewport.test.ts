@@ -11,7 +11,11 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { CAPITAL_FLAG_FOOT, capitalFlagBox } from "@app/components/board/CapitalFlag";
 import { computeBoardLayout, fitBoardViewport } from "@app/components/board/board-viewport";
 import { cityBuildingBox } from "@app/components/board/city-art";
-import { CITY_PLAQUE, plaqueBottom } from "@app/components/board/city-plaque-geometry";
+import {
+  CITY_PLAQUE,
+  plaqueBottom,
+  targetCornerTop,
+} from "@app/components/board/city-plaque-geometry";
 import { CITY_ART_BOX, TILE_SCALE } from "@app/components/board/city-scene";
 import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
@@ -37,7 +41,7 @@ it("贴上沿的铜钱向下拱，含外圈的整段飞行留在沙盘内", () =
   expect(cashArc({ x: 120, y: 310 }, board, 96)).toMatchObject({ x: 120, y: 310, endY: 96 });
 });
 
-it("从咸阳指向辽东时，弧线越过晋阳、临淄的棋面且不出沙盘上沿", () => {
+it("从咸阳指向辽东时，弧线越过沿途棋面，在角框上方收笔且不出沙盘上沿", () => {
   const { board } = loadMap(guanzhong);
   const offset = pawnSlot(0, 1);
   const radius = pawnDiameter(1) / 2;
@@ -55,6 +59,9 @@ it("从咸阳指向辽东时，弧线越过晋阳、临淄的棋面且不出沙�
     expect(Math.min(first.y, last.y) - edge).toBeGreaterThanOrEqual(layout.fit.y);
     expect(Math.max(first.y, last.y) + edge).toBeLessThan(layout.centers[2].y + offset.y - radius);
     expect(line.to.x).toBeCloseTo(layout.centers[5].x);
+    const corner =
+      layout.centers[5].y + targetCornerTop(layout.projection!.plaque.scale) * TILE_SCALE;
+    expect(line.to.y + edge).toBeLessThanOrEqual(corner);
     expect(line.to.y).toBeLessThan(layout.centers[5].y + offset.y - radius);
   }
 });
