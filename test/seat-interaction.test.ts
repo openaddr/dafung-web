@@ -48,11 +48,7 @@ it("军情密探同决策点重连保留合法草选，换决策点丢弃草选"
     interactive: true,
     autopilotOn: false,
     decisionPoint,
-    decisionOptions: {
-      kind: "playJinnang",
-      pendingJinnang: engine.pendingJinnang,
-      pendingSkill: engine.pendingSkill,
-    } satisfies SeatDecision["decisionOptions"],
+    decisionOptions: { kind: "playJinnang" } satisfies SeatDecision["decisionOptions"],
   });
   seat.publish(frame("选牌"));
   seat.act({ type: "selectCard", handIndex: 2 });

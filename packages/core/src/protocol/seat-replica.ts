@@ -45,17 +45,14 @@ export class SeatReplica {
   }
 
   apply(frame: EventBatchMsg): void {
-    const { events, progress, decisionOptions, decisionDetails, reactionTiming } = frame;
+    const { events, progress, decisionDetails, reactionTiming } = frame;
     const next = foldEventBatch(this.state, events);
-    const play = decisionOptions?.kind === "playJinnang" ? decisionOptions : null;
     this.state = {
       ...next,
       ...progress,
       roundSkillDraft: decisionDetails.roundSkillDraft,
       nextSkillDraftRound: decisionDetails.nextSkillDraftRound,
       choices: decisionDetails.choices,
-      pendingJinnang: play === null ? null : play.pendingJinnang,
-      pendingSkill: play === null ? null : play.pendingSkill,
       pendingReaction: progress.turnPhase === "AwaitingReaction" ? next.pendingReaction : null,
     };
     if (decisionDetails.skillSwapUnavailable === undefined) delete this.state.skillSwapUnavailable;

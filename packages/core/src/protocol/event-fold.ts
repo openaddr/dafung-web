@@ -240,6 +240,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       }
       case "skillActivated": {
         const player = actor(event);
+        next.pendingSkill = null;
         heldSkillOf(player, event.skillId).lastFiredRound = event.round;
         if (event.skillKind === "exchange") {
           applyExchangeDiscard(player, next.jinnangDiscard, event);
@@ -260,9 +261,14 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       case "jinnangTargetStepChanged": {
         const player = actor(event);
-        const pending = event.pendingJinnang;
         if (event.seat !== next.activeIndex)
-          throw new Error("事件消费:锦囊目标段不属于当前行动座位");
+          throw new Error("事件消费:出牌目标段不属于当前行动座位");
+        if ("pendingSkill" in event) {
+          if (event.pendingSkill !== null) heldSkillOf(player, event.pendingSkill.skillId);
+          next.pendingSkill = event.pendingSkill;
+          break;
+        }
+        const pending = event.pendingJinnang;
         if (pending !== null && player.jinnangHand[pending.handIndex] !== pending.cardId)
           throw new Error(`事件消费:手牌位置 ${pending.handIndex} 无锦囊【${pending.cardId}】`);
         next.pendingJinnang = pending;

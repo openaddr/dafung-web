@@ -566,13 +566,7 @@ function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
       }),
     };
   }
-  if (e.turnPhase === "AwaitingJinnang") {
-    return {
-      kind: "playJinnang",
-      pendingJinnang: e.pendingJinnang,
-      pendingSkill: e.pendingSkill,
-    };
-  }
+  if (e.turnPhase === "AwaitingJinnang") return { kind: "playJinnang" };
   if (e.turnPhase === "AwaitingSkillSwap") return skillSwapDecisionOf(e);
   if (e.turnPhase === "AwaitingContestPrize")
     return {

@@ -265,7 +265,7 @@ export const EVENT_TIERS = {
   jinnangTargetStepChanged: {
     fold: "must-fold",
     fx: "silent",
-    why: "仅操作席收到进入或取消目标段的牌位变化，选项集随拍末局面交付。",
+    why: "仅出牌席收到选定或作罢的锦囊牌位或主动技，选项集随拍末局面交付。",
   },
   jinnangAnnounced: {
     fold: "fold+calibration",

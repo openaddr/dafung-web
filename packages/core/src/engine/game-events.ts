@@ -19,7 +19,7 @@ import type { ContestPrizeReceipt } from "./contest-prize";
 import type { PublicTrend } from "./world-trend";
 import { cancelTrendContest, recordTrendEvent, type TrendContest } from "./trend-contest";
 import { recordBroadcast } from "./broadcast-record";
-import type { PendingJinnang } from "./jinnang-execution";
+import type { JinnangTargetChange } from "./jinnang-execution";
 import type { ExchangeDiscard } from "./jinnang-exchange";
 import type { SiegeJinnang } from "./borrow-arrows";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
@@ -402,11 +402,10 @@ export interface JinnangExhaustedBody {
 export interface TurnDrawSkippedBody {
   kind: "turnDrawSkipped";
 }
-/** 仅操作席可见。进入目标段时记录所选牌位，作罢时清空。 */
-export interface JinnangTargetStepChangedBody {
+/** 选择或作罢锦囊、主动技的目标段只交付给出牌席。 */
+export type JinnangTargetStepChangedBody = JinnangTargetChange & {
   kind: "jinnangTargetStepChanged";
-  pendingJinnang: PendingJinnang | null;
-}
+};
 /** 出牌扣账后、识破窗打开前宣布受影响的座位，座位去重。 */
 export interface JinnangAnnouncedBody {
   kind: "jinnangAnnounced";

@@ -201,11 +201,7 @@ beforeAll(async () => {
       } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingJinnang") {
         decision = {
           decisionPoint: `出牌-${this.e.turnNumber}`,
-          decisionOptions: {
-            kind: "playJinnang",
-            pendingJinnang: this.e.pendingJinnang,
-            pendingSkill: this.e.pendingSkill,
-          },
+          decisionOptions: { kind: "playJinnang" },
         };
       } else if (
         this.e.decisionOwner === this.mySeat &&
