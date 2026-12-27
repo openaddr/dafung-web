@@ -196,20 +196,18 @@ export type PlantOp =
   | ArmVisitorOp
   | SetBotOp;
 
-/** 直接设置整手锦囊，跳过随机摸牌。逐张校验目录并同步手牌张数。 */
+/** 逐张校验后替换整手锦囊，跳过随机摸牌。 */
 export function giveJinnang(e: GameEngine, seat: number, cards: string[]): void {
   const p = e.players[seat];
   if (p == null) throw new Error(`giveJinnang:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   for (const id of cards) jinnangCardOf(id); // 目录校验(未知 id 抛错,单源 jinnang.ts)
   p.jinnangHand = [...cards];
-  p.jinnangHandCount = p.jinnangHand.length;
 }
 
-/** 种植指定牌序与弃牌：生产流程由骰源和历次出牌决定，布景直接替换两堆并重算公开余数。 */
+/** 以指定牌序替换牌库和弃牌堆。 */
 export function setJinnangPiles(e: GameEngine, deck: string[], discard: string[]): void {
   for (const id of [...deck, ...discard]) jinnangCardOf(id);
   e.jinnangDeck = [...deck];
-  e.jinnangDeckCount = deck.length;
   e.jinnangDiscard = [...discard];
 }
 

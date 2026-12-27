@@ -144,6 +144,18 @@ describe("权威快照契约", () => {
     expect(produced).toEqual(manifest);
   });
 
+  it.each(["锦囊手牌", "锦囊牌库"])("恢复前拒绝%s张数与牌列不符的存档", (pile) => {
+    const e = makeEngine(7);
+    finishSetup(e);
+    const saved = e.snapshot();
+    if (pile === "锦囊手牌") saved.players[1].jinnangHand = [];
+    else saved.jinnangDeckCount++;
+
+    const target = makeEngine(1);
+    expect(() => target.restoreFromSnapshot(saved)).toThrow(pile);
+    expect(target.phase).toBe("Setup");
+  });
+
   it("从 JSON 存档恢复落点和完整结果，并继续购地", () => {
     const e = makeEngine(7);
     finishSetup(e);

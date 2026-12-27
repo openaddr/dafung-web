@@ -29,7 +29,9 @@ export function createPlayer(opts: CreatePlayerOpts): Player {
     learnedSkillIds: [],
     treasures: [],
     jinnangHand: [], // 锦囊手牌(#122):开局后经抽牌填充
-    jinnangHandCount: 0,
+    get jinnangHandCount() {
+      return this.jinnangHand.length;
+    },
   };
 }
 

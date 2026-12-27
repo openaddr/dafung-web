@@ -257,7 +257,6 @@ function finishSetup(g: GameEngine): void {
   );
   // 在 GameStart 前洗牌，再按座位顺序发起手锦囊。
   g.jinnangDeck = buildJinnangDeck(g.dice);
-  g.jinnangDeckCount = g.jinnangDeck.length;
   g.players.forEach((_, seat) => g.drawJinnang(seat, JINNANG_STARTING_HAND));
   // 起手珍宝(#1100):配置 0 整段跳过、零骰流消耗(测试隔离/不发珍宝的地图);
   // >0 时按座位序逐人逐件从统一牌堆抽 1 级实例、不放回,人内不同款(同名排除仅限

@@ -50,6 +50,7 @@ import {
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
+import { armUnopposedJinnang } from "../jinnang-hand";
 
 /** 事件批直译的调用形态:推进前捕获锚定基准,run() 推进后直译引擎当前批。 */
 function stepEvents(e: GameEngine, run: () => void): PresentationEvent[] {
@@ -1046,14 +1047,7 @@ describe("大胜签面按实际拼点差分级", () => {
 function extractLevyStep(seed = 7): { e: GameEngine; events: PresentationEvent[] } {
   const e = makeEngine(seed);
   finishSetup(e);
-  e.activePlayer.jinnangHand = ["横征暴敛"];
-  e.activePlayer.jinnangHandCount = 1;
-  e.turnPhase = "AwaitingJinnang";
-  for (const other of e.players) {
-    if (other === e.activePlayer) continue;
-    other.jinnangHand = []; // 清他座反应牌:不开窗,直接结算(#281 口径)
-    other.jinnangHandCount = 0;
-  }
+  armUnopposedJinnang(e, ["横征暴敛"]);
   const events = stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
   return { e, events };
 }
@@ -1148,14 +1142,7 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
   it("无指向牌不出线:自身域(急行令)无 jinnangAnnounced 线段", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    e.activePlayer.jinnangHand = ["急行令"];
-    e.activePlayer.jinnangHandCount = 1;
-    e.turnPhase = "AwaitingJinnang";
-    for (const other of e.players) {
-      if (other === e.activePlayer) continue;
-      other.jinnangHand = [];
-      other.jinnangHandCount = 0;
-    }
+    armUnopposedJinnang(e, ["急行令"]);
     const events = stepEvents(e, () => e.submitCommand({ type: "useJinnang", cardId: "急行令" }));
     expect(events.some((ev) => ev.kind === "jinnangPlayed")).toBe(false);
   });

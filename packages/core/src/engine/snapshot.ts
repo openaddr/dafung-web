@@ -24,7 +24,7 @@ import {
   type TreasureRecord,
 } from "./player-record";
 
-/** 存档记录每个座位的完整手牌。 */
+/** 存档保留每席的完整锦囊手牌和从牌列读取的公开张数。 */
 export interface SnapshotPlayer extends PublicPlayerRecord {
   learnedSkillIds: string[];
   jinnangHand: string[];
@@ -116,7 +116,7 @@ export interface GameSnapshot {
   /** 反应窗的公告、应答和续结算载荷。逐席可见性由座位投影决定。 */
   pendingReaction: PendingReaction | null;
   pendingRoundSkillDraft: import("./round-skill-draft").PendingRoundSkillDraft | null;
-  /** 锦囊牌库剩余数(公开信息,引擎态):牌序被投影裁掉后,数量经本字段照传。 */
+  /** 由完整牌库派生，恢复时与牌序长度核对。 */
   jinnangDeckCount: number;
   jinnangDiscard: string[];
   // 完整战报(CLI 跨进程持久化 / 联机端断线重连看历史)。God view 包含 log,各端可截短。
@@ -132,18 +132,11 @@ function clonePendingReaction(pr: PendingReaction | null): PendingReaction | nul
   return pr === null ? null : structuredClone(pr);
 }
 
-/** 单点清单条目:read(引擎 → 快照值)与 write(快照 → 引擎)成对同置。
- *  write 面向整份快照取参(而非单值),换取消单循环内完全的类型安全(无 any、无跨字段 cast);
- *  仅权威字段的写口可读取骰流和反应续结算，普通字段的写口同供座位水合使用。 */
+/** 逐字段登记读写。恢复引擎只接受完整权威快照，座位摘要由 SeatReplica 独立水合。 */
 interface SnapshotField<K extends keyof GameSnapshot> {
   key: K;
   read: (e: GameEngine) => GameSnapshot[K];
-  write: (
-    e: GameEngine,
-    s: K extends "rngState" | "pendingReaction"
-      ? GameSnapshot
-      : Omit<GameSnapshot, "rngState" | "pendingReaction">,
-  ) => void;
+  write: (e: GameEngine, s: GameSnapshot) => void;
 }
 
 /** 全部条目的联合(键类型恰好覆盖 GameSnapshot 的键,多键/错键在编译期炸出)。
@@ -170,7 +163,6 @@ type DirectFields = Pick<
   | "cityDamageBonus"
   | "jinnangSeq"
   | "fireWallSeq"
-  | "jinnangDeckCount"
 >;
 function scalar<K extends keyof DirectFields>(key: K) {
   return {
@@ -336,8 +328,11 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.pendingReaction = clonePendingReaction(s.pendingReaction);
     },
   },
-  // 牌库剩余数(公开信息,引擎态):投影裁牌序后照传
-  scalar("jinnangDeckCount"),
+  {
+    key: "jinnangDeckCount",
+    read: (e) => e.jinnangDeckCount,
+    write: () => {},
+  },
   {
     key: "jinnangDiscard",
     read: (e) => [...e.jinnangDiscard],
@@ -453,7 +448,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       s.players.forEach((ps, i) => {
         const p = e.players[i];
         p.guohao = ps.guohao;
-        p.isBot = ps.isBot; // 恢复 isBot(联机客户端的占位引擎可能与服务器不一致)
+        p.isBot = ps.isBot;
         p.cash = ps.cash;
         p.isBankrupt = ps.isBankrupt;
         p.position = ps.position;
@@ -464,7 +459,6 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         p.heldSkills = ps.heldSkills.map((skill) => ({ ...skill }));
         p.learnedSkillIds = [...ps.learnedSkillIds];
         p.jinnangHand = [...ps.jinnangHand];
-        p.jinnangHandCount = ps.jinnangHandCount;
         p.treasures = ps.treasures.map(treasureRecordOf);
         // 持有上限从对应城池定义读取。
         p.properties = ps.properties.map((h) => {
@@ -587,6 +581,11 @@ export function serializeGame(e: GameEngine): GameSnapshot {
 
 /** 按快照字段清单恢复引擎，各字段独立写入。 */
 export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
+  if (s.jinnangDeckCount !== s.jinnangDeck.length) throw new Error("快照锦囊牌库张数与牌列不符");
+  s.players.forEach(({ jinnangHand, jinnangHandCount }, seat) => {
+    if (jinnangHandCount !== jinnangHand.length)
+      throw new Error(`快照座位 ${seat} 的锦囊手牌张数与牌列不符`);
+  });
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");

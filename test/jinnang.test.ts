@@ -150,7 +150,7 @@ describe("锦囊发牌(引擎缝)", () => {
     expect(e.matchStatistics.seats[next].cards.drawn).toBe(1);
   });
 
-  it("公开计数(引擎态)随抽牌维护:手牌数/牌库余数与内容一致,随快照往返", () => {
+  it("摸牌后按完整牌列读取公开张数，快照恢复后保持一致", () => {
     const e = makeEngine(17);
     finishSetup(e);
     const d0 = e.jinnangDeckCount;
@@ -844,8 +844,7 @@ describe("军情密探·窥探(#575 即时一次性)", () => {
     finishSetup(e);
     e.resolveJinnang(null);
     armJinnang(e, ["军情密探"]);
-    e.players[1].jinnangHand = ["识破诡计"]; // armJinnang 清过反应牌,此处重植
-    e.players[1].jinnangHandCount = 1;
+    giveJinnang(e, 1, ["识破诡计"]);
     e.resolveJinnang("军情密探");
     e.resolveJinnang("军情密探", [1]);
     expect(e.turnPhase).toBe("AwaitingReaction"); // 宣布 → 识破窗挂起
@@ -858,17 +857,14 @@ describe("军情密探·窥探(#575 即时一次性)", () => {
 });
 
 // ─────────────────────────── 破产清手(#198)───────────────────────────
-describe("破产清手(#198):手牌入弃牌堆,15 张守恒", () => {
+describe("破产清手(#198):手牌入弃牌堆，总张数守恒", () => {
   it("破产 → 手牌清入弃牌堆;牌库+弃牌+在世者手牌守恒", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
-    p.cash = 0; // 无现金、无珍宝/非都城城 → 无可变卖资产,欠款后等待确认破产
-    // 从牌库顶挪一张进他手牌(守恒口径:牌只在这三处)
-    const card = e.jinnangDeck.pop()!;
-    e.jinnangDeckCount = e.jinnangDeck.length;
-    p.jinnangHand.push(card);
-    p.jinnangHandCount = 1;
+    setCash(e, e.activeIndex, 0);
+    const card = e.jinnangDeck.at(-1)!;
+    e.drawJinnang(e.activeIndex, 1);
     const total = () => ({
       deck: e.jinnangDeck.length,
       discard: e.jinnangDiscard.length,

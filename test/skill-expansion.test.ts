@@ -5,6 +5,7 @@ import type { SeatConfig } from "@dafung/core/engine/authority";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { MOMENTS } from "@dafung/core/engine/timing";
+import { armJinnang } from "./jinnang-hand";
 import {
   armPhase,
   armVisitor,
@@ -203,13 +204,9 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
 
   it("兵粮寸断触发被指定者的处变不惊", () => {
     const e = prepared();
-    const casterSeat = e.players.indexOf(e.activePlayer);
-    const victimSeat = (casterSeat + 1) % e.players.length;
+    const victimSeat = (e.activeIndex + 1) % e.players.length;
     e.gainSkill(victimSeat, "chubianbujing");
-    const caster = e.players[casterSeat];
-    caster.jinnangHand = ["兵粮寸断"];
-    caster.jinnangHandCount = 1;
-    e.turnPhase = "AwaitingJinnang";
+    armJinnang(e, ["兵粮寸断"]);
     const cash0 = e.players[victimSeat].cash;
     e.resolveJinnang("兵粮寸断"); // 入目标段
     e.resolveJinnang("兵粮寸断", [victimSeat]); // 宣布 + 结算
@@ -217,14 +214,10 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e.players[victimSeat].cash).toBe(cash0 + 10);
     // 不命中:同计指向第三人(无人持技)
     const e3 = prepared(42, SEATS3);
-    const caster3 = e3.players.indexOf(e3.activePlayer);
-    const holder3 = (caster3 + 1) % 3;
-    const third3 = (caster3 + 2) % 3;
+    const holder3 = (e3.activeIndex + 1) % 3;
+    const third3 = (e3.activeIndex + 2) % 3;
     e3.gainSkill(holder3, "chubianbujing");
-    const casterP = e3.players[caster3];
-    casterP.jinnangHand = ["兵粮寸断"];
-    casterP.jinnangHandCount = 1;
-    e3.turnPhase = "AwaitingJinnang";
+    armJinnang(e3, ["兵粮寸断"]);
     const cash3 = e3.players[holder3].cash;
     e3.resolveJinnang("兵粮寸断");
     e3.resolveJinnang("兵粮寸断", [third3]);

@@ -217,8 +217,6 @@ export class GameEngine {
   marchBonus = 0;
   /** 当前行动者本实际回合待用的城池伤害加成。 */
   cityDamageBonus = 0;
-  /** 锦囊牌库剩余数(公开信息):联机投影裁掉牌序后据此透出(同 jinnangHandCount 口径)。 */
-  jinnangDeckCount = 0;
   /** 反应窗挂起态(#281,ADR-0017):null=无窗。挂起点存公告/应答/续结算载荷 →
    *  AwaitingReaction 相位 → 应答齐(或 bot 即席代答齐)→ 续结算。全部随快照走
    *  (SNAPSHOT_FIELDS 单点清单);人类被询问时窗跨命令存续,bot 全被询问时在开窗
@@ -347,6 +345,9 @@ export class GameEngine {
   // ──────────────────────────── 基础查询 ────────────────────────────
   get activePlayer(): Player {
     return this.players[this.activeIndex];
+  }
+  get jinnangDeckCount(): number {
+    return this.jinnangDeck.length;
   }
   /** 当前决策归属哪个座位:大部分相位 = activeIndex;
    *  AwaitingTreasureOwner(珍宝交涉)= 城主(treasureVisitor.ownerIdx,可能 ≠ 访客)。
