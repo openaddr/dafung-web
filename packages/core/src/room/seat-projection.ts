@@ -22,6 +22,7 @@ import {
 } from "../engine/model";
 import {
   copyJinnangCounterView,
+  reactionQueriesSeat,
   type PendingReaction,
   type ReactionView,
 } from "../engine/reaction-window";
@@ -30,7 +31,6 @@ import { publicJinnangFact, publicMarchArrival } from "../engine/broadcast-recor
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { publicLandOutcomeOf } from "../engine/movement-flow";
 import { createTreasureDeck } from "../engine/treasures";
-import { reactionQueriesSeat } from "../protocol/reaction-choices";
 import { bankruptcyDecisionOf } from "./bankruptcy-decisions";
 import { landDecisionOf } from "./land-decisions";
 import { seatDecisionPointOf } from "./player-submissions";

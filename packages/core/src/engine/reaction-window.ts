@@ -251,6 +251,29 @@ export function reactionQueriedOf(view: ReactionView): readonly number[] {
   return view.kind === "march" ? [view.ownerSeat] : view.queriedBySeat;
 }
 
+/** 已答席等待同窗其他人时仍是受问席，继续接收本窗时限。 */
+export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {
+  return seat >= 0 && reactionQueriedOf(view).includes(seat);
+}
+
+function hasAnswered(answers: readonly ReactionAnswer[], seat: number): boolean {
+  return answers.some((answer) => answer.seat === seat);
+}
+
+/** 权威与座位副本各自按可见的公告和应答记录判断，不依赖权威的续结算载荷。 */
+export function reactionSeatState(
+  { view, answers }: Pick<PendingReaction, "view" | "answers">,
+  seat: number,
+): "unasked" | "waiting" | "answered" {
+  if (!reactionQueriesSeat(view, seat)) return "unasked";
+  return hasAnswered(answers, seat) ? "answered" : "waiting";
+}
+
+/** 按权威询问顺序列出待答席，选择由谁代答交给驱动方。 */
+export function pendingReactionSeats({ view, answers }: PendingReaction): number[] {
+  return reactionQueriedOf(view).filter((seat) => !hasAnswered(answers, seat));
+}
+
 function reactionAllAnswered(pr: PendingReaction): boolean {
   return pr.answers.length >= reactionQueriedOf(pr.view).length;
 }
@@ -331,14 +354,13 @@ export function respondReaction(
   if (!g.assertPhase("AwaitingReaction", "respondReaction")) return "当前没有可应答的响应窗";
   const pr = g.pendingReaction;
   if (pr == null) throw new Error("respondReaction:AwaitingReaction 相位无挂起响应窗(状态机 bug)");
-  if (!reactionQueriedOf(pr.view).includes(seat)) {
-    const error = `respondReaction:座位 ${seat} 非本窗被询问者`;
-    g.warn(error);
-    return error;
-  }
   // 拦检必须指定保留至到达的那张牌。直接驱动的识破、拼点场景仍可按牌名用首张。
   const index =
-    pr.payload.kind !== "march" && use && handIndex === undefined && cardId !== undefined
+    pr.payload.kind !== "march" &&
+    use &&
+    handIndex === undefined &&
+    cardId !== undefined &&
+    reactionQueriesSeat(pr.view, seat)
       ? g.players[seat].jinnangHand.indexOf(cardId)
       : handIndex;
   const answer = { seat, use, cardId, handIndex: index, targetTileIndex };
@@ -356,9 +378,9 @@ export function reactionAnswerError(
   pr: PendingReaction,
   { seat, use, cardId, handIndex, targetTileIndex }: ReactionAnswer,
 ): string | null {
-  if (!reactionQueriedOf(pr.view).includes(seat))
-    return `respondReaction:座位 ${seat} 非本窗被询问者`;
-  if (pr.answers.some((a) => a.seat === seat)) return `respondReaction:座位 ${seat} 已应答过本窗`;
+  const state = reactionSeatState(pr, seat);
+  if (state === "unasked") return `respondReaction:座位 ${seat} 非本窗被询问者`;
+  if (state === "answered") return `respondReaction:座位 ${seat} 已应答过本窗`;
   if (use) {
     if (
       cardId === undefined ||

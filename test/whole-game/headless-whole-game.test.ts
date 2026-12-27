@@ -16,7 +16,7 @@ import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import { armPhase } from "@dafung/core/engine/planter";
-import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
+import { pendingReactionSeats } from "@dafung/core/engine/reaction-window";
 import { canonicalize, hashCanonical, turnDigestOf } from "../../scripts/state-digest";
 import {
   TURN_CAP,
@@ -140,10 +140,7 @@ describe("人类座缝", () => {
         if (e.turnPhase === "AwaitingReaction") {
           const pending = e.pendingReaction;
           if (pending === null) throw new Error("反应相位缺少挂起的反应窗");
-          const answered = new Set(pending.answers.map((a) => a.seat));
-          const next = reactionQueriedOf(pending.view).find(
-            (seat) => !answered.has(seat) && !e.players[seat].isBot,
-          );
+          const next = pendingReactionSeats(pending).find((seat) => !e.players[seat].isBot);
           if (next == null) return; // 只剩 bot 座未答 = 引擎代答缺口,交主循环炸出来
           e.submitCommand({ type: "respondReaction", seat: next, use: false });
           continue;

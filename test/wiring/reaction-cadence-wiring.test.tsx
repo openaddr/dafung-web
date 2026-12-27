@@ -6,13 +6,12 @@ import { TESTIDS } from "@app/screens/game/testids";
 import { useNetStore } from "@app/store/netStore";
 import { armPhase, giveJinnang, placePlayer } from "@dafung/core/engine/planter";
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { BoundarySocket } from "./boundary-socket";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { click, matchScreenHost, q, SEATS, seedPlayingEngine } from "./match-screen";
 import { recordAudio } from "./record-audio";
-import { seatSummary } from "./seat-summary";
+import { reactionFrame, seatSummary } from "./seat-summary";
 
 const screen = matchScreenHost();
 let clock: ReturnType<typeof installControlledClock>;
@@ -65,19 +64,7 @@ async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading
       this.sendSeatCommand(cmd, point, "TEST", socket);
     }
     resync() {
-      const current = engine.pendingReaction;
-      const message =
-        current === null
-          ? seatSummary(engine, 0)
-          : seatSummary(
-              engine,
-              0,
-              {
-                decisionPoint: String(current.seq),
-                decisionOptions: reactionChoicesForSeat(engine, 0),
-              },
-              { seq: current.seq, remainingMs: current.view.windowMs },
-            );
+      const message = seatSummary(engine, 0, reactionFrame(engine, 0));
       this.acceptSeatSummary(message, performance.now());
       this.sync();
     }

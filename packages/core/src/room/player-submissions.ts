@@ -3,7 +3,7 @@ import { roundSkillDecisionPointOf } from "./round-skill-decisions";
 import { GameEngine, type TurnPhase } from "../engine/authority";
 import { checkpointDicePins } from "../engine/dice";
 import { isLogWarning, publicLogWarningReason } from "../engine/model";
-import { reactionAnswerError, reactionQueriedOf } from "../engine/reaction-window";
+import { reactionAnswerError } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
 import type { GameSnapshot } from "../engine/snapshot";
 import {
@@ -15,6 +15,7 @@ import { planActiveSkill } from "../engine/active-skill-command";
 import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
 import { isLandDecisionCommand, landDecisionOf } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
+import { reactionDecisionPointOf } from "./reaction-decisions";
 import type { RoomSession } from "./room";
 import { treasureDecisionOf } from "./treasure-decisions";
 
@@ -70,15 +71,7 @@ export function seatDecisionPointOf(room: RoomSession, seat: number): string | n
     return e.currentSetupPlayerIndex === seat ? capitalDecisionPoint(e) : null;
   if (e.phase !== "Playing") return null;
   if (e.turnPhase === "AwaitingRoundSkillDraft") return roundSkillDecisionPointOf(e, seat);
-  if (e.turnPhase === "AwaitingReaction") {
-    const pending = e.pendingReaction!;
-    if (
-      !reactionQueriedOf(pending.view).includes(seat) ||
-      pending.answers.some((a) => a.seat === seat)
-    )
-      return null;
-    return `${e.gameId}/reaction/${pending.seq}/${seat}`;
-  }
+  if (e.turnPhase === "AwaitingReaction") return reactionDecisionPointOf(e, seat);
   if (isSingleOwnerDecision(e.turnPhase) && e.decisionOwner === seat)
     return singleOwnerDecisionPointOf(room, e.turnPhase);
   return null;

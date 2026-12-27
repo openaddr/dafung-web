@@ -1,5 +1,5 @@
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
-import { seatSummary } from "./seat-summary";
+import { reactionFrame, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
@@ -35,9 +35,6 @@ import {
 import { skillById } from "@dafung/core/engine/skills";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
-import type { DecisionOptions } from "@dafung/core/protocol/wire";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { IDBFactory } from "fake-indexeddb";
@@ -2173,25 +2170,19 @@ beforeAll(async () => {
     resync(): void {
       const ownsDecision = this.e.phase === "Playing" && this.e.decisionOwner === this.mySeat;
       const ownsJinnang = ownsDecision && this.e.turnPhase === "AwaitingJinnang";
-      const current = this.e.pendingReaction;
-      const ownsReaction = current !== null && reactionQueriesSeat(current.view, this.mySeat);
-      const decisionOptions: DecisionOptions | undefined = ownsJinnang
-        ? {
-            kind: "playJinnang",
-            pendingJinnang: this.e.pendingJinnang,
-            pendingSkill: this.e.pendingSkill,
-          }
-        : ownsReaction
-          ? reactionChoicesForSeat(this.e, this.mySeat)
-          : undefined;
       const summary = seatSummary(
         this.e,
         this.mySeat,
-        {
-          decisionPoint: decisionOptions === undefined ? null : String(++this.decisionNumber),
-          decisionOptions,
-        },
-        current === null ? undefined : { seq: current.seq, remainingMs: current.view.windowMs },
+        ownsJinnang
+          ? {
+              decisionPoint: String(++this.decisionNumber),
+              decisionOptions: {
+                kind: "playJinnang",
+                pendingJinnang: this.e.pendingJinnang,
+                pendingSkill: this.e.pendingSkill,
+              },
+            }
+          : reactionFrame(this.e, this.mySeat),
       );
       this.acceptSeatSummary(summary, performance.now());
       this.sync();

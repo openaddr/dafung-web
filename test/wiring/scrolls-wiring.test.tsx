@@ -1,5 +1,5 @@
 import type { EventBatchMsg, PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
-import { seatEventBatch, seatSummary } from "./seat-summary";
+import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import * as tauriApp from "@tauri-apps/api/app";
@@ -24,11 +24,9 @@ import {
   isBankruptcyDecisionCommand,
 } from "@dafung/core/room/bankruptcy-decisions";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
-import { reactionQueriedOf } from "@dafung/core/engine/reaction-window";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import { createTreasureDeck, guidePriceOf } from "@dafung/core/engine/treasures";
 import { landDecisionOf } from "@dafung/core/room/land-decisions";
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { androidBack } from "./android-back";
 import { IDBFactory } from "fake-indexeddb";
@@ -176,13 +174,8 @@ beforeAll(async () => {
     }
     private readDecision(): SeatDecision {
       let decision: SeatDecision = { decisionPoint: null };
-      const reaction = this.e.pendingReaction;
-      if (reaction !== null && reactionQueriedOf(reaction.view).includes(this.mySeat)) {
-        decision = {
-          decisionPoint: `响应-${reaction.seq}`,
-          decisionOptions: reactionChoicesForSeat(this.e, this.mySeat),
-        };
-      } else if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingDecision") {
+      if (this.e.turnPhase === "AwaitingReaction") return reactionFrame(this.e, this.mySeat);
+      if (this.e.decisionOwner === this.mySeat && this.e.turnPhase === "AwaitingDecision") {
         decision = {
           decisionPoint: `落地-${this.e.turnNumber}`,
           decisionOptions: landDecisionOf(this.e),
@@ -219,16 +212,8 @@ beforeAll(async () => {
 
     // 测试侧重灌口(protected sync 的公开面;种植后调)。
     resync(): void {
-      const reaction = this.e.pendingReaction;
       this.acceptSeatSummary(
-        seatSummary(
-          this.e,
-          this.mySeat,
-          this.readDecision(),
-          reaction === null
-            ? undefined
-            : { seq: reaction.seq, remainingMs: reaction.view.windowMs },
-        ),
+        seatSummary(this.e, this.mySeat, this.readDecision()),
         performance.now(),
       );
       this.sync();

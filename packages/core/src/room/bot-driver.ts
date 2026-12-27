@@ -5,7 +5,11 @@
 import { botAct, botReactionDecision, BOT_ATTENDED_PHASES } from "../engine/bot";
 import { botRoundSkillCommand, pendingRoundSkillSeats } from "../engine/round-skill-draft";
 import { decisionSeatOf } from "../engine/decision-seat";
-import { reactionQueriedOf } from "../engine/reaction-window";
+import {
+  pendingReactionSeats,
+  reactionQueriedOf,
+  reactionSeatState,
+} from "../engine/reaction-window";
 // AUTOPILOT_STEP_MS 由引擎 timings.ts 定义，单机与联机共用。
 import { AUTOPILOT_STEP_MS } from "../engine/timings";
 import type { RoomBotStopReason, RoomSession } from "./room";
@@ -109,7 +113,7 @@ export async function driveBots(
           for (const seat of reactionQueriedOf(pending.view)) {
             const current = e.pendingReaction;
             if (current?.seq !== pending.seq || reactionTimingOf(r).remainingMs === 0) break;
-            if (current.answers.some((a) => a.seat === seat)) continue; // 已应答
+            if (reactionSeatState(current, seat) !== "waiting") continue;
             if (!seatControlled(r, seat)) continue; // 代驾座位才立即代发
             const d = botReactionDecision(e, seat);
             await host.applyCommand(
@@ -128,9 +132,7 @@ export async function driveBots(
           if (e.turnPhase !== "AwaitingReaction" || current?.seq !== pending.seq) continue;
           if (
             reactionTimingOf(r).remainingMs === 0 ||
-            reactionQueriedOf(current.view).some(
-              (s) => !current.answers.some((a) => a.seat === s) && !seatControlled(r, s),
-            )
+            pendingReactionSeats(current).some((seat) => !seatControlled(r, seat))
           ) {
             reason = "human-turn"; // 等待真人应答或到期代答
             break;

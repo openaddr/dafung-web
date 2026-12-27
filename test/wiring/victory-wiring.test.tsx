@@ -1,7 +1,5 @@
-import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
-import { seatEventBatch, seatSummary } from "./seat-summary";
+import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { MediaAudioPlayer, setAudio, subscribeAudioPlayback, type SoundEvent } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
@@ -104,32 +102,17 @@ beforeAll(async () => {
     }
 
     playDuelBatch(remainingMs: number): void {
-      const reaction = this.authority.pendingReaction;
       const frame = seatEventBatch(this.authority, this.mySeat);
-      if (
-        reaction !== null &&
-        reactionQueriesSeat(reaction.view, this.mySeat) &&
-        !reaction.answers.some(({ seat }) => seat === this.mySeat)
-      ) {
-        frame.decisionPoint = `拼点/${reaction.seq}`;
-        frame.decisionOptions = reactionChoicesForSeat(this.authority, this.mySeat);
-        frame.reactionTiming = { seq: reaction.seq, remainingMs };
-      }
-      this.acceptSeatEvents(frame, performance.now());
+      this.acceptSeatEvents(
+        { ...frame, ...reactionFrame(this.authority, this.mySeat, remainingMs) },
+        performance.now(),
+      );
       this.sync();
     }
 
     resync(reconnect = false): void {
-      const reaction = this.authority.pendingReaction;
-      const timing =
-        reaction === null
-          ? undefined
-          : {
-              seq: reaction.seq,
-              remainingMs: reaction.view.windowMs,
-            };
       this.acceptSeatSummary(
-        seatSummary(this.authority, this.mySeat, undefined, timing),
+        seatSummary(this.authority, this.mySeat, reactionFrame(this.authority, this.mySeat)),
         performance.now(),
         reconnect,
       );

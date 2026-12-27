@@ -1,4 +1,4 @@
-import { reactionQueriedOf, type ReactionView } from "../engine/reaction-window";
+import { reactionSeatState } from "../engine/reaction-window";
 import type { SeatSnapshot } from "./seat-record";
 
 export type ReactionSeatSnapshot = Pick<SeatSnapshot, "phase" | "turnPhase" | "pendingReaction">;
@@ -15,17 +15,21 @@ export interface ReactionDecision {
   marchTargets: readonly number[];
 }
 
-export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {
-  return seat >= 0 && reactionQueriedOf(view).includes(seat);
-}
-
-/** 公告与已答进度随逐席事件推进。 */
-export function reactionStatusForSeat(snapshot: ReactionSeatSnapshot, seat: number) {
+/** 受问和已答进度随局面推进。只有本席待答且当前允许操作时才能提交。 */
+export function reactionStatusForSeat(
+  snapshot: ReactionSeatSnapshot,
+  seat: number,
+  interactive: boolean,
+) {
   const { phase, turnPhase, pendingReaction } = snapshot;
   if (phase !== "Playing" || turnPhase !== "AwaitingReaction") return null;
   if (pendingReaction === null) throw new Error("AwaitingReaction 相位缺少挂起响应窗");
-  const { view, seq, answers } = pendingReaction;
-  const asked = reactionQueriesSeat(view, seat);
-  const answered = answers.some((answer) => answer.seat === seat);
-  return { kind: view.kind, seq, asked, answered };
+  const state = reactionSeatState(pendingReaction, seat);
+  return {
+    kind: pendingReaction.view.kind,
+    seq: pendingReaction.seq,
+    asked: state !== "unasked",
+    answered: state === "answered",
+    canRespond: state === "waiting" && interactive,
+  } as const;
 }

@@ -33,7 +33,7 @@ import {
   setCash,
 } from "@dafung/core/engine/planter";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
-import { reactionQueriesSeat } from "@dafung/core/protocol/reaction-choices";
+import { reactionSeatState } from "@dafung/core/engine/reaction-window";
 import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixture";
 
 // ──────────────────────────── ① redactEvents 隐私档位 ────────────────────────────
@@ -519,17 +519,20 @@ it("反应窗跨两次应答与重新水合保持逐席可见性", () => {
   engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
   const mine = seatReplicaForTest(engine, 1);
   const spectator = seatReplicaForTest(engine, 2);
-  const myWindow = mine.snapshot.pendingReaction!.view;
-  expect(myWindow).toMatchObject({ queriedBySeat: [1] });
-  expect([1, 0, -1].map((seat) => reactionQueriesSeat(myWindow, seat))).toEqual([
-    true,
-    false,
-    false,
+  const myWindow = mine.snapshot.pendingReaction!;
+  expect(myWindow.view).toMatchObject({ queriedBySeat: [1] });
+  expect([1, 0, -1].map((seat) => reactionSeatState(myWindow, seat))).toEqual([
+    "waiting",
+    "unasked",
+    "unasked",
   ]);
   expect(spectator.snapshot.pendingReaction?.view).toMatchObject({ queriedBySeat: [] });
-  expect(reactionQueriesSeat(spectator.snapshot.pendingReaction!.view, 2)).toBe(false);
+  expect(reactionSeatState(spectator.snapshot.pendingReaction!, 2)).toBe("unasked");
 
   engine.submitCommand({ type: "respondReaction", seat: 0, use: false });
+  expect(reactionSeatState(seatReplicaForTest(engine, 0).snapshot.pendingReaction!, 0)).toBe(
+    "answered",
+  );
   applySeatEventsForTest(mine, engine, 1);
   applySeatEventsForTest(spectator, engine, 2);
   expect(mine.snapshot.pendingReaction?.answers).toEqual([]);
