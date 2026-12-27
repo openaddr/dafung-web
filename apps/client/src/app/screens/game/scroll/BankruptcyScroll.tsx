@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
 import { Toggle } from "@base-ui/react/toggle";
-import type { BankruptcyAsset } from "@dafung/core/engine/bankruptcy";
+import type { BankruptcyAsset, BankruptcySaleOption } from "@dafung/core/engine/bankruptcy";
 import { formatMoney } from "@dafung/core/engine/money";
 import type {
   BankruptcyInteractionView,
@@ -11,7 +11,6 @@ import type {
   SeatIntentResult,
 } from "@dafung/core/protocol/seat-interaction";
 import type { SeatBoard, WarlordDetails } from "@dafung/core/protocol/seat-queries";
-import type { BankruptcySaleOption } from "@dafung/core/room/bankruptcy-decisions";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { useButtonTouch } from "@app/hooks/use-button-touch";

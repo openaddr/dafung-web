@@ -137,7 +137,6 @@ function emitJinnangTargetStep(g: GameEngine): void {
   emitGameEvent(g, g.activeIndex, {
     kind: "jinnangTargetStepChanged",
     pendingJinnang: pending === null ? null : { ...pending },
-    choices: g.choicesFor(),
   });
 }
 

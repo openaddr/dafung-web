@@ -250,7 +250,7 @@ export const EVENT_TIERS = {
   jinnangTargetStepChanged: {
     fold: "must-fold",
     fx: "silent",
-    why: "进入或取消锦囊目标段时，仅操作席收到所选牌位和权威选项。",
+    why: "仅操作席收到进入或取消目标段的牌位变化，选项集随拍末局面交付。",
   },
   jinnangAnnounced: {
     fold: "fold+calibration",

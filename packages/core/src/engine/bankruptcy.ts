@@ -213,101 +213,126 @@ function finalizeBankruptcy(
 /** 有序逐件明细:每项按实际城池或珍宝实例编号变卖。 */
 export type BankruptcyAsset = { kind: "treasure" | "property"; id: string };
 
-function liquidateTreasure(g: GameEngine, treasureId: string): void {
+export interface BankruptcySaleOption extends BankruptcyAsset {
+  name: string;
+  level: number;
+  price: number;
+}
+
+export function sameBankruptcyAsset(a: BankruptcyAsset, b: BankruptcyAsset): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
+
+/** 按持有顺序列出欠款席可变卖的珍宝实例和非都城。交割托管物已移出库存。 */
+export function bankruptcySaleOptions(g: GameEngine): BankruptcySaleOption[] {
+  const player = g.activePlayer;
+  const assets: BankruptcySaleOption[] = player.treasures.map(({ id, name, level }) => ({
+    kind: "treasure",
+    id,
+    name,
+    level,
+    price: guidePriceOf(level),
+  }));
+  const capitalId = g.board.at(player.capitalIndex).propertyId;
+  for (const { propertyId, level } of player.properties) {
+    if (propertyId === capitalId) continue;
+    const definition = g.catalog.get(propertyId);
+    if (definition === null) throw new Error(`清算:目录无城池 ${propertyId}`);
+    assets.push({
+      kind: "property",
+      id: propertyId,
+      name: g.tileName(definition),
+      level,
+      price: sellValueOf(definition),
+    });
+  }
+  return assets;
+}
+
+function liquidateTreasure(g: GameEngine, { id, name, price: gain }: BankruptcySaleOption): void {
   const p = g.activePlayer;
-  const idx = p.treasures.findIndex((t) => t.id === treasureId);
-  const t = p.treasures.splice(idx, 1)[0];
-  const gain = guidePriceOf(t.level);
+  const idx = p.treasures.findIndex((t) => t.id === id);
+  p.treasures.splice(idx, 1);
   p.cash += gain;
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 变卖「${t.name}」得 ${formatMoney(gain)}`,
-    `bkSellTreasure player=${p.id} treasure=${t.id} +${gain}`,
+    `${p.guohao} 变卖「${name}」得 ${formatMoney(gain)}`,
+    `bkSellTreasure player=${p.id} treasure=${id} +${gain}`,
     gain,
   );
   g.dispatchMoment("TreasureSold", {
     subject: g.activeIndex,
-    treasureId: t.id,
+    treasureId: id,
     amount: gain,
   }); // 时机·TreasureSold:破产变卖珍宝(两挂点之一,另一处在交割)
   emitGameEvent(g, g.activeIndex, {
     kind: "assetLiquidated",
-    asset: { kind: "treasure", id: t.id },
+    asset: { kind: "treasure", id },
     amount: gain,
   }); // 事件流(#375):破产变卖(两类变卖之一)
   g.dispatchMoment("BankruptcySettle", { subject: g.activeIndex, amount: gain }); // 时机·BankruptcySettle:批次中一件珍宝变卖成功
 }
 
-function liquidateProperty(g: GameEngine, propId: string): void {
+function liquidateProperty(g: GameEngine, { id, name, price: gain }: BankruptcySaleOption): void {
   const p = g.activePlayer;
-  const idx = p.properties.findIndex((h) => h.propertyId === propId);
+  const idx = p.properties.findIndex((h) => h.propertyId === id);
   const h = p.properties.splice(idx, 1)[0];
   clearCityShield(g, g.activeIndex, h, "ownershipChanged");
-  const gain = sellValueOf(g.catalog.get(propId)!);
   p.cash += gain;
-  const tileIndex = g.tileIndexOfProperty(propId);
   g.logEvent(
     "system",
     p.guohao,
-    `${p.guohao} 变卖城池「${g.board.at(tileIndex).name}」得 ${formatMoney(gain)}`,
-    `bkSellProp player=${p.id} prop=${propId} +${gain}`,
+    `${p.guohao} 变卖城池「${name}」得 ${formatMoney(gain)}`,
+    `bkSellProp player=${p.id} prop=${id} +${gain}`,
     gain,
   );
   g.dispatchMoment("BankruptcySettle", { subject: g.activeIndex, amount: gain }); // 时机·BankruptcySettle:批次中一座城池变卖成功
   emitGameEvent(g, g.activeIndex, {
     kind: "assetLiquidated",
-    asset: { kind: "property", id: propId },
+    asset: { kind: "property", id },
     amount: gain,
   }); // 事件流(#375):破产变卖(两类变卖之一)
 }
 
-/** 先在库存副本上核验整批,再逐件变现并一次清偿;失败不改变任何资产与现金。 */
+/** 提交时按当前库存重新核价，整批核验通过后才按提交顺序变现并一次清偿。 */
 export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]): void {
   if (!g.assertPhase("AwaitingBankruptcySettle", "ConfirmBankruptcySettle")) return;
   const p = g.activePlayer;
   const debt = g.pendingDebt!;
   const creditor = debt.creditor;
-  const treasures = [...p.treasures];
-  const properties = [...p.properties];
-  const capitalId = g.board.at(p.capitalIndex).propertyId;
+  const available = bankruptcySaleOptions(g);
+  const sale: BankruptcySaleOption[] = [];
   let proceeds = p.cash;
   for (const asset of assets) {
     if (proceeds >= debt.amount) {
       g.warnCommand("settlementAlreadyCovered", "清偿:已凑足债务,不可再卖");
       return;
     }
-    if (asset.kind === "treasure") {
-      const index = treasures.findIndex((t) => t.id === asset.id);
-      if (index < 0) {
+    const index = available.findIndex((option) => sameBankruptcyAsset(option, asset));
+    if (index < 0) {
+      if (asset.kind === "treasure") {
         g.warnCommand("settlementTreasureUnavailable", `清偿:珍宝 ${asset.id} 数量不足或不在手中`);
-        return;
-      }
-      proceeds += guidePriceOf(treasures.splice(index, 1)[0].level);
-    } else if (asset.kind === "property") {
-      if (asset.id === capitalId) {
+      } else if (asset.kind !== "property") {
+        g.warnCommand("settlementInvalidAsset", "清偿:仅可变卖珍宝与非都城城池");
+      } else if (asset.id === g.board.at(p.capitalIndex).propertyId) {
         g.warnCommand("capitalSaleForbidden", "清偿:都城不可变卖");
-        return;
-      }
-      const index = properties.findIndex((h) => h.propertyId === asset.id);
-      if (index < 0) {
+      } else {
         g.warnCommand("settlementCityUnavailable", `清偿:城 ${asset.id} 不在手中或重复选择`);
-        return;
       }
-      properties.splice(index, 1);
-      proceeds += sellValueOf(g.catalog.get(asset.id)!);
-    } else {
-      g.warnCommand("settlementInvalidAsset", "清偿:仅可变卖珍宝与非都城城池");
       return;
     }
+    const [option] = available.splice(index, 1);
+    sale.push(option);
+    proceeds += option.price;
   }
   if (proceeds < debt.amount) {
     g.warnCommand("settlementInsufficient", "清偿:所选资产不足,请调整预选或明确认破产");
     return;
   }
-  for (const asset of assets) {
-    if (asset.kind === "treasure") liquidateTreasure(g, asset.id);
-    else liquidateProperty(g, asset.id);
+  for (const option of sale) {
+    if (option.kind === "treasure") liquidateTreasure(g, option);
+    else liquidateProperty(g, option);
   }
   g.pendingDebt = null;
   g.treasureVisitor = null;

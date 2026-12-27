@@ -154,7 +154,17 @@ describe("assembleDownlinkShot · 座位下行", () => {
       const privateStep = assembleDownlinkShot(room, online, 0, engine.gameEvents, false);
       expect(privateStep.events).not.toBeNull();
       const actorBatch: EventBatchMsg = JSON.parse(privateStep.events!);
+      // 事件批和重连摘要各交付一次本席选项集，步骤事件与操作授权不再重复携带。
+      expect(actorBatch.events[0]).not.toHaveProperty("choices");
+      expect(actorBatch.decisionOptions).not.toHaveProperty("choices");
+      const rejoined = summary(0);
+      expect(rejoined.decisionOptions).not.toHaveProperty("choices");
       actors[0].apply(actorBatch);
+      expect(actors[0].snapshot.choices).toEqual(rejoined.choices);
+      expect(actors[0].decision.decisionOptions).toMatchObject({
+        kind: "playJinnang",
+        pendingJinnang: { cardId: "兵粮寸断", handIndex: 2 },
+      });
       expect(actors[0].snapshot.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 2 });
       expect(actors[0].snapshot.choices).toContainEqual(
         expect.objectContaining({ targetSeat: 1, available: true }),
@@ -560,7 +570,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
   { kind: "treasureExplored", tileIndex: 17, treasureCount: 1, outcome: { kind: "empty" } },
   { kind: "treasureTradeSkipped", propertyId: "prop-hanzhong" },
   { kind: "treasureReserved", treasureId: "golden-seal-1" },
-  { kind: "jinnangTargetStepChanged", pendingJinnang: null, choices: [] },
+  { kind: "jinnangTargetStepChanged", pendingJinnang: null },
   { kind: "jinnangPhaseResumed", turnPhase: "Roll" },
   { kind: "skillSwapOpened" },
   { kind: "reactionAnswered", use: false, spentCards: [] },

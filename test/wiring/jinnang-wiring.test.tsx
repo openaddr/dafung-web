@@ -2178,7 +2178,6 @@ beforeAll(async () => {
       const decisionOptions: DecisionOptions | undefined = ownsJinnang
         ? {
             kind: "playJinnang",
-            choices: this.e.choicesFor(),
             pendingJinnang: this.e.pendingJinnang,
             pendingSkill: this.e.pendingSkill,
           }

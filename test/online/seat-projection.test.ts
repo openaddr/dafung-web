@@ -453,8 +453,8 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
     const choices = incoming.choices.filter(
       (option) => option.handIndex === 2 || option.id === "pass",
     );
-    const decisionOptions = { ...incoming.decisionOptions, choices };
-    const replica = new SeatReplica({ ...incoming, choices, decisionOptions });
+    const { decisionOptions } = incoming;
+    const replica = new SeatReplica({ ...incoming, choices });
     const peek = ev(0, {
       kind: "peekApplied",
       viewerSeat: 0,

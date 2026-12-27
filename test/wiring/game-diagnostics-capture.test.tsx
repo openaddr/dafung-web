@@ -161,7 +161,6 @@ function snapshotOf(
       : jinnang
         ? {
             kind: "playJinnang",
-            choices: engine.choicesFor(),
             pendingJinnang: engine.pendingJinnang,
             pendingSkill: engine.pendingSkill,
           }

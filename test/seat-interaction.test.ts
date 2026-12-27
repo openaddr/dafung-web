@@ -48,7 +48,6 @@ it("军情密探同决策点重连保留合法草选，换决策点丢弃草选"
     decisionPoint,
     decisionOptions: {
       kind: "playJinnang",
-      choices: engine.choicesFor(),
       pendingJinnang: engine.pendingJinnang,
       pendingSkill: engine.pendingSkill,
     } satisfies SeatDecision["decisionOptions"],
@@ -91,9 +90,9 @@ it("军情密探同决策点重连保留合法草选，换决策点丢弃草选"
   seat.publish(
     {
       ...next,
-      decisionOptions: {
-        ...next.decisionOptions,
-        choices: next.decisionOptions.choices.map((choice) =>
+      snapshot: {
+        ...next.snapshot,
+        choices: next.snapshot.choices.map((choice) =>
           choice.targetSeat === 2 ? { ...choice, available: false, reason: "目标失效" } : choice,
         ),
       },

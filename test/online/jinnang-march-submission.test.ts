@@ -35,15 +35,13 @@ it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城�
     await peer.connect(peerWire);
     const firstPoint = actor.view.decisionPoint!;
     const cash = actor.view.snapshot.players.map((player) => player.cash);
-    expect(actor.view.decisionOptions).toMatchObject({
-      kind: "playJinnang",
-      choices: [
-        { id: "横征暴敛", handIndex: 0, available: true },
-        { id: "识破诡计", handIndex: 1, available: false, reason: "仅可在应答时打出" },
-        { id: "横征暴敛", handIndex: 2, available: true },
-        { id: "pass", available: true },
-      ],
-    });
+    expect(actor.view.decisionOptions?.kind).toBe("playJinnang");
+    expect(actor.view.snapshot.choices).toMatchObject([
+      { id: "横征暴敛", handIndex: 0, available: true },
+      { id: "识破诡计", handIndex: 1, available: false, reason: "仅可在应答时打出" },
+      { id: "横征暴敛", handIndex: 2, available: true },
+      { id: "pass", available: true },
+    ]);
     expect(peer.view.decisionOptions).toBeUndefined();
     const forged: PlayerSubmission = {
       roomId: room.id,

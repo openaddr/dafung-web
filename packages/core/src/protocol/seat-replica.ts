@@ -51,15 +51,14 @@ export class SeatReplica {
     this.state = {
       ...next,
       ...progress,
-      roundSkillDraft: decisionDetails === undefined ? null : decisionDetails.roundSkillDraft,
-      nextSkillDraftRound:
-        decisionDetails === undefined ? null : decisionDetails.nextSkillDraftRound,
-      choices: decisionDetails === undefined ? [] : decisionDetails.choices,
+      roundSkillDraft: decisionDetails.roundSkillDraft,
+      nextSkillDraftRound: decisionDetails.nextSkillDraftRound,
+      choices: decisionDetails.choices,
       pendingJinnang: play === null ? null : play.pendingJinnang,
       pendingSkill: play === null ? null : play.pendingSkill,
       pendingReaction: progress.turnPhase === "AwaitingReaction" ? next.pendingReaction : null,
     };
-    if (decisionDetails?.skillSwapUnavailable === undefined) delete this.state.skillSwapUnavailable;
+    if (decisionDetails.skillSwapUnavailable === undefined) delete this.state.skillSwapUnavailable;
     else this.state.skillSwapUnavailable = decisionDetails.skillSwapUnavailable;
     this.authorization = decisionOf(frame);
     this.timing = reactionTiming;

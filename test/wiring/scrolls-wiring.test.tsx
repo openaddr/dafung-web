@@ -192,7 +192,6 @@ beforeAll(async () => {
           decisionPoint: `出牌-${this.e.turnNumber}`,
           decisionOptions: {
             kind: "playJinnang",
-            choices: this.e.choicesFor(),
             pendingJinnang: this.e.pendingJinnang,
             pendingSkill: this.e.pendingSkill,
           },

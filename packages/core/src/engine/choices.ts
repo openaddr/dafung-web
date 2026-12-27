@@ -1,7 +1,8 @@
 // 购地、城防升级、珍宝交易、清算和出牌的选项集（ADR-0013）。
 // movement-flow 在落格时检查除跳过外是否还有可用选项，破产清算由欠款玩家确认。
 import type { GameEngine, TurnPhase } from "./authority";
-import { canUpgrade, sellValueOf } from "./economy";
+import { canUpgrade } from "./economy";
+import { bankruptcySaleOptions, type BankruptcySaleOption } from "./bankruptcy";
 import { tileIndexOfProperty, type Board, type TileDef } from "./board";
 import type { ActiveSkillDef } from "./skills";
 import { isActiveSkill, skillById, skillCooldownLeft } from "./skills";
@@ -11,7 +12,6 @@ import { skillSwapUnavailable } from "./skill-swap";
 import { fullDefenseOf } from "./defense";
 import type { Player, PropertyHolding } from "./model";
 import { heldSkillOf } from "./held-skills";
-import { guidePriceOf } from "./treasures";
 import {
   FIRE_WALL_RANGE,
   jinnangCardOf,
@@ -94,15 +94,11 @@ function treasureOwnerChoices(): ChoiceOption[] {
 }
 
 /** 清算仅有整批出售并清偿与认破产;重大不可逆事件不自动执行。 */
-function bankruptcyChoices(e: GameEngine): ChoiceOption[] {
-  const p = e.activePlayer;
-  const capProp = e.board.at(p.capitalIndex).propertyId;
-  const availableCash =
-    p.cash +
-    p.treasures.reduce((sum, t) => sum + guidePriceOf(t.level), 0) +
-    p.properties
-      .filter((h) => h.propertyId !== capProp)
-      .reduce((sum, h) => sum + sellValueOf(e.catalog.get(h.propertyId)!), 0);
+export function bankruptcyChoices(
+  e: GameEngine,
+  assets: readonly BankruptcySaleOption[] = bankruptcySaleOptions(e),
+): ChoiceOption[] {
+  const availableCash = assets.reduce((sum, asset) => sum + asset.price, e.activePlayer.cash);
   return [
     {
       id: "settle",

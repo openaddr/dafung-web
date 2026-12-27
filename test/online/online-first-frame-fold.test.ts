@@ -5,7 +5,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { loadMap, type LoadedMap, type MapData } from "@dafung/core/engine/board-loader";
 import type { OnlineController } from "@app/controllers/online";
 import { useGameStore } from "@app/store/gameStore";
-import { seatProgressOf } from "@dafung/core/room/seat-projection";
+import { seatEventBatch } from "../wiring/seat-summary";
 import {
   openFirstSeat,
   openingLobby,
@@ -60,14 +60,7 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
 
     const authority = startAuthority();
     socket.receive(openingLobby("guanzhong"));
-    expect(() =>
-      socket.receive({
-        type: "events",
-        decisionPoint: null,
-        progress: seatProgressOf(authority),
-        events: authority.gameEvents,
-      }),
-    ).not.toThrow();
+    expect(() => socket.receive(seatEventBatch(authority, 0))).not.toThrow();
     expect(controller.seatSnapshot).toBeNull();
     expect(useGameStore.getState().seatView).toBeNull();
     expect(useNetStore.getState().lastEvents).toEqual(authority.gameEvents);
@@ -88,14 +81,7 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
     const { propertyId } = authority.board.at(tileIndex);
     const cash = authority.players[seat].cash;
     expect(authority.pickCapital(seat, tileIndex).ok).toBe(true);
-    expect(() =>
-      socket.receive({
-        type: "events",
-        decisionPoint: null,
-        progress: seatProgressOf(authority),
-        events: authority.gameEvents,
-      }),
-    ).not.toThrow();
+    expect(() => socket.receive(seatEventBatch(authority, 0))).not.toThrow();
     expect(controller.seatSnapshot?.players[seat]).toMatchObject({
       capitalIndex: tileIndex,
       position: tileIndex,

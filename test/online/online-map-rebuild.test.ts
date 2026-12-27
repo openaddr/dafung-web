@@ -1,4 +1,4 @@
-import { seatProgressOf } from "@dafung/core/room/seat-projection";
+import { seatEventBatch } from "../wiring/seat-summary";
 import { openFirstSeat, openingLobby, openingSnapshot } from "./online-seat-socket";
 // 换图竞速回归(#415):开局摘要可能早于取图完成。等对应地图就绪后再用它的目录恢复，
 // 后续事件按照原顺序折叠。更新换图指令到达时，过期取图作废。
@@ -77,12 +77,7 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
     const nextSeat = authority.currentSetupPlayerIndex;
     const nextCapital = authority.offeredCapitals[0]!;
     expect(authority.pickCapital(nextSeat, nextCapital).ok).toBe(true);
-    socket.receive({
-      type: "events",
-      decisionPoint: null,
-      progress: seatProgressOf(authority),
-      events: [...authority.gameEvents],
-    });
+    socket.receive(seatEventBatch(authority, 0));
     expect(c.sessionReady).toBe(false);
     expect(c.seatSnapshot).toBeNull();
     expect(c.mapContext.board).toBe(GUANZHONG.board);

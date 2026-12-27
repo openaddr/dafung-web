@@ -571,12 +571,10 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(guestAnchor.log).toEqual(anchor.log);
       expect(guest.frames.some((m) => m.type === "gameLog")).toBe(false);
       expect(anchor.decisionOptions).toBeUndefined();
-      expect(guestAnchor.decisionOptions).toMatchObject({
-        kind: "playJinnang",
-        choices: expect.arrayContaining([
-          expect.objectContaining({ id: "横征暴敛", handIndex: 0, available: true }),
-        ]),
-      });
+      expect(guestAnchor.decisionOptions?.kind).toBe("playJinnang");
+      expect(guestAnchor.choices).toContainEqual(
+        expect.objectContaining({ id: "横征暴敛", handIndex: 0, available: true }),
+      );
       const submit = async (
         submissionId: string,
         decisionPoint: string | null,

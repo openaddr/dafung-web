@@ -2,7 +2,6 @@
 // 已完成的裁决经 submissionResult 交还发起者。发送异常交给连接处理。
 import type { ChooseRoundSkill } from "../engine/round-skill-draft";
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
-import type { ChoiceOption } from "../engine/choices";
 import type { GameEvent } from "../engine/game-events";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { LogEvent } from "../engine/model";
@@ -97,9 +96,9 @@ export function submissionMsg(submission: PlayerSubmission, requestId?: number):
 }
 
 // ──────────────────────────── 下行:union + 编码 ────────────────────────────
+/** 出牌授权标明当前步骤，选项集随本席局面交付。 */
 export type JinnangDecisionOptions = {
   kind: "playJinnang";
-  choices: readonly ChoiceOption[];
   pendingJinnang: PendingJinnang | null;
   pendingSkill: PendingActiveSkill | null;
 };
@@ -132,7 +131,7 @@ export interface EventBatchMsg extends SeatDecision {
   type: "events";
   events: GameEvent[];
   progress: SeatProgress;
-  decisionDetails?: SeatDecisionDetails;
+  decisionDetails: SeatDecisionDetails;
   reactionTiming?: ReactionTiming;
 }
 

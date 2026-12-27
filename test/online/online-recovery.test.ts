@@ -34,7 +34,8 @@ import {
   deriveReactionDeadline,
   installReactionDeadline,
 } from "@dafung/core/room/reaction-deadline";
-import { assembleDownlinkShot, lobbyView, seatProgressOf } from "@dafung/core/room/seat-projection";
+import { assembleDownlinkShot, lobbyView } from "@dafung/core/room/seat-projection";
+import { seatEventBatch } from "../wiring/seat-summary";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type: "json" };
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
@@ -814,12 +815,11 @@ describe("OnlineController 原座恢复", () => {
 
     current.open();
     current.receive({ type: "lobby", seatCount: 2, ...roomFields(true) });
-    current.receive({
-      type: "events",
-      decisionPoint: null,
-      progress: seatProgressOf(engine),
-      events: [{ kind: "cashChanged", seat: 1, round: 0, turn: 0, delta: 999, reason: "income" }],
-    });
+    current.receive(
+      seatEventBatch(engine, 1, [
+        { kind: "cashChanged", seat: 1, round: 0, turn: 0, delta: 999, reason: "income" },
+      ]),
+    );
     expect(useNetStore.getState().connection).toBe("calibrating");
     expect(controller.seatSnapshot).toEqual(readable);
     expect(useNetStore.getState().eventBatchSeq).toBe(0);
