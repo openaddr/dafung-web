@@ -9,13 +9,14 @@ const highlightEdges = {
   focus: Theme.cityArt.focusLight,
   affected: Theme.cityArt.fireHalo,
   own: Theme.cityArt.fireHalo,
-  range: Theme.cityArt.fireEdge,
+  range: null,
 };
 
 /** 四角跟城匾同缩放。下角停在防御条两侧，让开条下确数。 */
 function TargetCorners({ width, bottom }: { width: number; bottom: number }) {
   const x = width / 2 + 4;
-  const corners = `M${-x} -43v-15h17M${x} -43v-15h-17M${-x} ${bottom - 13}v13h14M${x} ${bottom - 13}v13h-14`;
+  const start = CITY_PLAQUE.targetTop + 15;
+  const corners = `M${-x} ${start}v-15h17M${x} ${start}v-15h-17M${-x} ${bottom - 13}v13h14M${x} ${bottom - 13}v13h-14`;
   return (
     <g fill="none">
       <path d={corners} stroke={rgba(Theme.goldBright)} strokeWidth={5.5} />
@@ -55,8 +56,12 @@ export function CityNamePlaque({
   const frame = { x: -width / 2, y, width, height: owned ? height + barHeight : height, rx: 3.5 };
   const highlightEdge = highlight === null ? null : highlightEdges[highlight];
   const candidate = state.isCityTarget && !isCityPicked && state.firePreview === null;
-  const accent = isCityPicked ? Theme.goldBright : highlightEdge;
+  // 起点也可能受击。角框和深底标出起点，外沿仍要表达实际受击和误伤。
+  const hit = highlight === "affected" || highlight === "own";
+  const accent = isCityPicked && !hit ? Theme.goldBright : highlightEdge;
   const paper = state.isCityTarget ? Theme.seatCandidateSurface : colors.neutralFill;
+  // 误伤纹向两侧多露一截，下沿不再下探到城防数字。
+  const side = highlight === "own" ? 2 : 0;
   const stripes = useId();
   return (
     <g textAnchor="middle">
@@ -85,18 +90,22 @@ export function CityNamePlaque({
           height={frame.height + 5}
           rx={5}
           fill="none"
-          stroke={rgba(Theme.cityArt.fireEdge, 0.75)}
+          stroke={rgba(Theme.cityArt.nameplate.neutralFrame, 0.56)}
           strokeWidth={2}
           strokeDasharray="3 3"
         />
       )}
+      {isCityPicked && !hit && (
+        <rect {...frame} fill="none" stroke={rgba(Theme.cityArt.fireEdge)} strokeWidth={9} />
+      )}
       {accent !== null && (
         <rect
           {...frame}
+          x={frame.x - side}
+          width={frame.width + side * 2}
           fill="none"
           stroke={highlight === "own" ? `url(#${stripes})` : rgba(accent)}
-          strokeWidth={highlight === "own" || highlight === "affected" ? 8 : 5}
-          strokeDasharray={highlight === "range" ? "7 5" : undefined}
+          strokeWidth={hit ? 9 : 5}
         />
       )}
       <rect

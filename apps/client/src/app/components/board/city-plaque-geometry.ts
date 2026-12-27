@@ -1,7 +1,10 @@
+import type { TileVisualState } from "./city-scene";
+
 export const CITY_PLAQUE = {
   y: 12,
   width: 97,
   nameFontSize: 22,
+  targetTop: -58,
   height: 25,
   nameY: 24.5,
   barHeight: 11.5,
@@ -14,10 +17,31 @@ export interface PlaqueProjection {
   readonly width: number;
 }
 
+/** 角框在城匾内缩放，指城弧线在沙盘坐标系里避让它。 */
+export function targetCornerTop(scale: number) {
+  const { y, targetTop } = CITY_PLAQUE;
+  return y + (targetTop - y) * scale;
+}
+
 /** 留足薄条下的一整行确数。静态画面、局部攻城演出与驿道避让共用下界。 */
 export function plaqueBottom(scale: number) {
   const { y, readoutY, readoutSize } = CITY_PLAQUE;
   return y + (readoutY + readoutSize / 2 - y) * scale;
+}
+
+/** 指示线和火烧驿道只让出实际画出的城匾，空城不预留防御条和数字。 */
+export function visiblePlaqueBottom(
+  scale: number,
+  {
+    level,
+    showDefenseReadout,
+    recoveryPreview,
+  }: Pick<TileVisualState, "level" | "showDefenseReadout" | "recoveryPreview">,
+) {
+  const { y, height, barHeight } = CITY_PLAQUE;
+  if (level === null) return y + height * scale;
+  if (showDefenseReadout || recoveryPreview !== undefined) return plaqueBottom(scale);
+  return y + (height + barHeight) * scale;
 }
 
 export function cityPlaqueSize(name: string, maxWidth: number, owned: boolean) {

@@ -38,6 +38,7 @@ export const Theme = {
   pawnPickedRing: hex("a0e6cc"), // V27 草选圆棋的浅青外环
   lacquerGold: hex("d9b95c"), // 漆底金字(墨钮文字/杆箍线)
   gold: hex("d9b95c"), // 鎏金（轮次、金印和描边）
+  cardGold: hex("ffcc58"), // 锦囊草选题签与牌文中的关键效果
   goldBright: hex("ecd28a"), // 亮金(行军拖影/高亮)
   goldDeep: hex("c8a13a"), // 熟金(金字可读档:对 panel/paperHi 各底 ≥5:1,小字红线优先;
   // #509 就地调值——票面建议 #8a6a1c 对深底仅 ≈3.3:1 不达 4.5,故取亮一档)
@@ -114,7 +115,7 @@ export const Theme = {
     fireEdge: hex("9f4d12"),
     fireHalo: hex("d87926"),
     friendlyFireLight: hex("ffe2a0"),
-    friendlyFireDark: hex("b65b24"),
+    friendlyFireDark: hex("982f1e"),
     burnFill: hex("bd542d"),
     groundShadow: hex("58402b"),
     capitalFlag: {

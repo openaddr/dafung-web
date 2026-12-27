@@ -52,6 +52,11 @@
   max-block-size: none;
   padding-block: 0;
   border-block-start: 1px solid var(--color-gold-wash);
+  /* 牌文从上沿起排，只压暗字后的山脊与日轮，下方仍透出远景。 */
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-bg-deep) 60%, transparent) 0 4.5em,
+    transparent 9em
+  );
 }
 
 .match-card-action-reading:has(> .match-card-reading) {
@@ -63,6 +68,14 @@
 .match-card-action-reading > .match-card-reading {
   touch-action: pan-y;
   text-wrap: balance;
+}
+
+.match-card-reading > span {
+  white-space: nowrap;
+}
+
+.match-card-reading > [data-effect] {
+  color: var(--color-card-gold);
 }
 
 /* 目标跟随草选更新，牌文自身保留阅读位置。普通使用限制仍在牌文下方。 */

@@ -20,7 +20,7 @@ import { BoardHost } from "@app/components/board/boardHost";
 import {
   CITY_PLAQUE,
   cityPlaqueSize,
-  plaqueBottom,
+  visiblePlaqueBottom,
 } from "@app/components/board/city-plaque-geometry";
 import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
@@ -306,9 +306,7 @@ function lineClip({ centers, fit, projection }: BoardLayout, cities: readonly Ci
     }
     const owned = state.level !== null;
     const width = cityPlaqueSize(tile.name, plaque.width, owned).width * unit;
-    const height = state.showDefenseReadout
-      ? (plaqueBottom(plaque.scale) - CITY_PLAQUE.y) * TILE_SCALE
-      : (CITY_PLAQUE.height + (owned ? CITY_PLAQUE.barHeight : 0)) * unit;
+    const height = (visiblePlaqueBottom(plaque.scale, state) - CITY_PLAQUE.y) * TILE_SCALE;
     path += rect(
       x - width / 2 - pad,
       y + CITY_PLAQUE.y * TILE_SCALE - pad,
