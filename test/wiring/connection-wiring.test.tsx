@@ -6,7 +6,6 @@ import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GameEngine } from "@dafung/core/engine/authority";
-import { nextSkillDraftRound } from "@dafung/core/engine/round-skill-draft";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
@@ -70,11 +69,8 @@ import pkg from "../../package.json";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import maps from "../../packages/core/maps/index.json";
-import {
-  redactEvents,
-  projectSeatSummary,
-  seatProgressOf,
-} from "@dafung/core/room/seat-projection";
+import { projectSeatSummary } from "@dafung/core/room/seat-projection";
+import { seatEventBatch } from "./seat-summary";
 import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
 
 type BannerModule = typeof import("@app/screens/shared/ConnectionBanner");
@@ -618,12 +614,7 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   });
   if (cmd.type !== "respondReaction") throw new Error("预期反应应答");
   expect(authority.submitCommand(cmd)).toBeUndefined();
-  const counterAnnounced = {
-    type: "events",
-    progress: seatProgressOf(authority),
-    decisionPoint: null,
-    events: redactEvents(authority.gameEvents, 1),
-  } satisfies ServerMsg;
+  const counterAnnounced = seatEventBatch(authority, 1);
   expect(
     authority.submitCommand({
       type: "respondReaction",
@@ -639,12 +630,10 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   await act(async () => {
     socket.receive(counterAnnounced);
     socket.receive({
-      type: "events",
-      progress: seatProgressOf(authority),
+      ...seatEventBatch(authority, 1),
       decisionPoint: `反识破/${next.seq}/1`,
       decisionOptions: reactionChoicesForSeat(authority, 1),
       reactionTiming: { seq: next.seq, remainingMs: 11000 },
-      events: redactEvents(authority.gameEvents, 1),
     });
   });
   expect(controller.seatView.reaction).toMatchObject({ seq: next.seq, asked: true });
@@ -686,14 +675,7 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   );
   expect(control(TESTIDS.reactionDecline).disabled).toBe(true);
   expect(authority.submitCommand(second.submission.cmd)).toBeUndefined();
-  await act(async () =>
-    sockets[1].receive({
-      type: "events",
-      progress: seatProgressOf(authority),
-      decisionPoint: null,
-      events: redactEvents(authority.gameEvents, 1),
-    }),
-  );
+  await act(async () => sockets[1].receive(seatEventBatch(authority, 1)));
   expect(overview.closest("[hidden]") !== null).toBe(true);
   expect(document.querySelector(`[data-testid="${TESTIDS.reactionTimer}"]`)).toBeNull();
   await act(async () =>
@@ -861,11 +843,9 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
   expect(settings.closest("[inert]") !== null).toBe(true);
   await act(async () =>
     socket.receive({
-      type: "events",
-      progress: seatProgressOf(authority),
+      ...seatEventBatch(authority, 1),
       decisionPoint: "拦检接交易",
       decisionOptions: treasureDecisionOf(authority),
-      events: redactEvents(authority.gameEvents, 1),
     }),
   );
   expect(controller.seatView.treasure?.decision.visitorSeat).toBe(0);
@@ -909,14 +889,7 @@ async function mountSettlement(authority: GameEngine) {
     root.render(<GameScreen />);
   });
   const deliver = async (events: GameEvent[]) => {
-    await act(async () =>
-      socket.receive({
-        type: "events",
-        progress: seatProgressOf(authority),
-        decisionPoint: null,
-        events: redactEvents(events, 1),
-      }),
-    );
+    await act(async () => socket.receive(seatEventBatch(authority, 1, events)));
   };
   return { socket, sounds, summary, deliver, clock: connectionClock };
 }
@@ -929,14 +902,7 @@ it("旁观席收到牌库最后一张的消息，播放摸牌时才更新张数"
   const { socket, clock } = await mountSettlement(game);
   const count = () => control(TESTIDS.seatAttr(0, "hand")).textContent;
   game.submitCommand({ type: "endDecision" });
-  act(() =>
-    socket.receive({
-      type: "events",
-      progress: seatProgressOf(game),
-      decisionPoint: null,
-      events: redactEvents(game.gameEvents, 1),
-    }),
-  );
+  act(() => socket.receive(seatEventBatch(game, 1)));
   expect(count()).toBe("0");
   await clock.settle();
   expect(count()).toBe("1");
@@ -1216,12 +1182,7 @@ it("决胜摇签中断线直达终榜，归座保留统计，解散后同进程�
     while (next.phase === "Setup") {
       beginGameEventBatch(next);
       expect(next.pickCapital(next.currentSetupPlayerIndex, next.offeredCapitals[0]).ok).toBe(true);
-      current.receive({
-        type: "events",
-        decisionPoint: null,
-        progress: seatProgressOf(next),
-        events: redactEvents(next.gameEvents, 1),
-      });
+      current.receive(seatEventBatch(next, 1));
     }
   });
   await waitForGameArchive(next.gameId);
@@ -1545,7 +1506,6 @@ it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦�
       decisionPoint: "重连出牌",
       decisionOptions: {
         kind: "playJinnang",
-        choices: authority.choicesFor(),
         pendingJinnang: authority.pendingJinnang,
         pendingSkill: authority.pendingSkill,
       },
@@ -1644,16 +1604,9 @@ async function deliverRoundDraft(authority: GameEngine, events: GameEvent[]) {
   const draft = roundSkillDecisionOf(authority, 1)!;
   await act(async () =>
     sockets[0].receive({
-      type: "events",
-      progress: seatProgressOf(authority),
+      ...seatEventBatch(authority, 1, events),
       decisionPoint: roundSkillDecisionPointOf(authority, 1),
       decisionOptions: draft,
-      decisionDetails: {
-        roundSkillDraft: draft,
-        nextSkillDraftRound: nextSkillDraftRound(authority, 1),
-        choices: [],
-      },
-      events: redactEvents(events, 1),
     }),
   );
   return draft;
@@ -1797,12 +1750,10 @@ it("放行后末席回都接选技，旧应答回执不撤草选，补给仍交�
   const { seq } = authority.pendingReaction!;
   await act(async () =>
     socket.receive({
-      type: "events",
-      progress: seatProgressOf(authority),
+      ...seatEventBatch(authority, 1),
       decisionPoint: `拦检/${seq}/1`,
       decisionOptions: reactionChoicesForSeat(authority, 1),
       reactionTiming: { seq, remainingMs: 6000 },
-      events: redactEvents(authority.gameEvents, 1),
     }),
   );
   await click(TESTIDS.reactionDecline);
@@ -2477,11 +2428,9 @@ it.each(["起飞前", "飞行中", "合批"])("回都后开放珍宝交易时只
   const deliver = (events: ReturnType<typeof march>) => {
     const trade = authority.turnPhase === "AwaitingTreasureOwner";
     socket.receive({
-      type: "events",
-      progress: seatProgressOf(authority),
+      ...seatEventBatch(authority, owner, events),
       decisionPoint: trade ? "回都接交易" : null,
       decisionOptions: trade ? treasureDecisionOf(authority) : undefined,
-      events: redactEvents(events, owner),
     });
   };
   const cash = (seat: number) => control(TESTIDS.seatCash(seat)).textContent;
@@ -2553,12 +2502,10 @@ it.each(["走完余段", "主动查阅", "重连校准"])(
     const { seq } = authority.pendingReaction!;
     await act(async () =>
       socket.receive({
-        type: "events",
-        progress: seatProgressOf(authority),
+        ...seatEventBatch(authority, 1),
         decisionPoint: `拦检/${seq}/1`,
         decisionOptions: reactionChoicesForSeat(authority, 1),
         reactionTiming: { seq, remainingMs: 6000 },
-        events: redactEvents(authority.gameEvents, 1),
       }),
     );
     const city = () => container.querySelector(TESTIDS.city(last.index))!;
@@ -2971,10 +2918,7 @@ it("原座重连保留同窗撤选和改选的牌位，重开沿用原截止，�
   const timing = (remainingMs: number) => ({ seq, remainingMs });
   act(() => {
     sockets[0].receive({
-      type: "events",
-      progress: seatProgressOf(authority),
-      decisionPoint: null,
-      events: redactEvents(authority.gameEvents, 1),
+      ...seatEventBatch(authority, 1),
       reactionTiming: timing(5000),
     });
     sockets[0].receive({ ...snapshot(), reactionTiming: timing(25000) });

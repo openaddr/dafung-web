@@ -57,6 +57,33 @@ describe("破产清算", () => {
     });
   }
 
+  it("bot 先按等级卖珍宝，再按持有顺序卖非都城，凑足后保留余城", () => {
+    const e = makeEngine(1);
+    finishSetup(e);
+    const p = e.activePlayer;
+    const first = giveSellableCity(e, p);
+    grantProperty(e, e.activeIndex, first.id, 4);
+    const kept = giveSellableCity(e, p);
+    giveTreasure(e, e.activeIndex, [
+      { id: "hu-1", name: "小斛", level: 2 },
+      { id: "hat-1", name: "草帽", level: 1 },
+    ]);
+    setCash(e, e.activeIndex, 0);
+    e.payOrLiquidate(p, null, 301);
+
+    botAct(e);
+
+    expect(
+      e.gameEvents.filter((event) => event.kind === "assetLiquidated").map((event) => event.asset),
+    ).toEqual([
+      { kind: "treasure", id: "hat-1" },
+      { kind: "treasure", id: "hu-1" },
+      { kind: "property", id: first.id },
+    ]);
+    expect(e.findOwner(kept.id)).toBe(p);
+    expect(e.pendingDebt).toBeNull();
+  });
+
   it("现金不足但有珍宝 → 进入清算;卖珍宝凑够 → 免破产继续", () => {
     const e = makeEngine(1);
     finishSetup(e);

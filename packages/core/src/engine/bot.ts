@@ -27,7 +27,7 @@ import { findHolding } from "./player";
 import { guidePriceOf } from "./treasures";
 import { beginGameEventBatch } from "./game-events";
 import { INITIAL_CITY_LEVEL } from "./constants";
-import type { BankruptcyAsset } from "./bankruptcy";
+import { bankruptcySaleOptions, type BankruptcyAsset } from "./bankruptcy";
 import { sellValueOf } from "./economy";
 
 /** bot 可驱动的回合相位正典(bot-driver/cli/whole-game 等消费方 import 此常量,禁再各自抄副本)。
@@ -463,21 +463,17 @@ export function botAct(engine: GameEngine): void {
 
     case "AwaitingBankruptcySettle": {
       // 先拟完整计划(低珍宝→非都城城池);不足时直接认破产,不会先部分变卖。
-      const p = engine.activePlayer;
       const debt = engine.pendingDebt!;
-      const cap = engine.board.at(p.capitalIndex)?.propertyId;
+      const options = bankruptcySaleOptions(engine).sort((a, b) => {
+        if (a.kind !== b.kind) return a.kind === "treasure" ? -1 : 1;
+        return a.kind === "treasure" ? a.level - b.level : 0;
+      });
       const assets: BankruptcyAsset[] = [];
-      let proceeds = p.cash;
-      for (const treasure of [...p.treasures].sort((a, b) => a.level - b.level)) {
+      let proceeds = engine.activePlayer.cash;
+      for (const { kind, id, price } of options) {
         if (proceeds >= debt.amount) break;
-        assets.push({ kind: "treasure", id: treasure.id });
-        proceeds += guidePriceOf(treasure.level);
-      }
-      for (const holding of p.properties) {
-        if (proceeds >= debt.amount) break;
-        if (holding.propertyId === cap) continue;
-        assets.push({ kind: "property", id: holding.propertyId });
-        proceeds += sellValueOf(engine.catalog.get(holding.propertyId)!);
+        assets.push({ kind, id });
+        proceeds += price;
       }
       if (proceeds >= debt.amount) engine.confirmBankruptcySettle(assets);
       else engine.declareBankruptcy();

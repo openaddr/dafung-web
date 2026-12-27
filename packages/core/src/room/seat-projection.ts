@@ -9,6 +9,7 @@ import { roundSkillDecisionOf } from "./round-skill-decisions";
 // 座位摘要和大厅消息共用房间字段，客户端从任一消息都能读取完整房间信息。
 import type { GameCommand, GameEngine, TurnPhase } from "../engine/authority";
 import { capitalChoiceOf } from "../engine/setup-flow";
+import { bankruptcyChoices } from "../engine/choices";
 import { SKILL_SWAP_CARD } from "../engine/jinnang";
 import { nextSkillDraftRound } from "../engine/round-skill-draft";
 import { skillSwapUnavailable } from "../engine/skill-swap";
@@ -293,11 +294,10 @@ export function seatDecisionDetailsOf(
   };
   if (e.turnPhase === "AwaitingRoundSkillDraft" || seat !== e.decisionOwner)
     return { ...hand, ...skills, choices: [] };
-  return {
-    ...hand,
-    ...skills,
-    choices: decision?.kind === "playJinnang" ? [...decision.choices] : e.choicesFor(),
-  };
+  // 清算授权已经列出了本席资产，同一拍的选项集复用该清单。
+  const choices =
+    decision?.kind === "bankruptcy" ? bankruptcyChoices(e, decision.assets) : e.choicesFor();
+  return { ...hand, ...skills, choices };
 }
 
 /** 逐席列出可观察事实。私有抉择只给决策席，窥探牌面在当次事件送达。 */
@@ -548,7 +548,6 @@ function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
   if (e.turnPhase === "AwaitingJinnang") {
     return {
       kind: "playJinnang",
-      choices: e.choicesFor(),
       pendingJinnang: e.pendingJinnang,
       pendingSkill: e.pendingSkill,
     };
@@ -620,8 +619,13 @@ function assembleSeatDownlinkShot(
     decisionPoint,
     autopilotDecisionPoint: autopilot?.decisionPoint ?? null,
   };
-  const progress = e === null ? undefined : seatProgressOf(e);
-  const details = e === null ? undefined : seatDecisionDetailsOf(e, viewerSeat, decisionOptions);
+  const state =
+    e === null
+      ? null
+      : {
+          progress: seatProgressOf(e),
+          decisionDetails: seatDecisionDetailsOf(e, viewerSeat, decisionOptions),
+        };
   const visibleEvents = redactEvents(batch, viewerSeat);
   // 房间元数据可单独改变本席的操作权，例如在原反应窗内收回托管。
   const decisionChanged =
@@ -630,20 +634,14 @@ function assembleSeatDownlinkShot(
     (decisionPoint !== previousDecision.decisionPoint ||
       decisionCursor.autopilotDecisionPoint !== previousDecision.autopilotDecisionPoint);
   const hasEvents = visibleEvents.length > 0 || decisionChanged;
-  if (hasEvents && progress === undefined) throw new Error("未开始的房间不能发送对局事件");
+  if (hasEvents && state === null) throw new Error("未开始的房间不能发送对局事件");
   const decision = { reactionTiming, decisionPoint, decisionOptions, autopilot };
   const events =
-    progress !== undefined && hasEvents
-      ? encodeDownlink({
-          type: "events",
-          events: visibleEvents,
-          progress,
-          decisionDetails: details,
-          ...decision,
-        })
+    state !== null && hasEvents
+      ? encodeDownlink({ type: "events", events: visibleEvents, ...state, ...decision })
       : null;
   if (summary === null) return { events, decisionCursor, snapshot: null, logCursor: null };
-  const snapshot = summary.viewForSeat(viewerSeat, progress, details);
+  const snapshot = summary.viewForSeat(viewerSeat, state?.progress, state?.decisionDetails);
   return {
     events,
     decisionCursor,

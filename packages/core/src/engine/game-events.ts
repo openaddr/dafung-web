@@ -14,8 +14,8 @@
 //  2. 显式产出(emitGameEvent):行军落格、响应窗开合、玩家技能、抽锦囊、
 //     清算交割等由各领域在结算点直接产出事件。reason 记录对应的结算来源。
 import type { GameEngine, GameCommand, VictoryReason } from "./authority";
+import type { BankruptcyAsset } from "./bankruptcy";
 import { recordBroadcast } from "./broadcast-record";
-import type { ChoiceOption } from "./choices";
 import type { PendingJinnang } from "./jinnang-execution";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
@@ -318,7 +318,7 @@ export interface TreasureStolenBody {
 /** 破产批量自救(每件资产成交尾;asset=变卖物,amount=所得)。 */
 export interface AssetLiquidatedBody {
   kind: "assetLiquidated";
-  asset: { kind: "treasure" | "property"; id: string };
+  asset: BankruptcyAsset;
   amount: number;
 }
 /** 批量清偿完成：实际清偿额与交割、现金技能结算后的余额。seat 为债务人，银行债的 creditor 为 null。 */
@@ -390,11 +390,10 @@ export interface JinnangExhaustedBody {
 export interface TurnDrawSkippedBody {
   kind: "turnDrawSkipped";
 }
-/** 进入或取消锦囊目标段时，向操作席交付所选牌位与权威选项。 */
+/** 仅操作席可见。进入目标段时记录所选牌位，作罢时清空。 */
 export interface JinnangTargetStepChangedBody {
   kind: "jinnangTargetStepChanged";
   pendingJinnang: PendingJinnang | null;
-  choices: ChoiceOption[];
 }
 /** 出牌扣账后、识破窗打开前宣布受影响的座位，座位去重。 */
 export interface JinnangAnnouncedBody {

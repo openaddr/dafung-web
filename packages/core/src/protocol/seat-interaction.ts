@@ -1,5 +1,5 @@
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
-import type { BankruptcyAsset } from "../engine/bankruptcy";
+import { sameBankruptcyAsset, type BankruptcyAsset } from "../engine/bankruptcy";
 import { isSkillOption, type ChoiceOption } from "../engine/choices";
 import { JINNANG_TARGET_SELECTIONS, jinnangCardOf, SINGLE_TARGET } from "../engine/jinnang";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
@@ -36,7 +36,10 @@ import type {
 
 /** 交互只消费已经投给本座的局面。调用方可以保留其余公开字段供查询。 */
 type PlayerSeatSnapshot = ReactionSeatSnapshot &
-  Pick<SeatSnapshot, "gameId" | "players" | "activeIndex" | "turnNumber" | "roundSkillDraft">;
+  Pick<
+    SeatSnapshot,
+    "gameId" | "players" | "activeIndex" | "turnNumber" | "roundSkillDraft" | "choices"
+  >;
 
 export interface SeatInteractionState<S extends PlayerSeatSnapshot> extends SeatDecision {
   readonly snapshot: S;
@@ -136,15 +139,10 @@ export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatI
   readonly reaction: ReactionInteractionView | null;
 }
 
-function sameBankruptcyAsset(a: BankruptcyAsset, b: BankruptcyAsset): boolean {
-  return a.kind === b.kind && a.id === b.id;
-}
-
-function currentTargets({
-  pendingJinnang: card,
-  pendingSkill,
-  choices,
-}: JinnangDecisionOptions): TargetStep | null {
+function currentTargets(
+  { pendingJinnang: card, pendingSkill }: JinnangDecisionOptions,
+  choices: readonly ChoiceOption[],
+): TargetStep | null {
   if (card !== null) {
     const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(card.cardId).targetDomain];
     if (selection === null) throw new Error(`锦囊【${card.cardId}】没有目标段`);
@@ -353,8 +351,9 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     let jinnang: JinnangInteractionView | null = null;
     if (open) {
-      const { choices, pendingJinnang, pendingSkill } = decisionOptions;
-      const targets = this.applyTargetDraft(currentTargets(decisionOptions));
+      const { pendingJinnang, pendingSkill } = decisionOptions;
+      const { choices } = snapshot;
+      const targets = this.applyTargetDraft(currentTargets(decisionOptions, choices));
       const options = targets === null ? choices.filter((option) => option.id !== "pass") : [];
       const selection = this.selected;
       const selectedOption =

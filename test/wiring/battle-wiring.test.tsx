@@ -18,7 +18,6 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { nextSkillDraftRound } from "@dafung/core/engine/round-skill-draft";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
@@ -148,13 +147,6 @@ beforeAll(async () => {
           ...(reaction && {
             reactionTiming: { seq: reaction.seq, remainingMs: reaction.view.windowMs },
           }),
-          ...(decision.decisionOptions?.kind === "playJinnang" && {
-            decisionDetails: {
-              choices: [...decision.decisionOptions.choices],
-              roundSkillDraft: null,
-              nextSkillDraftRound: nextSkillDraftRound(this.e, this.mySeat),
-            },
-          }),
           events: batches.flatMap((batch) => batch.events),
         },
         performance.now(),
@@ -174,7 +166,6 @@ beforeAll(async () => {
         decisionPoint: String(++this.decisionNumber),
         decisionOptions: {
           kind: "playJinnang",
-          choices: this.e.choicesFor(),
           pendingJinnang: this.e.pendingJinnang,
           pendingSkill: this.e.pendingSkill,
         },
