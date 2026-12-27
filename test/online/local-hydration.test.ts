@@ -28,8 +28,8 @@ import {
   type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
-import { expect, it } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { aroundEach, expect, it } from "bun:test";
+import { withIndexedDb } from "../infra/indexed-db";
 import { unownedRoute } from "../city-route";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
@@ -41,6 +41,8 @@ import { waitForGameArchive } from "../../apps/client/src/app/gameLogArchive";
 import { useGameStore } from "../../apps/client/src/app/store/gameStore";
 import { useNetStore } from "../../apps/client/src/app/store/netStore";
 import { startProductionRoomServer } from "./production-server";
+
+aroundEach(withIndexedDb);
 
 // 下行合并拍的宏任务屏障;只等已排定的 0ms flush,不等待演出或业务窗口。
 const downlinkTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -93,34 +95,15 @@ function answerLevy(player: LevySeat) {
   return { ...levySeatState(view), decisionOptions };
 }
 
-/** 两个单机用例都走真实归档队列，销毁控制器后等本局写完再还原宿主。 */
-function prepareLocalGame() {
-  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  const indexedDb = new IDBFactory();
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
-  return async (controller: LocalController | undefined) => {
-    const gameId = controller?.seatSnapshot?.gameId;
-    try {
-      controller?.destroy();
-      useGameStore.getState().reset();
-      if (gameId !== undefined) await waitForGameArchive(gameId);
-    } finally {
-      if (previousIndexedDb) Object.defineProperty(globalThis, "indexedDB", previousIndexedDb);
-      else Reflect.deleteProperty(globalThis, "indexedDB");
-    }
-    for (const { name } of await indexedDb.databases()) {
-      if (name === undefined) throw new Error("测试归档库无名称");
-      await new Promise<void>((resolve, reject) => {
-        const request = indexedDb.deleteDatabase(name);
-        request.onsuccess = () => resolve();
-        request.onerror = () => reject(request.error);
-      });
-    }
-  };
+/** 同一用例还会切到联机，先等单机局归档完成。 */
+async function closeLocalGame(controller: LocalController | undefined) {
+  const gameId = controller?.seatSnapshot?.gameId;
+  controller?.destroy();
+  useGameStore.getState().reset();
+  if (gameId !== undefined) await waitForGameArchive(gameId);
 }
 
 async function localLevy() {
-  const closeGame = prepareLocalGame();
   const initialSeats: number[] = [];
   const unsubscribe = useGameStore.subscribe((state, previous) => {
     if (state.snapshot !== previous.snapshot && state.snapshot) initialSeats.push(state.viewSeat);
@@ -161,7 +144,7 @@ async function localLevy() {
     await downlinkTurn();
     return { capital, opened, settled: levySeatState(player.view) };
   } finally {
-    await closeGame(controller);
+    await closeLocalGame(controller);
   }
 }
 
@@ -402,7 +385,6 @@ it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才�
 
 it("单机投石攻陷都城后保留城况和银两，并进入下一处购地抉择", async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const closeGame = prepareLocalGame();
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: { getItem: (key: string) => (key === E2E_DEBUG_BRIDGE_KEY ? "1" : null) },
@@ -413,7 +395,7 @@ it("单机投石攻陷都城后保留城况和银两，并进入下一处购地�
 
   async function restoreTestEnvironment() {
     try {
-      await closeGame(controller);
+      await closeLocalGame(controller);
     } finally {
       setSnapPin(previousSnapPin);
       if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);

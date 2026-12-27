@@ -10,7 +10,8 @@
 import { submitAutopilot } from "./online/room-autopilot";
 import { submitCapitalForSetup } from "./online/room-capitals";
 import { ManualRoomClock } from "./infra/manual-room-clock";
-import { describe, it, expect, spyOn } from "bun:test";
+import { aroundEach, describe, it, expect, spyOn } from "bun:test";
+import { withIndexedDb } from "./infra/indexed-db";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig, VictoryReason } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
@@ -254,6 +255,8 @@ class FakeWorkerClock implements WorkerClock {
 }
 
 describe("出口③ WorkerClock 挂死(#642)", () => {
+  aroundEach(withIndexedDb);
+
   it("时钟 fatal → LocalController 对局作废,错误摘要进 abort reason 与对局日志", () => {
     const clock = new FakeWorkerClock();
     const c = new LocalController(

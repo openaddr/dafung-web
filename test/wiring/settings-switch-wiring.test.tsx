@@ -1,39 +1,35 @@
-import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
-import { waitForGameArchive } from "@app/gameLogArchive";
 import { createWorkerClock } from "@app/net/worker-clock";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { IDBFactory } from "fake-indexeddb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 let roomClock: ReturnType<typeof createWorkerClock>;
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 beforeAll(() => {
   roomClock = createWorkerClock();
   roomClock.pause();
   ensureHappyDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
 });
 
 afterAll(async () => {
   roomClock.dispose();
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
 });
 
@@ -233,14 +229,12 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
     localStorage.removeItem("dafung.warlordCategory");
     await act(async () => root.unmount());
     container.remove();
-    const gameId = useGameStore.getState().snapshot?.gameId;
     setController(null);
     useGameStore.getState().reset();
     useNetStore.getState().reset();
     resetFxOrchestration();
     setSnapPin(false);
     clock.restore();
-    if (gameId !== undefined) await waitForGameArchive(gameId);
   }
 });
 

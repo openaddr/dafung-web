@@ -2,13 +2,21 @@ import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { recordAudio } from "./record-audio";
 import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  aroundEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { useFxStore } from "@app/fx/fxStore";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { CITY_STRIKE, FX, MARCH, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
 import { marchStartTile } from "@app/fx/useMarch";
-import { waitForGameArchive } from "@app/gameLogArchive";
 import { targetCandidates } from "@dafung/core/protocol/target-selection";
 import { TESTIDS } from "@app/screens/game/testids";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -17,7 +25,6 @@ import { useNetStore } from "@app/store/netStore";
 import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
 import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
-import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { MAP } from "../../scripts/engine-helpers";
@@ -25,6 +32,9 @@ import { click, matchScreenHost, q, SEATS, seedPlayingEngine } from "./match-scr
 import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 // 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
@@ -40,8 +50,6 @@ let newWiringController: (e: GameEngine) => WiringController;
 
 const screen = matchScreenHost();
 let clock: ReturnType<typeof installControlledClock>;
-const indexedDb = new IDBFactory();
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 function mountBattle(engine: GameEngine) {
   return screen.mountPlaying(engine, newWiringController(engine), <GameScreen />);
@@ -107,8 +115,6 @@ function plantableCityTile(
 
 beforeAll(async () => {
   ensureGameDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   // 安装 document 后再加载 Base UI 消费链与 controller 图。
   const screenMod = await import("@app/screens/game/GameScreen");
   const ctrlMod = await import("@app/controllers/controller");
@@ -179,27 +185,15 @@ afterEach(async () => {
   await settle();
   (window as unknown as HappyDomWindow).happyDOM.settings.device.prefersReducedMotion =
     "no-preference";
-  const gameId = useGameStore.getState().snapshot?.gameId;
   screen.cleanup();
   setAudio(null);
   clock.restore();
-  if (gameId !== undefined) await waitForGameArchive(gameId);
 });
 
 afterAll(async () => {
   // 排干 React 调度器余拍:release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await Bun.sleep(0);
-  for (const { name } of await indexedDb.databases()) {
-    if (name === undefined) throw new Error("测试归档库无名称");
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDb.deleteDatabase(name);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-  }
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
 });
 

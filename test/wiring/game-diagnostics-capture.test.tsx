@@ -1,7 +1,7 @@
 import { skillOptionId } from "@dafung/core/engine/choices";
-import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { IDBObjectStore } from "fake-indexeddb";
 import {
   getAudio,
   MediaAudioPlayer,
@@ -30,6 +30,9 @@ import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { ensureGameDom, releaseHappyDom } from "./happy-dom-register";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 const MAP = loadMap(rawGuanzhongData);
 const ROOM = {
@@ -48,8 +51,6 @@ const ROOM = {
     guohao: null,
   })),
 };
-const indexedDb = new IDBFactory();
-let originalIndexedDb: PropertyDescriptor | undefined;
 let OnlineController: (typeof import("@app/controllers/online"))["OnlineController"];
 let setController: (typeof import("@app/controllers/registry"))["setController"];
 let returnHome: (typeof import("@app/screens/shared/return-home"))["returnHome"];
@@ -61,8 +62,6 @@ let controlledClock: ReturnType<typeof installControlledClock> | null = null;
 
 beforeAll(async () => {
   ensureGameDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) =>
@@ -93,18 +92,8 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  for (const { name } of await indexedDb.databases()) {
-    if (name === undefined) throw new Error("测试归档库无名称");
-    await new Promise<void>((resolve, reject) => {
-      const remove = indexedDb.deleteDatabase(name);
-      remove.onsuccess = () => resolve();
-      remove.onerror = () => reject(remove.error);
-    });
-  }
   localStorage.removeItem("dafung.server-base");
   globalThis.fetch = originalFetch;
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await Bun.sleep(0);
   await releaseHappyDom();
 });

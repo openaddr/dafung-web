@@ -1,8 +1,8 @@
 // #1421:公共入座/重连行为经生产 ReconnectingSocket 装配,底层 socket/timer 确定性驱动。
 // 守住原座凭证、摘要前上行锁和未开局大厅校准;不测 DOM/几何,不等待真实退避。
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, aroundEach, beforeEach, describe, expect, it } from "bun:test";
 import { version } from "../../package.json";
-import { IDBFactory } from "fake-indexeddb";
+import { withIndexedDb } from "../infra/indexed-db";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import type { MapSource } from "@dafung/core/engine/map-source";
@@ -48,8 +48,6 @@ let controller: OnlineController;
 let sockets: FakeSocket[];
 let server: ReturnType<typeof installSeatServer>;
 let serveRoom: typeof server.serveRoom;
-let originalIndexedDb: PropertyDescriptor | undefined;
-const archive = new IDBFactory();
 
 function socketFactory(url: string) {
   const socket = new FakeSocket(url);
@@ -57,14 +55,14 @@ function socketFactory(url: string) {
   return socket;
 }
 
+aroundEach(withIndexedDb);
+
 beforeEach(() => {
   useGameStore.getState().reset();
   useNetStore.getState().reset();
   sockets = [];
   server = installSeatServer();
   serveRoom = server.serveRoom;
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: archive });
   controller = new OnlineController(MAP, "guanzhong", {
     socketFactory,
     maxAttempts: 0,
@@ -86,8 +84,6 @@ afterEach(() => {
   useGameStore.getState().reset();
   useNetStore.getState().reset();
   server.restore();
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
 });
 
 function authority(seatCount = 2): GameEngine {

@@ -1,7 +1,15 @@
 // 恢复接线(ADR-0065):真实横幅、store 与 OnlineController 的公共恢复行为。
 // socket/fetch 仅在系统边界布场;验证恢复、防重及摘要校准撤条,不等退避墙钟。
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import {
+  afterAll,
+  afterEach,
+  aroundEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  spyOn,
+} from "bun:test";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -69,6 +77,9 @@ import maps from "../../packages/core/maps/index.json";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { seatEventBatch } from "./seat-summary";
 import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 type BannerModule = typeof import("@app/screens/shared/ConnectionBanner");
 type OnlineModule = typeof import("@app/controllers/online");
@@ -86,7 +97,6 @@ let container: HTMLDivElement;
 let sockets: BoundarySocket[];
 let originalFetch: typeof fetch;
 let connectionClock: ReturnType<typeof installControlledClock> | undefined;
-let closeGameArchive: (() => Promise<void>) | undefined;
 const device = () => (window as unknown as HappyDomWindow).happyDOM.settings.device;
 
 const ROOM = {
@@ -151,7 +161,7 @@ function createController(mapId = "guanzhong") {
   );
 }
 
-afterEach(async () => {
+afterEach(() => {
   if (root !== null) act(() => root!.unmount());
   device().prefersReducedMotion = "no-preference";
   root = null;
@@ -163,8 +173,6 @@ afterEach(async () => {
   setAudio(null);
   connectionClock?.restore();
   connectionClock = undefined;
-  await closeGameArchive?.();
-  closeGameArchive = undefined;
   globalThis.fetch = originalFetch;
   localStorage.clear();
 });
@@ -453,28 +461,6 @@ it("已收到电脑占席广播时，迟到的 HTTP 回执超时后恢复大厅�
   expect(container.textContent).toContain("未收到电脑座位操作回执");
 });
 
-function setupGameArchive(gameId: string): void {
-  const indexedDb = new IDBFactory();
-  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
-  closeGameArchive = async () => {
-    await waitForGameArchive(gameId);
-    if (previousIndexedDb) Object.defineProperty(globalThis, "indexedDB", previousIndexedDb);
-    else Reflect.deleteProperty(globalThis, "indexedDB");
-    const databases = await indexedDb.databases();
-    await Promise.all(
-      databases.map(({ name }) => {
-        if (name === undefined) throw new Error("测试归档库无名称");
-        return new Promise<void>((resolve, reject) => {
-          const remove = indexedDb.deleteDatabase(name);
-          remove.onsuccess = () => resolve();
-          remove.onerror = () => reject(remove.error);
-        });
-      }),
-    );
-  };
-}
-
 function startAuthority(seed = 2, names = ["甲", "乙"]): GameEngine {
   const map = loadMap(guanzhongData);
   const authority = new GameEngine(map.board, map.catalog, createDice(seed), {
@@ -493,7 +479,6 @@ it("选都时循环对局配乐，全员定都后继续播放同一曲目", asyn
   const { AudioProvider } = await import("@app/fx/AudioProvider");
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
-  setupGameArchive(authority.gameId);
   await controller.joinRoom(ROOM.roomId);
   const socket = sockets[0];
   connectionClock = installControlledClock({ monotonic: true });
@@ -551,7 +536,6 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(authority, 0, ["横征暴敛", "识破诡计"]);
   giveJinnang(authority, 1, ["识破诡计", "军情密探", "识破诡计"]);
-  setupGameArchive(authority.gameId);
   await controller.joinRoom(ROOM.roomId);
   const socket = sockets[0];
   const clock = installControlledClock({ monotonic: true });
@@ -787,7 +771,6 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
   giveJinnang(authority, 1, ["半路杀出"]);
   pinDice(authority, "march", [2]);
   pinDice(authority, "duel", [6, 1]);
-  setupGameArchive(authority.gameId);
   await controller.joinRoom(ROOM.roomId);
   const socket = sockets[0];
   connectionClock = installControlledClock({ monotonic: true });
@@ -864,7 +847,6 @@ function playingAuthority(seed: number, names: string[]) {
 
 async function mountSettlement(authority: GameEngine) {
   const { GameScreen } = await import("@app/screens/game/GameScreen");
-  setupGameArchive(authority.gameId);
   await controller.joinRoom(ROOM.roomId);
   connectionClock = installControlledClock({ monotonic: true });
   const sounds = recordAudio();
@@ -2804,7 +2786,6 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
   giveTreasure(authority, 1, [hu]);
   setCash(authority, 1, 500);
   armDebt(authority, 600, 0);
-  setupGameArchive(authority.gameId);
   const summary = {
     type: "snapshot" as const,
     ...ROOM,
@@ -2887,7 +2868,6 @@ it("原座重连保留同窗撤选和改选的牌位，重开沿用原截止，�
   giveJinnang(authority, 0, ["横征暴敛"]);
   giveJinnang(authority, 1, ["识破诡计", "冲车", "识破诡计"]);
   await controller.joinRoom(ROOM.roomId);
-  setupGameArchive(authority.gameId);
   const clock = installControlledClock({ monotonic: true });
   connectionClock = clock;
   const sounds = recordAudio();
@@ -3029,7 +3009,6 @@ it("联机大厅使用地图默认值，开局接受后等待权威首份棋局�
   expect(useGameStore.getState().screen).toBe("lobby");
 
   const authority = startAuthority();
-  setupGameArchive(authority.gameId);
   await act(async () => {
     sockets[1]!.receive({
       type: "snapshot",

@@ -6,15 +6,15 @@
 //   ④ 单机不启用联机读口(netStore 房间字段恒空,useCapitalPick/ConnectionBanner
 //      的 solo 分支由空 roomId 门控);
 //   ⑤ 销毁即进程内解散(在途看门狗随房清撤,对局不再自行推进)。
-// 演出链(DOM/音频)在 bun 内缺席:生产 sink 的 DOM 触点全在 present 异步段,
-// 由 SnapshotEffects 捕获报错;IndexedDB 缺席由 gameLogArchive 队列捕获报错——
-// 状态断言不受影响(慢机/负载下真定时器用例吃 CPU,故显式放宽单测预算)。
+// 不挂载演出，保留真实的单机日志归档。使用真实计时器的场景单独放宽预算。
 // 慢例池(测试管线提速批):托管走内存双工例整局托管骑局,实测 4.2s(2026-10-30)——
 // 按「单例实测 ≥3s」判据入慢例池(口径见 docs/how-to/开发与测试.md「把测试跑起来」),
 // DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);其余四例轻,常驻默认池。
-import { describe, it, expect, spyOn } from "bun:test";
+import { aroundEach, describe, it, expect, spyOn } from "bun:test";
+import { withIndexedDb } from "../infra/indexed-db";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { latestWorkerClock } from "@app/net/worker-clock";
+import { loadArchivedGame } from "@app/gameLogArchive";
 import { abandonMarch, beginMarch } from "@app/fx/useMarch";
 import { MAP } from "../../scripts/engine-helpers";
 import { LocalController } from "../../apps/client/src/app/controllers/local";
@@ -48,6 +48,8 @@ function chooseCapital(c: LocalController): void {
 }
 
 describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
+  aroundEach(withIndexedDb);
+
   it("待出牌时他席行军不重复发布本席操作，本席行军状态仍即时交接", async () => {
     const c = makeController();
     try {
@@ -76,7 +78,7 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
     }
   });
 
-  it("内存房间用编辑器传入的静态地图开局，首份摘要给出本席选都", () => {
+  it("内存房间用编辑器传入的静态地图开局，首份摘要给出本席选都并按单机局归档", async () => {
     const c = makeController("");
     try {
       expect(c.mapId).toBeNull();
@@ -90,6 +92,11 @@ describe("单机通路(#398):进程内房间编排 + 内存双工", () => {
       expect(c.viewSeat).toBe(0);
       expect(c.interactive).toBe(true);
       expect(c.seatView.capital?.options).toHaveLength(3);
+      expect(await loadArchivedGame(e.gameId)).toMatchObject({
+        mode: "solo",
+        mapId: null,
+        log: { lines: e.log },
+      });
     } finally {
       c.destroy();
     }

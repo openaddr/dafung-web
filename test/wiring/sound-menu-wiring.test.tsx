@@ -1,5 +1,4 @@
-import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { afterAll, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { MapSource } from "@dafung/core/engine/map-source";
@@ -15,6 +14,9 @@ import { useGameStore } from "@app/store/gameStore";
 import guanzhongData from "../../packages/core/maps/guanzhong.json";
 import maps from "../../packages/core/maps/index.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 const mapSource: MapSource = {
   listMaps: async () => maps,
@@ -24,20 +26,13 @@ const mapSource: MapSource = {
 };
 
 let HomeScreen: (typeof import("@app/screens/home/HomeScreen"))["HomeScreen"];
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 beforeAll(async () => {
   ensureHappyDom();
   ({ HomeScreen } = await import("@app/screens/home/HomeScreen"));
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
 });
 
-afterAll(async () => {
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
-  await releaseHappyDom();
-});
+afterAll(releaseHappyDom);
 
 function button(testId: string): HTMLButtonElement {
   const element = document.querySelector(`[data-testid="${testId}"]`);

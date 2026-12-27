@@ -1,5 +1,5 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
-import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
@@ -13,7 +13,6 @@ import {
   MARCH,
   nextFrame,
 } from "@app/fx/timings";
-import { waitForGameArchive } from "@app/gameLogArchive";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -23,7 +22,6 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { skillOptionId } from "@dafung/core/engine/choices";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
-import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -32,6 +30,9 @@ import { measureBroadcast } from "./broadcast-viewport";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 const map = loadMap(rawMap);
 const roomClock: WorkerClock = {
@@ -48,15 +49,12 @@ const roomClock: WorkerClock = {
 let GameScreen: typeof import("@app/screens/game/GameScreen").GameScreen;
 let setController: typeof import("@app/controllers/registry").setController;
 let LocalController: typeof import("@app/controllers/local").LocalController;
-let originalIndexedDb: PropertyDescriptor | undefined;
 let clock: ReturnType<typeof installControlledClock> | undefined;
 let root: Root | undefined;
 let host: HTMLDivElement;
 
 beforeAll(async () => {
   ensureHappyDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   Object.defineProperty(SVGSVGElement.prototype, "clientWidth", {
     configurable: true,
     get: () => 844,
@@ -77,7 +75,6 @@ afterEach(async () => {
     root = undefined;
     host.remove();
   }
-  const gameId = useGameStore.getState().snapshot?.gameId;
   setController(null);
   setAudio(null);
   useGameStore.getState().reset();
@@ -89,16 +86,10 @@ afterEach(async () => {
   localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
   clock?.restore();
   clock = undefined;
-  if (gameId !== undefined) await waitForGameArchive(gameId);
   await Bun.sleep(0);
 });
 
-afterAll(async () => {
-  if (originalIndexedDb !== undefined)
-    Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
-  await releaseHappyDom();
-});
+afterAll(releaseHappyDom);
 
 function button(testId: string): HTMLButtonElement {
   const element = host.querySelector<HTMLButtonElement>(`button[data-testid="${testId}"]`);

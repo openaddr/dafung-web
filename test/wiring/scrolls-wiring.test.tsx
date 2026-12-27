@@ -1,7 +1,17 @@
 import type { EventBatchMsg, PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  aroundEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  spyOn,
+} from "bun:test";
 import * as tauriApp from "@tauri-apps/api/app";
 import * as tauriCore from "@tauri-apps/api/core";
 import { useFxStore } from "@app/fx/fxStore";
@@ -29,7 +39,6 @@ import { createTreasureDeck, guidePriceOf } from "@dafung/core/engine/treasures"
 import { landDecisionOf } from "@dafung/core/room/land-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { androidBack } from "./android-back";
-import { IDBFactory } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { MAP } from "../../scripts/engine-helpers";
@@ -40,13 +49,15 @@ import { unownedRoute } from "../city-route";
 import { installControlledClock } from "./controlled-clock";
 import { cardPaints, changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 // 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
 type GameControllerClass = import("@app/controllers/controller").GameController;
 let GameScreen: GameScreenModule["GameScreen"];
 let LocalController: typeof import("@app/controllers/local").LocalController;
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 /** 接线控制器面(GameController 生产基类的最小子型 + resync 测试口;构造见 beforeAll)。 */
 type WiringController = GameControllerClass & {
@@ -142,8 +153,6 @@ function plantTrade(handles: ReturnType<typeof startGame>, level: number | "max"
 
 beforeAll(async () => {
   ensureGameDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   // 安装 document 后再加载 Base UI 消费链与 controller 图。
   const screenMod = await import("@app/screens/game/GameScreen");
   const ctrlMod = await import("@app/controllers/controller");
@@ -245,8 +254,6 @@ afterAll(async () => {
   // 排干 React 调度器余拍:release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await new Promise((r) => setTimeout(r, 0));
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
 });
 

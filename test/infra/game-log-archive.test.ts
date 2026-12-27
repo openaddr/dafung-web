@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { afterEach, aroundEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { IDBObjectStore } from "fake-indexeddb";
+import { withIndexedDb } from "./indexed-db";
 import type { LogEvent } from "@dafung/core/engine/model";
 import type {
   ArchivedGameSummary,
@@ -11,28 +12,20 @@ type Archive = typeof import("@app/gameLogArchive");
 
 let archive: Archive;
 let session = 0;
-let indexedDb: IDBFactory;
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 function openArchiveSession(): Promise<Archive> {
   const path = `../../apps/client/src/app/gameLogArchive.ts?session=${++session}`;
   return import(path);
 }
 
+aroundEach(withIndexedDb);
+
 beforeEach(async () => {
-  indexedDb = new IDBFactory();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", {
-    configurable: true,
-    value: indexedDb,
-  });
   archive = await openArchiveSession();
 });
 
 afterEach(() => {
   mock.restore();
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
 });
 
 function logLine(brief: string, ts: number): LogEvent {
@@ -75,7 +68,7 @@ function seedV1(
   records: { gameId: string; header: LogEvent | null; lines: LogEvent[]; updatedAt: number }[],
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = indexedDb.open("dafung-logs", 1);
+    const request = indexedDB.open("dafung-logs", 1);
     request.onupgradeneeded = () => {
       const games = request.result.createObjectStore("games");
       for (const record of records) games.put(record, record.gameId);
