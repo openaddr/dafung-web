@@ -242,7 +242,8 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
     { kind: "setDefense", seat: 1, propertyId: second.propertyId, defense: 1 },
     { kind: "placePlayer", seat: 1, position: second.index },
     { kind: "placePlayer", seat: 0, position: start.index },
-    { kind: "setCash", seat: 0, cash: 1750 },
+    // 攻陷前还差 50 两才能购地，报价和可用状态须计入未抵达的奖励。
+    { kind: "setCash", seat: 0, cash: 1450 },
     ...cards,
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "pinDice", channel: "march", values: [steps] },
@@ -279,7 +280,7 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
   await time.advance(strikeAt + AUTO_ROLL_DELAY_MS + 1 - vacated);
   expect(rail.textContent).toContain(`0/${steps}`);
   expect(sounds).toContain("diceLand");
-  expect(cash()).toBe("1750");
+  expect(cash()).toBe("1450");
   return { controller, rail, time, sounds, received, cash, vacated, first, second };
 }
 
@@ -288,7 +289,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     await rollAfterConquest("冲车", 1);
   const turn = controller.seatView.snapshot.turnNumber;
   expect(button(TESTIDS.actionButton("buy")).disabled).toBe(false);
-  expect(rail.textContent).toContain(`购后余银${received - 1800} 两`);
+  expect(rail.textContent).toContain(`购后余银${received - 1500} 两`);
   // 定位驻留棋子。屋面仍在交接时，不能按副本提前报出新城主。
   click(TESTIDS.seatLocate(1));
   const location = host.querySelector('#board-wrap [role="status"]')!;
@@ -303,7 +304,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
   await act(async () => nextFrame());
   await time.frames(CITY_STRIKE.takeoverMs);
   expect(rail.textContent).toContain(first.name);
-  expect(cash()).toBe("1750");
+  expect(cash()).toBe("1450");
   const coin = document.querySelector(`[data-testid="${TESTIDS.cashFly(0)}"]`)!;
   act(() => {
     coin.dispatchEvent(new Event("animationend", { bubbles: true }));
@@ -311,7 +312,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
   await time.settle();
   expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain(`现金 ${received} 两`);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!.textContent).toContain(
-    "+275 两",
+    "+230 两",
   );
   expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
   click(TESTIDS.actionButton("buy"));
@@ -322,8 +323,8 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     .find((g) => g.kind === "turn" && g.turn === turn)!.actions;
   const cities = actions.flatMap((action) => action.receipts.filter((row) => row.kind === "city"));
   expect(cities.map((row) => [row.tileIndex, row.cash.map((c) => c.amount)])).toEqual([
-    [first.index, [-1800]],
-    [second.index, [5, 90, 180]],
+    [first.index, [-1500]],
+    [second.index, [5, 75, 150]],
   ]);
 });
 
@@ -521,7 +522,7 @@ it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", a
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   const mover = controller.seatView.snapshot.players[1];
   // 房间已推进到轮末，连购入后的守城收益都已送达。
-  expect(mover.cash).toBe(1790);
+  expect(mover.cash).toBe(2075);
   await act(nextFrame);
   await time.frames(MARCH.maxSegMs);
   await act(nextFrame);
@@ -541,13 +542,13 @@ it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", a
   expect(assets()).toContain("现金 3500 两，城池 1 座");
   expect(city()).toContain("无主");
   await time.frames(MARCH.maxSegMs);
-  expect(assets()).toContain("现金 1700 两，城池 2 座");
+  expect(assets()).toContain("现金 2000 两，城池 2 座");
   expect(city()).toContain(`${mover.guohao}持有`);
   for (let seat = 2; seat < 6; seat++) {
     await act(nextFrame);
     await time.frames(MARCH.maxSegMs);
   }
-  expect(assets()).toContain("现金 1790 两，城池 2 座");
+  expect(assets()).toContain("现金 2075 两，城池 2 座");
 });
 
 it.each([
@@ -1073,7 +1074,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   click(TESTIDS.actionButton("skip"));
   await time.settle();
   // 在选技前核对回都补给与轮末收入，下一回合可能另有岁俸。
-  expect(controller.seatView.snapshot.players[1].cash).toBe(4315);
+  expect(controller.seatView.snapshot.players[1].cash).toBe(4615);
   await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot).toMatchObject({
     activeIndex: 0,
@@ -1120,7 +1121,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
-  expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4200");
+  expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4500");
   await time.advance(FX.cashBumpMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(
     String(received),

@@ -15,18 +15,18 @@ const STANDARD: Record<
   }
 > = {
   县: {
-    price: 1800,
+    price: 1500,
     tradeMult: [1, 1, 1, 1],
-    tradeAdd: [50, 100, 150, 200],
+    tradeAdd: [100, 150, 200, 250],
   },
   郡: {
     price: 2300,
     tradeMult: [1, 1, 1, 1],
-    tradeAdd: [150, 300, 450, 600],
+    tradeAdd: [300, 450, 600, 750],
   },
   名: {
     price: 2300,
-    tradeMult: [2, 3, 4, 5],
+    tradeMult: [3, 4, 5, 6],
     tradeAdd: [0, 0, 0, 0],
   },
 };

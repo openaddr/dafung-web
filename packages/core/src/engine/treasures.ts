@@ -17,7 +17,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "edict",
     name: "带血的诏书",
     level: 6,
-    count: 1,
+    count: 6,
     desc: "衣带诏,董承受命",
     image: "/assets/treasures/treasure-edict.webp",
   },
@@ -25,7 +25,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "seal",
     name: "传国玉玺",
     level: 7,
-    count: 1,
+    count: 3,
     desc: "受命于天,既寿永昌",
     image: "/assets/treasures/treasure-seal.webp",
   },
@@ -33,7 +33,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "lychee",
     name: "新鲜的荔枝",
     level: 5,
-    count: 3,
+    count: 5,
     desc: "一骑红尘妃子笑",
     image: "/assets/treasures/treasure-lychee.webp",
   },
@@ -41,7 +41,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "hu",
     name: "小斛",
     level: 2,
-    count: 3,
+    count: 18,
     desc: "曹操小斛杀粮官",
     image: "/assets/treasures/treasure-hu.webp",
   },
@@ -49,7 +49,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "hat",
     name: "草帽",
     level: 1,
-    count: 1,
+    count: 3,
     desc: "编草为生,布衣起家",
     image: "/assets/treasures/treasure-hat.webp",
   },
@@ -57,17 +57,15 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "qingnang",
     name: "青囊书残卷",
     level: 4,
-    count: 5,
+    count: 12,
     desc: "华佗遗书,残缺不全",
     image: "/assets/treasures/treasure-qingnang.webp",
   },
-  // ── 起手珍宝目录扩容(#1100):1 级八品种各 2 件 + 断弦琴/粮册,1 级池合计 17 件
-  // (8 人局开局发放 16 件后余 1)。
   {
     id: "zhuojiu",
     name: "浊酒",
     level: 1,
-    count: 2,
+    count: 3,
     desc: "一壶浊酒,笑谈古今",
     image: "/assets/treasures/treasure-zhuojiu.webp",
   },
@@ -75,7 +73,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "hubing",
     name: "胡饼",
     level: 1,
-    count: 2,
+    count: 3,
     desc: "灵帝所好、京师争炊的胡饼",
     image: "/assets/treasures/treasure-hubing.webp",
   },
@@ -131,7 +129,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "duanxian",
     name: "断弦琴",
     level: 5,
-    count: 1,
+    count: 4,
     desc: "空城城头武侯抚琴的那张琴",
     image: "/assets/treasures/treasure-duanxian.webp",
   },
@@ -139,7 +137,7 @@ export const TREASURES: (TreasureDef & { image: string })[] = [
     id: "liangce",
     name: "粮册",
     level: 3,
-    count: 1,
+    count: 15,
     desc: "管粮官王垕的账册,小斛亏空笔笔在案",
     image: "/assets/treasures/treasure-liangce.webp",
   },
@@ -181,7 +179,7 @@ export function premiumPriceOf(
   return Math.round(guidePrice * multiplier + addition);
 }
 
-/** 初始化牌堆:展开所有珍宝为单独实例(如 荔枝 ×3 → 3 张)。 */
+/** 按目录数量展开牌堆，每件珍宝都有独立编号。 */
 export function createTreasureDeck(): TreasureDef[] {
   const deck: TreasureDef[] = [];
   let serial = 0;

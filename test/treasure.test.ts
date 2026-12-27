@@ -4,9 +4,10 @@ import {
   TREASURE_PRICE,
   TREASURES,
   createTreasureDeck,
-  premiumPriceOf,
+  treasureCatalogEntryOf,
+  type TreasureDef,
 } from "@dafung/core/engine/treasures";
-import { testEngine } from "@dafung/core/engine/testing";
+import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import {
   armPhase,
   armVisitor,
@@ -22,31 +23,29 @@ import { makeEngine, finishSetup, passJinnang } from "./guanzhong-opening";
 const TID = "test-treasure";
 const TLEVEL = 1; // 指导价 100,交易不会触发破产
 
-/** 置引擎于 AwaitingTreasureOwner:活跃玩家(访客)落到 owner 的 def 城;城主持有该城 + 一件 Lv1 珍宝。 */
-function setupOwnerChoice(e: GameEngine, defId: string) {
-  const mover = e.activePlayer;
-  const owner = e.players.find((p) => p !== mover)!;
-  const ownerIdx = e.players.indexOf(owner);
-  const def = e.catalog.get(defId)!;
-  owner.properties.push({
-    burning: null,
-    damageRanking: [],
-    propertyId: defId,
-    group: def.group,
-    level: 1,
-    maxLevel: def.maxLevel,
-    defense: 40,
-  });
-  owner.treasures.push({ id: TID, name: "测试珍宝", level: TLEVEL, count: 1, desc: "" });
-  e.treasureVisitor = { def, ownerIdx };
-  testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
-  return { owner, mover: e.activePlayer, def, guide: TREASURE_PRICE[TLEVEL] };
+/** 访客到达另一席的城，城主手里只有本笔待售珍宝。 */
+function setupOwnerChoice(
+  e: GameEngine,
+  defId: string,
+  level = 1,
+  treasure: TreasureDef = { id: TID, name: "测试珍宝", level: TLEVEL, desc: "" },
+) {
+  const ownerIdx = 1 - e.activeIndex;
+  grantProperty(e, ownerIdx, defId, level);
+  giveTreasure(e, ownerIdx, [treasure]);
+  armVisitor(e, defId, ownerIdx);
+  armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
+  return {
+    owner: e.players[ownerIdx],
+    mover: e.activePlayer,
+    guide: TREASURE_PRICE[treasure.level],
+  };
 }
 
 describe("珍宝系统", () => {
   it("牌堆:数量 = 各珍宝 count 之和,每张 id 唯一", () => {
     const deck = createTreasureDeck();
-    expect(deck.length).toBe(TREASURES.reduce((s, t) => s + (t.count ?? 1), 0)); // 1+1+3+3+1+5=14
+    expect(deck.length).toBe(TREASURES.reduce((s, t) => s + (t.count ?? 1), 0));
     expect(new Set(deck.map((t) => t.id)).size).toBe(deck.length);
   });
 
@@ -63,49 +62,34 @@ describe("珍宝系统", () => {
     expect(owner.cash).toBe(ownerCash0 + guide); // 城主收银(玩家间)
   });
 
-  it("坐地起价(纯乘城·街亭 tradeMult):售价 = 指导价×tradeMult[level],且高于指导价", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const def = e.catalog.get("prop-jieting")!;
-    expect(def.tradeMult).toEqual([2, 3, 4, 5]);
-    const { owner, mover, guide } = setupOwnerChoice(e, "prop-jieting");
-    const moverCash0 = mover.cash;
-    const ownerCash0 = owner.cash;
-    const price = guide * 2; // Lv1 tradeMult=2(名城)
-    e.resolveTreasureOwner({ type: "premium", treasureId: TID });
-    expect(mover.treasures.length).toBe(1);
-    expect(owner.treasures.length).toBe(0);
-    expect(mover.cash).toBe(moverCash0 - price);
-    expect(owner.cash).toBe(ownerCash0 + price);
-    expect(price).toBeGreaterThan(guide); // 高于指导价
-  });
+  it.each([
+    ["prop-jinyang", 3, "suanchou", 300],
+    ["prop-xiangyang", 3, "suanchou", 700],
+    ["prop-jieting", 3, "suanchou", 500],
+    ["prop-jinyang", 3, "hu", 400],
+    ["prop-xiangyang", 3, "hu", 800],
+    ["prop-jieting", 3, "hu", 1000],
+    ["prop-jieting", 4, "seal", 7200],
+  ] as const)(
+    "%s %i 级卖 %s，坐地起价报价和实付均为 %i 两，不升级",
+    (propertyId, level, treasureId, price) => {
+      const e = makeEngine(1);
+      finishSetup(e);
+      const treasure = treasureCatalogEntryOf(treasureId);
+      const { owner, mover } = setupOwnerChoice(e, propertyId, level, treasure);
+      const buyerCash = mover.cash;
+      const sellerCash = owner.cash;
+      expect(treasureDecisionOf(e).candidates).toMatchObject([
+        { id: treasureId, premiumPrice: price },
+      ]);
 
-  it("坐地起价(纯加城·襄阳 tradeAdd):售价 = 指导价×1 + tradeAdd[level],且高于指导价", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const def = e.catalog.get("prop-xiangyang")!;
-    expect(def.tradeAdd).toEqual([150, 300, 450, 600]); // 郡城加值逐级(Lv1–4),首项为 1 级
-    expect(def.tradeMult).toEqual([1, 1, 1, 1]); // 纯加城倍率恒 1
-    const { mover, guide } = setupOwnerChoice(e, "prop-xiangyang");
-    const moverCash0 = mover.cash;
-    const price = guide + 150;
-    e.resolveTreasureOwner({ type: "premium", treasureId: TID });
-    expect(mover.treasures.length).toBe(1);
-    expect(mover.cash).toBe(moverCash0 - price);
-    expect(price).toBeGreaterThan(guide);
-  });
+      e.resolveTreasureOwner({ type: "premium", treasureId });
 
-  it("坐地起价随城等级提升:Lv4 价格 > Lv1 价格", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const def = e.catalog.get("prop-jieting")!;
-    const guide = TREASURE_PRICE[TLEVEL];
-    const priceL1 = premiumPriceOf(guide, def, 1);
-    const priceL4 = premiumPriceOf(guide, def, 4);
-    expect(priceL1).toBe(guide * 2);
-    expect(priceL4).toBe(guide * 5);
-    expect(priceL4).toBeGreaterThan(priceL1);
-  });
+      expect(mover).toMatchObject({ cash: buyerCash - price, treasures: [treasure] });
+      expect(owner).toMatchObject({ cash: sellerCash + price, treasures: [] });
+      expect(owner.properties).toContainEqual(expect.objectContaining({ propertyId, level }));
+    },
+  );
 
   it("跳过:不交易,无珍宝/资金变化,结束回合", () => {
     const e = makeEngine(1);
@@ -176,11 +160,11 @@ describe("珍宝系统", () => {
   it("坐地起价现金不足:同样进托管区,不得先得宝(premium 路径)", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const { owner, mover, guide } = setupOwnerChoice(e, "prop-jieting");
+    const { owner, mover } = setupOwnerChoice(e, "prop-jieting");
     const ownerCash0 = owner.cash;
-    const price = guide * 2; // Lv1 名城 tradeMult=2
-    mover.cash = price - 1;
-    mover.treasures.push({ id: "other-treasure", name: "旧藏", level: 2, count: 1, desc: "" }); // 有资产可清算
+    const price = 300;
+    setCash(e, e.activeIndex, price - 1);
+    giveTreasure(e, e.activeIndex, [{ id: "other-treasure", name: "旧藏", level: 2, desc: "" }]);
     e.resolveTreasureOwner({ type: "premium", treasureId: TID });
     expect(mover.treasures.length).toBe(1); // 只有旧藏,托管珍宝未入袋
     expect(mover.treasures[0].id).toBe("other-treasure");

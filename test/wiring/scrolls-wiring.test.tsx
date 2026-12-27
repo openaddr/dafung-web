@@ -41,6 +41,7 @@ import {
   grantProperty,
   placePlayer,
   setDefense,
+  setTreasureDeck,
   type PlantOp,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
@@ -98,6 +99,14 @@ const roomClock: WorkerClock = {
 
 function seedEngine() {
   return seedPlayingEngine(SEATS, SEED);
+}
+
+function prepareTwoExplorations(engine: GameEngine) {
+  setTreasureDeck(engine, [
+    engine.treasureDeck.find(({ name }) => name === "带血的诏书")!,
+    engine.treasureDeck.find(({ name }) => name === "蓑衣")!,
+  ]);
+  engine.dice.setRngState(45);
 }
 
 function mountScrolls(engine: GameEngine) {
@@ -878,7 +887,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
       kind: "landDecision",
       landing: { propertyId: landing.propertyId, tileIndex: landing.index },
       options: [
-        { command: "buyProperty", cost: 1800 },
+        { command: "buyProperty", cost: 1500 },
         { command: "endDecision", cost: 0 },
       ],
     });
@@ -891,9 +900,9 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
       });
     });
     const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
-    expect(decision.textContent).toContain(formatMoney(1800));
-    expect(decision.textContent).toContain(formatMoney(snapshot.players[0].cash - 1800));
-    expect(decision.textContent).toContain(formatMoney(90));
+    expect(decision.textContent).toContain(formatMoney(1500));
+    expect(decision.textContent).toContain(formatMoney(snapshot.players[0].cash - 1500));
+    expect(decision.textContent).toContain(formatMoney(75));
     expect(snapshot.players[0].properties).not.toContainEqual(
       expect.objectContaining({ propertyId: landing.propertyId }),
     );
@@ -923,7 +932,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(buy.disabled && skip.disabled).toBe(true);
     await settle();
     const settled = controller.seatView.snapshot;
-    expect(settled.players[0].cash).toBe(snapshot.players[0].cash - 1800);
+    expect(settled.players[0].cash).toBe(snapshot.players[0].cash - 1500);
     expect(settled.players[0].jinnangHand).toEqual(snapshot.players[0].jinnangHand);
     expect(settled.players[0].properties).toContainEqual(
       expect.objectContaining({ propertyId: landing.propertyId, level: 1, defense: 40 }),
@@ -937,7 +946,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     const receipt = sidebar.querySelector('[aria-label="事件播报"]');
     expect(receipt?.textContent).toContain(`购得${landing.name}`);
     expect(receipt?.textContent).toContain(`余银 ${formatMoney(settled.players[0].cash)}`);
-    expect(broadcastTrigger(viewport, `购得${landing.name}`).textContent).toContain("−1800 两");
+    expect(broadcastTrigger(viewport, `购得${landing.name}`).textContent).toContain("−1500 两");
   } finally {
     localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
   }
@@ -1393,6 +1402,7 @@ describe("右栏珍宝交易", () => {
     const { el, engine, snap } = startGame([
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
       { kind: "giveJinnang", seat: 0, cards: ["寻宝", "略胜一筹", "急行令"] },
+      { kind: "filterTreasureDeckByLevel", level: 7 },
     ]);
     engine.dice.setRngState(46);
     const result = () => docQ(TESTIDS.treasureExploration)!.textContent;
@@ -1477,7 +1487,7 @@ describe("右栏珍宝交易", () => {
         cards: roll ? ["寻宝", "寻宝"] : ["寻宝", "寻宝", "急行令"],
       });
       if (roll) applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
-      engine.dice.setRngState(45);
+      prepareTwoExplorations(engine);
       const { controller, el } = mountScrolls(engine);
       const sounds = recordAudio();
       const play = () => {
@@ -1600,7 +1610,7 @@ describe("右栏珍宝交易", () => {
     const engine = seedEngine();
     applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "寻宝", "急行令"] });
-    engine.dice.setRngState(45);
+    prepareTwoExplorations(engine);
     const { controller } = mountScrolls(engine);
     const sounds = recordAudio();
     const play = (cardId: string) =>
@@ -1853,9 +1863,9 @@ describe("右栏珍宝交易", () => {
     expect(confirm.hasAttribute("disabled")).toBe(true);
     click(hat);
     expect(confirm.hasAttribute("disabled")).toBe(false);
-    checkOffers("草帽", "100 两", "400 两");
+    checkOffers("草帽", "100 两", "550 两");
     click(bing);
-    checkOffers("胡饼", "100 两", "400 两");
+    checkOffers("胡饼", "100 两", "550 两");
     expect(confirm.hasAttribute("disabled")).toBe(true);
     expect(fair.getAttribute("aria-pressed")).toBe("false");
     expect(upgradedDefense.getAttribute("aria-hidden")).toBe("true");
@@ -1871,10 +1881,10 @@ describe("右栏珍宝交易", () => {
       expect(bing.getAttribute("aria-pressed")).toBe("true");
       expect(premium.getAttribute("aria-pressed")).toBe("true");
     }
-    checkOffers("胡饼", "100 两", "400 两");
+    checkOffers("胡饼", "100 两", "550 两");
     expect(confirm.hasAttribute("disabled")).toBe(false);
     click(item);
-    checkOffers("小斛", "200 两", "500 两");
+    checkOffers("小斛", "200 两", "650 两");
     expect(confirm.hasAttribute("disabled")).toBe(true);
     expect(premium.getAttribute("aria-pressed")).toBe("false");
     click(premium);
@@ -2085,10 +2095,10 @@ describe("破产清算卷轴", () => {
     using back = androidBack();
     const propertyId = "prop-hanzhong";
     const [first, second] = TREASURE_DECK.filter(({ name }) => name === "胡饼");
-    const seal = TREASURE_DECK.find(({ name }) => name === "传国玉玺")!;
+    const edict = TREASURE_DECK.find(({ name }) => name === "带血的诏书")!;
     const { plant, snap, writeEngine, engine } = startGame([
       { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
-      { kind: "giveTreasure", seat: 1, treasures: [seal] },
+      { kind: "giveTreasure", seat: 1, treasures: [edict] },
       { kind: "grantProperty", seat: 0, propertyId, level: 2 },
       { kind: "setCash", seat: 0, cash: 1210 },
       { kind: "giveTreasure", seat: 0, treasures: [first, second] },
@@ -2099,12 +2109,12 @@ describe("破产清算卷轴", () => {
     writeEngine((engine) =>
       engine.submitCommand({
         type: "resolveTreasureOwner",
-        action: { type: "premium", treasureId: seal.id },
+        action: { type: "premium", treasureId: edict.id },
       }),
     );
     const checkDebt = (label: string) => {
       const text = docQ(label)?.textContent;
-      for (const value of ["魏", snap().players[1].guohao, seal.name, "2400", "1210", "1190"])
+      for (const value of ["魏", snap().players[1].guohao, edict.name, "2400", "1210", "1190"])
         expect(text).toContain(value);
     };
     checkDebt(T.bankruptcyDebt);
@@ -2144,7 +2154,7 @@ describe("破产清算卷轴", () => {
     expect(skills.getAttribute("aria-selected")).toBe("false");
     expect(engine.gameEvents.filter(({ kind }) => kind === "treasureTraded")).toHaveLength(1);
     expect(engine.gameEvents.filter(({ kind }) => kind === "bankruptcySettled")).toHaveLength(1);
-    expect(snap().players[0]).toMatchObject({ cash: 60, treasures: [{ id: seal.id }] });
+    expect(snap().players[0]).toMatchObject({ cash: 60, treasures: [{ id: edict.id }] });
     expect(snap().players[1].cash).toBe(creditorCash + 2400);
   });
 

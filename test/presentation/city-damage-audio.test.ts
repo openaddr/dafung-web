@@ -760,7 +760,7 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
       toSeat: 2,
       succession: "highestDamage",
     });
-    expect(players.map((player) => player.cash)).toEqual([10172, 10000, 10108]);
+    expect(players.map((player) => player.cash)).toEqual([10145, 10000, 10090]);
     expect(players[2].properties).toMatchObject([{ propertyId: JINYANG, level: 1, defense: 40 }]);
   }
   const state = { ...seats[2].snapshot, board };
@@ -823,8 +823,8 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
     expect([0, 2].map((seat) => pendingStrikeCash(current(), seat))).toEqual([10000, 10000]);
     const flights = useFxStore.getState().cashFlies;
     expect(flights).toMatchObject([
-      { from: { tileIndex: jinyangIndex }, playerId: state.players[0].id, amount: 172 },
-      { from: { tileIndex: jinyangIndex }, playerId: state.players[2].id, amount: 108 },
+      { from: { tileIndex: jinyangIndex }, playerId: state.players[0].id, amount: 145 },
+      { from: { tileIndex: jinyangIndex }, playerId: state.players[2].id, amount: 90 },
     ]);
     // 两枚铜钱的 animationend 可能分开发送，声音和两席实收都在收齐时交接。
     useFxStore.getState().removeCashFly(flights[1].id)!.onArrival!();
@@ -838,9 +838,9 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
       {
         cash: [
           { seat: 0, kind: "damage", amount: 10 },
-          { seat: 0, kind: "conquest", amount: 90 },
-          { seat: 0, kind: "pool", amount: 72 },
-          { seat: 2, kind: "pool", amount: 108 },
+          { seat: 0, kind: "conquest", amount: 75 },
+          { seat: 0, kind: "pool", amount: 60 },
+          { seat: 2, kind: "pool", amount: 90 },
         ],
       },
     ]);

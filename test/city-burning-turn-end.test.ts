@@ -179,7 +179,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
   submit(g, { type: "useJinnang", cardId: "火烧连营", targets: [TILE] });
   const events = downlink(g);
   expect(replica.snapshot.turnPhase).toBe("Roll");
-  expect(replica.snapshot.players[0].cash).toBe(10305);
+  expect(replica.snapshot.players[0].cash).toBe(10260);
   expect(replica.snapshot.players[0].properties).toContainEqual(
     expect.objectContaining({ propertyId: LATER_CITY, level: 1, defense: 40 }),
   );
@@ -211,8 +211,8 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
       holding: { seat: 0, level: 1, defense: 40 },
       cash: [
         { seat: 0, amount: 15, kind: "damage" },
-        { seat: 0, amount: 90, kind: "conquest" },
-        { seat: 0, amount: 180, kind: "pool" },
+        { seat: 0, amount: 75, kind: "conquest" },
+        { seat: 0, amount: 150, kind: "pool" },
       ],
     },
     {
@@ -255,7 +255,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
     { op: "siege", frame: { stage: "taken", strike: { tileIndex: later.index } } },
     {
       op: "siege",
-      frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 305, cashAfter: 10305 }] } },
+      frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 260, cashAfter: 10260 }] } },
     },
     { op: "sound", event: "coin" },
   ]);
@@ -521,14 +521,14 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
       damageRanking: [{ seat: 0, damage: 4 }],
       burning: null,
     });
-    expect(state.players[0].cash).toBe(30080);
+    expect(state.players[0].cash).toBe(30020);
     expect(state.players[3].cash).toBe(30092);
     expect(state.winner).toBe(state.players[3].id);
   }
   expect(burnPayments(events)).toMatchObject([
     { seat: 0, delta: 5, reason: "city-damage" },
-    { seat: 0, delta: 90, reason: "city-conquest" },
-    { seat: 0, delta: 180, reason: "city-conquest-pool" },
+    { seat: 0, delta: 75, reason: "city-conquest" },
+    { seat: 0, delta: 150, reason: "city-conquest-pool" },
     { seat: 0, delta: 5, reason: "city-damage" },
   ]);
   expect(
@@ -555,8 +555,8 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
       holding: { seat: 0, level: 1, defense: 40 },
       cash: [
         { seat: 0, amount: 5, kind: "damage" },
-        { seat: 0, amount: 90, kind: "conquest" },
-        { seat: 0, amount: 180, kind: "pool" },
+        { seat: 0, amount: 75, kind: "conquest" },
+        { seat: 0, amount: 150, kind: "pool" },
       ],
     },
     {
@@ -627,7 +627,7 @@ it("主动破产也完成实际回合并取消额外回合，由存活的旧伤�
   expect(g.findOwner(CITY)).toBe(g.players[1]);
   expect(findHolding(g.players[1], CITY)).toMatchObject({ defense: 40, burning: null });
   expect(burnPayments(g.gameEvents)).toMatchObject([
-    { seat: 1, delta: 180, reason: "city-conquest-pool" },
+    { seat: 1, delta: 150, reason: "city-conquest-pool" },
   ]);
 });
 

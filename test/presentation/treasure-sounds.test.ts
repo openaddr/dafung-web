@@ -7,7 +7,13 @@ import { createMemorySink } from "@app/fx/sinks";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
-import { armPhase, giveJinnang, giveTreasure, pinDice } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  filterTreasureDeckByLevel,
+  giveJinnang,
+  giveTreasure,
+  pinDice,
+} from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
@@ -39,15 +45,24 @@ it.each([
   {
     label: "成功",
     outcome: "gained",
+    level: 1,
     rngState: 1,
     die: 1,
     trail: "treasureGain ",
     sounds: ["stamp"],
   },
-  { label: "落空", outcome: "missed", rngState: 45, die: 6, trail: "treasureMiss ", sounds: [] },
+  {
+    label: "落空",
+    outcome: "missed",
+    level: 7,
+    rngState: 45,
+    die: 6,
+    trail: "treasureMiss ",
+    sounds: [],
+  },
 ])(
   "寻宝 $label 紧接行军时旁观席可读骰点与结果，得印和声音留在探宝城",
-  async ({ outcome, rngState, die, trail, sounds }) => {
+  async ({ outcome, level, rngState, die, trail, sounds }) => {
     const engine = makeEngine();
     engine.beginCapitalSelection();
     for (let i = 0; i < engine.players.length; i++) {
@@ -56,6 +71,7 @@ it.each([
     const seat = engine.activeIndex;
     armPhase(engine, { turnPhase: "AwaitingJinnang" });
     giveJinnang(engine, seat, ["寻宝"]);
+    filterTreasureDeckByLevel(engine, level);
     engine.dice.setRngState(rngState);
     const positions = engine.players.map((player) => player.position);
     engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
@@ -96,6 +112,7 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
     engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(engine, 0, ["寻宝", "略胜一筹", "急行令", "兵粮寸断"]);
+  filterTreasureDeckByLevel(engine, 7);
   engine.dice.setRngState(45);
   engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
 

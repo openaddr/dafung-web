@@ -294,7 +294,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
       winner: "p0",
       winReason: "TargetNetWorth",
     });
-    expect(player.view.snapshot.players[0].netWorth).toBe(3180);
+    expect(player.view.snapshot.players[0].netWorth).toBe(3480);
     expect(player.queries.warlords[1].cash).toBe(buyerCash - 2300);
     expect(player.queries.board.cities[destination.index].owner).toMatchObject({
       seat: 1,

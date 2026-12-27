@@ -11,7 +11,7 @@ import { MAP } from "../../scripts/engine-helpers";
 
 it("认证内存房只接收本席有效候选，两席共同观察扣款，恢复后原提交只结算一次", async () => {
   const dir = mkdtempSync(join(tmpdir(), "dafung-capital-"));
-  const map = { ...MAP, startingCash: 1800 };
+  const map = { ...MAP, startingCash: 1500 };
   const persistence = new FileRoomPersistence(dir);
   const makeRegistry = () =>
     new RoomRegistry(persistence, undefined, undefined, {

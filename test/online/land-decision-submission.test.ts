@@ -120,7 +120,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
       kind: "landDecision",
       landing: { kind: "PropertyAvailable", propertyId: buy.propertyId, tileIndex: buy.index },
       options: [
-        { command: "buyProperty", label: "购地", available: true, cost: 1800 },
+        { command: "buyProperty", label: "购地", available: true, cost: 1500 },
         { command: "endDecision", label: "不取", available: true, cost: 0 },
       ],
     });
@@ -159,8 +159,8 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     expect(bought.outcome).toBe("accepted");
     await observeNextTurn(room, players, 2, 1);
     for (const player of players) {
-      // 买地恰逢轮末，扣 1800 后收回一轮 90 两。
-      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 4790 });
+      // 买地恰逢轮末，扣 1500 后收回一轮 75 两。
+      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 5075 });
       expect(player.view.snapshot.players[0].properties).toContainEqual(
         expect.objectContaining({ propertyId: buy.propertyId, level: 1, defense: 40 }),
       );
@@ -177,7 +177,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
-    expect(buyer.view.snapshot.players[0].cash).toBe(4790);
+    expect(buyer.view.snapshot.players[0].cash).toBe(5075);
 
     await march(room, players, general, generalFrom.index, [passed.index, own.index]);
     expect(general.view.decisionOptions).toEqual({
@@ -229,7 +229,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
 });
 
 it("银两不足自动不取，己城满级自动结束，均直接换席", async () => {
-  const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 1799, 4));
+  const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 1499, 4));
   const { buyerFrom, buy, generalFrom, passed, own } = room.scenario!;
   const buyer = new HeadlessPlayer(room.id, 0);
   const general = new HeadlessPlayer(room.id, 1);
@@ -251,7 +251,7 @@ it("银两不足自动不取，己城满级自动结束，均直接换席", asyn
         turnNumber: 2,
         pendingLand: null,
       });
-      expect(players[index].view.snapshot.players[0].cash).toBe(1799);
+      expect(players[index].view.snapshot.players[0].cash).toBe(1499);
     }
 
     const fullLevel = await march(room, players, general, generalFrom.index, [

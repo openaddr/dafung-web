@@ -25,13 +25,7 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import {
-  applyPlant,
-  giveTreasure,
-  setTreasureDeck,
-  type PlantOp,
-} from "@dafung/core/engine/planter";
-import { createTreasureDeck } from "@dafung/core/engine/treasures";
+import { applyPlant, setTreasureDeck, type PlantOp } from "@dafung/core/engine/planter";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { MAP } from "../../scripts/engine-helpers";
@@ -689,7 +683,7 @@ it("三城归账后切回播报，折叠行保留降级满防、末击与两座�
   expect(row).toContain(`${second.name} ${engine.players[2].guohao}→梁`);
   expect(row).toContain("梁同分先达到");
   expect(row).toContain("梁 20 · 陇 20");
-  expect(row).toContain("梁 +265 两");
+  expect(row).toContain("梁 +221 两");
 });
 
 it.each(["起初减动", "途中减动", "重连", "末席屏外"] as const)(
@@ -1137,15 +1131,15 @@ it("旁观火烧连营先指向无主目标，再同拍扣防，左翼城数和�
   expectCities(3, 1);
   expect(located()).toEqual([first.index, second.index]);
   expect(el.textContent).toContain(`${second.name} ${ownership}`);
-  expect(history()).not.toContain("陇 +555 两");
+  expect(history()).not.toContain("陇 +465 两");
   expect(cash()).toBe(before);
   await clock.advance(CITY_STRIKE.takeoverMs);
   expectCities(3, 1);
   expect(q(el, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain(
     `现金 ${engine.players[1].cash} 两`,
   );
-  expect(q(el, TESTIDS.seat(1))!.textContent).toContain("+555 两");
-  expect(history()).toContain("陇 +555 两");
+  expect(q(el, TESTIDS.seat(1))!.textContent).toContain("+465 两");
+  expect(history()).toContain("陇 +465 两");
   expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/累计伤害最高|同分先达到/);
   click(q(el, TESTIDS.seatLocateCancel)!);
   await act(async () => click(q(el, TESTIDS.topbarOverview)!));
@@ -1202,10 +1196,10 @@ it.each(["减少动态效果", "中途查阅", "逐城易主"] as const)(
     expect(receipt).toContain(`${first.name} 防 −1 · 梁接管 · 累计伤害最高`);
     if (mode === "中途查阅") {
       expect(receipt).toContain(`${second.name} 防 −2 · 梁接管 · 同分先达到`);
-      expect(receipt.match(/. \+\d+ 两/g)).toEqual(["陇 +290 两", "梁 +265 两"]);
+      expect(receipt.match(/. \+\d+ 两/g)).toEqual(["陇 +244 两", "梁 +221 两"]);
     } else {
       expect(receipt).toContain(`${second.name} 防 −2 · 梁接管 · 累计伤害最高`);
-      expect(receipt.match(/. \+\d+ 两/g)).toEqual(["陇 +209 两", "梁 +346 两"]);
+      expect(receipt.match(/. \+\d+ 两/g)).toEqual(["陇 +177 两", "梁 +288 两"]);
     }
     expect(useFxStore.getState().cashFlies).toEqual([]);
     for (const tile of [first.index, second.index]) {
@@ -1229,13 +1223,13 @@ it("三城受击后对齐实收，右翼从本次按席合计读起，逐城实�
   expect(receipt()?.textContent).toBeUndefined();
   click(q(el, TESTIDS.pileBroadcast)!);
   expect(receipt().textContent).toContain(`${source.name} 防 −3`);
-  expect(receipt().textContent).not.toContain("+224 两");
+  expect(receipt().textContent).not.toContain("+192 两");
   receipt().scrollTop = 20;
   changeMotion("reduce");
   await settle();
   expect(receipt().scrollTop).toBe(0);
   const text = receipt().textContent!;
-  expect(text.match(/. \+\d+ 两/g)).toEqual(["陇 +224 两", "梁 +346 两"]);
+  expect(text.match(/. \+\d+ 两/g)).toEqual(["陇 +192 两", "梁 +288 两"]);
   expect(text).toContain(`${source.name} 防 −3`);
   expect(text).toContain(`${first.name} 防 −1 · 梁接管 · 累计伤害最高`);
   expect(text).toContain(`${second.name} 防 −2 · 梁接管 · 累计伤害最高`);
@@ -1608,13 +1602,9 @@ it.each(["合批", "分批"])(
     ]);
     applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "寻宝", "急行令"] });
-    // 预留蒲扇给第二次寻宝，六席的起手珍宝从其余 1 级牌中发。
-    const deck = createTreasureDeck();
-    const starting = deck.filter(({ level, name }) => level === 1 && name !== "蒲扇");
-    for (const seat of engine.players.keys()) giveTreasure(engine, seat, starting.splice(0, 2));
     setTreasureDeck(engine, [
-      deck.find(({ name }) => name === "青囊书残卷")!,
-      deck.find(({ name }) => name === "蒲扇")!,
+      engine.treasureDeck.find(({ name }) => name === "青囊书残卷")!,
+      engine.treasureDeck.find(({ name }) => name === "蓑衣")!,
     ]);
     engine.dice.setRngState(28);
     const { controller, el } = mountBattle(engine);
@@ -1654,7 +1644,7 @@ it.each(["合批", "分批"])(
     land();
     expect(sounds.filter((sound) => sound === "stamp")).toHaveLength(1);
     await clock.advanceWithPaint(FX.treasureExplorationMs, 2 * FX.sealSlamMs);
-    expect(result()).toContain("蒲扇");
+    expect(result()).toContain("蓑衣");
     expect(result()).toContain("共 4 件");
     expect(firstFlight.isConnected).toBe(false);
     expect(q(document, TESTIDS.treasureFlight(1)) !== null).toBe(true);

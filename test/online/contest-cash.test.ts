@@ -10,10 +10,10 @@ import {
   setJinnangPiles,
   setTreasureDeck,
 } from "@dafung/core/engine/planter";
-import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { grantIncomeCity } from "../city-route";
 import { prepareContestDuel } from "../contest-duel";
+import { takeTreasures } from "../treasure-deck";
 import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
 
 it("仅剩银两时自动发奖，末席归座重发原操作只到账一次并在同轮达标", async () => {
@@ -55,7 +55,8 @@ it("富甲天下结清挂债和守城收益后只让榜首领奖，奖金使其�
     // 固定种子下 0 席为末席。1 席守县城，2 席守郡城。
     armPhase(g, { activeIndex: 0, round: 7, turnNumber: 21, turnPhase: "AwaitingDecision" });
     armFirstTrend(g, "富甲天下");
-    setCash(g, 0, 40);
+    // 1 席实收破产席的 70 两和两轮守城的 150 两，达标时净增比 2 席少 10 两。
+    setCash(g, 0, 70);
     setCash(g, 1, 14800);
     setCash(g, 2, 14700);
     g.submitCommand({ type: "endDecision" });
@@ -65,17 +66,20 @@ it("富甲天下结清挂债和守城收益后只让榜首领奖，奖金使其�
       armPhase(g, { turnPhase: "AwaitingDecision" });
       g.submitCommand({ type: "endDecision" });
     }
-    giveTreasure(g, 1, [createTreasureDeck().find((t) => t.id === "seal-1")!]);
+    const [seal] = takeTreasures(g, "传国玉玺");
+    giveTreasure(g, 1, [seal]);
     placePlayer(g, 0, city.index);
     armVisitor(g, city.propertyId, 1);
     armPhase(g, { turnPhase: "AwaitingTreasureOwner" });
+    return seal.id;
   });
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   const [buyer, seller, winner] = players;
+  const sealId = room.scenario!;
   try {
     const wires = await Promise.all(players.map(room.connect));
     seller.act({ type: "chooseTreasureMode", mode: "premium" });
-    seller.act({ type: "selectTreasure", treasureId: "seal-1" });
+    seller.act({ type: "selectTreasure", treasureId: sealId });
     const lost = room.dropNextReceipt();
     expect(seller.act({ type: "confirm" }).status).toBe("submitted");
     const accepted = await lost;
@@ -86,9 +90,13 @@ it("富甲天下结清挂债和守城收益后只让榜首领奖，奖金使其�
     expect(await seller.readUntil(isReceipt, "坐地起价重发")).toEqual(accepted);
     for (const player of players) {
       const { snapshot } = player.view;
-      expect(snapshot.pendingDebt).toMatchObject({ amount: 1250 });
-      expect(snapshot.players.map((p) => p.cash)).toEqual([40, 14890, 14815]);
-      expect(snapshot.trendContest).toMatchObject({ phase: "active", scores: [0, 90, 115] });
+      expect(snapshot.pendingDebt).toMatchObject({
+        amount: 1300,
+        creditor: snapshot.players[1].id,
+        reservedTreasureId: sealId,
+      });
+      expect(snapshot.players.map((p) => p.cash)).toEqual([70, 14875, 14815]);
+      expect(snapshot.trendContest).toMatchObject({ phase: "active", scores: [0, 75, 115] });
     }
 
     expect(buyer.act({ type: "declareBankruptcy" }).status).toBe("submitted");
@@ -100,9 +108,9 @@ it("富甲天下结清挂债和守城收益后只让榜首领奖，奖金使其�
         "清算、守城收益和锁榜",
       );
       expect(events.filter((e) => e.kind === "trendContestChanged")).toMatchObject([
-        { contest: { phase: "active", scores: [-40, 130, 115] } },
-        { contest: { phase: "active", scores: [-40, 220, 115] } },
-        { contest: { phase: "active", scores: [-40, 220, 230] } },
+        { contest: { phase: "active", scores: [-70, 145, 115] } },
+        { contest: { phase: "active", scores: [-70, 220, 115] } },
+        { contest: { phase: "active", scores: [-70, 220, 230] } },
         { contest: { phase: "finished", bankruptSeats: [0], winnerSeat: 2 } },
       ]);
       expect(player.view.snapshot).toMatchObject({
@@ -144,7 +152,7 @@ it("富甲天下结清挂债和守城收益后只让榜首领奖，奖金使其�
       expect(snapshot.contestPrize).toEqual(prize);
       expect(snapshot.trendContest).toMatchObject({
         phase: "finished",
-        scores: [-40, 220, 230],
+        scores: [-70, 220, 230],
         bankruptSeats: [0],
         leadingSeats: [2],
         winnerSeat: 2,

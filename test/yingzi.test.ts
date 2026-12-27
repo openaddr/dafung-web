@@ -19,6 +19,7 @@ import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/co
 
 import { unownedRoute } from "./city-route";
 import { prepareEmptyHands as prepared } from "./guanzhong-opening";
+import { setSealPair } from "./treasure-deck";
 
 const SEATS2: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
@@ -120,23 +121,26 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
   it("探宝抽中传国玉玺后，英姿掷出七点得宝，普通骰掷出六点则归堆", () => {
     const withYingzi = prepared();
     const withoutYingzi = prepared();
+    const [seal, kept] = setSealPair(withYingzi);
+    setSealPair(withoutYingzi);
     withYingzi.gainSkill(withYingzi.activeIndex, YINGZI_SKILL_ID);
     for (const engine of [withYingzi, withoutYingzi]) {
-      // 该状态先从开局牌堆抽中玉玺，再掷出该骰子的最高点数。
+      // 两局都抽到第一件，随后掷出各自骰子的最高点数。
       engine.dice.setRngState(45);
       engine.drawTreasureAt(engine.activePlayer, "探宝测试城");
     }
     expect(withYingzi.gameEvents.find((event) => event.kind === "treasureExplored")).toMatchObject({
-      outcome: { kind: "gained", treasure: { id: "seal-1", level: 7 }, die: 7 },
+      outcome: { kind: "gained", treasure: { id: seal.id, level: 7 }, die: 7 },
     });
-    expect(withYingzi.activePlayer.treasures.map(({ id }) => id)).toEqual(["seal-1"]);
+    expect(withYingzi.activePlayer.treasures).toEqual([seal]);
+    expect(withYingzi.treasureDeck).toEqual([kept]);
     expect(
       withoutYingzi.gameEvents.find((event) => event.kind === "treasureExplored"),
     ).toMatchObject({
-      outcome: { kind: "missed", treasure: { id: "seal-1", level: 7 }, die: 6 },
+      outcome: { kind: "missed", treasure: { id: seal.id, level: 7 }, die: 6 },
     });
     expect(withoutYingzi.activePlayer.treasures).toEqual([]);
-    expect(withoutYingzi.treasureDeck.at(-1)?.id).toBe("seal-1");
+    expect(withoutYingzi.treasureDeck).toEqual([kept, seal]);
   });
 });
 

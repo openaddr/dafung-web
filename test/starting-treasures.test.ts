@@ -1,4 +1,4 @@
-// 起手珍宝发放(#1100):目录扩容十条 + finishSetup 单池抽取 + 地图必配校验 + 日志。
+// 起手珍宝发放:统一牌堆 + finishSetup 单池抽取 + 地图必配校验 + 日志。
 // 骰流顺序敏感纪律(setup-flow.ts 头注):发放按座位序逐人逐件、每人 count 次 nextFloat,
 // 同 seed 构造两次引擎逐人所得必须一致——本文件确定性用例守住它。
 import { describe, it, expect } from "bun:test";
@@ -9,21 +9,22 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import type { MapData } from "@dafung/core/engine/board-loader";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import zhongyuanData from "../packages/core/maps/zhongyuan.json";
-import { TREASURES, createTreasureDeck } from "@dafung/core/engine/treasures";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 
 const GUANZHONG = loadMap(guanzhongData);
 const ZHONGYUAN = loadMap(zhongyuanData);
-const DECK_TOTAL = createTreasureDeck().length; // 32(存量 14 + 起手批 18)
-const LEVEL1_POOL = createTreasureDeck().filter((t) => t.level === 1).length; // 17(草帽 1 + 八品种 ×2)
+const DECK_IDS = createTreasureDeck()
+  .map((t) => t.id)
+  .sort();
 
-function makeEngine(seed: number, seatCount: number, startingTreasures: number): GameEngine {
+function makeEngine(seed: number, seatCount: number, map = GUANZHONG): GameEngine {
   const cfg: EngineConfig = {
     seats: Array.from({ length: seatCount }, (_, i) => ({ name: `座${i + 1}`, isBot: true })),
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures,
+    targetNetWorth: map.targetNetWorth,
+    startingCash: map.startingCash,
+    startingTreasures: map.startingTreasures,
   };
-  return new GameEngine(GUANZHONG.board, GUANZHONG.catalog, createDice(seed), cfg);
+  return new GameEngine(map.board, map.catalog, createDice(seed), cfg);
 }
 
 /** 跑完开局三段式(全 bot:beginCapitalSelection + aiSetupStep 连锁,末位选都触发 finishSetup)。 */
@@ -38,67 +39,55 @@ function runSetup(e: GameEngine): GameEngine {
   return e;
 }
 
-describe("起手珍宝目录(#1100 扩容十条)", () => {
-  it("扩容批次的十种珍宝按现行等级入牌堆", () => {
-    const batch = TREASURES.slice(-10);
-    expect(batch.map((t) => [t.id, t.name, t.level, t.count, t.desc])).toEqual([
-      ["zhuojiu", "浊酒", 1, 2, "一壶浊酒,笑谈古今"],
-      ["hubing", "胡饼", 1, 2, "灵帝所好、京师争炊的胡饼"],
-      ["suanchou", "算筹", 1, 2, "账房先生握了一辈子的竹签"],
-      ["pushan", "蒲扇", 1, 2, "夏夜摇来凉风的老蒲扇"],
-      ["suoyi", "蓑衣", 1, 2, "一蓑烟雨的老蓑衣"],
-      ["qingmei", "青梅", 1, 2, "煮酒论英雄的同款青梅"],
-      ["shimo", "石磨", 1, 2, "张飞悬肉压井的石磨"],
-      ["doudai", "豆袋", 1, 2, "云长落难时贩豆的袋子"],
-      ["duanxian", "断弦琴", 5, 1, "空城城头武侯抚琴的那张琴"],
-      ["liangce", "粮册", 3, 1, "管粮官王垕的账册,小斛亏空笔笔在案"],
+describe("统一珍宝牌堆", () => {
+  it("发牌前共 84 件，一级起每升一级少 3 件，同级按款分配", () => {
+    const deck = createTreasureDeck();
+    expect(deck).toHaveLength(84);
+    const counts: Record<string, number>[] = Array.from({ length: 7 }, () => ({}));
+    for (const { level, name } of deck) {
+      const group = counts[level - 1];
+      group[name] = (group[name] ?? 0) + 1;
+    }
+    expect(counts).toEqual([
+      { 草帽: 3, 浊酒: 3, 胡饼: 3, 算筹: 2, 蒲扇: 2, 蓑衣: 2, 青梅: 2, 石磨: 2, 豆袋: 2 },
+      { 小斛: 18 },
+      { 粮册: 15 },
+      { 青囊书残卷: 12 },
+      { 新鲜的荔枝: 5, 断弦琴: 4 },
+      { 带血的诏书: 6 },
+      { 传国玉玺: 3 },
     ]);
-  });
-
-  it("1 级池 17 件(草帽 1 + 八品种各 2):8 人局发放 16 件后余 1 的盘子", () => {
-    expect(LEVEL1_POOL).toBe(17);
-  });
-
-  it("真实地图配 startingTreasures: 2(关中/中原)", () => {
-    expect(GUANZHONG.startingTreasures).toBe(2);
-    expect(ZHONGYUAN.startingTreasures).toBe(2);
   });
 });
 
 describe("起手珍宝发放(finishSetup 锦囊发牌之后)", () => {
-  it("按座位序每人得 2 件 1 级、不放回、人内不同款;牌堆同步扣减", () => {
-    const e = runSetup(makeEngine(42, 2, 2));
-    const granted: string[] = [];
-    for (const p of e.players) {
-      expect(p.treasures.length).toBe(2);
-      expect(p.treasures.every((t) => t.level === 1)).toBe(true);
-      expect(p.treasures[0]!.name, `${p.guohao} 人内不同款`).not.toBe(p.treasures[1]!.name);
-      granted.push(...p.treasures.map((t) => t.id));
-    }
-    expect(new Set(granted).size).toBe(4); // 不放回:实例唯一
-    expect(e.treasureDeck.length).toBe(DECK_TOTAL - 4);
-    for (const t of e.treasureDeck) expect(granted).not.toContain(t.id);
-  });
+  for (const [name, map] of Object.entries({ 关中: GUANZHONG, 中原: ZHONGYUAN })) {
+    it.each([
+      [6, 72, 9],
+      [8, 68, 5],
+    ])(`${name} %i 人每席拿两款一级珍宝，余 %i 件含一级 %i 件`, (seats, total, levelOne) => {
+      const e = runSetup(makeEngine(11, seats, map));
+      for (const p of e.players) {
+        expect(p.treasures.map((t) => t.level)).toEqual([1, 1]);
+        expect(p.treasures[0].name).not.toBe(p.treasures[1].name);
+      }
+      expect(e.treasureDeck).toHaveLength(total);
+      expect(e.treasureDeck.filter((t) => t.level === 1)).toHaveLength(levelOne);
+      const granted = e.players.flatMap((p) => p.treasures);
+      expect([...granted, ...e.treasureDeck].map((t) => t.id).sort()).toEqual(DECK_IDS);
+    });
+  }
 
-  it("同一种子开局两次，各席获得的起始珍宝一致", () => {
-    const a = runSetup(makeEngine(2026, 4, 2));
-    const b = runSetup(makeEngine(2026, 4, 2));
+  it("同一种子开局两次，各席获得的起手珍宝一致", () => {
+    const a = runSetup(makeEngine(2026, 4));
+    const b = runSetup(makeEngine(2026, 4));
     expect(a.players.map((p) => p.treasures.map((t) => t.id))).toEqual(
       b.players.map((p) => p.treasures.map((t) => t.id)),
     );
   });
 
-  it("8 人局:1 级池 17 件发 16 剩 1,人人 2 件且不同款", () => {
-    const e = runSetup(makeEngine(11, 8, 2));
-    const granted = e.players.flatMap((p) => p.treasures);
-    expect(granted.length).toBe(16);
-    expect(granted.every((t) => t.level === 1)).toBe(true);
-    for (const p of e.players) expect(p.treasures[0]!.name).not.toBe(p.treasures[1]!.name);
-    expect(e.treasureDeck.filter((t) => t.level === 1).length).toBe(1);
-  });
-
   it("发放汇总一条 setup 日志,逐人明细与实际持有一致;位置在「群雄起兵」之后", () => {
-    const e = runSetup(makeEngine(5, 3, 2));
+    const e = runSetup(makeEngine(5, 3));
     const rows = e.log.filter((l) => l.category === "setup" && l.brief.startsWith("起手珍宝:"));
     expect(rows.length).toBe(1);
     const row = rows[0]!;
@@ -115,7 +104,7 @@ describe("起手珍宝发放(finishSetup 锦囊发牌之后)", () => {
   });
 
   it("对局开启 header 行补「珍宝 N 件/人」,结构化字段记 startingTreasures", () => {
-    const e = runSetup(makeEngine(7, 2, 2));
+    const e = runSetup(makeEngine(7, 2));
     const header = e.log[0]!;
     expect(header.category).toBe("header");
     expect(header.brief).toContain(`珍宝 ${e.startingTreasures} 件/人`);
@@ -123,16 +112,16 @@ describe("起手珍宝发放(finishSetup 锦囊发牌之后)", () => {
   });
 
   it("fixture 配 0:整段跳过,玩家珍宝为空、牌堆零扣减", () => {
-    const e = runSetup(makeEngine(7, 2, 0));
+    const e = runSetup(makeEngine(7, 2, { ...GUANZHONG, startingTreasures: 0 }));
     for (const p of e.players) expect(p.treasures).toEqual([]);
-    expect(e.treasureDeck.length).toBe(DECK_TOTAL);
+    expect(e.treasureDeck).toHaveLength(DECK_IDS.length);
     expect(e.log[0]!.brief).toContain("珍宝 0 件/人");
     expect(e.log.some((l) => l.brief.startsWith("起手珍宝:"))).toBe(false);
   });
 
-  it("1 级实例不足:需求量与实际量响亮抛错(8 座 × 每人 3 = 需求 24 > 1 级池 17)", () => {
-    const e = makeEngine(3, 8, 3);
-    expect(() => runSetup(e)).toThrow(/起手珍宝池不足:1 级实例 17 件 < 需求 24 件/);
+  it("一级珍宝不足时报告实际数量和发放需求", () => {
+    const e = makeEngine(3, 8, { ...GUANZHONG, startingTreasures: 3 });
+    expect(() => runSetup(e)).toThrow(/起手珍宝池不足:1 级实例 21 件 < 需求 24 件/);
   });
 });
 
