@@ -170,6 +170,18 @@ describe("giveTreasureFromDeck(牌堆源珍宝,裸写形)", () => {
 });
 
 describe("armPhase(改相位/活跃方,裸写形)", () => {
+  it("种植指令接受随机应变的待换技相位", () => {
+    const e = makeEngine();
+    applyPlant(e, { kind: "armPhase", turnPhase: "AwaitingSkillSwap" });
+    expect(e.turnPhase).toBe("AwaitingSkillSwap");
+  });
+
+  it("指令名不能充当相位补丁，显式传入 null 也不能当作省略", () => {
+    const e = makeEngine();
+    expect(() => applyPlant(e, { kind: "armPhase" })).toThrow(/空补丁/);
+    expect(() => armPhase(e, { turnPhase: null as never })).toThrow(/未知回合相位/);
+  });
+
   it("三字段按需选填直写:turnPhase+activeIndex 钉位(停车坪形)、单 activeIndex 亦达(钉 bot 行动方形)、未选填字段零触碰", () => {
     const e = makeEngine();
     expect(e.turnPhase).toBe("Roll"); // 出厂态:断言「钉了才变」
@@ -385,6 +397,19 @@ describe("pinDice(钉骰子,测试替身)", () => {
 });
 
 describe("injectWarLog(战报注入,合成行直种)", () => {
+  it("播报补充行由真实事件产生，合成行不能注入", () => {
+    const e = makeEngine();
+    expect(() =>
+      injectWarLog(e, {
+        // @ts-expect-error 普通战报不携带播报事实，类型和运行时均需拒绝此类别。
+        category: "broadcast",
+        player: null,
+        brief: "合成播报",
+        detail: "x",
+      }),
+    ).toThrow(/broadcast/);
+  });
+
   it("追加合成行:与真行同 schema,ts/round/turn 派生戳随引擎唯一写口保真", () => {
     const e = makeEngine();
     const before = e.log.length;

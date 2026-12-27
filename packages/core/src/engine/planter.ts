@@ -1,13 +1,20 @@
 // 测试可直接调用具名种植件。单次辅助通过 window.__dafung.plant(op) 将
 // 可序列化的 PlantOp 交给单机房间，复用同一套实现。
 // 只种植被测步骤的前态，被测操作走引擎公共命令。每类场景的构造方式见函数注释。
-import type { EnginePhase, GameEngine, TurnPhase, VictoryReason } from "./authority";
+import {
+  ENGINE_PHASES,
+  TURN_PHASES,
+  type EnginePhase,
+  type GameEngine,
+  type TurnPhase,
+  type VictoryReason,
+} from "./authority";
 import { pinDiceValues, type DiceChannel } from "./dice";
 import { createPropertyHolding, resetToFull } from "./defense";
 import { heldSkillOf, type HeldSkill } from "./held-skills";
 import { jinnangCardOf } from "./jinnang";
 import { finalizeMatchStatistics } from "./match-statistics";
-import type { LogEvent } from "./model";
+import { LOG_CATEGORIES } from "./model";
 import type { ReactionPayload, ReactionView } from "./reaction-window";
 import type { TreasureDef } from "./treasures";
 
@@ -137,11 +144,12 @@ export interface PinDiceOp {
   values: number[];
 }
 
-/** 战报注入指令(合成行直种):向对局日志追加一条 LogEvent(判词见 injectWarLog
- *  函数头注)。 */
+/** 播报补充行需附真实事件的公开记录，不能从一段合成简报生成。 */
+const INJECTABLE_LOG_CATEGORIES = LOG_CATEGORIES.filter((category) => category !== "broadcast");
+
 export interface InjectWarLogOp {
   kind: "injectWarLog";
-  category: LogEvent["category"];
+  category: (typeof INJECTABLE_LOG_CATEGORIES)[number];
   player: string | null;
   brief: string;
   detail: string;
@@ -289,40 +297,6 @@ export function giveTreasureFromDeck(e: GameEngine, seat: number, count: number)
   p.treasures = e.treasureDeck.slice(0, count);
 }
 
-/** TurnPhase/EnginePhase 联合的运行时影子(op 过桥是无类型 JSON,未知相位要在
- *  种植点响,不落进 UI 慢性烂);联合增员时此处漏登=种植点当场炸(响,不静默)。 */
-const TURN_PHASES: ReadonlySet<TurnPhase> = new Set([
-  "Roll",
-  "AwaitingDecision",
-  "AwaitingJinnang",
-  "AwaitingTreasureOwner",
-  "AwaitingBankruptcySettle",
-  "AwaitingRoundSkillDraft",
-  "AwaitingReaction",
-  "Land",
-  "EndTurn",
-  "GameOver",
-]);
-const ENGINE_PHASES: ReadonlySet<EnginePhase> = new Set(["Setup", "Playing", "GameOver"]);
-/** LogEvent.category 运行时影子(injectWarLog 校验用,同 TURN_PHASES 口径:联合
- *  增员时此处漏登=种植点当场炸)。 */
-const LOG_CATEGORIES: ReadonlySet<LogEvent["category"]> = new Set([
-  "header",
-  "system",
-  "roll",
-  "buy",
-  "upgrade",
-  "trade",
-  "supply",
-  "halt",
-  "setup",
-  "skill",
-  "victory",
-  "final",
-  "cmd",
-  "room",
-]);
-
 /** 座位界内断言(执行态族共用):越界/非整数当场炸(零兜底:种错的场要响)。 */
 function assertSeat(who: string, e: GameEngine, seat: number): void {
   if (!Number.isInteger(seat) || seat < 0 || seat >= e.players.length)
@@ -331,26 +305,21 @@ function assertSeat(who: string, e: GameEngine, seat: number): void {
 
 /** 跳过中间步骤，直接构造指定回合的前态。 */
 export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
-  const fields = Object.keys(patch).filter((k) => patch[k as keyof ArmPhasePatch] !== undefined);
-  if (fields.length === 0) throw new Error("armPhase:空补丁(至少指定一个相位字段)");
-  if (patch.phase != null) {
-    if (!ENGINE_PHASES.has(patch.phase)) throw new Error(`armPhase:未知相位 ${patch.phase}`);
-    e.phase = patch.phase;
-  }
-  if (patch.turnPhase != null) {
-    if (!TURN_PHASES.has(patch.turnPhase))
-      throw new Error(`armPhase:未知回合相位 ${patch.turnPhase}`);
-    e.turnPhase = patch.turnPhase;
-  }
-  if (patch.turnNumber !== undefined) {
-    if (!Number.isSafeInteger(patch.turnNumber) || patch.turnNumber < 0)
-      throw new Error(`armPhase:无效回合编号 ${patch.turnNumber}`);
-    e.turnNumber = patch.turnNumber;
-  }
-  if (patch.activeIndex != null) {
-    assertSeat("armPhase", e, patch.activeIndex);
-    e.activeIndex = patch.activeIndex;
-  }
+  const { phase, turnPhase, turnNumber, activeIndex } = patch;
+  if ([phase, turnPhase, turnNumber, activeIndex].every((field) => field === undefined))
+    throw new Error("armPhase:空补丁(至少指定一个相位字段)");
+  if (phase !== undefined && !ENGINE_PHASES.includes(phase))
+    throw new Error(`armPhase:未知相位 ${phase}`);
+  if (turnPhase !== undefined && !TURN_PHASES.includes(turnPhase))
+    throw new Error(`armPhase:未知回合相位 ${turnPhase}`);
+  if (turnNumber !== undefined && (!Number.isSafeInteger(turnNumber) || turnNumber < 0))
+    throw new Error(`armPhase:无效回合编号 ${turnNumber}`);
+  if (activeIndex !== undefined) assertSeat("armPhase", e, activeIndex);
+
+  if (phase !== undefined) e.phase = phase;
+  if (turnPhase !== undefined) e.turnPhase = turnPhase;
+  if (turnNumber !== undefined) e.turnNumber = turnNumber;
+  if (activeIndex !== undefined) e.activeIndex = activeIndex;
 }
 
 /** 【判词(破产终局族 armBankrupt/armDebt/armGameOver 共一处,#1301)】破产由缴支
@@ -427,8 +396,8 @@ export function pinDice(e: GameEngine, channel: PinDiceChannel, values: number[]
 
 /** 经 logEvent 写入指定战报，沿用引擎的时间、轮次和回合编号（ADR-0057）。 */
 export function injectWarLog(e: GameEngine, line: Omit<InjectWarLogOp, "kind">): void {
-  if (!LOG_CATEGORIES.has(line.category))
-    throw new Error(`injectWarLog:未知日志类别 ${String(line.category)}`);
+  if (!INJECTABLE_LOG_CATEGORIES.includes(line.category))
+    throw new Error(`injectWarLog:不可注入日志类别 ${String(line.category)}`);
   e.logEvent(line.category, line.player, line.brief, line.detail, line.amount);
 }
 

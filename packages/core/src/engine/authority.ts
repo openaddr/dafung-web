@@ -108,23 +108,26 @@ export interface EngineConfig {
   reactionWindowMs?: number;
 }
 
-export type EnginePhase = "Setup" | "Playing" | "GameOver";
+export const ENGINE_PHASES = ["Setup", "Playing", "GameOver"] as const;
+export type EnginePhase = (typeof ENGINE_PHASES)[number];
 export type SetupPhase = "Guohao" | "PickCapital" | "Done";
 
 // 回合阶段与对局命令
 /** 回合阶段。AwaitingReaction(#281,ADR-0017)= 反应窗:结算中段停相位(先例 AwaitingTreasureOwner),等被询问座位的 respondReaction 应答;全部应答后引擎续结算。 */
-export type TurnPhase =
-  | "Roll"
-  | "AwaitingDecision"
-  | "AwaitingJinnang" // 出牌阶段(#122/T2 立,#256 正名):回合开始掷骰前,主动用牌或今不用
-  | "AwaitingSkillSwap"
-  | "AwaitingTreasureOwner"
-  | "AwaitingBankruptcySettle"
-  | "AwaitingReaction" // 反应窗(#281):锦囊宣布/行军途经城池的识破、拦检询问
-  | "AwaitingRoundSkillDraft"
-  | "Land"
-  | "EndTurn"
-  | "GameOver";
+export const TURN_PHASES = [
+  "Roll",
+  "AwaitingDecision",
+  "AwaitingJinnang",
+  "AwaitingSkillSwap",
+  "AwaitingTreasureOwner",
+  "AwaitingBankruptcySettle",
+  "AwaitingReaction",
+  "AwaitingRoundSkillDraft",
+  "Land",
+  "EndTurn",
+  "GameOver",
+] as const;
+export type TurnPhase = (typeof TURN_PHASES)[number];
 
 /** "aborted" = 异常终局(#642 响亮终局):对局因驱动链死亡作废,winner 恒 null;
  *  终局行/gameOver 事件以本值判别(域本体见 game-events.abortGame)。 */

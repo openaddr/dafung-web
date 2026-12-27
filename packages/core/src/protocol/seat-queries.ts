@@ -5,7 +5,7 @@ import { INITIAL_CITY_LEVEL } from "../engine/constants";
 import { fullDefenseOf } from "../engine/defense";
 import { cityTradeTermsOf, type PropertyDef } from "../engine/economy";
 import type { GameEvent } from "../engine/game-events";
-import type { LogEvent } from "../engine/model";
+import { GAMEPLAY_LOG_CATEGORIES, type LogEvent } from "../engine/model";
 import type { HoldingRecord } from "../engine/player-record";
 import type { SeatPlayer } from "./seat-record";
 
@@ -162,18 +162,7 @@ export function readMarchRoutes(events: readonly GameEvent[]): readonly MarchRou
   return events.filter((event) => event.kind === "marchArrived" || event.kind === "capitalHalt");
 }
 
-const WAR_CATEGORIES: ReadonlySet<LogEvent["category"]> = new Set([
-  "roll",
-  "buy",
-  "upgrade",
-  "trade",
-  "supply",
-  "halt",
-  "setup",
-  "skill",
-  "system",
-  "victory",
-]);
+const WAR_CATEGORIES: ReadonlySet<LogEvent["category"]> = new Set(GAMEPLAY_LOG_CATEGORIES);
 
 export interface WarReportEntry {
   /** 该条目在已投影对局日志中的序位，与回执和日志尾段使用同一坐标。 */
