@@ -24,7 +24,7 @@ export interface TileVisualState {
   occupants: string;
   occupantCount: number;
   firePreview: "range" | "affected" | "own" | null;
-  reactionTarget: "city" | "fire" | "march" | null;
+  reactionTarget: "city" | "fire" | "march" | "ambush" | null;
   /** 这些读数来自当前持有记录，无主城无防御值、护盾和燃烧。 */
   defense: number | null;
   shieldPoints: number;
@@ -117,6 +117,7 @@ export function cityAccessibleDescription(
   if (reactionTarget === "city") parts.push("锦囊目标城，待结算");
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("暂停行军，等待城主决定是否拦停");
+  if (reactionTarget === "ambush") parts.push("已指定拦停，行人到达时打出半路杀出");
   if (state.level === null) return [...parts, "无主"].join("，");
   parts.push(
     state.isCapital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",

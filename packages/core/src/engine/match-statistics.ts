@@ -207,8 +207,11 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       }
       break;
     case "marchArrived":
-      if (event.interceptedBy !== undefined)
-        seatStatistics(game, event.interceptedBy.seat).cards.intercepted += 1;
+      if (event.interceptedBy !== undefined) {
+        const { cards } = seatStatistics(game, event.interceptedBy.seat);
+        cards.played += 1;
+        cards.intercepted += 1;
+      }
       break;
     case "turnDrawSkipped":
       seatStatistics(game, seat).cards.missedDraw += 1;

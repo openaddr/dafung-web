@@ -291,6 +291,9 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
         targets: { kind: "seat", ids: [1] },
       },
       playable: [{ cardId: "识破诡计", handIndex: 0 }],
+      selectedHandIndex: 0,
+      canConfirm: true,
+      canCancel: true,
     });
     expect(response.decision.window).not.toHaveProperty("queriedBySeat");
     expect(projectMcpSeatDecision(room.observe(other))).toMatchObject({
@@ -302,9 +305,9 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     await act(room, respondent, { type: "selectCard", handIndex: 0 }, "draft");
     expect(decisionFor(room, respondent).decision).toMatchObject({
       deadlineAt: response.decision.deadlineAt,
-      selectedHandIndex: 0,
-      canConfirm: true,
-      canCancel: true,
+      selectedHandIndex: null,
+      canConfirm: false,
+      canCancel: false,
     });
     await act(room, respondent, { type: "pass" });
 

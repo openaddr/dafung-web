@@ -1459,7 +1459,6 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   expect(history.closest("[inert]")).toBeNull();
   expect(controller.seatView.reaction?.deadlineAt).toBe(last.deadlineAt);
   changeMotion("no-preference");
-  await act(async () => find<HTMLButtonElement>(TESTIDS.jinnangCard("略胜一筹"))!.click());
   let terminal!: NonNullable<ReturnType<typeof useGameStore.getState>["snapshot"]>;
   await act(async () => {
     find<HTMLButtonElement>(TESTIDS.reactionConfirm)!.click();

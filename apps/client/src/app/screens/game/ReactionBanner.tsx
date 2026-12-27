@@ -1,13 +1,16 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import { cardMotionMs } from "@app/fx/timings";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
+import { Motion } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { ReactionCountdown } from "./ReactionCountdown";
+import type { ManualAnswer, ReactionButton } from "./reaction-play";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
@@ -24,12 +27,27 @@ interface ReactionBannerProps {
   onConfirm: () => void;
   onDecline: () => void;
   onMute: () => void;
+  isRepeat: (button: ReactionButton, at: number) => boolean;
 }
 
 const REACTION_REMINDER_LEAD_MS = 3000;
+const CONTINUOUS_ANSWER_MS = 2000;
 
 /** 跟本座的实际问询计时。作用域保留到权威换窗，重连和暂锁时撤掉在途提醒。 */
-export function useReactionReminder(scope: string | null, answerDeadlineAt: number | null): void {
+export function useReactionReminder(
+  scope: string | null,
+  answerDeadlineAt: number | null,
+  {
+    lastAnswer,
+    series,
+    watching,
+  }: {
+    lastAnswer: ManualAnswer | null;
+    series: string | null;
+    watching: boolean;
+  },
+): void {
+  const interrupted = useRef<ManualAnswer | null>(null);
   const current = useRef<{
     scope: string;
     opened: boolean;
@@ -39,6 +57,7 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
 
   useEffect(() => {
     const audio = getAudio();
+    if (!watching || document.visibilityState === "hidden") interrupted.current = lastAnswer;
     if (scope !== (current.current?.scope ?? null)) {
       // 本席问询可先于排队中的公开牌面出现。
       if (scope !== null) useFxStore.getState().cancelHandDraw();
@@ -47,9 +66,11 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
         scope === null ? null : { scope, opened: false, armed: false, warned: false };
     }
     const reminder = current.current;
-    if (reminder === null) return;
+    // 权威已收窗但回执还没到时，右栏仍在等候，也要记住期间是否切过后台。
+    if (reminder === null && !watching) return;
     let timeout: ReturnType<typeof setTimeout>;
     const update = () => {
+      if (reminder === null) return;
       clearTimeout(timeout);
       const hidden = document.visibilityState === "hidden";
       if (hidden) reminder.opened = true;
@@ -66,7 +87,16 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
       }
       if (!reminder.opened) {
         reminder.opened = true;
-        audio.play("reactionOpen");
+        const consecutive =
+          series !== null &&
+          lastAnswer !== null &&
+          lastAnswer !== interrupted.current &&
+          lastAnswer.scope !== scope &&
+          lastAnswer.series === series &&
+          performance.now() - lastAnswer.at <= CONTINUOUS_ANSWER_MS;
+        // 上次应答只影响紧随的一问。超时或换类后，不沿用更早的手动选择。
+        interrupted.current = lastAnswer;
+        if (!consecutive) audio.play("reactionOpen");
       }
       if (remaining > REACTION_REMINDER_LEAD_MS && !reminder.warned) {
         reminder.armed = true;
@@ -81,7 +111,8 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
       timeout = setTimeout(update, Math.max(1, remaining));
     };
     const onVisibilityChange = () => {
-      reminder.armed = false;
+      interrupted.current = lastAnswer;
+      if (reminder !== null) reminder.armed = false;
       update();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -90,7 +121,7 @@ export function useReactionReminder(scope: string | null, answerDeadlineAt: numb
       document.removeEventListener("visibilitychange", onVisibilityChange);
       clearTimeout(timeout);
     };
-  }, [scope, answerDeadlineAt]);
+  }, [scope, answerDeadlineAt, lastAnswer, series, watching]);
 }
 
 /** 新窗已接管亮牌。只摘同回合紧邻的上一件行动，沿用播报里实际打出的识破和终判。 */
@@ -124,22 +155,55 @@ export function previousCounterReceipt(
 }
 
 export function ReactionAnnouncement({
+  seq,
+  order,
   text,
   range,
   pending,
   onMinimize,
 }: {
+  seq: number;
+  order: number;
   text: string;
   range: string;
   pending: boolean;
   onMinimize: () => void;
 }) {
-  const touch = useButtonTouch(pending);
+  const touch = useButtonTouch(pending ? null : order);
+  const request = useRef<HTMLDivElement>(null);
+  const incoming = useFxStore((s) => s.incomingReactionSeq === seq);
+  useLayoutEffect(() => {
+    if (!incoming || useFxStore.getState().incomingReactionSeq !== seq) return;
+    // 播放器逐窗交付。只点亮这一拍已经挂载的来牌，横竖屏切换后不再重播。
+    useFxStore.setState({ incomingReactionSeq: null });
+    if (order === 1 || document.hidden) return;
+    const layout = request.current!.closest(".game-layout")!;
+    for (const node of layout.querySelectorAll(
+      '.reaction-request-title, .public-card-table[data-stage="waiting"] .public-card-face:last-child .match-card-frame, .treasure-exploration[data-outcome="waiting"] .match-treasure-card',
+    ))
+      node.animate(
+        [
+          {
+            offset: 0,
+            boxShadow: "0 0 0 2px var(--color-gold-bright), 0 0 12px var(--color-gold)",
+          },
+        ],
+        { duration: cardMotionMs(), easing: Motion.ease.out },
+      );
+  }, [incoming, order, seq]);
+  useLayoutEffect(() => {
+    request.current!.scrollTop = 0;
+  }, [order]);
   const [first, ...details] = range.split("\n");
   return (
-    <div className="reaction-request">
-      <div data-testid={TESTIDS.reactionText} role="status">
-        <h2 className="reaction-request-title" tabIndex={-1}>
+    <div
+      ref={request}
+      className="reaction-request"
+      data-next={order === 1 ? undefined : order % 2 === 0 ? "even" : "odd"}
+    >
+      <div data-testid={TESTIDS.reactionText} role="status" aria-atomic="true">
+        <h2 key={order} className="reaction-request-title" tabIndex={-1}>
+          {order > 1 && <span className="sr-only">第 {order} 次询问，</span>}
           {text}
         </h2>
         <div className="reaction-range">
@@ -177,10 +241,18 @@ export function ReactionBanner({
   onConfirm,
   onDecline,
   onMute,
+  isRepeat,
 }: ReactionBannerProps) {
   const holding = useStore(preview, ({ card }) => card !== null);
   const disabled = locked || expired || holding;
   const touch = useButtonTouch(disabled);
+  // 触屏按起按时刻判断，避免保护期内按住、期外松手误答。读屏直接激活时在提交口判断。
+  const press = (button: ReactionButton) => ({
+    ...touch,
+    onPointerDown(event: React.PointerEvent<HTMLElement>) {
+      if (!isRepeat(button, event.nativeEvent.timeStamp)) touch.onPointerDown(event);
+    },
+  });
 
   return (
     <div className="reaction-action-bar" data-testid={TESTIDS.reactionBanner}>
@@ -194,7 +266,7 @@ export function ReactionBanner({
       <div className="reaction-timing-row">
         <ReactionCountdown deadlineAt={deadlineAt} durationMs={durationMs} />
         <TargetActionButton
-          {...touch}
+          {...press("muteReactions")}
           className="reaction-mute"
           data-testid={TESTIDS.reactionMute}
           disabled={disabled}
@@ -205,7 +277,7 @@ export function ReactionBanner({
       </div>
       <div className="match-card-action-buttons match-decision-actions reaction-action-buttons">
         <TargetActionButton
-          {...touch}
+          {...press("pass")}
           data-testid={TESTIDS.reactionDecline}
           disabled={disabled}
           onClick={onDecline}
@@ -213,7 +285,7 @@ export function ReactionBanner({
           不出
         </TargetActionButton>
         <TargetActionButton
-          {...touch}
+          {...press("confirm")}
           data-testid={TESTIDS.reactionConfirm}
           variant="commit"
           disabled={disabled || !confirmEnabled}

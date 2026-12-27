@@ -55,6 +55,7 @@ export function dismissInFlightPresentation(snap?: {
   useFxStore.setState({
     progress: null,
     pendingSeatChanges: [],
+    incomingReactionSeq: null,
     marchReadout: null,
     marchArrival: null,
     pulses: [],
@@ -227,7 +228,7 @@ export async function present(
       if (!strikeCurrent()) continue;
     }
     // 读牌停顿归上一张。到真正亮牌、起步或命中的这一拍，才让题头和播报接手。
-    if (ev.kind === "publicCards" && forVictory) continue;
+    if (ev.kind === "publicCards" && forVictory && ev.table.stage !== "stopped") continue;
     if (ev.kind === "duelSigns" && ev.forVictory !== undefined && !forVictory) continue;
     if (
       ev.kind === "publicCards" ||
@@ -486,6 +487,11 @@ export async function present(
         )
           break;
         if (!aligned) sink.setMarchReadout(readout);
+        // 末次拦停与判胜合批时，先让落点、牌面和指示线一起可读，再交给轮末结算。
+        if (forVictory && readout.stage === "arrived" && readout.interceptedBy) {
+          const beat = waitForCardBeat();
+          if (beat) await beat;
+        }
         break;
       }
       case "publicCards": {
@@ -730,6 +736,8 @@ export async function present(
       case "reactionOpened":
         // 降噪口或无需本席应答时也交还上一手，不靠开窗声触发清理。
         useFxStore.getState().cancelHandDraw();
+        if (!queueSignal.aborted && !prefersReducedMotion() && !ahead(i, opensWindow))
+          useFxStore.setState({ incomingReactionSeq: ev.seq });
         break;
       case "jinnangPlayed": {
         if (cardsAhead(i)) break;

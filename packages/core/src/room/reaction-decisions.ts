@@ -10,5 +10,6 @@ export function reactionChoicesForSeat(engine: GameEngine, seat: number): Reacti
   const playable = engine.players[seat].jinnangHand.flatMap((cardId, handIndex) =>
     jinnangCardOf(cardId).effect.kind === REACTION_EXPECT[view.kind] ? [{ cardId, handIndex }] : [],
   );
-  return { kind: "respondReaction", playable };
+  const marchTargets = pending.payload.kind === "march" ? pending.payload.marchTargets : [];
+  return { kind: "respondReaction", playable, marchTargets };
 }

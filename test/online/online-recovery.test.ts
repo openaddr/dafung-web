@@ -1082,7 +1082,6 @@ describe("OnlineController 原座恢复", () => {
     const outcomes = () =>
       observations.filter((event) => event.kind === "command" && event.stage === "result");
 
-    expect(controller.dispatchIntent({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
     expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
     expect(controller.diagnosticInteraction.pending).toBe(true);
     socket.receive({ type: "error", error: "另一条消息失败" });

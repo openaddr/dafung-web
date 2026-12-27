@@ -6,7 +6,8 @@ import { createMemorySink } from "@app/fx/sinks";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
 import { armPhase, giveJinnang, setJinnangPiles } from "@dafung/core/engine/planter";
-import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
+import { redactEvents } from "@dafung/core/room/seat-projection";
+import { seatReplicaForTest } from "../online/seat-replica-fixture";
 import { finishSetup, makeEngine } from "../guanzhong-opening";
 
 afterEach(() => {
@@ -75,14 +76,14 @@ it("摸到最后一张同名牌时只飞向入口，先打出旧牌后按新牌�
     () => idle.resolve(),
   );
   const play = (command: Parameters<typeof game.submitCommand>[0]) => {
-    const { players } = projectSeatSummary(game, self);
+    const before = seatReplicaForTest(game, self).snapshot;
     expect(game.submitCommand(command)).toBeUndefined();
     useNetStore.getState().pushEventBatch(redactEvents(game.gameEvents, self));
     fx.play(
-      players.map(({ position }) => position),
+      before.players.map(({ position }) => position),
       null,
       null,
-      players,
+      before,
     );
     return idle.promise;
   };

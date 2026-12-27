@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { GameController } from "@app/controllers/controller";
 import { useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { HintBar } from "@app/screens/shared/HintBar";
@@ -39,6 +39,7 @@ export function useReactionResponse(
     scope: reactionScope,
     window: reaction,
     awaitingReceipt,
+    lastAnswer,
   } = useReactionPlay(seatView, seatBoard, answer, controller, pending);
   const { snapshot, decisionPoint, interactive } = seatView;
   const liveWindow = snapshot.pendingReaction?.view;
@@ -50,11 +51,18 @@ export function useReactionResponse(
     reaction === null
       ? null
       : JSON.stringify([reactionScope, decisionPoint, hand, reaction.hand.playable]);
-  const [response, setResponse] = useState<{ scope: string; opened: boolean } | null>(null);
+  const [response, setResponse] = useState<{
+    scope: string;
+    opened: boolean;
+    order: number;
+  } | null>(null);
   // 连续询问沿用已展开的操作区。暂收只对原窗有效。
   const responding = reaction !== null && response?.opened === true;
+  // 连问只数本次展开中向本席提出的问题，读屏无须读出权威窗号。
+  if (responding && reactionScope !== null && response.scope !== reactionScope) {
+    setResponse({ scope: reactionScope, opened: true, order: response.order + 1 });
+  }
   const reactionVisible = reaction !== null && !connDown && !preparing;
-  useReactionReminder(identity, interactive && reactionVisible ? reaction.deadlineAt : null);
   const reactionExpired = useReactionExpired(reaction === null ? null : reaction.deadlineAt);
   const reactionLocked = reactionExpired || reaction?.action.locked === true;
   const { responseInspection, setResponseInspection, saveResponse, onResponseFocus, responseRack } =
@@ -66,17 +74,45 @@ export function useReactionResponse(
       activeHand: responding && reactionVisible && !reactionLocked ? reaction.hand : null,
     });
   const showReactionEntry = reactionVisible && (!responding || responseInspection !== null);
+  const march =
+    responding && seatView.reaction?.kind === "march" && seatView.reaction.selectedCard !== null
+      ? seatView.reaction
+      : null;
+  const marchChoiceScope =
+    march !== null &&
+    march.marchTargets.length > 1 &&
+    reactionVisible &&
+    !reactionLocked &&
+    !gameDialogOpen &&
+    responseInspection === null
+      ? responseKey
+      : null;
+  useReactionReminder(identity, interactive && reactionVisible ? reaction.deadlineAt : null, {
+    lastAnswer,
+    series: reaction === null ? null : reaction.series,
+    watching:
+      (responding || awaitingReceipt) &&
+      !reactionExpired &&
+      !connDown &&
+      !preparing &&
+      !gameDialogOpen &&
+      responseInspection === null,
+  });
   function minimizeReaction() {
     if (reactionScope === null || responseKey === null || awaitingReceipt) return;
     saveResponse(responseKey);
-    setResponse({ scope: reactionScope, opened: false });
+    setResponse({ scope: reactionScope, opened: false, order: 0 });
   }
+  const reading = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (reactionScope === null && !awaitingReceipt) setResponse(null);
   }, [reactionScope, awaitingReceipt]);
+  useLayoutEffect(() => {
+    if (reading.current !== null) reading.current.scrollTop = 0;
+  }, [reactionScope]);
   useDialogStackSlot(responding && reactionVisible, false, () => {
-    if (reactionLocked) return;
-    if (reaction?.hand.selection != null) answer({ type: "cancel" });
+    if (reactionLocked || !controller.interactive) return;
+    if (march?.canClearMarchTarget) answer({ type: "back" });
     else minimizeReaction();
   });
 
@@ -94,11 +130,13 @@ export function useReactionResponse(
       return;
     }
     suspendReading(origin);
-    setResponse({ scope: reactionScope, opened: true });
+    setResponse({ scope: reactionScope, opened: true, order: 1 });
   }
 
   return {
     responding,
+    march,
+    marchChoiceScope,
     waitForReaction: responding || awaitingReceipt,
     reactionVisible,
     reactionLocked,
@@ -106,7 +144,7 @@ export function useReactionResponse(
     autoOpen: reactionScope !== null && response?.scope !== reactionScope,
     entry: showReactionEntry ? (
       <ReactionEntry
-        key={reactionScope}
+        scope={reactionScope}
         actor={reaction.notice.actor}
         subject={reaction.notice.subject}
         deadlineAt={reaction.deadlineAt}
@@ -134,15 +172,16 @@ export function useReactionResponse(
     ) : null,
     panel: responding && (
       <div
-        key={responseKey}
         className="reaction-response"
         data-inspection={inspectionMarch !== null || undefined}
         data-exploring={
           (liveWindow?.kind === "pindian" && liveWindow.preview.kind === "treasure") || undefined
         }
       >
-        <div className="reaction-reading">
+        <div className="reaction-reading" ref={reading}>
           <ReactionAnnouncement
+            seq={reaction.hand.seq}
+            order={response.order}
             text={reaction.notice.text}
             range={
               roundInHeading
@@ -153,11 +192,20 @@ export function useReactionResponse(
             onMinimize={minimizeReaction}
           />
           <ReactionReading
+            key={responseKey}
             preview={responseRack.preview}
             selected={reaction.hand.selection?.cardId}
           />
+          {march && (
+            <span role="status" className="sr-only">
+              {march.selectedMarchTarget === null
+                ? `可在沙盘选择拦停城池，${march.marchTargets.map((id) => seatBoard.cities[id].tile.name).join("、")}`
+                : `已选拦停城池，${seatBoard.cities[march.selectedMarchTarget].tile.name}`}
+            </span>
+          )}
         </div>
         <fieldset
+          key={responseKey}
           className="m-0 min-w-0 border-0 p-0"
           disabled={reactionLocked}
           onFocus={onResponseFocus}

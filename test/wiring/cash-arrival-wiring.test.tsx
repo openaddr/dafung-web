@@ -226,15 +226,15 @@ it("掷金和深沟高垒同拨归账，各席依次显示自身技名，三席�
   expect(receipt(1)).toBeUndefined();
 });
 
-it("深沟高垒在拦检续行时每位城主只响一次，回到旧城主仍静默，新行军重新提示", async () => {
+it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只响一次，首批追平 %s", async (snap) => {
   device().prefersReducedMotion = "reduce";
-  const engine = makeEngine();
+  const engine = makeEngine(["魏", "蜀", "吴", "晋"]);
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
-  for (const owner of [1, 2]) {
-    engine.gainSkill(owner, "shengougolei");
-    giveJinnang(engine, owner, ["半路杀出"]);
-  }
-  const owners = [1, 1, 1, 2, 1];
+  engine.gainSkill(0, "jixing");
+  for (const owner of [1, 2]) engine.gainSkill(owner, "shengougolei");
+  for (const owner of [1, 2, 3]) giveJinnang(engine, owner, ["半路杀出"]);
+  // 蜀在第一座城一次放行四城。晋没有深沟高垒，放行后这一批只会有蜀的末笔收入。
+  const owners = [1, 1, 1, 2, 3, 1];
   for (const [index, owner] of owners.entries()) {
     grantProperty(engine, owner, engine.board.at(index + 1).propertyId, 1);
   }
@@ -244,33 +244,50 @@ it("深沟高垒在拦检续行时每位城主只响一次，回到旧城主仍�
     read: () => projectSeatSummary(engine, 0),
   });
   const step = async (command: Parameters<GameEngine["submitCommand"]>[0]) => {
-    engine.submitCommand(command);
-    await view.present(seatEventBatch(engine, 0).events);
+    expect(engine.submitCommand(command)).toBeUndefined();
+    const { events } = seatEventBatch(engine, 0);
+    await view.present(events);
     await view.advance(0);
+    return events;
   };
   const cues: number[] = [];
-  const pass = async (seat: number) => {
-    await step({ type: "respondReaction", seat, use: false });
+  const pass = async (seat: number, recipient: number, income: number[]) => {
+    expect(engine.pendingReaction?.view).toMatchObject({ kind: "march", ownerSeat: seat });
+    const before = engine.players[recipient].cash;
+    const events = await step({ type: "respondReaction", seat, use: false });
+    expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject(
+      income.map((delta) => ({ seat: recipient, reason: "skill", delta })),
+    );
+    expect(engine.players[recipient].cash - before).toBe(
+      income.reduce((sum, value) => sum + value),
+    );
+    cues.push(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin)).length);
+  };
+  const expectReceipt = (seat: number) =>
     expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
       skillId: "shengougolei",
       cash: 20,
     });
-    cues.push(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin)).length);
-  };
   await step({ type: "rollAndMove" });
-  // 首笔随积压批作废，放行后下一笔仍应响。其间的实收照常入账。
-  setSnapPin(true);
+  // 追平时首批三城照常入账，但不占用蜀本次行军的首声。
+  setSnapPin(snap);
   try {
-    await step({ type: "respondReaction", seat: 1, use: false });
-    expect(view.played).not.toContain(soundClipUrl(SOUND_CLIPS.coin));
+    await pass(1, 1, [20, 20, 20]);
+    if (!snap) expectReceipt(1);
   } finally {
     setSnapPin(false);
   }
-  for (const owner of owners.slice(1)) await pass(owner);
+  await pass(2, 2, [20]);
+  expectReceipt(2);
+  await view.advance(CITY_STRIKE.feedbackMs * 3);
+  await pass(3, 1, [20]);
+  expectReceipt(1);
+  expect(engine.pendingReaction).toBeNull();
   await step({ type: "endDecision" });
   await step({ type: "rollAndMove" });
-  await pass(2);
-  expect(cues).toEqual([1, 1, 2, 2, 3]);
+  await pass(2, 2, [20]);
+  expectReceipt(2);
+  expect(cues).toEqual(snap ? [0, 1, 2, 3] : [1, 2, 2, 3]);
 });
 
 const modes = ["no-preference", "reduce"];

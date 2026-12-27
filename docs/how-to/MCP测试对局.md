@@ -21,6 +21,15 @@
 - 测试房时钟由持凭证的协调者推进。座位的等待请求可以取消。
 - TypeScript 客户端可以用 `McpSeatClient` 保存凭证、续读游标和已取得的原提交。`waitForDecision(timeoutMs, signal)` 接受本次等待的时限与 `AbortSignal`，取消后可以用同一客户端继续等待。`reconnect()` 恢复原席摘要，`retrySubmission(id)` 重发已经取得的原提交。工具结果是一份文本，业务结果可用 `readMcpToolResult` 解析。[座位客户端](../../scripts/mcp-seat-client.ts)
 
+## 应答与拦检
+
+`wait_for_decision` 返回的 `decision.decision.kind` 为 `respondReaction` 时，按[当前选项](../../scripts/mcp/seat-decision.ts)用 `act_as_seat` 操作。每次草选后可再读同一决策点，截止时刻 `deadlineAt` 不变。前 3 步读取 `decision.decision` 中的字段。
+
+1. 看 `playable` 和 `selectedHandIndex`。新询问只有一种锦囊可用时，第一张已选中。用 `selectCard` 传原牌位 `handIndex`，选另一张同名牌可换牌并保留选城。再选同一张或发 `cancel` 会同时撤销牌和城。
+2. 拦检时，`window.tileIndex` 是暂驻城。`marchTargets` 按行军顺序列出可选城格，`selectedMarchTarget` 是当前选择。选牌后单城默认选中，多城用 `toggleTarget` 传城格号 `id`，再选同城可撤销。仅当 `canClearMarchTarget` 为真时，发 `back` 可只撤销手动选的城。
+3. `canConfirm` 为真时发 `confirm` 提交。发 `pass` 只放弃本次，`muteReactions` 放弃本次及当前行动者本回合余下的应答。
+4. 确认选城后，若还在等其他城主答复，用 `observe_seat` 查 `view.snapshot.marchTargetTileIndex`。只有本人看得到选定城格，行军结束后恢复为 `null`。实际扣牌见[行军拦检](../reference/rules/03-回合与行军.md#途经他人城池拦检半路杀出281)。
+
 ## 从开局到终局
 
 1. 房主调用 `create_room`，传入 `{"seats":2,"seed":25058,"target":3100}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。

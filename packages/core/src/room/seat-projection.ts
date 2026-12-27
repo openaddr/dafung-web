@@ -25,7 +25,7 @@ import {
   type ReactionView,
 } from "../engine/reaction-window";
 import type { GameEvent } from "../engine/game-events";
-import { publicJinnangFact } from "../engine/broadcast-record";
+import { publicJinnangFact, publicMarchArrival } from "../engine/broadcast-record";
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { publicLandOutcomeOf } from "../engine/movement-flow";
 import { createTreasureDeck } from "../engine/treasures";
@@ -314,6 +314,9 @@ function projectSeatSummaryWithLog(
 ): SeatSummary {
   const pendingJinnang = seat === progress.decisionOwner ? e.pendingJinnang : null;
   const pendingSkill = seat === progress.decisionOwner ? e.pendingSkill : null;
+  const march = e.pendingReaction?.payload;
+  const decision =
+    march?.kind === "march" ? march.decisions.find((d) => d.seat === seat) : undefined;
   return {
     ...progress,
     ...details,
@@ -345,6 +348,7 @@ function projectSeatSummaryWithLog(
     pendingJinnang: pendingJinnang === null ? null : { ...pendingJinnang },
     pendingSkill: pendingSkill === null ? null : { ...pendingSkill },
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
+    marchTargetTileIndex: decision?.use ? decision.targetTileIndex : null,
     jinnangDeckCount: e.jinnangDeckCount,
     jinnangDiscard: [...e.jinnangDiscard],
     log,
@@ -384,7 +388,7 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *  - 透传(全桌公开面,原样):
  *    · 生命周期族 gameStarted/setupCompleted/turnEnded/turnStarted/roundEnded/
  *      roundStarted/gameOver;
- *    · 掷骰/行军族 diceRolled/marchArrived/capitalHalt/capitalSelected;
+ *    · 掷骰/行军族 diceRolled/capitalHalt/capitalSelected;
  *    · 城池族 propertyBought/propertyUpgraded/propertyRejected/
  *      assetTransferred/assetLiquidated;
  *    · 金钱族 cashChanged(delta/reason/counterpartSeat 皆公开结算);
@@ -402,6 +406,7 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *    · jinnangAnnounced 的牌面和目标公开，离手前的手牌位置仅发给出牌座位。
  *    · reactionAnswered 提交只发本人，收窗时全席可见实际出牌，牌位仅本人可见。
  *    · reactionOpened 与座位摘要共用 redactReactionView。
+ *    · marchArrived 只向拦停的城主交付手牌位置。
  *    · peekApplied 只向 viewerSeat 交付窥得的手牌，其他席收到空数组。
  *      窥探双方的座位号公开。 */
 export function redactEvents(batch: readonly GameEvent[], seat: number): GameEvent[] {
@@ -419,6 +424,8 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
         };
       case "reactionOpened":
         return { ...ev, view: redactReactionView(ev.view, seat) };
+      case "marchArrived":
+        return ev.interceptedBy?.seat === seat ? ev : publicMarchArrival(ev);
       case "peekApplied":
         return ev.viewerSeat === seat ? ev : { ...ev, hand: [] };
       case "jinnangDrawn":
@@ -444,7 +451,6 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "roundStarted":
       case "gameOver":
       case "diceRolled":
-      case "marchArrived":
       case "landingResolved":
       case "capitalHalt":
       case "capitalSelected":

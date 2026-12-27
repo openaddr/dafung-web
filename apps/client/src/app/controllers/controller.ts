@@ -207,7 +207,7 @@ export abstract class GameController {
       useFxStore.getState().resetCashBaseline();
       restoreMarch(this.replica.snapshot, this.map.board, sameGame ? knownMarch : null);
     }
-    this.fx.play(prePositions, null, null, sameGame ? before.players : null);
+    this.fx.play(prePositions, null, null, sameGame ? before : null);
     this.alignForDecision(this.replica);
     this.fx.broadcasts.calibrate(this.replica.snapshot, this.map.board);
     this.checkRollSeal(sameGame && !reconnect);
@@ -229,7 +229,7 @@ export abstract class GameController {
     if (msg.events.length > 0) {
       const stageStarted = performance.now();
       useNetStore.getState().pushEventBatch(msg.events);
-      this.fx.play(prePositions, previousInspection, before.pendingReaction, before.players);
+      this.fx.play(prePositions, previousInspection, before.pendingReaction, before);
       recordFrameWork(before.gameId, "stage", stageStarted);
     }
     this.alignForDecision(this.replica);

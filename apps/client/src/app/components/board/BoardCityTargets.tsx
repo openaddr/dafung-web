@@ -90,17 +90,20 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   layout,
   cities,
   onTileClick,
+  targetsOnly,
   paintedCities,
 }: {
   layout: BoardLayout;
   cities: readonly CityScene[];
   paintedCities: readonly CityScene[];
   onTileClick?: (index: number) => void;
+  targetsOnly?: boolean;
 }) {
   const { centers, projection } = layout;
   // WebView 可能把城间空白派给邻近按钮。按下必须在当前可见触区，抬指不能借用新阶段的动作。
   const down = useRef<{ city: SVGGElement; action: typeof onTileClick } | null>(null);
   const press = useTapOrLongPress<SVGGElement>({
+    scope: targetsOnly,
     onTap(city) {
       down.current = null;
       onTileClick?.(Number(city.dataset.tile));
@@ -134,7 +137,8 @@ export const BoardCityTargets = memo(function BoardCityTargets({
         const painted = paintedCities[index];
         const hit = projection?.targets[tile.index];
         const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
-        const click = grouped ? undefined : onTileClick;
+        const hidden = targetsOnly && !state.isCityTarget;
+        const click = grouped || hidden ? undefined : onTileClick;
         return (
           <g
             className={
@@ -151,6 +155,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-city-fire-source={(state.firePreview !== null && state.isCityPicked) || undefined}
             data-city-reaction-target={state.reactionTarget ?? undefined}
             role={click ? "button" : "img"}
+            aria-hidden={hidden || undefined}
             aria-label={tile.name}
             aria-description={cityAccessibleDescription(painted ?? city, state)}
             aria-pressed={click && state.isCityTarget ? state.isCityPicked : undefined}

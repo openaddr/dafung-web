@@ -24,6 +24,12 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
   );
   const progress = useFxStore((s) => s.progress);
   const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
+  // 可操作时交还本席最新局面。只读期间，余段行军到达时才公开拦停者和落点。
+  const stop =
+    decisionPoint === null || autopilotOn
+      ? pendingSeatChanges.find((row) => row.interception)
+      : undefined;
+  const approaching = stop?.interception;
   // 决策始终用权威城况。落「据」印前，沙盘与名下城池仍按进驻前显示。
   const visiblePlayers = useMemo(() => {
     const purchases = pendingSeatChanges.flatMap(({ seat, purchase }) =>
@@ -43,8 +49,8 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     });
   }, [players, pendingSeatChanges]);
   const inspectionMarch = marchInspectionOf(snapshot);
-  const inspectionSeat = inspectionMarch?.seat;
-  const inspectionTile = inspectionMarch?.tileIndex;
+  const inspectionSeat = approaching ? approaching.mover : inspectionMarch?.seat;
+  const inspectionTile = approaching ? approaching.inspectionTile : inspectionMarch?.tileIndex;
   const tokenBoard = useMemo(() => {
     const visible = visiblePlayers === players ? seatBoard : readSeatBoard(visiblePlayers, map);
     if (inspectionSeat === undefined || inspectionTile === undefined) return visible;
@@ -62,10 +68,14 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     [visiblePlayers, selfSeat],
   );
   const playback = useFxStore((s) => s.strike);
-  const warlords = useMemo(
-    () => visibleTradePlayers(publicSeats, playback),
-    [publicSeats, playback],
-  );
+  const warlords = useMemo(() => {
+    const visible = visibleTradePlayers(publicSeats, playback);
+    if (!approaching) return visible;
+    return visible.map((player, seat) => {
+      const prior = pendingSeatChanges.find((row) => row.seat === seat && row.interception)?.hand;
+      return prior ? { ...player, jinnangHandCount: prior.count } : player;
+    });
+  }, [publicSeats, playback, approaching, pendingSeatChanges]);
   // 本席手牌立即可用。其他席的摸牌与出牌随公开播报揭晓，读屏沿用同一读数。
   const railPlayers = useMemo(() => {
     return warlords.map((player, seat) => {
@@ -98,8 +108,14 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     decisionBoard,
     tokenBoard,
     inspectionMarch,
+    approaching,
+    piles: approaching === undefined ? snapshot : approaching,
+    marchTargetTileIndex:
+      approaching && snapshot.marchTargetTileIndex === null
+        ? approaching.targetTileIndex
+        : snapshot.marchTargetTileIndex,
     selfPlayer,
-    hand,
+    hand: approaching && stop.seat === selfSeat ? approaching.hand : hand,
     warlords,
     railPlayers,
     playback,

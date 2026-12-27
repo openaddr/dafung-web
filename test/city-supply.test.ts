@@ -76,7 +76,7 @@ it.each([
   const seat = e.activeIndex;
   const owner = 1 - seat;
   const [start, first, checkpoint, second, nextCheckpoint, destination] = unownedRoute(e, 6);
-  const landing = use ? checkpoint : destination;
+  const landing = use ? nextCheckpoint : destination;
   for (const city of [first, second, destination]) grantProperty(e, seat, city.propertyId, 1);
   for (const city of [checkpoint, nextCheckpoint]) grantProperty(e, owner, city.propertyId, 1);
   giveJinnang(e, owner, ["半路杀出"]);
@@ -100,17 +100,11 @@ it.each([
     type: "respondReaction",
     seat: owner,
     use,
-    ...(use && { cardId: "半路杀出" }),
+    ...(use && { cardId: "半路杀出", handIndex: 0, targetTileIndex: nextCheckpoint.index }),
   });
   applySeatEventsForTest(replica, resumed, owner);
-  if (!use) {
-    expect(resumed.pendingReaction?.view).toMatchObject({
-      kind: "march",
-      tileIndex: nextCheckpoint.index,
-    });
-    submit(resumed, { type: "respondReaction", seat: owner, use: false });
-    applySeatEventsForTest(replica, resumed, owner);
-  }
+  expect(replica.snapshot.pendingReaction).toBeNull();
+  expect(resumed.gameEvents.some(({ kind }) => kind === "reactionOpened")).toBe(false);
 
   expect(resumed.players[seat].jinnangHand).toEqual(before);
   expect(replica.snapshot.players[seat]).toMatchObject({

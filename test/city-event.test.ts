@@ -136,7 +136,14 @@ describe("关中图城池落格", () => {
     expect(e.turnPhase).toBe("AwaitingReaction");
 
     pinDice(e, "duel", [6, 1]);
-    e.submitCommand({ type: "respondReaction", seat: ownerSeat, use: true, cardId: "半路杀出" });
+    e.submitCommand({
+      type: "respondReaction",
+      seat: ownerSeat,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+      targetTileIndex: wolong.index,
+    });
     expect(mover.position).toBe(wolong.index);
     expect(e.activeIndex).toBe(ownerSeat);
   });

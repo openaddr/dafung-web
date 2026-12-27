@@ -88,7 +88,7 @@ function answerLevy(player: LevySeat) {
   expect(snapshot.players[0].jinnangHand[0]).toBe("识破诡计");
   expect(snapshot.players[1].jinnangHand).toEqual([]);
   expect(snapshot.players[1].jinnangHandCount).toBeGreaterThan(0);
-  expect(player.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+  expect(view.reaction?.selectedCard).toEqual({ cardId: "识破诡计", handIndex: 0 });
   expect(player.act({ type: "confirm" }).status).toBe("submitted");
   return { ...levySeatState(view), decisionOptions };
 }

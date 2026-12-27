@@ -16,6 +16,10 @@ export function finishMatch(g: GameEngine, result: MatchResult): void {
   g.winReason = reason;
   g.phase = "GameOver";
   g.turnPhase = "GameOver";
+  // 拦检中作废时，续行用的完整路线止于暂驻城，和各席已收到的路径一致。
+  const view = g.pendingReaction?.view;
+  if (view?.kind === "march") g.lastMove = view.path;
+  g.pendingReaction = null;
 
   let summary: string;
   let detail: { statistics: MatchStatistics } | { abortReason: string };

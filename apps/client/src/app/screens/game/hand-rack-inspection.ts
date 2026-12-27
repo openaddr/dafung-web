@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import { SKILL_SWAP_CARD } from "@dafung/core/engine/jinnang";
+import { spentReactionCards } from "@app/fx/hand-draw";
 import type { SeatAction, SeatView } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { HandPlayWindow, RackInspection } from "./HandRack";
@@ -48,8 +49,7 @@ export function useRackInspection(
     return useNetStore.subscribe(({ lastEvents }, previous) => {
       if (!lastEvents || lastEvents === previous.lastEvents) return;
       for (const event of lastEvents) {
-        if (event.kind !== "reactionAnswered" || !event.spentCards) continue;
-        for (const spent of event.spentCards) {
+        for (const spent of spentReactionCards(event)) {
           if (spent.seat !== selfSeat) continue;
           const { handIndex } = spent;
           if (handIndex === undefined) throw new Error("本席响应缺少实扣牌位");

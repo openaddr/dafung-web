@@ -207,18 +207,22 @@ it.each(["截止前手答", "到期代答"] as const)(
     expect(wu.view.reaction).toMatchObject({
       canRespond: true,
       playable: [{ cardId: "识破诡计", handIndex: 0 }],
+      selectedCard: { cardId: "识破诡计", handIndex: 0 },
       deadlineAt: deadline,
     });
     expect(wu.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
+    const manual = mode === "截止前手答";
+    if (manual) expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
     await room.advance(749);
     await wu.connect(await room.socket(1));
     expect(wu.view.reaction!.deadlineAt! - room.now()).toBe(1);
 
-    const manual = mode === "截止前手答";
     if (manual) {
+      expect(wu.view.reaction).toMatchObject({ selectedCard: null, canConfirm: false });
       expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
       expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
     } else {
+      expect(wu.view.reaction?.canConfirm).toBe(true);
       await room.advance(1);
     }
     const sawAnswer = (message: ServerMsg) =>

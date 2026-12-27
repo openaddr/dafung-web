@@ -24,6 +24,7 @@ import type { Pindian } from "./pindian";
 import { settlePindian } from "./pindian-settlement";
 import {
   respondReaction,
+  type MarchDecision,
   type PendingReaction,
   type ReactionAnswer,
   type ReactionCardSpend,
@@ -52,7 +53,7 @@ import { drawTreasureAt, resolveTreasureOwner } from "./treasure-flow";
 import { settleMarketSwing } from "./market-flow";
 // 移动结算域(#323,ADR-0019):行军三件/地产决策/落格结算/都城补给在
 // movement-flow.ts,壳内同名公共方法薄委托转发;reaction-window 续走经壳上
-// marchTraverse/settleMarchLanding 回调,开拦检窗由域模块直调 openReactionWindow。
+// marchTraverse 回调,开拦检窗由域模块直调 openReactionWindow。
 import {
   buyProperty,
   capitalSupplyOf,
@@ -61,7 +62,6 @@ import {
   pendingLandDef,
   resolveLanding,
   rollAndMove,
-  settleMarchLanding,
   upgradeProperty,
 } from "./movement-flow";
 // 开局流程由 setup-flow.ts 按同一骰流补齐国号、抽签和生成候选。
@@ -78,7 +78,6 @@ import {
   CMD_BRIEF,
   type GameEvent,
   type LastExploration,
-  type MarchArrivedBody,
 } from "./game-events";
 import { resolveSkillSwap, type PendingSkillSwap, type SkillSwapAnswer } from "./skill-swap";
 import { formatMoney } from "./money";
@@ -412,32 +411,20 @@ export class GameEngine {
     rollAndMove(this);
   }
 
-  /** 途经遍历(#281,途经棋子/驻跸必停/半路杀出拦检):薄委托 → movement-flow.marchTraverse
-   *  (reaction-window 拦检续走经此回调)。 */
-  marchTraverse(
-    mover: Player,
-    remaining: number[],
-    totalLen: number,
-    landIndex: number,
-    fromPos: number,
-    steps: number,
-  ): "landed" | "halted" | "suspended" {
-    return marchTraverse(this, mover, remaining, totalLen, landIndex, fromPos, steps);
-  }
-
-  /** 行军落格收尾:薄委托 → movement-flow.settleMarchLanding
-   *  (reaction-window 拦检续走经此回调)。 */
-  settleMarchLanding(
-    mover: Player,
-    landIndex: number,
-    interceptedBy?: MarchArrivedBody["interceptedBy"],
-  ): void {
-    settleMarchLanding(this, mover, landIndex, interceptedBy);
+  /** 拦检应答后从本次行军已走到的城池继续结算。 */
+  marchTraverse(walked: number, decisions: MarchDecision[]): void {
+    marchTraverse(this, walked, decisions);
   }
 
   /** 反应窗应答(#281 公共入口,UI/bot 驱动器/联机/超时代发同走):薄委托。 */
-  respondReaction(seat: number, use: boolean, cardId?: string, handIndex?: number): string | void {
-    return respondReaction(this, seat, use, cardId, handIndex);
+  respondReaction(
+    seat: number,
+    use: boolean,
+    cardId?: string,
+    handIndex?: number,
+    targetTileIndex?: number,
+  ): string | void {
+    return respondReaction(this, seat, use, cardId, handIndex, targetTileIndex);
   }
 
   /** 响应牌扣除后回到探宝或胜负拼点，平局可再次开窗。 */
@@ -578,7 +565,13 @@ export class GameEngine {
       case "chooseRoundSkill":
         return this.chooseRoundSkill(cmd.seat, cmd.skillId);
       case "respondReaction":
-        return this.respondReaction(cmd.seat, cmd.use, cmd.cardId, cmd.handIndex);
+        return this.respondReaction(
+          cmd.seat,
+          cmd.use,
+          cmd.cardId,
+          cmd.handIndex,
+          cmd.targetTileIndex,
+        );
       case "resolveSkillSwap":
         return this.resolveSkillSwap(cmd);
       case "rollAndMove":

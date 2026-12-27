@@ -294,7 +294,9 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
     (cmd.use
       ? typeof cmd.cardId === "string" &&
         Number.isSafeInteger(cmd.handIndex) &&
-        Object.keys(cmd).length === 5
+        (cmd.targetTileIndex === undefined
+          ? Object.keys(cmd).length === 5
+          : Number.isSafeInteger(cmd.targetTileIndex) && Object.keys(cmd).length === 6)
       : Object.keys(cmd).length === 3)
   );
 }

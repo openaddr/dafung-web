@@ -1,5 +1,14 @@
 import { expect, it } from "bun:test";
-import { armDebt, armPhase, giveJinnang, giveTreasure, setCash } from "@dafung/core/engine/planter";
+import {
+  armDebt,
+  armPhase,
+  giveJinnang,
+  giveTreasure,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
@@ -7,6 +16,7 @@ import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { autoSetup, createEngine, MAP } from "../scripts/engine-helpers";
+import { unownedRoute } from "./city-route";
 
 function playingEngine() {
   const engine = createEngine({
@@ -139,10 +149,10 @@ it("清算摘要按当前库存保留仍可变卖的珍宝实例", () => {
   });
 });
 
-it("受询席选中反应牌位即可识破，其他座位不能代答", () => {
+it("每次询问只为受询席草选首张识破，可撤选放行，换选后只扣确认的牌位", () => {
   const engine = playingEngine();
-  giveJinnang(engine, 0, ["横征暴敛"]);
-  giveJinnang(engine, 1, ["识破诡计"]);
+  giveJinnang(engine, 0, ["横征暴敛", "横征暴敛"]);
+  giveJinnang(engine, 1, ["冲车", "识破诡计", "修缮", "识破诡计"]);
   giveJinnang(engine, 2, []);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
@@ -163,7 +173,12 @@ it("受询席选中反应牌位即可识破，其他座位不能代答", () => {
       reactionDeadlineAt: 4150,
     });
   observe(2, null);
-  expect(seat.view.reaction).toMatchObject({ asked: false, playable: [], canRespond: false });
+  expect(seat.view.reaction).toMatchObject({
+    asked: false,
+    playable: [],
+    selectedCard: null,
+    canRespond: false,
+  });
   expect(seat.act({ type: "pass" }).status).toBe("unavailable");
   observe(1, "开窗");
   expect(seat.view.reaction).toMatchObject({
@@ -171,19 +186,72 @@ it("受询席选中反应牌位即可识破，其他座位不能代答", () => {
     answered: false,
     canRespond: true,
     deadlineAt: 4150,
-    playable: [{ cardId: "识破诡计", handIndex: 0 }],
+    selectedCard: { cardId: "识破诡计", handIndex: 1 },
+    canConfirm: true,
   });
+  expect(seat.act({ type: "selectCard", handIndex: 1 }).status).toBe("draft");
+  expect(seat.view.reaction).toMatchObject({ selectedCard: null, canConfirm: false });
   expect(seat.act({ type: "confirm" }).status).toBe("unavailable");
   expect(submitted).toHaveLength(0);
-  expect(seat.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+  expect(seat.act({ type: "pass" }).status).toBe("submitted");
+
+  engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
+  observe(1, "再次开窗");
+  expect(seat.view.reaction?.selectedCard).toEqual({ cardId: "识破诡计", handIndex: 1 });
+  expect(seat.act({ type: "selectCard", handIndex: 3 }).status).toBe("draft");
   expect(seat.act({ type: "confirm" }).status).toBe("submitted");
   expect(submitted).toEqual([
+    { type: "respondReaction", seat: 1, use: false },
     {
       type: "respondReaction",
       seat: 1,
       use: true,
       cardId: "识破诡计",
-      handIndex: 0,
+      handIndex: 3,
     },
   ]);
+  expect(engine.players[1].jinnangHand).toEqual(["冲车", "识破诡计", "修缮"]);
+});
+
+it("拦检返回只撤手选城，撤牌同时清城，同窗重连不恢复已撤草选", () => {
+  const engine = playingEngine();
+  const [start, first, last] = unownedRoute(engine, 4);
+  placePlayer(engine, 0, start.index);
+  for (const city of [first, last]) grantProperty(engine, 1, city.propertyId, 1);
+  giveJinnang(engine, 1, ["半路杀出"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
+  pinDice(engine, "march", [3]);
+  engine.rollAndMove();
+  const submitted: PlayerCommand[] = [];
+  const seat = new SeatInteraction((command) => submitted.push(command));
+  const frame = {
+    snapshot: projectSeatSummary(engine, 1),
+    seat: 1,
+    interactive: true,
+    autopilotOn: false,
+    decisionPoint: "拦检",
+    decisionOptions: reactionChoicesForSeat(engine, 1),
+  };
+  seat.publish(frame);
+  const pick = { type: "toggleTarget", id: last.index } as const;
+  seat.act(pick);
+  expect(seat.act({ type: "back" }).status).toBe("draft");
+  seat.publish(frame, { reconnect: true });
+  expect(seat.view.reaction).toMatchObject({
+    selectedCard: { handIndex: 0 },
+    selectedMarchTarget: null,
+    canClearMarchTarget: false,
+    canConfirm: false,
+  });
+  seat.act(pick);
+  seat.act({ type: "selectCard", handIndex: 0 });
+  seat.publish(frame, { reconnect: true });
+  expect(seat.view.reaction).toMatchObject({ selectedCard: null, selectedMarchTarget: null });
+  expect(seat.act(pick).status).toBe("unavailable");
+  seat.act({ type: "selectCard", handIndex: 0 });
+  expect(seat.view.reaction).toMatchObject({ selectedMarchTarget: null, canConfirm: false });
+  seat.act(pick);
+  expect(seat.view.reaction?.canConfirm).toBe(true);
+  seat.act({ type: "pass" });
+  expect(submitted).toEqual([{ type: "respondReaction", seat: 1, use: false }]);
 });

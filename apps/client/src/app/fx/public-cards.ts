@@ -25,13 +25,14 @@ export interface JinnangPublicCards {
   stage: "waiting" | "settling" | "played" | "voided" | "failed" | "restored";
 }
 
-interface InspectionPublicCards {
+type InspectionPublicCards = {
   kind: "inspection";
   sourceTileIndex: number;
   tileIndex: number;
-  response: PublicCard | null;
-  stage: "waiting" | "stopped";
-}
+} & (
+  | { stage: "waiting"; response: null }
+  | { stage: "stopped"; response: PublicCard; turn: number }
+);
 
 export interface SkillPublicCard {
   kind: "skill";
@@ -206,13 +207,22 @@ export function samePublicWindow(current: PublicCardTable | null, table: PublicC
 
 /** 活窗优先。只有同局、同一原计的当前环能沿用入叠动画，恢复或校准直接静摆。 */
 export function visiblePublicCards<Frame extends Pick<PublicCardsCue, "gameId" | "table">>(
-  snapshot: PublicCardsSnapshot & Pick<SeatSnapshot, "gameId">,
+  snapshot: PublicCardsSnapshot & Pick<SeatSnapshot, "gameId" | "turnNumber">,
   frame: Frame | null,
 ): { table: PublicCardTable | null; frame: Frame | null } {
   const live = publicCardsForSnapshot(snapshot);
-  if (frame === null || frame.gameId !== snapshot.gameId || snapshot.phase !== "Playing")
-    return { table: live, frame: null };
+  if (frame === null || frame.gameId !== snapshot.gameId) return { table: live, frame: null };
   const { table } = frame;
+  // 终局前序仍可走完末次行军。只放行这一次真实拦停，终局摘要不补牌。
+  if (
+    snapshot.phase !== "Playing" &&
+    !(
+      snapshot.phase === "GameOver" &&
+      table.stage === "stopped" &&
+      table.turn === snapshot.turnNumber
+    )
+  )
+    return { table: live, frame: null };
   if (snapshot.turnPhase === "AwaitingReaction" && !samePublicWindow(live, table))
     return { table: live, frame: null };
   return { table, frame };
@@ -322,24 +332,8 @@ export function createPublicCardReader(
         if (event.spentCards === undefined) break;
         const closing = window;
         window = undefined;
-        const spent = event.spentCards[0];
-        if (closing?.kind === "march") {
-          if (spent !== undefined) {
-            if (spent.seat !== closing.ownerSeat || spent.cardId !== closing.cardId)
-              throw new Error("拦检实际扣牌与响应窗不符");
-            return show(
-              {
-                ...publicInspectionOf(closing, tokens),
-                response: { seat: spent.seat, cardId: spent.cardId },
-                stage: "stopped",
-              },
-              "response",
-              true,
-            );
-          }
-          break;
-        }
         if (closing?.kind !== "jinnang" || jinnang === null) break;
+        const spent = event.spentCards[0];
         if (spent === undefined) {
           if (closing.counter === undefined)
             return show({ ...jinnang, stage: "played" }, null, true);

@@ -11,6 +11,8 @@ export interface ReactionCardOption {
 export interface ReactionDecision {
   kind: "respondReaction";
   playable: readonly ReactionCardOption[];
+  /** 拦检可选的己城，按行军顺序含当前城。其他响应窗为空。 */
+  marchTargets: readonly number[];
 }
 
 export function reactionQueriesSeat(view: ReactionView, seat: number): boolean {

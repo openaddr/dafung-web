@@ -73,6 +73,7 @@ export function ReactionCountdown({
 }
 
 export function ReactionEntry({
+  scope,
   actor,
   subject,
   deadlineAt,
@@ -81,6 +82,7 @@ export function ReactionEntry({
   locked,
   onPress,
 }: ReactionTiming & {
+  scope: string;
   actor: string;
   subject: string;
   expired: boolean;
@@ -89,29 +91,43 @@ export function ReactionEntry({
 }) {
   const summary = useId();
   const countdown = useId();
-  const touch = useButtonTouch(locked);
+  const touch = useButtonTouch(locked ? null : scope);
   const origin = useRef<Element | null>(null);
+  // 查阅时焦点留在原处。先挂空的读屏区，再逐问更新，不把倒计时放进公告。
+  const [notice, setNotice] = useState<{ scope: string; order: number } | null>(null);
+  useEffect(() => {
+    setNotice((last) =>
+      last?.scope === scope ? last : { scope, order: last === null ? 1 : last.order + 1 },
+    );
+  }, [scope]);
   return (
-    <Button
-      {...touch}
-      type="button"
-      className="reaction-entry"
-      data-testid={TESTIDS.reactionEntry}
-      aria-label={expired ? "应答已截止" : "进入应答"}
-      aria-describedby={`${summary} ${countdown}`}
-      disabled={locked}
-      onFocus={({ relatedTarget }) => {
-        origin.current = relatedTarget;
-      }}
-      onClick={({ currentTarget }) =>
-        onPress(document.activeElement === currentTarget ? origin.current : document.activeElement)
-      }
-    >
-      <span className="reaction-entry-action">{expired ? "已截止" : "进入应答"}</span>
-      <ReactionCountdown id={countdown} deadlineAt={deadlineAt} durationMs={durationMs} />
-      <span id={summary} className="reaction-entry-subject">
-        {actor} {subject}
+    <>
+      <span className="sr-only" role="status" aria-atomic="true">
+        {notice?.scope === scope && `第 ${notice.order} 次询问，${actor} ${subject}`}
       </span>
-    </Button>
+      <Button
+        {...touch}
+        type="button"
+        className="reaction-entry"
+        data-testid={TESTIDS.reactionEntry}
+        aria-label={expired ? "应答已截止" : "进入应答"}
+        aria-describedby={`${summary} ${countdown}`}
+        disabled={locked}
+        onFocus={({ relatedTarget }) => {
+          origin.current = relatedTarget;
+        }}
+        onClick={({ currentTarget }) =>
+          onPress(
+            document.activeElement === currentTarget ? origin.current : document.activeElement,
+          )
+        }
+      >
+        <span className="reaction-entry-action">{expired ? "已截止" : "进入应答"}</span>
+        <ReactionCountdown id={countdown} deadlineAt={deadlineAt} durationMs={durationMs} />
+        <span id={summary} className="reaction-entry-subject">
+          {actor} {subject}
+        </span>
+      </Button>
+    </>
   );
 }

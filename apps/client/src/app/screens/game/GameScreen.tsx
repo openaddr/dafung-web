@@ -205,7 +205,7 @@ function GameScreenLive({
     roundInHeading,
     suspendReading,
   });
-  const { responding, waitForReaction } = response;
+  const { responding, waitForReaction, march, marchChoiceScope } = response;
   // 本席的必答决策点优先于查阅，轮首选技时多席同时持有各自的决策点。
   const priority = !waitForReaction && !autopilotOn ? decisionKey : null;
   const dialogPeek = useGameDialogPeek({
@@ -334,6 +334,13 @@ function GameScreenLive({
 
   const targets = waitForReaction ? null : pages.draftTargets;
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
+  const pickMarchCity = useCallback(
+    (id: number) => {
+      // 长帧后抬指可能先于截止回调到达。
+      if (controller.interactive) pickTarget(id);
+    },
+    [controller, pickTarget, marchChoiceScope],
+  );
   const cityTargeting = targets?.domain === "city";
   const pickingCity = cityTargeting && !peeking;
   // 已提交选目标，等权威候选到达再接受新的城格手势，期间不切入快查。
@@ -348,6 +355,24 @@ function GameScreenLive({
     },
     [cityTargeting, peeking, pickTarget, inspectTile],
   );
+  // 暂驻城由棋子缺口环指示，选城时只给本席的实际目标描实线。
+  const citySelection =
+    march !== null
+      ? {
+          cityTargetTiles: new Set(march.marchTargets),
+          cityPickedTileIndex: march.selectedMarchTarget,
+        }
+      : pickingCity
+        ? {
+            cityTargetTiles: new Set(targets.available.map((option) => option.id)),
+            cityPickedTileIndex: targets.selected[0] ?? null,
+          }
+        : {
+            cityTargetTiles: selectableTiles,
+            cityPickedTileIndex: showLand
+              ? landDecision.decision.landing.tileIndex
+              : selectedCapitalTile,
+          };
 
   // 设置、断线遮罩与系统返回共用离局确认。
   const [confirmHome, setConfirmHome] = useState(false);
@@ -470,6 +495,7 @@ function GameScreenLive({
   );
 
   const waitingTrade =
+    seats.approaching?.turn !== snapshot.turnNumber &&
     (!seats.progress || (seats.progress.marching && seats.progress.turn === snapshot.turnNumber)) &&
     waitingCity !== null &&
     visitor !== null &&
@@ -564,27 +590,23 @@ function GameScreenLive({
         />
         <section id="board-wrap" className="board-area" aria-label="沙盘">
           <BoardView
-            inert={responding}
+            inert={waitForReaction && marchChoiceScope === null}
+            marchChoiceScope={marchChoiceScope}
             mapId={controller.mapId}
             board={board}
             seatBoard={tokenBoard}
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
-              !awaitingTargets && (!panelOccupied || pickingCity) ? handleTileClick : undefined
+              marchChoiceScope !== null
+                ? pickMarchCity
+                : !awaitingTargets && (!panelOccupied || pickingCity)
+                  ? handleTileClick
+                  : undefined
             }
-            cityTargetTiles={
-              pickingCity ? new Set(targets.available.map((option) => option.id)) : selectableTiles
-            }
+            {...citySelection}
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
             recoveryPreview={jinnangAction?.recoveryPreview}
-            cityPickedTileIndex={
-              pickingCity
-                ? (targets.selected[0] ?? null)
-                : showLand
-                  ? landDecision.decision.landing.tileIndex
-                  : selectedCapitalTile
-            }
             fireWallPreview={jinnangAction?.fireWallPreview}
             announcedCities={announcedTargets?.kind === "city" ? announcedTargets : undefined}
             fireWallResult={
@@ -595,7 +617,8 @@ function GameScreenLive({
                 ? strikeFrame
                 : undefined
             }
-            inspectionTile={publicCards.announcedInspectionTile}
+            inspectionTile={march === null ? publicCards.announcedInspectionTile : undefined}
+            marchTargetTileIndex={seats.marchTargetTileIndex}
             quickLookTile={quickLookVisible ? quickLook.tileIndex : undefined}
             locatedSeat={visibleLocatedSeat}
             onLocateSeat={
@@ -608,7 +631,7 @@ function GameScreenLive({
             previewPawns={jinnangAction?.previewPawns}
             pawnTargets={pawnTargets}
             activeTileIndex={
-              activeSeat === null || marching.has(tokenBoard.seats[activeSeat].id)
+              march !== null || activeSeat === null || marching.has(tokenBoard.seats[activeSeat].id)
                 ? null
                 : tokenBoard.seats[activeSeat].position
             }

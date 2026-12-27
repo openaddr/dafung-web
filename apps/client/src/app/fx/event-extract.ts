@@ -551,7 +551,7 @@ export function extractBatchEvents(
       }
       case "reactionOpened": {
         if (ev.view.kind === "march") march.inspect(ev.turn, ev.view);
-        events_.push({ kind: "reactionOpened" });
+        events_.push({ kind: "reactionOpened", seq: ev.seq });
         break;
       }
       case "duelResolved": {

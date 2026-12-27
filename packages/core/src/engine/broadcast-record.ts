@@ -14,12 +14,21 @@ export function publicJinnangFact(
   return announcement;
 }
 
+/** 拦停只公开城主与锦囊，持牌者以外的座位及战报均不保留牌位。 */
+export function publicMarchArrival(event: Extract<GameEvent, { kind: "marchArrived" }>) {
+  if (event.interceptedBy === undefined) return event;
+  const { seat, cardId } = event.interceptedBy;
+  return { ...event, interceptedBy: { seat, cardId } };
+}
+
 /** 历史只保留排版和结算需要的公开事实。回合和轮次沿用日志行，牌序以实际宣布为准。 */
 export function broadcastFact(event: GameEvent) {
   switch (event.kind) {
     case "jinnangDrawn":
     case "jinnangAnnounced":
       return publicJinnangFact(event);
+    case "marchArrived":
+      return publicMarchArrival(event);
     case "propertyBurningChanged":
       return event.burning === null ? event : null;
     case "propertyRejected":
@@ -34,7 +43,6 @@ export function broadcastFact(event: GameEvent) {
     case "roundSkillDraftOpened":
     case "roundStarted":
     case "diceRolled":
-    case "marchArrived":
     case "capitalHalt":
     case "skillGained":
     case "skillActivated":
