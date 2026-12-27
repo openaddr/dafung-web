@@ -58,7 +58,11 @@ export interface BroadcastNotice {
   readonly title: string;
   readonly secondary?: string;
   readonly prevented?: string;
-  readonly protectedTileIndex?: number;
+  /** 同一行动中随弃置、受击或收牌揭晓的简短结果。 */
+  readonly outcome?:
+    | { kind: "dismantle"; text: string }
+    | { kind: "borrow"; label: string; text: string }
+    | { kind: "protection"; tileIndex: number; label: string; text: string };
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
 }
 
@@ -187,16 +191,31 @@ export function formatBroadcastNotice(
       };
     }
     case "skillFired": {
-      const title = `触发「${skillById(event.skillId).name}」`;
+      const seat = actor();
+      const skill = skillById(event.skillId).name;
+      const title = `触发「${skill}」`;
       const borrowed = borrowedCardOf(event);
       if (borrowed !== undefined)
-        return notice(`${title}，${formatBorrowedCard(borrowed)}`, actor());
-      if (event.skillId !== "kongchengji") return notice(title, actor());
+        return {
+          ...notice(`${title}，${formatBorrowedCard(borrowed)}`, seat),
+          outcome: {
+            kind: "borrow",
+            label: `${name(seat)} · ${skill}`,
+            text: `收下「${borrowed.cardId}」`,
+          },
+        };
+      if (event.skillId !== "kongchengji") return notice(title, seat);
       if (event.propertyId === undefined) throw new Error("空城计缺少目标城池");
-      const protectedTileIndex = tileIndexOfProperty(board, event.propertyId);
+      const tileIndex = tileIndexOfProperty(board, event.propertyId);
+      const cityName = board.at(tileIndex).name;
       return {
-        ...notice(`${title}，「${board.at(protectedTileIndex).name}」保留 1 点防御值`, actor()),
-        protectedTileIndex,
+        ...notice(`${title}，「${cityName}」保留 1 点防御值`, seat),
+        outcome: {
+          kind: "protection",
+          tileIndex,
+          label: `${name(seat)} · ${skill}`,
+          text: `${cityName}保留 1 点防御值`,
+        },
       };
     }
     case "skillGained": {
@@ -225,11 +244,14 @@ export function formatBroadcastNotice(
     }
     case "jinnangInflicted":
       return notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
-    case "dismantleResolved":
-      return notice(
-        event.discardedCardId === null ? "无牌可弃" : `弃置「${event.discardedCardId}」`,
-        event.targetSeat,
-      );
+    case "dismantleResolved": {
+      const title =
+        event.discardedCardId === null ? "无牌可弃" : `弃置「${event.discardedCardId}」`;
+      return {
+        ...notice(title, event.targetSeat),
+        outcome: { kind: "dismantle", text: name(event.targetSeat) + title },
+      };
+    }
     case "jinnangDrawn": {
       const seat = actor();
       const prize = event.origin === "contest-prize";

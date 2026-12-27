@@ -160,6 +160,7 @@ const RackButton = memo(function RackButton({
   state,
   disabled,
   selected,
+  exchanging,
   preview,
   glow,
   reason,
@@ -173,6 +174,7 @@ const RackButton = memo(function RackButton({
   state: CardState;
   disabled: boolean;
   selected?: boolean;
+  exchanging: boolean;
   preview: RackPreviewStore;
   glow: boolean;
   reason?: string;
@@ -180,10 +182,10 @@ const RackButton = memo(function RackButton({
   measured: boolean;
   read: RefObject<(index: number) => void>;
 }) {
-  const raised = useStore(preview, ({ card }) =>
-    card === null ? selected === true : card.index === index,
-  );
-  const charging = useStore(preview, (held) => held.card?.index === index && held.charging);
+  const lift = useStore(preview, ({ card, charging }) => {
+    if (card?.index === index) return charging ? "charging" : "held";
+    return selected && (card === null || exchanging) ? "selected" : "rest";
+  });
   // 等待点选沙盘时沿用原来的排与牌位，整架只读，读屏只保留打出的这一张。
   if (state === "target") {
     return (
@@ -217,14 +219,15 @@ const RackButton = memo(function RackButton({
       data-rack-index={index}
       data-tap-target=""
       data-card-state={state}
-      data-raised={raised || undefined}
+      data-raised={lift !== "rest" || undefined}
+      data-exchange-preview={(exchanging && (lift === "held" || lift === "charging")) || undefined}
       aria-label={`${cardId}，第 ${index + 1} 张`}
       aria-description={[action, reason, stratagem === undefined ? undefined : `可当作${stratagem}`]
         .filter(Boolean)
         .join("，")}
       aria-haspopup={selected === undefined ? "dialog" : undefined}
       aria-pressed={selected}
-      className={"stacked-hand-card" + (charging || glow ? " press-glow" : "")}
+      className={"stacked-hand-card" + (lift === "charging" || glow ? " press-glow" : "")}
       onContextMenu={(event) => event.preventDefault()}
       onClick={(event) => {
         // 触屏在松手时完成。读屏激活没有触点，单独响应无触点点击。
@@ -392,6 +395,18 @@ export const HandRack = memo(function HandRack({
           : 0;
   if (index < 0) throw new Error(`手牌架找不到原牌位 ${selectedHandIndex}`);
   const { cardListRef, groups, group, rows, size } = useHandRows(hand.length, rackKey, index);
+  // 分组跟随实测牌宽。以陈列序号定位当前组，已选牌仍按原牌位计数。
+  const selectedElsewhere =
+    exchangeSelection === undefined || groups.length < 2
+      ? 0
+      : displayedCards.filter(
+          (card) =>
+            card.selected &&
+            !rows.some(({ first, count }) => card.index >= first && card.index < first + count),
+        ).length;
+  useLayoutEffect(() => {
+    preview.setState({ selectedElsewhere });
+  }, [preview, selectedElsewhere]);
   useLayoutEffect(() => {
     if (!suspended && size !== null) refreshHandDraws();
   }, [rows, size, suspended]);
@@ -522,6 +537,7 @@ export const HandRack = memo(function HandRack({
                   handIndex={card.handIndex}
                   index={card.index}
                   state={card.state}
+                  exchanging={exchangeSelection !== undefined}
                   disabled={playWindow !== undefined && !playWindow.canSelect}
                   selected={
                     targeting || card.option !== undefined || card.canRespond

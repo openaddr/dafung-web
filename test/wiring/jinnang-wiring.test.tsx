@@ -880,6 +880,89 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
   expect(snap().jinnangDiscard).toContain("急行令");
 });
 
+it("制衡滑读同名牌时保留已选牌位，翻组区分其他组张数和换牌总数", () => {
+  using _size = narrowRack();
+  const { el } = startGame((game) => {
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armHeldSkill(game, 0, "zhiheng");
+    giveJinnang(game, 0, Array(10).fill("投石"));
+  });
+  click(q(el, TESTIDS.pileSkills)!);
+  click(q(el, TESTIDS.skillCard("zhiheng"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  const rack = q(el, TESTIDS.jinnangHand)!;
+  const cards = () => Array.from(rack.querySelectorAll<HTMLButtonElement>("[data-hand-index]"));
+  const [first, second, third, fourth] = cards();
+  click(first);
+  click(second);
+  [first, second, third, fourth].forEach((button, i) => {
+    button.getBoundingClientRect = () => new DOMRect(i * 50, 0, 50, 80);
+  });
+  using _hit = spyOn(document, "elementFromPoint").mockReturnValue(third);
+  const point = (type: string, clientX: number) =>
+    act(() => {
+      third.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerType: "touch",
+          pointerId: 6,
+          isPrimary: true,
+          clientX,
+          clientY: 36,
+        }),
+      );
+    });
+  point("pointerdown", 120);
+  point("pointermove", 170);
+  expect(
+    cards()
+      .filter((card) => card.hasAttribute("data-raised"))
+      .map((card) => card.dataset.handIndex),
+  ).toEqual(["0", "1", "3"]);
+  expect(fourth.getAttribute("aria-pressed")).toBe("false");
+  point("pointercancel", 170);
+  click(
+    Array.from(rack.querySelectorAll("button")).find(
+      (button) => button.textContent === "下一组锦囊",
+    )!,
+  );
+  click(cards()[0]);
+  expect(el.textContent).toContain("其他组已选 2 张");
+  expect(q(el, TESTIDS.actionbarTarget)!.textContent).toContain("换3张");
+});
+
+it("一次攻后两次磨枪，待选、选投石和选城时都能读到加伤与剩余次数", () => {
+  const { el, snap } = startGame((game) => {
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    const target = game.players[1].capitalIndex;
+    placePlayer(game, 0, target);
+    giveJinnang(game, 1, []);
+    giveJinnang(game, 0, ["冲车", "临阵磨枪", "临阵磨枪", "投石"]);
+    const ram = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+    expect(game.submitCommand(ram)).toBeUndefined();
+    expect(game.submitCommand({ ...ram, targets: [target] })).toBeUndefined();
+    for (let i = 0; i < 2; i++)
+      expect(
+        game.submitCommand({ type: "useJinnang", cardId: "临阵磨枪", handIndex: 0 }),
+      ).toBeUndefined();
+  });
+  const count = "本回合还可打 2 张「攻」";
+  click(q(el, TESTIDS.jinnangToggle)!);
+  expect(el.textContent).toContain(count);
+  expect(el.textContent).toContain("本回合攻城伤害 ＋2");
+  const checkReading = () => {
+    const id = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
+    const summary = document.getElementById(id)!.textContent;
+    expect(summary).toContain("伤害 3＋2＝5");
+    expect(summary).toContain(count);
+  };
+  click(q(el, TESTIDS.jinnangCard("投石"))!);
+  checkReading();
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(el.querySelector(TESTIDS.cityTarget(snap().players[1].capitalIndex))!);
+  checkReading();
+});
+
 it("两张冲车后制衡换来两张投石，手牌架和选牌读屏都保留本回合最后一次攻", () => {
   const { el, snap } = startGame((game) => {
     armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });

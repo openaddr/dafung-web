@@ -111,6 +111,33 @@ function prepareCapitalFireBlast(defense: number) {
   return { engine, command, capital, propertyId };
 }
 
+it("同一击先揭晓空城计保城，再随收牌揭晓草船借箭，查阅不提前显示结果", () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, 1);
+  setDefense(engine, 1, JINYANG, 3);
+  engine.gainSkill(1, "kongchengji");
+  engine.gainSkill(1, "caochuanjiejian");
+  giveJinnang(engine, 0, ["投石"]);
+  const { submit, replica } = watchJinyang(engine);
+  const card = { type: "useJinnang", cardId: "投石" } as const;
+  const pending = submit(card, { ...card, targets: [jinyangIndex] }).filter(
+    (event) => event.kind === "strikeResult",
+  );
+  const broadcast = new RecentBroadcast();
+  broadcast.accept({ ...replica.snapshot, board }, replica.snapshot.events, pending);
+  const action = broadcast.store.getState()[0].actions[0];
+  const notices = (hit: boolean, seq: number) =>
+    visibleStrikeAction(action, { pending: hit ? [] : pending, frame: null }, seq)
+      .receipts.flatMap((row) => (row.kind === "notice" ? [row.title] : []))
+      .join(" ");
+  expect(notices(false, action.id)).not.toContain("保留 1 点防御值");
+  const hit = notices(true, action.strike!.seq);
+  expect(hit).toContain("保留 1 点防御值");
+  expect(hit).not.toContain("草船借箭");
+  expect(notices(true, action.lastSeq)).toContain("草船借箭");
+});
+
 it("投石被空城计全部挡下仍公布本城零实扣，不播放退盾或扣防", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });

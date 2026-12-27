@@ -86,7 +86,7 @@ export function useJinnangPlay(
   const { options, selectedOption, targets, canConfirm, stratagem } = jinnang;
   const attacksLeft = JINNANG_ATTACK_LIMIT_PER_TURN - snapshot.attackJinnangPlayed;
   const attackStatus =
-    jinnang.stage === "hand" && snapshot.attackJinnangPlayed > 0
+    jinnang.stage !== "exchange" && snapshot.attackJinnangPlayed > 0
       ? attacksLeft === 0
         ? "本回合「攻」次数已用完"
         : `本回合还可打 ${attacksLeft} 张「攻」`
@@ -193,14 +193,23 @@ export function useJinnangPlay(
       damageBonus: preview.fireWallPreview?.affected.size === 0 ? 0 : snapshot.cityDamageBonus,
       detail: targets?.unavailableReason,
       // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
-      readCard(held: ChoiceOption | undefined) {
+      readCard(held: ChoiceOption | undefined, selectedElsewhere: number) {
         if (exchange !== null && held === undefined)
-          return { detail: `${exchange.name} · 请选择要弃置的锦囊` };
-        if (pendingCard !== null) {
           return {
-            readingCardId: playedCardId(pendingCard),
+            detail:
+              selectedElsewhere > 0
+                ? `${exchange.name} · 其他组已选 ${selectedElsewhere} 张`
+                : `${exchange.name} · 请选择要弃置的锦囊`,
+          };
+        if (pendingCard !== null) {
+          const readingCardId = playedCardId(pendingCard);
+          return {
+            readingCardId,
             handIndex: pendingCard.handIndex,
             detail: targets?.unavailableReason,
+            attackStatus: jinnangCardOf(readingCardId).tags.includes("攻")
+              ? attackStatus
+              : undefined,
             scope: preview.scope,
           };
         }
@@ -211,7 +220,7 @@ export function useJinnangPlay(
             (options.some((option) => option.cardTags?.includes("攻")) ||
               (stratagem !== null && jinnangCardOf(stratagem.asCardId).tags.includes("攻")))
           )
-            return { detail: attackStatus };
+            return { attackStatus };
           return null;
         }
         if (isSkillOption(card)) return null;
@@ -247,12 +256,11 @@ export function useJinnangPlay(
           card === selected ? preview.scope : jinnangPreview(view, board, seatBoard, card).scope;
         return {
           ...name,
+          attackStatus: attack ? attackStatus : undefined,
           detail:
             levy !== undefined
               ? `对其余 ${levy.affectedSeats.length} 位玩家各征至多 ${formatMoney(levy.maxPerSeat)}`
-              : attack
-                ? attackStatus
-                : undefined,
+              : undefined,
           scope:
             scope && seatBoard !== visibleBoard
               ? {

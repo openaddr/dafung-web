@@ -36,8 +36,10 @@ import {
 import {
   applyPlant,
   armPhase,
+  armStratagem,
   giveJinnang,
   grantProperty,
+  placePlayer,
   setDefense,
   type PlantOp,
 } from "@dafung/core/engine/planter";
@@ -1122,11 +1124,58 @@ it("从战报进入应答不出，重新可见时继续读原行，后续回执�
   expect(readingTop()).toBe(-8);
 });
 
-it("单城燃烧到期，播报区分施火和保城，战报可查火势和再次保城的轮次", async () => {
-  const game = seedPlayingEngine(
+function fourHumanSeats() {
+  return seedPlayingEngine(
     [..."魏蜀吴晋"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
     SEED,
   );
+}
+
+it.each([
+  { hand: ["冲车"], outcome: "弃置「冲车」" },
+  { hand: [], outcome: "无牌可弃" },
+])("反识破后折叠播报同时保留恢复判词和拆桥结果 $outcome", ({ hand, outcome }) => {
+  const game = fourHumanSeats();
+  armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  giveJinnang(game, 0, ["过河拆桥", "识破诡计"]);
+  giveJinnang(game, 1, ["识破诡计", ...hand]);
+  const play = { type: "useJinnang", cardId: "过河拆桥" } as const;
+  expect(game.submitCommand(play)).toBeUndefined();
+  expect(game.submitCommand({ ...play, targets: [1] })).toBeUndefined();
+  const counter = { type: "respondReaction", use: true, cardId: "识破诡计", handIndex: 0 } as const;
+  for (const seat of [1, 0]) expect(game.submitCommand({ ...counter, seat })).toBeUndefined();
+
+  const { el } = mountScrolls(game);
+  const row = broadcastTrigger(el, "「过河拆桥」恢复生效");
+  expect(row.textContent).toContain(game.players[1].guohao + outcome);
+});
+
+it("净化当冲车同时触发空城计和草船借箭，折叠播报给出城名和收下的原牌", () => {
+  const game = fourHumanSeats();
+  const city = game.board.at(game.players[1].capitalIndex);
+  game.gainSkill(1, "kongchengji");
+  game.gainSkill(1, "caochuanjiejian");
+  setDefense(game, 1, city.propertyId, 3);
+  armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang", round: 13 });
+  armStratagem(game, "冲车");
+  placePlayer(game, 0, city.index);
+  giveJinnang(game, 1, []);
+  giveJinnang(game, 0, ["净化"]);
+  const play = { type: "useJinnang", cardId: "净化", handIndex: 0, asCardId: "冲车" } as const;
+  expect(game.submitCommand(play)).toBeUndefined();
+  expect(game.submitCommand({ ...play, targets: [city.index] })).toBeUndefined();
+
+  const { el } = mountScrolls(game);
+  const row = broadcastTrigger(el, "「冲车」生效");
+  const owner = game.players[1].guohao;
+  expect(row.textContent).toContain(`${owner} · 空城计`);
+  expect(row.textContent).toContain(`${city.name}保留 1 点防御值`);
+  expect(row.textContent).toContain(`${owner} · 草船借箭`);
+  expect(row.textContent).toContain("收下「净化」");
+});
+
+it("单城燃烧到期，播报区分施火和保城，战报可查火势和再次保城的轮次", async () => {
+  const game = fourHumanSeats();
   const [city] = unownedRoute(game, 3);
   game.gainSkill(1, "kongchengji");
   grantProperty(game, 1, city.propertyId, 1);
