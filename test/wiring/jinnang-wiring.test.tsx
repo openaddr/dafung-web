@@ -2518,11 +2518,7 @@ beforeAll(async () => {
         ownsJinnang
           ? {
               decisionPoint: String(++this.decisionNumber),
-              decisionOptions: {
-                kind: "playJinnang",
-                pendingJinnang: this.e.pendingJinnang,
-                pendingSkill: this.e.pendingSkill,
-              },
+              decisionOptions: { kind: "playJinnang" },
             }
           : reactionFrame(this.e, this.mySeat),
       );

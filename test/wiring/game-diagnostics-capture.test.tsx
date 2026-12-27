@@ -137,11 +137,7 @@ function snapshotOf(engine: GameEngine): Extract<ServerMsg, { type: "snapshot" }
           }),
         }
       : jinnang
-        ? {
-            kind: "playJinnang",
-            pendingJinnang: engine.pendingJinnang,
-            pendingSkill: engine.pendingSkill,
-          }
+        ? { kind: "playJinnang" }
         : reaction.decisionOptions,
     reactionTiming: reaction.reactionTiming,
   };

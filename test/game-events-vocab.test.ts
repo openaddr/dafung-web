@@ -66,24 +66,28 @@ describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
       (t) => t.propertyId != null && e.board.distance(user.position, t.index) <= 5,
     )!;
     grantProperty(e, otherSeat, spare.propertyId!, 2);
-    e.turnPhase = "AwaitingJinnang";
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
     beginGameEventBatch(e);
     e.resolveSkill("huogong"); // 城目标域:先入目标段
     e.resolveSkill("huogong", [spare.index]); // 选定目标城(tileIndex 提交),发动
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual([
+      "jinnangTargetStepChanged",
       "skillActivated",
       "propertyDamaged",
       "cashChanged",
       "jinnangPhaseResumed",
     ]);
-    expect(events[0]).toMatchObject({
+    const [selection, activation] = events;
+    expect(selection).toMatchObject({ seat: userSeat, pendingSkill: { skillId: "huogong" } });
+    expect(activation).toMatchObject({
       kind: "skillActivated",
       seat: userSeat,
       skillId: "huogong",
       skillKind: "fireBlast",
+      targetTileIndex: spare.index,
     });
-    expect("targetSeat" in events[0]).toBe(false); // 城目标域不带座位字段
+    expect("targetSeat" in activation).toBe(false); // 城目标域不带座位字段
     expect(victim.properties.find((h) => h.propertyId === spare.propertyId)?.defense).toBe(
       fullDefenseOf(2) - 10,
     ); // 火焰伤害 10 点落账(防御值 30→20)

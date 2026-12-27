@@ -4,11 +4,7 @@ import type { ChooseRoundSkill } from "../engine/round-skill-draft";
 import type { ChooseContestPrize, ContestPrizes } from "../engine/contest-prize";
 import type { RoundSkillDecision } from "../room/round-skill-decisions";
 import type { GameEvent } from "../engine/game-events";
-import type {
-  PendingActiveSkill,
-  PendingJinnang,
-  UseJinnangCommand,
-} from "../engine/jinnang-execution";
+import type { UseJinnangCommand } from "../engine/jinnang-execution";
 import type { LogEvent } from "../engine/model";
 import type { SkillSwapAnswer } from "../engine/skill-swap";
 import type { SkillSwapDecision } from "../room/skill-swap-decisions";
@@ -96,17 +92,11 @@ export function submissionMsg(submission: PlayerSubmission, requestId?: number):
 }
 
 // ──────────────────────────── 下行:union + 编码 ────────────────────────────
-/** 出牌授权标明当前步骤，选项集随本席局面交付。 */
-export type JinnangDecisionOptions = {
-  kind: "playJinnang";
-  pendingJinnang: PendingJinnang | null;
-  pendingSkill: PendingActiveSkill | null;
-};
-
 export type DecisionOptions =
   | { kind: "contestPrize"; candidates: ContestPrizes }
   | { kind: "pickCapital"; options: readonly CapitalOption[] }
-  | JinnangDecisionOptions
+  // 目标段和选项集随本席局面交付，授权只标明可以出牌。
+  | { kind: "playJinnang" }
   | SkillSwapDecision
   | LandDecision
   | TreasureDecision

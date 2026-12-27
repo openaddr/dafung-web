@@ -9,6 +9,7 @@
 //      flush 免 O(log) 白序列化);withSnapshot=true 恒有摘要。
 // 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
 import { finishRoomCapitals } from "./room-capitals";
+import { submitAutopilot } from "./room-autopilot";
 import { describe, it, expect } from "bun:test";
 import { RecentBroadcast, readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
@@ -124,6 +125,50 @@ describe("assembleDownlinkShot · 座位下行", () => {
     expect(snap.pendingReaction).toBeNull(); // 本批未折进引擎,挂起态为空属正常
   });
 
+  it.each([
+    { type: "useJinnang", cardId: "兵粮寸断", handIndex: 2 },
+    { type: "useSkill", skillId: "zhiheng" },
+  ] as const)("选定后立即托管，分批和合批都保留本席目标段 %o", async (command) => {
+    const { reg, roomId, token, engine, summary, submit } = await roomAtPlaying(3);
+    try {
+      armPhase(engine, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
+      giveJinnang(engine, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
+      engine.gainSkill(0, "zhiheng");
+      const room = reg.get(roomId)!;
+      const online = new Set([0, 1, 2]);
+      const initial = assembleDownlinkShot(room, online, 0, [], true);
+      const split = new SeatReplica(JSON.parse(initial.snapshot));
+      const combined = new SeatReplica(JSON.parse(initial.snapshot));
+      await submit(0, "进入目标段", command);
+      const selected = engine.gameEvents;
+      const step = assembleDownlinkShot(room, online, 0, selected, false, initial.decisionCursor);
+      split.apply(JSON.parse(step.events!));
+
+      // 托管提交的第一次通知发生在电脑代打之前，保留这一刻的重连摘要作对照。
+      let rejoined: SnapshotMsg | undefined;
+      await submitAutopilot(reg, roomId, 0, true, () => {
+        if (rejoined !== undefined) return;
+        rejoined = summary(0);
+        const grant = assembleDownlinkShot(room, online, 0, [], false, step.decisionCursor);
+        const both = assembleDownlinkShot(room, online, 0, selected, false, initial.decisionCursor);
+        split.apply(JSON.parse(grant.events!));
+        combined.apply(JSON.parse(both.events!));
+      });
+      const expected =
+        command.type === "useJinnang"
+          ? { pendingJinnang: { cardId: "兵粮寸断", handIndex: 2 }, pendingSkill: null }
+          : { pendingJinnang: null, pendingSkill: { skillId: "zhiheng" } };
+      expect(rejoined).toMatchObject(expected);
+      for (const replica of [combined, split]) {
+        expect(replica.decision.decisionPoint).toBeNull();
+        expect(replica.decision.decisionOptions).toBeUndefined();
+        expect(replica.snapshot).toMatchObject(expected);
+      }
+    } finally {
+      reg.dismissRoom(roomId, token);
+    }
+  });
+
   it("兵粮寸断经真实提交私选目标，公开结算并折叠到座位副本", async () => {
     const { reg, roomId, token, engine, summary } = await roomAtPlaying(3);
     try {
@@ -154,15 +199,12 @@ describe("assembleDownlinkShot · 座位下行", () => {
       const actorBatch: EventBatchMsg = JSON.parse(privateStep.events!);
       // 事件批和重连摘要各交付一次本席选项集，步骤事件与操作授权不再重复携带。
       expect(actorBatch.events[0]).not.toHaveProperty("choices");
-      expect(actorBatch.decisionOptions).not.toHaveProperty("choices");
+      expect(actorBatch.decisionOptions).toEqual({ kind: "playJinnang" });
       const rejoined = summary(0);
-      expect(rejoined.decisionOptions).not.toHaveProperty("choices");
+      expect(rejoined.decisionOptions).toEqual(actorBatch.decisionOptions);
       actors[0].apply(actorBatch);
       expect(actors[0].snapshot.choices).toEqual(rejoined.choices);
-      expect(actors[0].decision.decisionOptions).toMatchObject({
-        kind: "playJinnang",
-        pendingJinnang: { cardId: "兵粮寸断", handIndex: 2 },
-      });
+      expect(actors[0].decision.decisionOptions).toEqual(actorBatch.decisionOptions);
       expect(actors[0].snapshot.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 2 });
       expect(actors[0].snapshot.choices).toContainEqual(
         expect.objectContaining({ targetSeat: 1, available: true }),
@@ -476,25 +518,35 @@ describe("assembleDownlinkShot · 座位下行", () => {
       grantProperty(engine, 1, city.propertyId, 2);
       placePlayer(engine, 0, city.index);
       const skill = { type: "useSkill", skillId: "huogong" } as const;
+      const room = reg.get(roomId)!;
+      const online = new Set([0, 1]);
+      const actor = new SeatReplica(summary(0));
+      const shotFor = (seat: number) =>
+        assembleDownlinkShot(room, online, seat, engine.gameEvents, false);
+      const applyPrivateStep = () => {
+        expect(shotFor(1).events).toBeNull();
+        actor.apply(JSON.parse(shotFor(0).events!));
+        expect(actor.decision.decisionOptions).toEqual({ kind: "playJinnang" });
+        expect(actor.snapshot.pendingSkill).toEqual(summary(0).pendingSkill);
+      };
       const publicLog = summary(1).log;
       await submit(0, "选择火攻", skill);
-      expect(summary(0).pendingSkill).toEqual({ skillId: "huogong" });
+      applyPrivateStep();
+      expect(actor.snapshot.pendingSkill).toEqual({ skillId: "huogong" });
       const waiting = summary(1);
       expect(waiting.pendingSkill).toBeNull();
       expect(waiting.choices).toEqual([]);
       expect(waiting.log).toEqual(publicLog);
       await submit(0, "作罢火攻", { ...skill, cancel: true });
+      applyPrivateStep();
+      expect(actor.snapshot.pendingSkill).toBeNull();
       expect(summary(1).log).toEqual(publicLog);
       await submit(0, "重选火攻", skill);
+      applyPrivateStep();
       await submit(0, "发动火攻", { ...skill, targets: [city.index] });
-      const shot = assembleDownlinkShot(
-        reg.get(roomId)!,
-        new Set([0, 1]),
-        1,
-        engine.gameEvents,
-        false,
-      );
-      const batch: EventBatchMsg = JSON.parse(shot.events!);
+      actor.apply(JSON.parse(shotFor(0).events!));
+      expect(actor.snapshot.pendingSkill).toBeNull();
+      const batch: EventBatchMsg = JSON.parse(shotFor(1).events!);
       expect(batch.events).toContainEqual(
         expect.objectContaining({
           kind: "skillActivated",

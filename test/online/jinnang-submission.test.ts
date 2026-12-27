@@ -117,7 +117,7 @@ async function submitTargetStep(player: HeadlessPlayer, action: "confirm" | "can
       (message.type === "events" || message.type === "snapshot") &&
       message.decisionPoint !== originalPoint &&
       message.decisionOptions?.kind === "playJinnang" &&
-      (message.decisionOptions.pendingJinnang !== null) === (action === "confirm")
+      (player.view.snapshot.pendingJinnang !== null) === (action === "confirm")
     )
       stepChanged = true;
     return accepted && stepChanged;

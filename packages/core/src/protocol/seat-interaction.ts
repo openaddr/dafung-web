@@ -9,7 +9,6 @@ import {
   playedCardId,
   SINGLE_TARGET,
 } from "../engine/jinnang";
-import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import { isActiveSkill, skillById } from "../engine/skills";
 import { treasureCatalogEntryOf } from "../engine/treasures";
 import type { SeatSnapshot } from "./seat-record";
@@ -36,14 +35,16 @@ import {
 import type {
   AutopilotCommand,
   CapitalOption,
-  JinnangDecisionOptions,
   LandDecisionCommand,
   PlayerCommand,
   SeatDecision,
 } from "./wire";
 
+type JinnangTargetState = Readonly<Pick<SeatSnapshot, "pendingJinnang" | "pendingSkill">>;
+
 /** 交互只消费已经投给本座的局面。调用方可以保留其余公开字段供查询。 */
 type PlayerSeatSnapshot = ReactionSeatSnapshot &
+  JinnangTargetState &
   Pick<
     SeatSnapshot,
     "gameId" | "players" | "activeIndex" | "turnNumber" | "roundSkillDraft" | "choices"
@@ -81,10 +82,8 @@ export type SeatIntentResult =
   | { status: "draft" | "submitted" }
   | { status: "unavailable"; reason: string };
 
-export interface JinnangInteractionView {
+export interface JinnangInteractionView extends JinnangTargetState {
   readonly stage: "hand" | "target" | "exchange";
-  readonly pendingJinnang: PendingJinnang | null;
-  readonly pendingSkill: PendingActiveSkill | null;
   readonly options: readonly ChoiceOption[];
   readonly stratagem: (ChoiceOption & { asCardId: string }) | null;
   readonly selectedOption: ChoiceOption | null;
@@ -163,10 +162,11 @@ export interface SeatInteractionView<S extends PlayerSeatSnapshot> extends SeatI
   readonly reaction: ReactionInteractionView | null;
 }
 
-function currentTargets(
-  { pendingJinnang: card, pendingSkill }: JinnangDecisionOptions,
-  choices: readonly ChoiceOption[],
-): TargetStep | "exchange" | null {
+function currentTargets({
+  pendingJinnang: card,
+  pendingSkill,
+  choices,
+}: PlayerSeatSnapshot): TargetStep | "exchange" | null {
   if (card !== null) {
     const cardId = playedCardId(card);
     const selection = JINNANG_TARGET_SELECTIONS[jinnangCardOf(cardId).targetDomain];
@@ -201,7 +201,7 @@ function optionCommand(option: ChoiceOption) {
 }
 
 function confirmAction(
-  { pendingJinnang, pendingSkill }: JinnangDecisionOptions,
+  { pendingJinnang, pendingSkill }: JinnangTargetState,
   selected: ChoiceOption | null,
 ): JinnangInteractionView["confirmAction"] {
   if (pendingJinnang !== null) return "confirmTarget";
@@ -421,9 +421,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     let jinnang: JinnangInteractionView | null = null;
     if (open) {
-      const { pendingJinnang, pendingSkill } = decisionOptions;
-      const { choices } = snapshot;
-      const step = currentTargets(decisionOptions, choices);
+      const { pendingJinnang, pendingSkill, choices } = snapshot;
+      const step = currentTargets(snapshot);
       const exchanging = step === "exchange";
       const targets = this.applyTargetDraft(exchanging ? null : step);
       const options =
@@ -471,7 +470,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
         selectedHandIndex: pendingJinnang?.handIndex ?? selectedOption?.handIndex ?? null,
         exchangeCards: this.exchangeCards,
         targets,
-        confirmAction: confirmAction(decisionOptions, selectedOption),
+        confirmAction: confirmAction(snapshot, selectedOption),
         canConfirm: confirmUnavailableReason === null,
         confirmUnavailableReason,
         canCancel: enabled && (step !== null || selectedOption !== null),

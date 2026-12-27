@@ -1572,11 +1572,7 @@ it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦�
     sockets[1].receive({
       ...summary(),
       decisionPoint: "重连出牌",
-      decisionOptions: {
-        kind: "playJinnang",
-        pendingJinnang: authority.pendingJinnang,
-        pendingSkill: authority.pendingSkill,
-      },
+      decisionOptions: { kind: "playJinnang" },
     });
   });
   expect(control(TESTIDS.actionbarPass).disabled).toBe(false);

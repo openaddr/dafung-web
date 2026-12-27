@@ -177,11 +177,7 @@ beforeAll(async () => {
         return reactionFrame(this.e, this.mySeat, remainingMs);
       return {
         decisionPoint: String(++this.decisionNumber),
-        decisionOptions: {
-          kind: "playJinnang",
-          pendingJinnang: this.e.pendingJinnang,
-          pendingSkill: this.e.pendingSkill,
-        },
+        decisionOptions: { kind: "playJinnang" },
       };
     }
     // 测试侧重灌口(protected sync 的公开面;种植后调)。

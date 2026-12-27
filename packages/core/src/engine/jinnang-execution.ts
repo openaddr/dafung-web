@@ -66,6 +66,11 @@ export interface PendingActiveSkill {
   skillId: string;
 }
 
+/** 进入目标段时记录选定的实牌或主动技，作罢时清除对应选择。 */
+export type JinnangTargetChange =
+  | { pendingJinnang: PendingJinnang | null }
+  | { pendingSkill: PendingActiveSkill | null };
+
 export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
   return drawJinnangCards(g, seat, count).length;
 }
@@ -141,11 +146,12 @@ export function beginTurnJinnang(g: GameEngine): void {
   }
 }
 
-function emitJinnangTargetStep(g: GameEngine): void {
-  const pending = g.pendingJinnang;
+function changeJinnangTargetStep(g: GameEngine, change: JinnangTargetChange): void {
+  if ("pendingJinnang" in change) g.pendingJinnang = change.pendingJinnang;
+  else g.pendingSkill = change.pendingSkill;
   emitGameEvent(g, g.activeIndex, {
     kind: "jinnangTargetStepChanged",
-    pendingJinnang: pending === null ? null : { ...pending },
+    ...structuredClone(change),
   });
 }
 
@@ -207,7 +213,7 @@ export function resolveJinnang(
         `${p.guohao} 作罢【${def.id}】`,
         `jinnangCancel player=${p.id} card=${def.id}`,
       );
-      g.pendingJinnang = null;
+      changeJinnangTargetStep(g, { pendingJinnang: null });
       settleJinnangExit(g, true); // 牌未消耗，回卡牌段或收卷
       return;
     }
@@ -273,8 +279,7 @@ export function resolveJinnang(
   const play = { cardId, handIndex: index, ...(asCardId === undefined ? {} : { asCardId }) };
   const def = jinnangCardOf(playedCardId(play));
   if (JINNANG_TARGET_SELECTIONS[def.targetDomain] !== null) {
-    g.pendingJinnang = play;
-    emitJinnangTargetStep(g);
+    changeJinnangTargetStep(g, { pendingJinnang: play });
     return;
   }
   // 无目标段:立即宣布执行
@@ -387,11 +392,11 @@ export function resolveSkill(g: GameEngine, command: Omit<ActiveSkillCommand, "t
   const plan = planActiveSkill(g, command);
   if (plan.kind === "reject") return g.warnCommand(plan.code, plan.detail);
   if (plan.kind === "select") {
-    g.pendingSkill = { skillId };
+    changeJinnangTargetStep(g, { pendingSkill: { skillId } });
     return;
   }
-  g.pendingSkill = null;
   if (plan.kind === "cancel") {
+    changeJinnangTargetStep(g, { pendingSkill: null });
     const p = g.activePlayer;
     g.logEvent(
       "system",
@@ -400,6 +405,7 @@ export function resolveSkill(g: GameEngine, command: Omit<ActiveSkillCommand, "t
       `skillCancel player=${p.id} skill=${skillId}`,
     );
   } else {
+    g.pendingSkill = null;
     const user = g.activePlayer;
     heldSkillOf(user, skillId).lastFiredRound = g.round;
     if (plan.kind === "exchange") {
@@ -422,7 +428,7 @@ export function resolveSkill(g: GameEngine, command: Omit<ActiveSkillCommand, "t
       emitGameEvent(g, g.activeIndex, { kind: "jinnangDrawn", count, cardIds });
     } else fireActiveSkill(g, plan.skill, plan.tileIndex);
   }
-  settleJinnangExit(g);
+  settleJinnangExit(g, plan.kind === "cancel");
 }
 
 /** 发动者冷却和效果落在同一批公开事件内。 */
@@ -515,7 +521,6 @@ export function settleJinnangExit(g: GameEngine, cancelledTargets = false): void
   if (g.pendingSkillSwap !== null) return;
   const turnPhase = !g.pendingExtraTurn && hasUsableJinnang(g) ? "AwaitingJinnang" : "Roll";
   g.turnPhase = turnPhase;
-  if (cancelledTargets) emitJinnangTargetStep(g);
   if (!cancelledTargets || turnPhase !== "AwaitingJinnang")
     emitGameEvent(g, g.activeIndex, { kind: "jinnangPhaseResumed", turnPhase });
 }
