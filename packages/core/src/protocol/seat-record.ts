@@ -9,7 +9,7 @@ import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execu
 import type { LogEvent } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
 import type { PublicPlayerRecord } from "../engine/player-record";
-import type { ReactionView } from "../engine/reaction-window";
+import type { ReactionAnswer, ReactionView } from "../engine/reaction-window";
 
 /** 本席另收自己的锦囊手牌，其他座位的手牌只有张数。 */
 export interface SeatPlayer extends PublicPlayerRecord {
@@ -17,13 +17,8 @@ export interface SeatPlayer extends PublicPlayerRecord {
   jinnangHandCount: number;
 }
 
-export interface SeatReactionAnswer {
-  seat: number;
-  use: boolean;
-  cardId?: string;
-  /** 用牌位置只回给应答席。 */
-  handIndex?: number;
-}
+/** 用牌位置和选定的拦检城只回给应答席。 */
+export type SeatReactionAnswer = ReactionAnswer;
 
 /** 本席可见的反应窗公告与应答进度。 */
 export interface SeatReaction {
@@ -85,6 +80,8 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   pendingJinnang: PendingJinnang | null;
   pendingSkill: PendingActiveSkill | null;
   pendingReaction: SeatReaction | null;
+  /** 本席已确认、行人尚未走到的拦检城。 */
+  marchTargetTileIndex: number | null;
   jinnangDeckCount: number;
   jinnangDiscard: string[];
   log: LogEvent[];

@@ -1,5 +1,5 @@
 // 行军、途经拦检、落格与都城补给。购地和城防升级通过引擎公共命令结算。
-// 拦检结算通过 g.marchTraverse/g.settleMarchLanding 续走和落格。
+// 拦检应答通过 g.marchTraverse 从当前城续算。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
 import { capitalSupplyAmountOf } from "./city-income";
@@ -7,7 +7,7 @@ import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
 import { jinnangCardOf, REACTION_EXPECT } from "./jinnang";
-import { openReactionWindow } from "./reaction-window";
+import { consumeReactionCard, openReactionWindow, type MarchDecision } from "./reaction-window";
 import { cashAfterGain, formatMoney } from "./money";
 import {
   emitGameEvent,
@@ -101,44 +101,49 @@ export function rollAndMove(g: GameEngine): void {
     `roll player=${mover.id} die=${roll.die} steps=${steps} bonus=${bonus} from=#${fromPos}`,
   );
 
-  // 逐格途经遍历,#281 反应窗可中途拦停
-  const walked = marchTraverse(
-    g,
-    mover,
-    path.traversed,
-    path.traversed.length,
-    path.landIndex,
-    fromPos,
-    steps,
-  );
-  if (walked !== "landed") return; // suspended=拦检窗挂起(respondReaction 续走);halted=必停已结算
-  settleMarchLanding(g, mover, path.landIndex);
+  marchTraverse(g, 0, []);
 }
 
-/** 途经遍历(#281):逐格走 remaining(原 traversed 的未走切片,不含起点含落点),
- *  每步先结算实际离开的城池，再处理:① PassedPlayer(途经非破产他人棋子,座位序);
- *  ② 己都城——尚有余步则必停截断(补给→结束回合);③ 仍有余步且他人城主能拦检时开窗。
- *  拦停止步算到达，只有继续离开才算经过。
- *  返回:"suspended"=拦检窗挂起、"halted"=必停都城已结算(调用方直接返回)、
- *  "landed"=走完无停,由调用方 settleMarchLanding 落格。 */
-export function marchTraverse(
-  g: GameEngine,
-  mover: Player,
-  remaining: number[],
-  totalLen: number,
-  landIndex: number,
-  fromPos: number,
-  steps: number,
-): "landed" | "halted" | "suspended" {
-  const moverSeat = g.players.indexOf(mover);
+/** 路线上的己城可以从当前城开始选，原落点和必停都城以后的城池均不可选。 */
+function marchTargets(g: GameEngine, owner: Player, traversed: number[], start: number): number[] {
+  const targets: number[] = [];
+  for (let i = start; i < traversed.length - 1; i++) {
+    const tile = traversed[i];
+    if (tile === g.activePlayer.capitalIndex) break;
+    if (g.findOwner(g.board.at(tile).propertyId) === owner) targets.push(tile);
+  }
+  return targets;
+}
+
+/** 按行军进度续走。已进入的城先检查拦停，只有离开才算经过。
+ *  每次开窗保存此前的决定，直至实际落格一并清除。 */
+export function marchTraverse(g: GameEngine, walked: number, decisions: MarchDecision[]): void {
+  const mover = g.activePlayer;
+  const moverSeat = g.activeIndex;
   const path = requireMovePath(g, "marchTraverse");
-  while (remaining.length > 0) {
-    const walkedCount = totalLen - remaining.length;
-    // 离开已进入的上一格才算经过；拦检放行后从原路径的进度续算。
+  const { traversed, from } = path;
+  for (let walkedCount = walked; walkedCount < traversed.length; walkedCount++) {
     if (walkedCount > 0) {
-      settlePassedCity(g, mover, moverSeat, path.traversed[walkedCount - 1]);
+      const current = traversed[walkedCount - 1];
+      const stop = decisions.find((choice) => choice.use && choice.targetTileIndex === current);
+      if (stop?.use) {
+        const { seat, cardId, handIndex } = stop;
+        const owner = g.players[seat];
+        const city = g.board.at(current);
+        consumeReactionCard(g, stop);
+        g.logEvent(
+          "system",
+          owner.guohao,
+          `${owner.guohao} 打出【${cardId}】，${mover.guohao} 止步于${city.name}`,
+          `reactionAmbushStop owner=${owner.id} mover=${mover.id} tile=#${city.index}`,
+        );
+        g.lastMove = g.board.computePath(from, walkedCount, mover.capitalIndex);
+        settleMarchLanding(g, mover, current, { seat, cardId, handIndex });
+        return;
+      }
+      settlePassedCity(g, mover, moverSeat, current);
     }
-    const tIdx = remaining[0];
+    const tIdx = traversed[walkedCount];
     // ① 途经他人棋子(座位序,确定性;主体=行军者,ctx.passedSeat=被途经者)
     for (let seat = 0; seat < g.players.length; seat++) {
       const other = g.players[seat];
@@ -150,8 +155,9 @@ export function marchTraverse(
       });
     }
     // ② 己都城:尚有余步时必停截断(lastMove 只走到都城)
-    if (tIdx === mover.capitalIndex && remaining.length > 1) {
-      g.lastMove = g.board.computePath(fromPos, walkedCount + 1, mover.capitalIndex);
+    const intermediate = walkedCount + 1 < traversed.length;
+    if (tIdx === mover.capitalIndex && intermediate) {
+      g.lastMove = g.board.computePath(from, walkedCount + 1, mover.capitalIndex);
       mover.position = mover.capitalIndex;
       g.dispatchMoment("AfterMarch", { subject: moverSeat }); // 时机·AfterMarch:移动完成(必停都城)、落格结算前
       g.dispatchMoment("CapitalHalt", {
@@ -160,13 +166,14 @@ export function marchTraverse(
       }); // 时机·CapitalHalt:必停都城(AfterMarch 后、落格结算处)
       restoreBreachedCapitalOnArrival(g, mover);
       finishCapitalArrival(g, mover, "halt");
-      return "halted";
+      return;
     }
     // ③ 半路杀出只拦检将要经过的他人城池。
-    if (remaining.length > 1) {
+    if (intermediate) {
       const owner = g.findOwner(g.board.at(tIdx).propertyId);
       if (owner != null && owner !== mover && !owner.isBankrupt) {
         const ownerSeat = g.players.indexOf(owner);
+        if (decisions.some((decision) => decision.seat === ownerSeat)) continue;
         const ambushId = owner.jinnangHand.find(
           (id) => jinnangCardOf(id).effect.kind === REACTION_EXPECT.march,
         );
@@ -181,28 +188,22 @@ export function marchTraverse(
               ownerSeat,
               tileIndex: tIdx,
               die: g.lastRoll.die,
-              totalSteps: steps,
-              path: g.board.computePath(fromPos, walkedCount + 1, mover.capitalIndex),
+              totalSteps: traversed.length,
+              path: g.board.computePath(from, walkedCount + 1, mover.capitalIndex),
             },
             {
               kind: "march",
-              moverSeat,
-              tileIndex: tIdx,
               stepsToTile: walkedCount + 1,
-              totalTiles: totalLen,
-              resumeTiles: remaining.slice(1),
-              landIndex,
-              fromPos,
-              steps,
+              marchTargets: marchTargets(g, owner, traversed, walkedCount),
+              decisions,
             },
           );
-          return "suspended"; // 窗挂起:人类被询问时等 respondReaction;bot 全代答时续走已在窗结算内完成
+          return; // 人类等应答，电脑代答已在同一次调用里续走。
         }
       }
     }
-    remaining = remaining.slice(1);
   }
-  return "landed";
+  settleMarchLanding(g, mover, path.landIndex);
 }
 
 function settlePassedCity(
@@ -248,7 +249,7 @@ function finishCapitalArrival(g: GameEngine, mover: Player, cause: "land" | "hal
 }
 
 /** 掷骰落点和拦停止步共用落格收尾：落位、都城回防和城池结算。 */
-export function settleMarchLanding(
+function settleMarchLanding(
   g: GameEngine,
   mover: Player,
   landIndex: number,

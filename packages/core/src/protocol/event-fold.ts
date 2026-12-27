@@ -101,12 +101,18 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         next.winner = event.reason === "aborted" ? null : actor(event).id;
         next.statistics = event.statistics;
         next.pendingReaction = null;
+        next.marchTargetTileIndex = null;
         break;
       case "diceRolled":
         next.lastRoll = { die: event.die };
         break;
       case "marchArrived":
       case "capitalHalt":
+        if (event.kind === "marchArrived" && event.interceptedBy !== undefined) {
+          const { seat, cardId, handIndex } = event.interceptedBy;
+          consumeCard(next, eventSeatPlayer(players, seat, event.kind), cardId, handIndex);
+        }
+        next.marchTargetTileIndex = null;
         actor(event).position = event.tileIndex;
         next.lastMove = event.path;
         break;
@@ -246,7 +252,8 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         const pending = next.pendingReaction;
         if (pending === null) throw new Error("事件消费:反应应答缺少开窗公告");
         if ("use" in event) {
-          const { use, cardId, handIndex } = event;
+          const { use, cardId, handIndex, targetTileIndex } = event;
+          if (targetTileIndex !== undefined) next.marchTargetTileIndex = targetTileIndex;
           pending.answers.push({
             seat: eventSeat(players, event),
             use,

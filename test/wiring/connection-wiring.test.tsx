@@ -605,7 +605,6 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   if (viewport === null) throw new Error("诸侯详情缺少正文");
   viewport.scrollTop = 29;
   await click(TESTIDS.reactionEntry);
-  await click(TESTIDS.jinnangCard("识破诡计"));
   await click(TESTIDS.reactionConfirm);
   const sent = socket.sent.at(-1);
   if (sent === undefined) throw new Error("客户端未发送反应应答");
@@ -636,6 +635,7 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   ).toBeUndefined();
   const next = authority.pendingReaction;
   if (next === null) throw new Error("权威未开下一反识破窗");
+  using incoming = spyOn(HTMLHeadingElement.prototype, "animate");
   await act(async () => {
     socket.receive(counterAnnounced);
     socket.receive({
@@ -656,10 +656,10 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   expect(current).toContain(`恢复 ${authority.players[0].guohao} 的「横征暴敛」`);
   expect(control(TESTIDS.reactionTimer).textContent).toBe("11");
   expect(control(TESTIDS.reactionDecline).disabled).toBe(false);
-  expect(control(TESTIDS.reactionConfirm).disabled).toBe(true);
+  expect(control(TESTIDS.reactionConfirm).disabled).toBe(false);
   await clock.advance(1100);
+  expect(incoming).toHaveBeenCalledTimes(1);
   expect(control(TESTIDS.reactionTimer).textContent).toBe("10");
-  await click(TESTIDS.jinnangCard("识破诡计"));
   await click(TESTIDS.reactionConfirm);
   const second = socket.sent.at(-1);
   if (second?.submission.cmd.type !== "respondReaction") throw new Error("未提交反识破");
@@ -680,6 +680,7 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
     });
   });
   expect(sockets[1].sent).toEqual([sent, second]);
+  expect(incoming).toHaveBeenCalledTimes(1);
   await act(async () =>
     sockets[1].receive({ type: "submissionResult", outcome: "accepted", submissionId }),
   );
@@ -709,12 +710,12 @@ it("新反识破先于旧窗回执时就地接管，重连重发各笔应答，�
   expect(document.querySelector(`[data-testid="${TESTIDS.reactionEntry}"]`)).toBeNull();
 });
 
-it("归座后上一窗识破的拒绝只记原笔，下一窗仍可抬牌、提交和原位重试", async () => {
+it("归座后上一窗识破的拒绝只记原笔，下一窗仍防连点，同窗被拒可原位重试", async () => {
   const game = playingAuthority(128113, ["甲", "乙"]);
   armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(game, 0, ["横征暴敛", "横征暴敛"]);
   giveJinnang(game, 1, ["识破诡计", "识破诡计"]);
-  const { socket, summary } = await mountSettlement(game);
+  const { socket, summary, clock } = await mountSettlement(game);
   const results: GameControllerDiagnosticEvent[] = [];
   controller.subscribeDiagnostics((event) => {
     if (event.kind === "command" && event.stage === "result") results.push(event);
@@ -730,11 +731,12 @@ it("归座后上一窗识破的拒绝只记原笔，下一窗仍可抬牌、提�
     });
   };
   await act(async () => ask(socket));
-  await click(TESTIDS.jinnangCard("识破诡计"));
+  await clock.advance(29900);
   await click(TESTIDS.reactionConfirm);
   const original = socket.sent[0];
   act(() => socket.disconnect());
   game.submitCommand({ type: "respondReaction", seat: 1, use: false });
+  await clock.advance(249);
   await act(async () => {
     controller.reconnect();
     sockets[1].open();
@@ -759,6 +761,9 @@ it("归座后上一窗识破的拒绝只记原笔，下一窗仍可抬牌、提�
   expect(results).toMatchObject([
     { id: original.requestId, outcome: "rejected", reason: late.reason },
   ]);
+  await click(TESTIDS.reactionConfirm);
+  expect(resumed.sent).toHaveLength(1);
+  await clock.advance(1);
   const confirm = control(TESTIDS.reactionConfirm);
   using _hit = spyOn(document, "elementFromPoint").mockReturnValue(confirm);
   const touch = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 1 };
@@ -843,7 +848,6 @@ it("受理回执先于拦检结算时，原查阅在接续本席交易前保持�
   await click(TESTIDS.reactionEntry);
   // 第一格就拦检，决策所见仍是行军者掷出的两点。
   expect(control(TESTIDS.reactionText).textContent).toContain("原骰 2 点");
-  await click(TESTIDS.jinnangCard("半路杀出"));
   await click(TESTIDS.reactionConfirm);
   const sent = socket.sent.at(-1);
   if (sent?.submission.cmd.type !== "respondReaction") throw new Error("客户端未发送拦检应答");
@@ -1321,7 +1325,6 @@ it("翻到幽州明细时跨回合被询问，暂收和答完都回到同一行�
   await click(TESTIDS.reactionMinimize);
   readYouzhou();
   await click(TESTIDS.reactionEntry);
-  await click(TESTIDS.jinnangCard("识破诡计"));
   await click(TESTIDS.reactionConfirm);
   const { cmd, submissionId } = socket.sent.at(-1)!.submission;
   if (cmd.type !== "respondReaction") throw new Error("未提交识破应答");
@@ -2534,6 +2537,166 @@ it.each(["起飞前", "飞行中", "合批"])("回都后开放珍宝交易时只
   expect(detail?.textContent).toContain("+1000 两");
 });
 
+it.each(["走完余段", "主动查阅", "重连校准"])(
+  "拦检选后城并同批落地，%s才撤下本席标记并扣牌",
+  async (handoff) => {
+    const authority = playingAuthority(2, ["甲", "乙", "丙"]);
+    armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
+    const [start, first, , last] = unownedRoute(authority, 5);
+    placePlayer(authority, 0, start.index);
+    for (const city of [first, last]) grantProperty(authority, 1, city.propertyId, 1);
+    giveJinnang(authority, 1, ["半路杀出"]);
+    giveTreasure(authority, 1, []);
+    pinDice(authority, "march", [4]);
+    const { socket, clock, deliver, summary } = await mountSettlement(authority);
+    expect(authority.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    const { seq } = authority.pendingReaction!;
+    await act(async () =>
+      socket.receive({
+        type: "events",
+        progress: seatProgressOf(authority),
+        decisionPoint: `拦检/${seq}/1`,
+        decisionOptions: reactionChoicesForSeat(authority, 1),
+        reactionTiming: { seq, remainingMs: 6000 },
+        events: redactEvents(authority.gameEvents, 1),
+      }),
+    );
+    const city = () => container.querySelector(TESTIDS.city(last.index))!;
+    act(() => city().dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await click(TESTIDS.reactionConfirm);
+    const { cmd, submissionId } = socket.sent[0].submission;
+    if (cmd.type !== "respondReaction") throw new Error("未提交拦检应答");
+    expect(authority.submitCommand(cmd)).toBeUndefined();
+    await act(async () =>
+      socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
+    );
+    await deliver(authority.gameEvents);
+    expect(controller.seatView.snapshot.marchTargetTileIndex).toBeNull();
+    expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 1 });
+    expect(city().getAttribute("aria-description")).toContain("已指定拦停");
+    expect(control(TESTIDS.jinnangToggle).getAttribute("aria-label")).toContain("1 张");
+    await click(TESTIDS.jinnangToggle);
+    expect(control(TESTIDS.jinnangCard("半路杀出")).getAttribute("data-hand-index")).toBe("0");
+    if (handoff === "走完余段") {
+      await act(nextFrame);
+      await clock.frames(MARCH.maxSegMs * 2);
+      expect(useFxStore.getState().publicCards?.table).toMatchObject({ stage: "stopped" });
+    } else if (handoff === "主动查阅") {
+      await click(TESTIDS.topbarOverview);
+      expect(control(TESTIDS.warlordsHand(1)).textContent).toBe("0");
+    } else {
+      act(() => socket.disconnect());
+      await click(TESTIDS.connectionRetry);
+      await act(async () => {
+        sockets[1].open();
+        sockets[1].receive(summary());
+      });
+      expect(useFxStore.getState().publicCards).toBeNull();
+    }
+    expect(city().getAttribute("aria-description")).not.toContain("已指定拦停");
+    expect(control(TESTIDS.jinnangToggle).getAttribute("aria-label")).toContain("0 张");
+    expect(
+      container.querySelector(`[data-testid="${TESTIDS.jinnangCard("半路杀出")}"]`),
+    ).toBeNull();
+  },
+);
+
+async function observeInterception(finalTurn: "合批" | "拒售后" | false) {
+  const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
+  armPhase(game, { activeIndex: 3, turnPhase: "Roll" });
+  const [start, first, , last] = unownedRoute(game, 5);
+  placePlayer(game, 3, start.index);
+  for (const city of [first, last]) grantProperty(game, 2, city.propertyId, 1);
+  giveJinnang(game, 2, ["半路杀出"]);
+  if (finalTurn) {
+    if (finalTurn === "合批") giveTreasure(game, 2, []);
+    setCash(game, 2, game.targetNetWorth - 1);
+  }
+  setJinnangPiles(game, ["冲车"], ["半路杀出"]);
+  pinDice(game, "march", [4]);
+  expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  const { clock, deliver } = await mountSettlement(game);
+  async function stop() {
+    expect(
+      game.submitCommand({
+        type: "respondReaction",
+        seat: 2,
+        use: true,
+        cardId: "半路杀出",
+        handIndex: 0,
+        targetTileIndex: last.index,
+      }),
+    ).toBeUndefined();
+    await deliver(game.gameEvents);
+    if (finalTurn === "拒售后") {
+      expect(
+        game.submitCommand({ type: "resolveTreasureOwner", action: { type: "skip" } }),
+      ).toBeUndefined();
+      await deliver(game.gameEvents);
+    }
+  }
+  return { game, clock, stop, first, last };
+}
+
+it("旁观席查阅行军者，拦停落地前位置留在拦检城，也不提前公布交易", async () => {
+  const { clock, game, stop, first, last } = await observeInterception(false);
+  await click(TESTIDS.topbarOverview);
+  await act(async () =>
+    control(TESTIDS.warlordsOverview)
+      .querySelector<HTMLButtonElement>(`[aria-label="查看${game.players[3].guohao}的详情"]`)!
+      .click(),
+  );
+  const location = () => control(TESTIDS.warlordsOverview).querySelector("dd")!.textContent;
+  expect(location()).toContain(first.name);
+  await stop();
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 1 });
+  expect(container.querySelector(`[data-testid="${TESTIDS.treasureTradeWaiting}"]`) === null).toBe(
+    true,
+  );
+  expect(location()).toContain(first.name);
+  await act(nextFrame);
+  await clock.frames(MARCH.maxSegMs * 2);
+  expect(location()).toContain(last.name);
+  expect(control(TESTIDS.treasureTradeWaiting).textContent).toContain(last.name);
+});
+
+it.each(["玩家详情", "牌库与弃牌"])("旁观席停留在%s，行人走到后城才看到拦停扣牌", async (page) => {
+  const { clock, stop } = await observeInterception(false);
+  if (page === "玩家详情") await click(TESTIDS.topbarOverview);
+  else {
+    await click(TESTIDS.settingsButton);
+    await click(TESTIDS.settingsJinnangPiles);
+  }
+  const read = () =>
+    page === "玩家详情"
+      ? control(TESTIDS.warlordsHand(2)).textContent
+      : control(TESTIDS.jinnangPiles).textContent;
+  const before = read();
+  await stop();
+  expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 1 });
+  expect(read()).toBe(before);
+  await act(nextFrame);
+  await clock.frames(MARCH.maxSegMs * 2);
+  expect(read()).toContain(page === "玩家详情" ? "0" : "弃牌 2 张");
+});
+
+it.each(["合批", "拒售后"] as const)(
+  "末席拦停%s守城收益达标，走完余段才亮牌，终榜接手时收牌",
+  async (timing) => {
+    const { clock, game, stop } = await observeInterception(timing);
+    await stop();
+    expect(game.phase).toBe("GameOver");
+    const cards = () => document.querySelector("[data-stage=stopped]");
+    expect(cards()).toBeNull();
+    await act(nextFrame);
+    await clock.frames(MARCH.maxSegMs * 2);
+    expect(cards()?.getAttribute("aria-label")).toBe(`${game.players[2].guohao}打出半路杀出`);
+    await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
+    expect(control(SCROLL_TESTIDS.victoryRestart).disabled).toBe(false);
+    expect(cards()).toBeNull();
+  },
+);
+
 it("拦检时展开行军，放行后续行经过己城，原明细到达时才揭晓落点", async () => {
   const authority = playingAuthority(2, ["甲", "乙", "丙"]);
   armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
@@ -2766,7 +2929,7 @@ it("提交后断线和校准期间保留清算正文与草选，拒绝回执后�
   expect(control(SCROLL_TESTIDS.bankruptcyConfirm).disabled).toBe(false);
 });
 
-it("原座重连保持同窗暂收和有效草选，重开沿用原截止，换牌后撤下旧详情与草选", async () => {
+it("原座重连保留同窗撤选和改选的牌位，重开沿用原截止，换牌后撤下旧详情与草选", async () => {
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const authority = startAuthority();
   while (authority.phase === "Setup") {
@@ -2778,7 +2941,7 @@ it("原座重连保持同窗暂收和有效草选，重开沿用原截止，换�
   }
   armPhase(authority, { turnPhase: "AwaitingJinnang", activeIndex: 0 });
   giveJinnang(authority, 0, ["横征暴敛"]);
-  giveJinnang(authority, 1, ["识破诡计", "冲车"]);
+  giveJinnang(authority, 1, ["识破诡计", "冲车", "识破诡计"]);
   await controller.joinRoom(ROOM.roomId);
   setupGameArchive(authority.gameId);
   const clock = installControlledClock({ monotonic: true });
@@ -2818,7 +2981,9 @@ it("原座重连保持同窗暂收和有效草选，重开沿用原截止，换�
   });
   expect(useGameStore.getState().reactionDeadlineAt).toBe(5000);
   expect(reminders()).toEqual(["reactionOpen"]);
+  expect(controller.seatView.reaction?.selectedCard?.handIndex).toBe(0);
   await click(TESTIDS.jinnangCard("识破诡计"));
+  expect(sockets[0].sent).toEqual([]);
   await click(TESTIDS.reactionMinimize);
   expect(control(TESTIDS.reactionTimer).textContent).toBe("5");
   await clock.advance(1000);
@@ -2833,14 +2998,17 @@ it("原座重连保持同窗暂收和有效草选，重开沿用原截止，换�
   expect(control(TESTIDS.reactionTimer).textContent).toBe("4");
   await click(TESTIDS.reactionEntry);
   expect(control(TESTIDS.reactionDecline).disabled).toBe(false);
-  expect(control(TESTIDS.reactionConfirm).disabled).toBe(false);
+  expect(control(TESTIDS.reactionConfirm).disabled).toBe(true);
+  expect(controller.seatView.reaction?.selectedCard).toBeNull();
   expect(control(TESTIDS.reactionTimer).textContent).toBe("4");
-  const counter = TESTIDS.jinnangCard("识破诡计");
-  act(() => control(counter).focus());
+  const counter = () =>
+    control(TESTIDS.reactionHand).querySelector<HTMLButtonElement>('[data-hand-index="2"]')!;
+  await act(async () => counter().click());
+  act(() => counter().focus());
   act(() => {
     sockets[1].disconnect();
     // WebView 将已禁用的牌移出焦点，弹窗此时没有可记忆的触发钮。
-    control(counter).blur();
+    counter().blur();
   });
   act(() => control(TESTIDS.connectionRetry).focus());
   await click(TESTIDS.connectionRetry);
@@ -2848,7 +3016,9 @@ it("原座重连保持同窗暂收和有效草选，重开沿用原截止，换�
     sockets[2].open();
     sockets[2].receive({ ...snapshot(), reactionTiming: timing(4000) });
   });
-  expect(document.activeElement === control(counter)).toBe(true);
+  expect(document.activeElement === counter()).toBe(true);
+  expect(controller.seatView.reaction?.selectedCard?.handIndex).toBe(2);
+  expect(control(TESTIDS.reactionConfirm).disabled).toBe(false);
   await click(TESTIDS.jinnangCard("冲车"));
   expect(control(TESTIDS.jinnangDetail).contains(control(TESTIDS.reactionEntry))).toBe(true);
   giveJinnang(authority, 1, ["军情密探", "识破诡计"]);

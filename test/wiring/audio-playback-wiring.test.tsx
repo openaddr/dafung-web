@@ -86,7 +86,7 @@ it.each(["新响应窗", "吸附", "减少动态效果"])("%s 立即撤下待落
   const { sink, clock, heard } = audio;
   await present([income(), draw], sink);
   await clock.advance(80);
-  if (boundary === "新响应窗") await present([{ kind: "reactionOpened" }], sink);
+  if (boundary === "新响应窗") await present([{ kind: "reactionOpened", seq: 1 }], sink);
   else if (boundary === "减少动态效果") useFxStore.getState().alignStrikes("reduce");
   else {
     sink.discardCashFlights();

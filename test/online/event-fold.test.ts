@@ -142,12 +142,76 @@ it.each([
   expect(replica.snapshot.players[0].position).toBe(destination);
 });
 
+function marchAwaitingSecondOwner() {
+  const game = marchParty();
+  const [start, first, middle, last] = unownedRoute(game, 5);
+  placePlayer(game, 0, start.index);
+  for (const city of [first, last]) grantProperty(game, 1, city.propertyId, 1);
+  grantProperty(game, 2, middle.propertyId, 1);
+  for (const seat of [1, 2]) giveJinnang(game, seat, ["半路杀出"]);
+  giveTreasure(game, 2, [TREASURES[0]]);
+  game.gainSkill(1, "shengougolei");
+  const cash = game.players[1].cash;
+  game.submitCommand({ type: "useJinnang", cardId: null });
+  pinDice(game, "march", [4]);
+  const replicas = game.players.map((_, seat) => seatReplicaForTest(game, seat));
+  const submit = (command: GameCommand) => {
+    expect(game.submitCommand(command)).toBeUndefined();
+    for (const [seat, replica] of replicas.entries()) applySeatEventsForTest(replica, game, seat);
+  };
+  const play = { type: "respondReaction", use: true, cardId: "半路杀出", handIndex: 0 } as const;
+  submit({ type: "rollAndMove" });
+  submit({ ...play, seat: 1, targetTileIndex: last.index });
+  expect(replicas[1].snapshot.marchTargetTileIndex).toBe(last.index);
+  expect(game.submitCommand({ ...play, seat: 1, targetTileIndex: first.index })).toBeString();
+  return { game, first, middle, replicas, cash, submit, play };
+}
+
+it("拦检中作废，三席事件和重连都只保留已走路段，撤下选择与询问，不扣牌也不能续答", () => {
+  const { game, first, middle, replicas, play } = marchAwaitingSecondOwner();
+  game.abortGame("拦检中作废");
+  for (const [seat, replica] of replicas.entries()) {
+    applySeatEventsForTest(replica, game, seat);
+    for (const { snapshot } of [replica, seatReplicaForTest(game, seat)]) {
+      expect(snapshot.marchTargetTileIndex).toBeNull();
+      expect(snapshot.pendingReaction).toBeNull();
+      expect(snapshot.lastMove?.traversed).toEqual([first.index, middle.index]);
+      expect(snapshot.players[1].jinnangHandCount).toBe(1);
+      expect(snapshot.players[2].jinnangHandCount).toBe(1);
+    }
+  }
+  expect(game.submitCommand({ ...play, seat: 2, targetTileIndex: middle.index })).toBeString();
+});
+
+it("另一城主先拦停，三席只看见实际出牌，未到达的拦检城和用牌选择随行军结束清除", () => {
+  const { game, first, middle, replicas, cash, submit, play } = marchAwaitingSecondOwner();
+  submit({ ...play, seat: 2, targetTileIndex: middle.index });
+  expect(game.matchStatistics.seats[1].cards).toMatchObject({ played: 0, intercepted: 0 });
+  expect(game.matchStatistics.seats[2].cards).toMatchObject({ played: 1, intercepted: 1 });
+  for (const [seat, replica] of replicas.entries()) {
+    const { events, players } = replica.snapshot;
+    const arrival = events.find((event) => event.kind === "marchArrived")!;
+    expect(arrival.path.traversed).toEqual([first.index, middle.index]);
+    expect(arrival.interceptedBy).toMatchObject({ seat: 2, cardId: "半路杀出" });
+    expect(players[1]).toMatchObject({ cash: cash + 20, jinnangHandCount: 1 });
+    expect(players[2].jinnangHandCount).toBe(0);
+    const restored = seatReplicaForTest(game, seat).snapshot;
+    expect(replica.snapshot.marchTargetTileIndex).toBeNull();
+    expect(restored.marchTargetTileIndex).toBeNull();
+    expect(restored.players).toEqual(players);
+    expect(JSON.stringify(restored.log)).not.toMatch(/targetTileIndex|handIndex|reactionRespond/);
+  }
+  expect(replicas[1].snapshot.players[1].jinnangHand).toEqual(["半路杀出"]);
+});
+
 it("同城启程，疾行掷五，三席在拦检城只见已走两格，重连放行到己都仍为三格共六格", async () => {
   const game = marchParty();
   const capital = game.activePlayer.capitalIndex;
   const start = game.board.at(capital - 3);
   const passed = game.board.at(capital - 2);
   const checkpoint = game.board.at(capital - 1);
+  const unreachable = game.board.at(capital + 1);
+  expect(game.players[1].capitalIndex).toBe(unreachable.index);
   for (const city of [passed, checkpoint]) expect(game.findOwner(city.propertyId)).toBeNull();
   for (const seat of game.players.keys()) placePlayer(game, seat, start.index);
   game.gainSkill(0, "jixing");
@@ -175,6 +239,16 @@ it("同城启程，疾行掷五，三席在拦检城只见已走两格，重连�
     );
     replicas[seat] = restored;
   }
+  expect(
+    game.submitCommand({
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+      targetTileIndex: unreachable.index,
+    }),
+  ).toBeString();
   expect(game.submitCommand({ type: "respondReaction", seat: 1, use: false })).toBeUndefined();
   for (const [seat, replica] of replicas.entries()) {
     const inspection = marchInspectionOf(replica.snapshot);

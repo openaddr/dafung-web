@@ -1608,8 +1608,7 @@ describe("右栏珍宝交易", () => {
     const inspection = controller.seatView.snapshot.pendingReaction?.view;
     if (inspection?.kind !== "march") throw new Error(`${city.name}缺少拦检窗`);
     expect(inspection.tileIndex).toBe(city.index);
-    const checkpoint = el.querySelector(TESTIDS.city(inspection.tileIndex))!;
-    expect(checkpoint.getAttribute("data-city-reaction-target")).toBe("march");
+    expect(el.querySelector(TESTIDS.cityTargetPicked(inspection.tileIndex))).not.toBeNull();
 
     act(() => {
       engine.submitCommand({
@@ -1618,6 +1617,7 @@ describe("右栏珍宝交易", () => {
         use: true,
         cardId: "半路杀出",
         handIndex: 0,
+        targetTileIndex: inspection.tileIndex,
       });
       controller.receiveEvents();
     });
@@ -1628,7 +1628,7 @@ describe("右栏珍宝交易", () => {
     expect(notice?.querySelector("[data-stage=stopped]")?.getAttribute("aria-label")).toBe(
       `${owner.guohao}打出半路杀出`,
     );
-    expect(checkpoint.hasAttribute("data-city-reaction-target")).toBe(false);
+    expect(el.querySelector(TESTIDS.cityTargetPicked(inspection.tileIndex))).toBeNull();
     expect(docQ(TESTIDS.duelOverlay)).toBeNull();
     const tradePanel = docQ(TESTIDS.treasureTrade)!;
     expect(tradePanel.querySelector(`[aria-label="访客 ${mover.guohao}"]`)).not.toBeNull();
@@ -2502,6 +2502,8 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     (entry() as HTMLButtonElement).focus();
     click(entry()!);
     expect(report.closest("[hidden]") !== null).toBe(true);
+    // 唯一己城随牌一起选中，系统返回应直接暂收，保留这次选择。
+    expect(el.querySelector(TESTIDS.cityTargetPicked(city.index))).not.toBeNull();
     (docQ(TESTIDS.reactionDecline) as HTMLButtonElement).focus();
     const pressBack = () => act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
     pressBack();
@@ -2511,7 +2513,7 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     expect(list.scrollTop).toBe(72);
     expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
     click(entry()!);
-    click(q(el, TESTIDS.jinnangCard("半路杀出"))!);
+    expect(el.querySelector(TESTIDS.cityTargetPicked(city.index))).not.toBeNull();
     click(docQ(TESTIDS.reactionConfirm)!);
     await settle();
 

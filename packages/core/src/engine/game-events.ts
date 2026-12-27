@@ -123,8 +123,8 @@ export interface MarchArrivedBody {
   kind: "marchArrived";
   tileIndex: number;
   path: MovePath;
-  /** 此次落点由已打出的拦检锦囊确定。 */
-  interceptedBy?: { seat: number; cardId: string };
+  /** 到达选定城时才亮牌、扣牌，手牌位置仅交付出牌席。 */
+  interceptedBy?: ReactionCardSpend;
 }
 /** 权威在城池落格结算后宣告相位及决策载荷。 */
 export interface LandingResolvedBody {
@@ -428,6 +428,8 @@ export type ReactionAnsweredBody =
       use: boolean;
       cardId?: string;
       handIndex?: number;
+      /** 仅交付应答席。拦检收窗不扣牌，实际出牌见 marchArrived。 */
+      targetTileIndex?: number;
       spentCards?: ReactionCardSpend[];
     }
   | { kind: "reactionAnswered"; spentCards: ReactionCardSpend[] };

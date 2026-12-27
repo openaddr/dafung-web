@@ -133,7 +133,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "其他玩家途经你的城池时使用，使其到达此城池并停止行军。",
+    text: "每次行军，其他玩家首次途经你的城池时，可选沿途一座你的城池。对方走到那里时打出此牌，使其停下。",
     effect: { kind: "ambush" },
   },
   {

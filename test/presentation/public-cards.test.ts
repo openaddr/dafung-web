@@ -17,9 +17,10 @@ import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-project
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { RecentBroadcast, visibleWarReport } from "@app/fx/recent-broadcast";
 import { setSnapPin } from "@app/fx/catchup";
-import { extractBatchEvents } from "@app/fx/event-extract";
+import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
+import { marchInspectionOf, type SeatChange } from "@app/fx/presentation";
 import { publicCardsForSnapshot, visiblePublicCards } from "@app/fx/public-cards";
 import { createMemorySink } from "@app/fx/sinks";
 import { PUBLIC_CARDS } from "@app/fx/timings";
@@ -303,48 +304,96 @@ it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未�
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toBeNull();
 });
 
-it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
-  const game = match();
+it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播报同步实际落点", async () => {
+  const game = match(false, true);
   armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
-  const [start, checkpoint] = unownedRoute(game, 3);
+  const [start, first, checkpoint, later] = unownedRoute(game, 5);
   placePlayer(game, 0, start.index);
+  placePlayer(game, 1, first.index);
+  grantProperty(game, 2, first.propertyId, 1);
   grantProperty(game, 1, checkpoint.propertyId, 2);
-  giveJinnang(game, 1, ["半路杀出"]);
-  pinDice(game, "march", [2]);
+  grantProperty(game, 2, later.propertyId, 1);
+  giveJinnang(game, 1, ["半路杀出", "半路杀出"]);
+  giveJinnang(game, 2, ["半路杀出"]);
+  pinDice(game, "march", [4]);
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
-  const before = projectSeatSummary(game, 0);
+  const asked = seatReplicaForTest(game, 2).snapshot;
+  expect(
+    game.submitCommand({
+      type: "respondReaction",
+      seat: 2,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+      targetTileIndex: later.index,
+    }),
+  ).toBeUndefined();
+  const intermediate = extractBatchEvents(
+    game,
+    redactEvents(game.gameEvents, 2),
+    asked.players.map(({ position }) => position),
+    2,
+    undefined,
+    marchInspectionOf(asked),
+    asked.pendingReaction,
+  );
+  expect(
+    intermediate.some((cue) => cue.kind === "publicCards" || cue.kind === "jinnangPlayed"),
+  ).toBe(false);
+  const before = seatReplicaForTest(game, 1).snapshot;
   expect(publicCardsForSnapshot(before)).toMatchObject({
     kind: "inspection",
     tileIndex: checkpoint.index,
     response: null,
   });
   expect(
-    game.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "半路杀出" }),
+    game.submitCommand({
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 1,
+      targetTileIndex: checkpoint.index,
+    }),
   ).toBeUndefined();
 
-  const batch = redactEvents(game.gameEvents, 0);
+  const batch = redactEvents(game.gameEvents, 1);
+  const cursors = createExtractCursors();
   const events = extractBatchEvents(
     game,
     batch,
     before.players.map(({ position }) => position),
-    0,
-    undefined,
-    null,
+    1,
+    cursors,
+    marchInspectionOf(before),
     before.pendingReaction,
   );
+  const broadcast = new RecentBroadcast();
+  const changes: SeatChange[] = [];
+  broadcast.accept(game, batch, [], {
+    cues: events,
+    starts: cursors.cueStarts,
+    trades: cursors.trades,
+    changes,
+    previous: before,
+  });
+  expect(changes.filter(({ hand }) => hand?.change.kind === "spend")).toMatchObject([
+    { seat: 1, hand: { count: 2, change: { handIndex: 1 } } },
+  ]);
   const sink = createMemorySink();
   await present(events, sink);
-  expect(useFxStore.getState().publicCards).toMatchObject({
-    enter: "response",
-    table: {
-      tileIndex: checkpoint.index,
-      stage: "stopped",
-      response: { seat: 1, cardId: "半路杀出" },
-    },
+  expect(events.filter((cue) => cue.kind === "publicCards")).toHaveLength(1);
+  const frame = useFxStore.getState().publicCards;
+  expect(frame?.enter).toBe("response");
+  expect(frame?.table).toEqual({
+    kind: "inspection",
+    sourceTileIndex: first.index,
+    tileIndex: checkpoint.index,
+    stage: "stopped",
+    turn: before.turnNumber,
+    response: { seat: 1, cardId: "半路杀出" },
   });
   expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
-  const broadcast = new RecentBroadcast();
-  broadcast.accept(game, batch);
   const march = broadcast.store
     .getState()
     .flatMap(({ actions }) => actions)
@@ -354,6 +403,7 @@ it("半路杀出亮出实扣的牌，右栏同步拦停结果", async () => {
     interceptedBy: { guohao: "吴", cardId: "半路杀出" },
   });
   expect(game.players[0].position).toBe(checkpoint.index);
+  expect(game.players[2].jinnangHand).toEqual(["半路杀出"]);
 });
 
 it("旁观六张拆招后立即开拦检，原计已可回查整链终判，旧窗不回盖", async () => {

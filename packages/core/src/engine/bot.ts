@@ -271,7 +271,7 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
   if (pr.view.kind === "march") {
     const mover = engine.players[pr.view.userSeat];
     const richest = engine.players.every((p) => p === mover || p.isBankrupt || mover.cash > p.cash);
-    return richest ? play : { use: false };
+    return richest ? { ...play, targetTileIndex: pr.view.tileIndex } : { use: false };
   }
   if (pr.view.kind === "pindian") {
     const { preview } = pr.view;

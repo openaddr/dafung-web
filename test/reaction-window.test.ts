@@ -390,7 +390,7 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     expect(mover.position).toBe(start.index); // 挂起中未落位
     pinDice(e, "duel", [1, 6]); // 如果再掷骰，城主会输。
     beginGameEventBatch(e); // 批界=拦检结算(事件断言用)
-    e.respondReaction(ownerSeat, true, "半路杀出");
+    e.respondReaction(ownerSeat, true, "半路杀出", 0, checkpoint.index);
     expect(e.pendingReaction).toBeNull();
     expect(mover.position).toBe(checkpoint.index); // 止步拦检城
     expect(e.turnPhase).toBe("AwaitingTreasureOwner"); // 照常落格:城主有珍宝 → 交涉
@@ -401,7 +401,7 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
       expect.objectContaining({
         kind: "marchArrived",
         tileIndex: checkpoint.index,
-        interceptedBy: { seat: ownerSeat, cardId: "半路杀出" },
+        interceptedBy: { seat: ownerSeat, cardId: "半路杀出", handIndex: 0 },
       }),
     );
   });
@@ -421,17 +421,31 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     expect(b.mover.position).toBe(b.destination.index);
   });
 
-  it("拦停成功即止:同程多座己城,拦停后后续城不再问(窗只开一次)", () => {
-    const { e, mover, ownerSeat, checkpoint, destination } = marchUp({ ownerCards: ["半路杀出"] });
+  it("拦检拒绝漏选牌位、漏选城或指定原落点，保留当前窗及全部手牌", () => {
+    const { e, mover, ownerSeat, checkpoint, destination } = marchUp({
+      ownerCards: ["半路杀出", "半路杀出"],
+      ownerTreasure: true,
+    });
     grantProperty(e, ownerSeat, destination.propertyId, 3); // 落点也是城主城
     e.rollAndMove();
-    expect(e.turnPhase).toBe("AwaitingReaction");
-    pinDice(e, "duel", [5, 3]);
-    e.respondReaction(ownerSeat, true, "半路杀出");
+    const answer = {
+      type: "respondReaction",
+      seat: ownerSeat,
+      use: true,
+      cardId: "半路杀出",
+    } as const;
+    for (const selection of [
+      { handIndex: 0 },
+      { handIndex: 0, targetTileIndex: destination.index },
+      { targetTileIndex: checkpoint.index },
+    ]) {
+      expect(e.submitCommand({ ...answer, ...selection })).toBeString();
+      expect(e.pendingReaction?.answers).toEqual([]);
+      expect(e.players[ownerSeat].jinnangHand).toHaveLength(2);
+    }
+    e.respondReaction(ownerSeat, true, "半路杀出", 0, checkpoint.index);
     expect(mover.position).toBe(checkpoint.index); // 止步第一座拦检城
-    expect(e.log.filter((l) => l.detail.includes("reactionWindow")).length).toBe(1);
-    // 止步落格结算:途经城城主无珍宝 → 无事发生收尾
-    expect(e.activePlayer).not.toBe(mover);
+    expect(e.players[ownerSeat].jinnangHand).toHaveLength(1);
   });
 });
 
@@ -453,7 +467,8 @@ it.each([
     expect(e.turnPhase).toBe("AwaitingReaction");
     expect(owner.cash).toBe(cash);
     pinDice(e, "duel", [6, 1]);
-    e.respondReaction(ownerSeat, stop, stop ? "半路杀出" : undefined);
+    if (stop) e.respondReaction(ownerSeat, true, "半路杀出", 0, checkpoint.index);
+    else e.respondReaction(ownerSeat, false);
   }
   expect(e.pendingReaction).toBeNull();
   expect(mover.position).toBe(arrival === "checkpoint" ? checkpoint.index : destination.index);
@@ -634,41 +649,18 @@ describe("botReactionDecision 纯决策口径(#281)", () => {
   });
 
   it("半路杀出:行人现金严格全场第一才拦;并列第一不拦", () => {
-    const e = makeEngine(42, SEATS3);
-    finishSetup(e);
-    e.pendingReaction = {
-      seq: 1, // #284:测试摆位给一个占位实例号(真实分配在 openReactionWindow)
-      view: {
-        kind: "march",
-        cardId: "半路杀出",
-        userSeat: 2,
-        ownerSeat: 1,
-        tileIndex: 10,
-        die: 2,
-        totalSteps: 2,
-        path: e.board.computePath(9, 1, e.players[2].capitalIndex),
-        windowMs: REACTION_WINDOW_MS.march,
-      },
-      answers: [],
-      payload: {
-        kind: "march",
-        moverSeat: 2,
-        tileIndex: 10,
-        stepsToTile: 3,
-        totalTiles: 5,
-        resumeTiles: [11],
-        landIndex: 11,
-        fromPos: 9,
-        steps: 2,
-      },
-    };
-    giveJinnang(e, 1, ["半路杀出"]);
-    e.players[2].cash = 20000; // 行人第一
-    e.players[1].cash = 10000;
-    e.players[0].cash = 10000;
-    expect(botReactionDecision(e, 1)).toEqual({ use: true, cardId: "半路杀出", handIndex: 0 });
-    e.players[0].cash = 20000; // 并列第一:不拦
-    expect(botReactionDecision(e, 1)).toEqual({ use: false });
+    const { e, moverSeat, ownerSeat, checkpoint } = marchUp({ ownerCards: ["半路杀出"] });
+    setCash(e, moverSeat, 20000);
+    setCash(e, ownerSeat, 10000);
+    e.rollAndMove();
+    expect(botReactionDecision(e, ownerSeat)).toEqual({
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+      targetTileIndex: checkpoint.index,
+    });
+    setCash(e, ownerSeat, 20000);
+    expect(botReactionDecision(e, ownerSeat)).toEqual({ use: false });
   });
 });
 

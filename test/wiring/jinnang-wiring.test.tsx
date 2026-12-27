@@ -240,7 +240,6 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
   await advance(1000);
   expect(sounded()).toEqual([opening, late]);
 
-  click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
   const previousReminder = reminders[1].media;
   const previousVolume = previousReminder.volume;
   click(q(el, TESTIDS.reactionConfirm)!);
@@ -350,7 +349,6 @@ it("反识破等待时区分原计恢复与作废，事件与同一活窗的判�
   const announced = `${first}，${rival}打出识破诡计`;
   expect(spoken()).toEqual([announced]);
   const deadline = useGameStore.getState().reactionDeadlineAt;
-  click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
   // 牌间留白下的城格仍由应答接管。草选的下一张识破不能进入公开读数。
   click(el.querySelector(TESTIDS.city(1))!);
   expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).toBeNull();
@@ -392,7 +390,6 @@ it("手册进入应答，长帧后余 114.9 毫秒松手就交付识破，等待
   writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
   const deadline = useGameStore.getState().reactionDeadlineAt!;
   click(q(document, TESTIDS.reactionEntry)!);
-  click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
   const confirm = q(el, TESTIDS.reactionConfirm)!;
   using _hit = spyOn(document, "elementFromPoint").mockReturnValue(confirm);
   const touch = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 1 };
@@ -439,7 +436,6 @@ it("主线程越过截止却尚未执行计时回调时，明确应答未提交�
   using _clock = spyOn(performance, "now").mockImplementation(() => now);
   const { el, writeEngine, snap } = startGame(repeatedLevy);
   writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
-  click(q(el, TESTIDS.jinnangCard("识破诡计"))!);
   now = useGameStore.getState().reactionDeadlineAt! + 1;
   click(q(el, TESTIDS.reactionConfirm)!);
   expect(snap().pendingReaction?.answers).toEqual([]);
@@ -510,6 +506,7 @@ it("挂载过程中越过截止时，倒计时归零同时锁住应答", async (
         locked={false}
         pending={false}
         error={null}
+        isRepeat={() => false}
         onDecline={decline}
         onConfirm={decline}
         onMute={decline}
@@ -539,17 +536,19 @@ it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确�
   const deadline = useGameStore.getState().reactionDeadlineAt;
   const decline = () => q(el, TESTIDS.reactionDecline) as HTMLButtonElement;
   const card = () => q(el, TESTIDS.jinnangCard("识破诡计")) as HTMLButtonElement;
-  // 唯一可答的识破排在第十三张。首次应答直达尾组，仍需本人点选。
+  // 唯一可答的识破排在第十三张。首次应答直达尾组并抬起它。
   expect(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("冲车"))).toBeNull();
-  expect(card().getAttribute("aria-pressed")).toBe("false");
+  expect(card().getAttribute("aria-pressed")).toBe("true");
   card().focus();
   click(card());
-  back.press();
-  expect(card()?.getAttribute("aria-pressed")).toBe("false");
+  expect(card().getAttribute("aria-pressed")).toBe("false");
+  expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(true);
   back.press();
   expect(q(el, TESTIDS.reactionBanner)).toBeNull();
   back.press();
   expect(document.activeElement === card()).toBe(true);
+  expect(card().getAttribute("aria-pressed")).toBe("false");
+  expect(decline().disabled).toBe(false);
   expect(snap().pendingReaction).toMatchObject({ seq, answers: [] });
   expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
   click(decline());
@@ -566,6 +565,78 @@ it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确�
   expect(q(el, TESTIDS.reactionEntry) === null).toBe(true);
   expect(q(el, TESTIDS.reactionBanner) === null).toBe(true);
   expect(q(el, TESTIDS.hint) === null).toBe(true);
+});
+
+it("拦检在沙盘改选或撤城，返回只撤手选城，提交后保留本席标记到行人抵达", () => {
+  using back = androidBack();
+  const { el, engine, writeEngine, snap, completeCommand } = startGame((e) => {
+    armPhase(e, { activeIndex: 1, turnPhase: "Roll" });
+    setBot(e, 2, false);
+    giveJinnang(e, 0, ["半路杀出", "急行令", "半路杀出"]);
+    giveJinnang(e, 2, ["半路杀出"]);
+  }, true);
+  const [start, first, other, last] = unownedRoute(engine, 5);
+  writeEngine((e) => {
+    placePlayer(e, 1, start.index);
+    grantProperty(e, 0, first.propertyId, 1);
+    grantProperty(e, 2, other.propertyId, 1);
+    grantProperty(e, 0, last.propertyId, 1);
+    pinDice(e, "march", [4]);
+    e.rollAndMove();
+  });
+  const city = (tile: TileDef) => el.querySelector(TESTIDS.city(tile.index))!;
+  const confirm = () => q(el, TESTIDS.reactionConfirm) as HTMLButtonElement;
+  const second = () => q(el, TESTIDS.reactionHand)!.querySelector('[data-hand-index="2"]')!;
+  const deadline = useGameStore.getState().reactionDeadlineAt;
+  expect(confirm().disabled).toBe(true);
+  expect(city(first).closest('[inert], [aria-hidden="true"]')).toBeNull();
+  expect(city(first).getAttribute("aria-pressed")).toBe("false");
+  expect(city(last).getAttribute("aria-pressed")).toBe("false");
+  expect(city(other).getAttribute("role")).not.toBe("button");
+  click(city(other));
+  expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).toBeNull();
+  click(city(first));
+  expect(confirm().disabled).toBe(false);
+  click(city(last));
+  expect(city(first).getAttribute("aria-pressed")).toBe("false");
+  expect(city(last).getAttribute("aria-pressed")).toBe("true");
+  click(city(last));
+  expect(confirm().disabled).toBe(true);
+
+  click(city(first));
+  click(second());
+  expect(city(first).getAttribute("aria-pressed")).toBe("true");
+  click(second());
+  expect(city(first).hasAttribute("aria-pressed")).toBe(false);
+  click(second());
+  expect(confirm().disabled).toBe(true);
+  click(city(last));
+  back.press();
+  expect(confirm().disabled).toBe(true);
+  expect(second().getAttribute("aria-pressed")).toBe("true");
+  back.press();
+  click(q(el, TESTIDS.reactionEntry)!);
+  click(city(last));
+  click(q(el, TESTIDS.reactionMinimize)!);
+  // 暂收后，点另一座候选只能快查，不能改掉已选的城。
+  click(city(first));
+  expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).not.toBeNull();
+  click(q(el, TESTIDS.reactionEntry)!);
+  expect(city(last).getAttribute("aria-pressed")).toBe("true");
+  expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
+
+  click(confirm());
+  click(city(first));
+  expect(el.querySelector(TESTIDS.cityTargetPicked(last.index))).not.toBeNull();
+  completeCommand();
+  expect(snap().marchTargetTileIndex).toBe(last.index);
+  expect(city(last).getAttribute("aria-description")).toContain("已指定拦停");
+  expect(city(last).hasAttribute("aria-pressed")).toBe(false);
+  expect(snap().players[0].jinnangHand).toHaveLength(3);
+  writeEngine((e) => e.respondReaction(2, false));
+  expect(snap().players[1].position).toBe(last.index);
+  expect(snap().players[0].jinnangHand).toEqual(["半路杀出", "急行令"]);
+  expect(city(last).getAttribute("aria-description")).not.toContain("已指定拦停");
 });
 
 /** 只提供测量边界。排法、牌位对应和翻组均走实际手牌架。 */
@@ -1693,7 +1764,6 @@ it("联机响应窗只消耗混排手牌中选中的那张识破", async () => {
     "识破诡计，第 3 张",
     "识破诡计，第 4 张",
   ]);
-  click(counters[0]);
   expect(useGameStore.getState().seatView?.reaction?.selectedCard).toMatchObject({
     handIndex: 0,
   });
@@ -2146,7 +2216,6 @@ describe("手牌架内容与临时显隐", () => {
     expect(notice()).toContain("原骰 6");
     expect(notice()).not.toContain("获得");
     expect(flying()).toBe(false);
-    click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("略胜一筹"))!);
     click(q(el, TESTIDS.reactionConfirm)!);
     await presentCommandFx(engine);
     await clock.advance(700);
@@ -2314,11 +2383,11 @@ describe("手牌架内容与临时显隐", () => {
 });
 
 it.each([
-  ["唯一识破已出", ["识破诡计"], 0, false],
-  ["第二张同名牌补位", ["识破诡计", "识破诡计"], 0, false],
+  ["唯一识破已出", ["识破诡计"], null, false],
+  ["第二张同名牌补位", ["识破诡计", "识破诡计"], null, false],
   ["打出第二张同名牌", ["识破诡计", "识破诡计"], 1, true],
-  ["另一张牌仍在原位", ["急行令", "识破诡计"], 1, true],
-] as const)("从手牌详情应答后只接续仍在原位的牌（%s）", async (_mode, cards, spend, keep) => {
+  ["另一张牌仍在原位", ["急行令", "识破诡计"], null, true],
+] as const)("从手牌详情应答后只接续仍在原位的牌（%s）", async (_mode, cards, switchTo, keep) => {
   const { el, engine, writeEngine } = startGame((e) => {
     giveJinnang(e, 0, [...cards]);
     giveJinnang(e, 1, ["横征暴敛"]);
@@ -2332,7 +2401,8 @@ it.each([
   const detail = modalQ(TESTIDS.jinnangDetail)!;
   writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
   click(q(detail, TESTIDS.reactionEntry)!);
-  click(q(el, TESTIDS.reactionHand)!.querySelector(`[data-hand-index="${spend}"]`)!);
+  if (switchTo !== null)
+    click(q(el, TESTIDS.reactionHand)!.querySelector(`[data-hand-index="${switchTo}"]`)!);
   click(q(el, TESTIDS.reactionConfirm)!);
   await settle();
   expect(engine.players[0].jinnangHand).toHaveLength(cards.length - 1);

@@ -5,11 +5,6 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom, eventFrame } from "./headless-player-room";
 
-function playFirstCard(player: HeadlessPlayer): void {
-  expect(player.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-  expect(player.act({ type: "confirm" })).toEqual({ status: "submitted" });
-}
-
 it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
   const room = await openHeadlessTestRoom(["识破诡计", "识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["修缮", "修缮", "识破诡计"]);
@@ -33,7 +28,8 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
     await room.connect(peer);
 
     for (const restore of [false, true]) {
-      playFirstCard(actor);
+      expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
+      expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
       await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "修缮目标段");
       expect(actor.view.jinnang?.targets).toMatchObject({
         domain: "city",
@@ -48,10 +44,14 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
       expect(announcement.events).toContainEqual(
         expect.objectContaining({ kind: "skillFired", seat: 1, skillId: "chubianbujing" }),
       );
-      playFirstCard(peer);
+      expect(peer.view.reaction?.selectedCard).toEqual({ cardId: "识破诡计", handIndex: 0 });
+      expect(peer.act({ type: "confirm" })).toEqual({ status: "submitted" });
       await actor.readUntil(eventFrame("reactionOpened"), "修缮反识破窗");
-      if (restore) playFirstCard(actor);
-      else expect(actor.act({ type: "pass" })).toEqual({ status: "submitted" });
+      expect(actor.view.reaction?.selectedCard).toEqual({
+        cardId: "识破诡计",
+        handIndex: restore ? 0 : 1,
+      });
+      expect(actor.act({ type: restore ? "confirm" : "pass" })).toEqual({ status: "submitted" });
 
       const kind = restore ? "jinnangRestored" : "jinnangVoided";
       const result = (message: ServerMsg): message is EventBatchMsg =>

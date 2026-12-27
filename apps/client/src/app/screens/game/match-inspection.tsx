@@ -16,7 +16,7 @@ import { useWarReport, WarReportDrawer } from "./WarReportDrawer";
 export function useMatchInspection(
   controller: GameController,
   { snapshot, seat: selfSeat }: SeatView,
-  { players, tokenBoard, warlords, playback, progress }: ReturnType<typeof useMatchSeats>,
+  { players, tokenBoard, warlords, playback, progress, piles }: ReturnType<typeof useMatchSeats>,
   resumeMenu: () => void,
   {
     connDown,
@@ -147,8 +147,8 @@ export function useMatchInspection(
         ) : query === "piles" ? (
           <JinnangPilesDialog
             setup={setup}
-            deckCount={snapshot.jinnangDeckCount}
-            discard={snapshot.jinnangDiscard}
+            deckCount={piles.jinnangDeckCount}
+            discard={piles.jinnangDiscard}
             onClose={closeQuery}
           />
         ) : query === "players" ? (

@@ -157,7 +157,7 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
   }
 }
 
-/** 拦停取实际行军终点。先亮出的应答牌和重连后的路迹都不代替落地。 */
+/** 拦停取实际行军终点，重连后的路迹不补演落地。 */
 export function AmbushMotion({ centers }: { centers: CityCenters }) {
   const arrival = useFxStore(({ marchArrival }) =>
     marchArrival?.stage === "arrived" && marchArrival.interceptedBy && !marchArrival.aligned

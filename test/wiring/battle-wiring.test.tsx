@@ -1393,7 +1393,6 @@ it("旁观六张拆招途中开拦检，旧判词仅在收起应答回播报后�
   const prior = () => el.querySelector('[aria-label="上次识破结果"]')?.textContent;
   expect(prior()).toBeUndefined();
   const deadline = useGameStore.getState().reactionDeadlineAt;
-  click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("半路杀出"))!);
   expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
   click(q(el, TESTIDS.reactionMinimize)!);
   expect(prior()).toContain("衮 识破青的「冲车」，原来的锦囊失效");
@@ -1579,7 +1578,7 @@ it("普通城目标公告在沙盘和反应栏都指向目标城", () => {
   expect(q(el, TESTIDS.reactionText)!.textContent).toContain(`目标城池 ${cityName}`);
 });
 
-it("连续识破冲车，选牌和同窗重开先读本环指向与判词，保留原目标和防盾", () => {
+it("连续识破冲车，预选和同窗重开先读本环指向与判词，保留原目标和防盾", () => {
   const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "东吴", isBot: false }]);
   const target = engine.board.at(engine.players[1].capitalIndex);
   applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
@@ -1617,7 +1616,6 @@ it("连续识破冲车，选牌和同窗重开先读本环指向与判词，保�
     expect(verdict).toContain("识破 魏 的「冲车」");
     expect(verdict).toContain(`目标城池 ${target.name} · 城主 东吴`);
   };
-  click(card());
   check();
   click(q(el, TESTIDS.reactionMinimize)!);
   click(q(el, TESTIDS.reactionEntry)!);
@@ -1688,7 +1686,6 @@ it("前一段行军未走完，仍可用手中的识破应答下席的横征", a
   expect(reply.getAttribute("data-hand-index")).toBe("0");
   expect(count()).toContain("锦囊 1 张");
   expect(q(el, TESTIDS.jinnangToggle)!.getAttribute("aria-label")).toContain("1 张");
-  click(reply);
   click(q(el, TESTIDS.reactionConfirm)!);
   expect(engine.pendingReaction).toBeNull();
   expect(engine.players[0].jinnangHand).toEqual([]);
@@ -1835,6 +1832,7 @@ describe("出牌窗交互链", () => {
     expect(notice()).toContain(`受击城池 ${cityName}`);
     const cards = [...rack().querySelectorAll<HTMLElement>("[data-hand-index]")];
     expect(cards.map((card) => card.dataset.handIndex)).toEqual(["1", "0", "2"]);
+    click(counters()[0]);
     click(q(rack(), TESTIDS.jinnangCard("火烧连营"))!);
     const reading = q(document, TESTIDS.jinnangDetail)!;
     expect(reading.textContent).toContain("本次响应不可用");
@@ -1914,7 +1912,6 @@ describe("出牌窗交互链", () => {
     expect(q(el, TESTIDS.reactionText)?.textContent).toContain("影响 3 位玩家");
     expect(city.closest("[hidden]") !== null).toBe(true);
     expect(viewport.scrollTop).toBe(0);
-    click(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("识破诡计"))!);
     expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
     click(q(el, TESTIDS.reactionConfirm)!);
     await finishExit(banner, "横征应答后收窗");

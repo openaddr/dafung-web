@@ -1,18 +1,31 @@
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import type { SeatPlayer } from "@dafung/core/protocol/seat-record";
+import { foldEventBatch } from "@dafung/core/protocol/event-fold";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { HandDrawEvent, PresentationEvent, SeatChange } from "./presentation";
+
+/** 拦检收窗只定意向。席位张数、未查看牌和详情都跟随实际离手的牌位。 */
+export function spentReactionCards(event: GameEvent) {
+  if (event.kind === "marchArrived" && event.interceptedBy) return [event.interceptedBy];
+  if (event.kind === "reactionAnswered" && event.spentCards) return event.spentCards;
+  return [];
+}
 
 /** 席位条和未查看牌位共用同一份变动。按批首或起手资产顺推，出局清空也能保留前值。 */
 export function recordHandChanges(
-  previous: readonly SeatPlayer[] | null | undefined,
+  previous: SeatSnapshot | null | undefined,
   changes: SeatChange[],
+  events: readonly GameEvent[],
 ) {
-  let hands = previous?.map(({ jinnangHandCount: count, skipNextDraw }) => ({
+  // 只在真正拦停时按本席的事件前缀读取亮牌前的局面。合批中可能已有破产弃牌或洗牌。
+  let before = previous;
+  let start = 0;
+  let hands = previous?.players.map(({ jinnangHandCount: count, skipNextDraw }) => ({
     count,
     skipNextDraw,
   }));
-  return (event: GameEvent, seq: number, first: PresentationEvent | undefined) => {
+  return (index: number, seq: number, first: PresentationEvent | undefined) => {
+    const event = events[index];
     if (event.kind === "gameStarted") {
       hands = event.openingAssets.map(({ jinnangHandCount: count }) => ({
         count,
@@ -25,7 +38,28 @@ export function recordHandChanges(
     if (!seats) return;
     const record = (seat: number, change: NonNullable<SeatChange["hand"]>["change"]) => {
       const hand = seats[seat];
-      changes.push({ seq, seat, cash: 0, hand: { ...hand, change } });
+      let interception: SeatChange["interception"];
+      if (event.kind === "marchArrived" && before != null) {
+        before = foldEventBatch(before, events.slice(start, index));
+        start = index;
+        if (before.lastMove === null) throw new Error("拦停前缺少拦检城");
+        interception = {
+          mover: eventSeat(seats, event),
+          turn: event.turn,
+          inspectionTile: before.lastMove.landIndex,
+          targetTileIndex: before.marchTargetTileIndex,
+          hand: before.players[seat].jinnangHand,
+          jinnangDeckCount: before.jinnangDeckCount,
+          jinnangDiscard: before.jinnangDiscard,
+        };
+      }
+      changes.push({
+        seq,
+        seat,
+        cash: 0,
+        hand: { ...hand, change },
+        ...(interception && { interception }),
+      });
       return hand;
     };
     switch (event.kind) {
@@ -38,9 +72,9 @@ export function recordHandChanges(
           record(eventSeat(seats, event), { kind: "spend", handIndex: event.handIndex }).count--;
         break;
       case "reactionAnswered":
-        if (event.spentCards)
-          for (const { seat, handIndex } of event.spentCards)
-            record(seat, { kind: "spend", handIndex }).count--;
+      case "marchArrived":
+        for (const { seat, handIndex } of spentReactionCards(event))
+          record(seat, { kind: "spend", handIndex }).count--;
         break;
       case "jinnangInflicted":
       case "turnDrawSkipped":

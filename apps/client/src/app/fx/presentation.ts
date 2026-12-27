@@ -291,6 +291,16 @@ export interface SeatChange {
   readonly seq: number;
   readonly seat: number;
   readonly cash: number;
+  /** 亮牌前保留本席已确认的城。拦停者可能是更早止步的另一位城主。 */
+  readonly interception?: {
+    mover: number;
+    turn: number;
+    inspectionTile: number;
+    targetTileIndex: number | null;
+    hand: readonly string[];
+    jinnangDeckCount: number;
+    jinnangDiscard: readonly string[];
+  };
   readonly hand?: {
     count: number;
     skipNextDraw: boolean;
@@ -374,7 +384,7 @@ type PresentationCue =
       lines: CardLine[];
     }
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
-  | { kind: "reactionOpened" }
+  | { kind: "reactionOpened"; seq: number }
   | PeekRevealed
   /** 不绑定视觉效果的独立音效。 */
   | { kind: "sound"; event: SoundEvent }

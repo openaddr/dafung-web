@@ -32,7 +32,7 @@ export interface MarchCursors {
 
 type ArrivalEvent = Extract<GameEvent, { kind: "marchArrived" | "capitalHalt" }>;
 
-/** 实时读数和历史播报共用落点，只有出牌连线需要拦停者的棋子和座位。 */
+/** 实时读数和历史播报共用落点，亮牌和连线还需要拦停者的棋子和座位。 */
 export function marchLanding({ board, players }: SeatPresentationState, event: ArrivalEvent) {
   const { tileIndex } = event;
   const arrival = {
@@ -191,17 +191,34 @@ export function createMarchExtractor(
   function arrive(ev: ArrivalEvent) {
     const seat = eventSeat(state.players, ev);
     const { arrival, interception } = marchLanding(state, ev);
+    const roll = rollFor(seat, ev.turn);
+    moveToken(seat, ev, roll);
+    // 拦检收窗后可能还要走几格。走完余段才亮牌，指示线也取落位后的棋子槽位。
     if (interception !== undefined) {
+      const { seat: owner, cardId, playerId } = interception;
+      const from = tokenAnchor(owner);
+      output.push({
+        kind: "publicCards",
+        gameId: state.gameId,
+        table: {
+          kind: "inspection",
+          sourceTileIndex: from.tileIndex,
+          tileIndex: ev.tileIndex,
+          response: { seat: owner, cardId },
+          stage: "stopped",
+          turn: ev.turn,
+        },
+        enter: "response",
+        retire: true,
+      });
       output.push({
         kind: "jinnangPlayed",
-        playerId: interception.playerId,
-        cardId: interception.cardId,
-        lines: [{ from: tokenAnchor(interception.seat), to: tokenAnchor(seat) }],
+        playerId,
+        cardId,
+        lines: [{ from, to: tokenAnchor(seat) }],
       });
     }
     const ownCapital = arrival.capitalHalt || ev.tileIndex === ev.path.capitalIndex;
-    const roll = rollFor(seat, ev.turn);
-    moveToken(seat, ev, roll);
     if (roll !== null) {
       arrivalReport = {
         ...marchActor(roll),

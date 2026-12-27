@@ -4,11 +4,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById } from "@dafung/core/engine/skills";
 import { broadcastFact, type BroadcastRecord } from "@dafung/core/engine/broadcast-record";
-import type {
-  SeatPlayer,
-  SeatPresentationState,
-  SeatSnapshot,
-} from "@dafung/core/protocol/seat-record";
+import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { WarReportEntry } from "@dafung/core/protocol/seat-queries";
 import { createStore } from "zustand/vanilla";
 import {
@@ -46,7 +42,7 @@ interface BroadcastPlayback {
   starts: readonly number[];
   trades: TreasureTrades;
   changes: SeatChange[];
-  previousPlayers?: readonly SeatPlayer[] | null;
+  previous?: SeatSnapshot | null;
 }
 
 const revealCues = new Set<PresentationEvent["kind"]>([
@@ -150,9 +146,11 @@ export function visibleWarReport(
     const action = groups
       .flatMap((group) => group.actions)
       .find((row) => row.id === progress.actionId);
-    // 识破各环和原计共用行动号，终判前只交付已经入叠的公开行。
+    // 识破各环与原计、拦停与掷骰各自共用行动号。战报要等对应的牌亮出。
     const through =
-      action && !(action.verdict && action.verdict.seq > progress.seq)
+      action &&
+      !action.march?.arrival?.interceptedBy &&
+      !(action.verdict && action.verdict.seq > progress.seq)
         ? Math.max(progress.seq, action.lastSeq)
         : progress.seq;
     entries = entries.filter(({ offset }) => {
@@ -358,15 +356,15 @@ class BroadcastWindow {
   ): void {
     // 实时播报复用整批提取结果。历史和中止没有演出，按公开事件配对。
     const trades = playback ? playback.trades : treasureTransfers(events).trades;
-    const recordHand = playback && recordHandChanges(playback.previousPlayers, playback.changes);
+    const recordHand = playback && recordHandChanges(playback.previous, playback.changes, events);
     let nextResult = 0;
     let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
       const first = playback && playback.cues[playback.starts[i]];
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
       if (records === undefined) {
-        // 应答意图没有公开行号。收窗的每张实扣接下一项公开事实，拦检接行军落点。
-        if (recordHand) recordHand(event, this.seq + 1, first);
+        // 应答意图没有公开行号。识破实扣接下一次出牌宣布，拦检实扣由落点自身交付。
+        if (recordHand) recordHand(i, this.seq + 1, first);
         if (
           event.kind === "reactionAnswered" &&
           event.spentCards?.length &&
@@ -468,6 +466,9 @@ class BroadcastWindow {
         const { cues, starts, changes } = playback;
         const reveal = (cue: PresentationEvent) => {
           const action = this.action;
+          // 同一回执先走完余段，再随亮牌揭晓拦停和张数。起步时只交付前一项公开事实。
+          const approaching =
+            cue.kind === "tokenMoved" && event.kind === "marchArrived" && event.interceptedBy;
           cue.progress = {
             round: event.round,
             turn: event.turn,
@@ -477,15 +478,12 @@ class BroadcastWindow {
                 : action
                   ? action.source.seat
                   : event.seat,
-            seq: this.seq,
+            seq: approaching ? this.seq - 1 : this.seq,
             actionId: action === null ? this.seq : action.id,
             marching: action?.source.kind === "march",
           };
         };
-        if (
-          response &&
-          (event.kind === "marchArrived" || (event.kind === "jinnangAnnounced" && event.reaction))
-        ) {
+        if (response && event.kind === "jinnangAnnounced" && event.reaction) {
           reveal(response);
           response = undefined;
         }

@@ -71,7 +71,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it.each([
     { result: "出牌止步", use: true },
     { result: "不出续走", use: false },
-  ])("途经己城后连续拦检，第二城 $result 时只走实际余段", async (scene) => {
+  ])("同一城主只拦检一次，第二城 $result 时只走实际余段", async (scene) => {
     const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
@@ -87,7 +87,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     const cursors = createExtractCursors();
     const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
       const pre = e.players.map(({ position }) => position);
-      e.submitCommand(command);
+      expect(e.submitCommand(command)).toBeUndefined();
       return extractBatchEvents(e, e.gameEvents, pre, mover, cursors);
     };
     const roadEnds = (events: PresentationEvent[]) =>
@@ -112,22 +112,16 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       seat: mover,
       die: 4,
     });
-    const continued = step({ type: "respondReaction", seat: owner, use: false });
-    expect(roadEnds(continued)).toEqual([next.index]);
-    anchorMarches(continued, engineSink);
-    await present(continued, sink);
-    expect(marchReadouts().at(-1)).toMatchObject({ stage: "inspection", walked: 3 });
-
     const resolution = step({
       type: "respondReaction",
       seat: owner,
       use: scene.use,
-      ...(scene.use && { cardId: "半路杀出", handIndex: 0 }),
+      ...(scene.use && { cardId: "半路杀出", handIndex: 0, targetTileIndex: next.index }),
     });
     anchorMarches(resolution, engineSink);
     // 内存出口读过前段，生产棋子尚未起步。早到的回复不能把它从出发城挪到拦检城。
     expect(marchStartTile(e.players[mover].id)).toBe(start.index);
-    expect(roadEnds(resolution)).toEqual(scene.use ? [] : [end.index]);
+    expect(roadEnds(resolution)).toEqual(scene.use ? [next.index] : [next.index, end.index]);
     expect(e.players[mover].position).toBe(destination.index);
     await present(resolution, sink);
     expect(marchReadouts().at(-1)).toMatchObject({
@@ -1426,26 +1420,41 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     expect(sink.calls).toEqual([]);
   });
 
-  it("拦检结算先画出牌线，再显示行军余段", async () => {
+  it("合批行军走完余段才画拦停线，线端落在同城两枚棋子的实际槽位", async () => {
     const e = makeEngine(7, undefined, 999999);
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
-    const [start, checkpoint] = unownedRoute(e, 3);
+    const [start, checkpoint, destination] = unownedRoute(e, 4);
     placePlayer(e, 0, start.index);
-    placePlayer(e, 1, checkpoint.index);
+    placePlayer(e, 1, destination.index);
     grantProperty(e, 1, checkpoint.propertyId, 2);
+    grantProperty(e, 1, destination.propertyId, 2);
     giveJinnang(e, 1, ["半路杀出"]);
-    pinDice(e, "march", [2]);
-    e.submitCommand({ type: "rollAndMove" });
-    const events = stepEvents(e, () =>
-      e.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "半路杀出" }),
-    );
+    pinDice(e, "march", [3]);
+    const pre = e.players.map(({ position }) => position);
+    expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    const opening = e.gameEvents;
+    expect(
+      e.submitCommand({
+        type: "respondReaction",
+        seat: 1,
+        use: true,
+        cardId: "半路杀出",
+        handIndex: 0,
+        targetTileIndex: destination.index,
+      }),
+    ).toBeUndefined();
+    const events = extractBatchEvents(e, opening.concat(e.gameEvents), pre);
 
     const sink = createMemorySink();
     await present(events, sink);
     const ops = sink.calls.map((call) => call.op);
     expect(
       ops.filter((op) => op === "duelSigns" || op === "jinnangLine" || op === "march"),
-    ).toEqual(["jinnangLine", "march"]);
+    ).toEqual(["march", "march", "jinnangLine"]);
+    expect(sink.calls.find((call) => call.op === "jinnangLine")).toMatchObject({
+      from: { tileIndex: destination.index, offset: TOKEN_SLOT_OFFSETS[1] },
+      to: { tileIndex: destination.index, offset: TOKEN_SLOT_OFFSETS[0] },
+    });
   });
 
   it("长时间等答仍保留出牌时两枚棋子的槽位指向，不响本座开窗声", async () => {
@@ -1800,6 +1809,7 @@ describe("技能演出", () => {
       use: true,
       cardId: "半路杀出",
       handIndex: 0,
+      targetTileIndex: checkpoint.index,
     });
     expect(kinds(stopped)).not.toContain("tokenMoved");
     await present(stopped, sink);

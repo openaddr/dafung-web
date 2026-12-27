@@ -52,6 +52,7 @@ export function projectMcpSeatView({
       pendingDebt: snapshot.pendingDebt,
       lastLandOutcome: snapshot.lastLandOutcome,
       reaction: snapshot.pendingReaction === null ? null : snapshot.pendingReaction.view,
+      marchTargetTileIndex: snapshot.marchTargetTileIndex,
       targetNetWorth: snapshot.targetNetWorth,
       isOver: snapshot.isOver,
       winner: snapshot.winner,
@@ -216,8 +217,11 @@ function currentDecision(view: SeatView) {
       deadlineAt,
       playable,
       selectedHandIndex: selectedCard === null ? null : selectedCard.handIndex,
+      marchTargets: reaction.marchTargets,
+      selectedMarchTarget: reaction.selectedMarchTarget,
+      canClearMarchTarget: reaction.canClearMarchTarget,
       canConfirm,
-      canCancel: canConfirm,
+      canCancel: selectedCard !== null,
     };
   }
   if (capital !== null)

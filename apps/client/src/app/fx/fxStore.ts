@@ -184,6 +184,7 @@ interface FxState extends TimedQueues {
     mode?: "clear" | "align" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
   ): AlignedPayment[];
   seals: SealFx[];
+  incomingReactionSeq: number | null;
   publicCards: PublicCardsFx | null;
   /** 等待出场的亮牌。按事件身份登记，播放或作废时退账。 */
   pendingPublicCards: readonly PublicCardsCue[];
@@ -345,6 +346,7 @@ function emptyFx() {
     seals: [],
     strike: { pending: [], frame: null },
     strikeAbort: new AbortController(),
+    incomingReactionSeq: null,
     publicCards: null,
     pendingPublicCards: [],
     treasureExploration: null,

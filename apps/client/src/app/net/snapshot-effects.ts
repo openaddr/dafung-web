@@ -8,7 +8,7 @@
 // console.debug + __dafung.fxCatchup。
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type {
-  SeatPlayer,
+  SeatSnapshot,
   SeatReaction,
   SeatPresentationState,
 } from "@dafung/core/protocol/seat-record";
@@ -31,7 +31,7 @@ import { createEngineSink } from "@app/fx/sinks";
 import { anchorMarches, createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { abandonAllMarches, abandonMarch, hasMarchTurn, isMarching } from "@app/fx/useMarch";
 import { dismissInFlightPresentation, finishPresentation, present } from "@app/fx/orchestrator";
-import { setCatchupScale } from "@app/fx/timings";
+import { holdReadout, setCatchupScale } from "@app/fx/timings";
 import { isSnapPinned, LagCalibrator } from "@app/fx/catchup";
 import { useNetStore } from "@app/store/netStore";
 
@@ -215,6 +215,13 @@ export class SnapshotEffects {
     useFxStore
       .getState()
       .setMarchReadout(latest?.stage === "arrived" ? { ...latest, aligned: true } : latest);
+    const { pendingSeatChanges } = useFxStore.getState();
+    const pending = pendingSeatChanges.filter(
+      ({ interception }) =>
+        interception?.mover !== seat || (turn !== undefined && interception.turn > turn),
+    );
+    if (pending.length !== pendingSeatChanges.length)
+      useFxStore.setState({ pendingSeatChanges: pending });
     abandonMarch(id, turn);
   }
 
@@ -383,7 +390,7 @@ export class SnapshotEffects {
     prePositions: ReadonlyArray<number | null>,
     previousInspection: MarchInspection | null = null,
     previousReaction: Pick<SeatReaction, "seq" | "view"> | null = null,
-    previousPlayers: readonly SeatPlayer[] | null = null,
+    previousSeat: SeatSnapshot | null = null,
   ): void {
     const net = useNetStore.getState();
     if (net.lastEvents == null || net.eventBatchSeq === this.enqueuedBatchSeq) return;
@@ -411,7 +418,12 @@ export class SnapshotEffects {
     // 读取)——后续座位局面变化也不影响在途序列,合并批多段行军各播各段。
     const selfSeat = this.getSelfSeat();
     const extracted = extractBatchEvents(
-      { gameId, board: state.board, players: state.players, previousPlayers },
+      {
+        gameId,
+        board: state.board,
+        players: state.players,
+        previousPlayers: previousSeat?.players,
+      },
       events,
       prePositions,
       selfSeat,
@@ -427,7 +439,7 @@ export class SnapshotEffects {
       ? this.retainVictoryTurn(victory.turn).concat(received).filter(keepForVictory)
       : received;
     const strikeSignal = useFxStore.getState().strikeAbort.signal;
-    const receipts = queuePendingReceipts(presentation, previousPlayers === null);
+    const receipts = queuePendingReceipts(presentation, previousSeat === null);
     // 普通批原样入队，终局播报只取本批末回合的攻城，不能带入旧批或漏掉被裁的回执。
     const results = victory
       ? received.filter((row) => row.kind === "strikeResult")
@@ -438,7 +450,7 @@ export class SnapshotEffects {
       starts: this.cursors.cueStarts,
       trades: this.cursors.trades,
       changes,
-      previousPlayers,
+      previous: previousSeat,
     });
     // 合批时按实扣同步校准未查看牌位。入手提示和纸声由播放器交接。
     const { handDraws } = useFxStore.getState();
@@ -535,6 +547,13 @@ export class SnapshotEffects {
           setCatchupScale(lag.runtimeScale);
           const isCurrent = () =>
             this.queued.has(chunk) && useFxStore.getState().victoryPresentation === finale.pending;
+          // 拒售后判胜可以单独到达。上一批刚亮出的本回合拦停仍沿用原读牌时刻。
+          const card = useFxStore.getState().publicCards?.table;
+          if (card?.stage === "stopped" && card.turn === chunk.turn) {
+            const beat = holdReadout(this.publicCardsTiming.readUntil - nowMs(), strikeSignal);
+            if (beat) await beat;
+            if (!isCurrent()) return;
+          }
           const options = {
             isCurrent,
             forVictory: true,

@@ -19,6 +19,24 @@ import { useLayoutEffect, useState } from "react";
 import { marchBonusText } from "./MarchPanel";
 import { explorationGap } from "./TreasureExploration";
 
+export type ReactionButton = "confirm" | "pass" | "muteReactions";
+const REPEAT_PRESS_MS = 250;
+
+export interface ManualAnswer {
+  scope: string;
+  button: ReactionButton;
+  at: number;
+  receiptPoint: string | null;
+  series: string | null;
+}
+
+// GameScreenLive 按对局和本席挂载。只有同一实际回合的普通识破或探宝能连续提示。
+function reactionSeries(view: ReactionView, turn: number) {
+  if (view.kind === "jinnang" && view.counter === undefined) return `识破/${turn}`;
+  if (view.kind === "pindian" && view.preview.kind === "treasure") return `探宝/${turn}`;
+  return null;
+}
+
 export function pindianAnnouncement(
   { preview, userSeat }: PindianReactionView,
   seatLabel: (seat: number) => string,
@@ -125,6 +143,13 @@ export function useReactionPlay(
   pending: boolean,
 ) {
   const [submitted, setSubmitted] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<ManualAnswer | null>(null);
+  const lastAnswer =
+    answer !== null &&
+    answer.receiptPoint !== null &&
+    controller.decisionReceiptAt(answer.receiptPoint) === null
+      ? null
+      : answer;
   const { decisionPoint, snapshot, reaction: choices } = seatView;
   const receipt = submitted === null ? null : controller.decisionReceiptAt(submitted);
   // 回执先到则等原窗推进。事件先到只保留提交提示，新授权随到随用。
@@ -152,18 +177,27 @@ export function useReactionPlay(
       : undefined;
   });
   const { identity, scope } = reactionScopeOf(seatView);
-  if (scope === null || choices === null) return { identity, scope, awaitingReceipt, window: null };
+  if (scope === null || choices === null)
+    return { identity, scope, awaitingReceipt, lastAnswer, window: null };
   const { seq, deadlineAt, selectedCard, canRespond, canConfirm } = choices;
   if (pendingReaction === null) throw new Error(`响应窗 ${seq} 缺少公告`);
   const { view: reaction } = pendingReaction;
   if (deadlineAt === null) throw new Error(`响应窗 ${seq} 缺少截止时刻`);
 
   const notice = reactionAnnouncement(reaction, board, bonuses);
+  const series = reactionSeries(reaction, turnNumber);
   const locked = !canRespond || pending;
-  const submit = (type: "confirm" | "pass" | "muteReactions") => {
-    if (locked) return;
+  // 防连点只看手动提交时刻。拒绝会打断提示音连续性，但只在原窗允许立即重试。
+  const isRepeat = (button: ReactionButton, at: number) =>
+    answer !== null &&
+    answer.scope !== scope &&
+    answer.button === button &&
+    at - answer.at < REPEAT_PRESS_MS;
+  const submit = (type: ReactionButton) => {
+    const at = performance.now();
+    if (locked || isRepeat(type, at)) return;
     // 长帧后可能先派发松手，截止计时器尚未锁住按钮。
-    if (performance.now() >= deadlineAt) {
+    if (at >= deadlineAt) {
       useGameStore.getState().pushHint("应答已截止，本次未提交");
       return;
     }
@@ -172,8 +206,12 @@ export function useReactionPlay(
       useGameStore.getState().pushHint(`应答未提交，${result.reason}`);
     } else if (result.status === "submitted") {
       getAudio().stop("reaction", "fade");
-      if (decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending")
-        setSubmitted(decisionPoint);
+      const receiptPoint =
+        decisionPoint !== null && controller.decisionReceiptAt(decisionPoint) === "pending"
+          ? decisionPoint
+          : null;
+      setAnswer({ scope, button: type, at, receiptPoint, series });
+      if (receiptPoint !== null) setSubmitted(receiptPoint);
     }
   };
 
@@ -181,7 +219,9 @@ export function useReactionPlay(
     identity,
     scope,
     awaitingReceipt,
+    lastAnswer,
     window: {
+      series,
       deadlineAt,
       durationMs: reaction.windowMs,
       notice,
@@ -195,6 +235,7 @@ export function useReactionPlay(
         },
       },
       action: {
+        isRepeat,
         confirmEnabled: canConfirm,
         locked,
         pending,
