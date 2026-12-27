@@ -1,5 +1,7 @@
 // data-testid 单源:测试与明确请求的单次辅助从这里导入,避免字符串拼写漂移。
 // 命名用 kebab-case;棋盘格定位由 BoardView/Tile 的 data-tile 承载。
+import type { TreasureSaleMode } from "@dafung/core/engine/treasure-trade";
+
 export const TESTIDS = {
   // ── 对局菜单与席位格 ──
   /** 题头国号印打开玩家详情弹窗。 */
@@ -37,7 +39,7 @@ export const TESTIDS = {
   treasureTradeWaiting: "treasure-trade-waiting",
   treasureTradeReading: "treasure-trade-reading",
   treasureTradeItem: (id: string) => `treasure-trade-item-${id}` as const,
-  treasureTradeMode: (mode: "fair" | "premium") => `treasure-trade-mode-${mode}` as const,
+  treasureTradeMode: (mode: TreasureSaleMode) => `treasure-trade-mode-${mode}` as const,
   treasureTradeConfirm: "treasure-trade-confirm",
   treasureTradeSkip: "treasure-trade-skip",
 

@@ -1,4 +1,5 @@
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "@dafung/core/engine/constants";
+import { TREASURE_TRADE_MODES } from "@dafung/core/engine/treasure-trade";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import type { PlayerSubmission } from "@dafung/core/protocol/wire";
@@ -30,7 +31,7 @@ const seatIntent = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("chooseTreasureMode"),
-    mode: z.enum(["skip", "fair", "premium"]),
+    mode: z.enum(TREASURE_TRADE_MODES),
   }),
   z.strictObject({ type: z.literal("selectTreasure"), treasureId: key }),
   z.strictObject({ type: z.literal("selectSkillSwapCandidate"), skillId: key }),

@@ -28,6 +28,10 @@ import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import {
+  TREASURE_TRADE_LABELS as MODE_LABEL,
+  type TreasureSaleMode,
+} from "@dafung/core/engine/treasure-trade";
 import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
@@ -42,7 +46,6 @@ import { TESTIDS } from "./testids";
 import { useTreasureShelf } from "./treasure-shelf";
 
 type TradeView = NonNullable<SeatInteractionView<SeatSnapshot>["treasure"]>;
-type TradeMode = NonNullable<TradeView["mode"]>;
 type TradeVisitor = Pick<BoardSeat, "guohao" | "colorIndex">;
 
 interface TreasureTradePanelProps {
@@ -55,8 +58,6 @@ interface TreasureTradePanelProps {
   onIntent: (intent: TreasureTradeIntent | { type: "confirm" | "cancel" }) => void;
   onDecisionVisibilityChange: (visible: boolean) => void;
 }
-
-const MODE_LABEL: Record<TradeMode, string> = { fair: "公道买卖", premium: "坐地起价" };
 
 function tradeOwner({ owner, tile }: SeatCity): NonNullable<SeatCity["owner"]> {
   if (owner === null) throw new Error(`珍宝交易缺少「${tile.name}」的城主`);
@@ -214,7 +215,7 @@ function TreasureTradeContent({
         >
           {selectedTreasure !== null && selectedTreasure.name}
         </output>
-        <ToggleGroup<TradeMode>
+        <ToggleGroup<TreasureSaleMode>
           className="match-card-action-buttons treasure-trade-modes"
           aria-label="交易方式"
           value={mode === null ? [] : [mode]}
@@ -251,7 +252,7 @@ function TreasureTradeContent({
               {...choose}
               onClick={() => onIntent({ type: "chooseTreasureMode", mode: "skip" })}
             >
-              不交易
+              {MODE_LABEL.skip}
             </TargetActionButton>
           )}
           <TargetActionButton
@@ -278,11 +279,15 @@ function TreasureTradeContent({
               <TreasureCardFace treasure={reading} size="detail" />
               <div className="grid max-w-xs gap-2 text-sm">
                 <div>
-                  <p>公道买卖 · 指导价 {formatMoney(reading.guidePrice)}</p>
+                  <p>
+                    {MODE_LABEL.fair} · 指导价 {formatMoney(reading.guidePrice)}
+                  </p>
                   <p className="text-paper-dim">{fairResult}</p>
                 </div>
                 <div>
-                  <p>坐地起价 · {formatMoney(reading.premiumPrice)}</p>
+                  <p>
+                    {MODE_LABEL.premium} · {formatMoney(reading.premiumPrice)}
+                  </p>
                   <p className="text-paper-dim">
                     本级加成 {tradePremiumText(owner.trade)} · 不升级
                   </p>

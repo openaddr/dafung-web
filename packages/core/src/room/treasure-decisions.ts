@@ -1,11 +1,10 @@
-import type { GameCommand, GameEngine } from "../engine/authority";
+import type { GameEngine } from "../engine/authority";
 import { canUpgrade } from "../engine/economy";
 import { findHolding } from "../engine/player";
 import type { TreasureRecord } from "../engine/player-record";
 import { guidePriceOf, premiumPriceOf } from "../engine/treasures";
+import { TREASURE_TRADE_MODES, type TreasureTradeMode } from "../engine/treasure-trade";
 
-export type TreasureOwnerCommand = Extract<GameCommand, { type: "resolveTreasureOwner" }>;
-export type TreasureTradeMode = TreasureOwnerCommand["action"]["type"];
 export type TreasureTradeIntent =
   | { type: "chooseTreasureMode"; mode: TreasureTradeMode }
   | { type: "selectTreasure"; treasureId: string };
@@ -34,7 +33,7 @@ export function treasureDecisionOf(engine: GameEngine): TreasureDecision {
     kind: "treasureOwner",
     tileIndex: engine.tileIndexOfProperty(def.id),
     visitorSeat: engine.activeIndex,
-    modes: ["skip", "fair", "premium"],
+    modes: TREASURE_TRADE_MODES,
     fairUpgradesCity: canUpgrade(holding),
     candidates: owner.treasures.map(({ id, name, level, desc }) => {
       const guidePrice = guidePriceOf(level);

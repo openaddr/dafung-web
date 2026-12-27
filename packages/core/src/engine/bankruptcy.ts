@@ -5,6 +5,7 @@ import type { GameEngine } from "./authority";
 import { clearCityShield } from "./defense";
 import { seizeBankruptAssets, sellValueOf } from "./economy";
 import { guidePriceOf } from "./treasures";
+import type { TreasureSaleMode } from "./treasure-trade";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
 import { recordMatchCash } from "./match-statistics";
@@ -25,7 +26,7 @@ export function logTreasureProceeds(
   g: GameEngine,
   { treasure, price, buyerIdx, sellerIdx }: Escrow,
   payment:
-    | { kind: "direct"; action: "fair" | "premium" }
+    | { kind: "direct"; action: TreasureSaleMode }
     | { kind: "settled" }
     | { kind: "bankrupt"; received: number },
 ): void {

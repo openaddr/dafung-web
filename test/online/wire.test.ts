@@ -128,6 +128,14 @@ describe("座位提交与下行回执", () => {
       }),
       JSON.stringify({ type: "pickCapital", tileIndex: 3 }), // 裸选都形状已退役
       submissionMsg({ ...submission, cmd: { type: "pickCapital", tileIndex: 1.5 } }),
+      // decline 只用于诊断。不交易不带珍宝，出售时必须指定珍宝。
+      ...[{ type: "decline" }, { type: "skip", treasureId: "hat-0" }, { type: "fair" }].map(
+        (action) =>
+          JSON.stringify({
+            type: "submit",
+            submission: { ...submission, cmd: { type: "resolveTreasureOwner", action } },
+          }),
+      ),
       JSON.stringify({ type: "autoPilot", on: true }), // 裸托管形状已退役
       JSON.stringify({
         type: "submit",

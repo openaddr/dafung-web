@@ -110,6 +110,9 @@ async function verifyOwnerAccess({
   const [owner, visitor] = players;
   const [ownerSocket, visitorSocket] = sockets;
   expect(landings[0].decisionPoint).toEqual(expect.any(String));
+  const { choices } = landings[0].decisionDetails;
+  expect(choices.map(({ id }) => id)).toEqual(["fair", "premium", "decline"]);
+  expect(choices.every(({ available }) => available)).toBe(true);
   expect(landings[0].decisionOptions).toMatchObject({
     kind: "treasureOwner",
     tileIndex: city.index,
@@ -122,6 +125,7 @@ async function verifyOwnerAccess({
     ],
   });
   for (const landing of landings.slice(1)) {
+    expect(landing.decisionDetails.choices).toEqual([]);
     expect(landing.decisionPoint).toBeNull();
     expect(landing.decisionOptions).toBeUndefined();
   }

@@ -59,17 +59,6 @@ describe("选项集注册表(choices.ts)", () => {
     expect(maxed.reason).toBe("已满级");
   });
 
-  it("珍宝交涉:fair/premium/decline 三选全可用(城主抉择,永不自动)", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const owner = e.players.find((x) => x !== e.activePlayer)!;
-    e.treasureVisitor = { def: e.catalog.get("prop-changan")!, ownerIdx: e.players.indexOf(owner) };
-    testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
-    const opts = e.choicesFor();
-    expect(opts.map((o) => o.id)).toEqual(["fair", "premium", "decline"]);
-    expect(opts.every((o) => o.available)).toBe(true);
-  });
-
   it("破产清算:只提供整批清偿和认破产,总资产不足时禁止清偿且不自动出局", () => {
     const e = makeEngine(1);
     finishSetup(e);
