@@ -33,6 +33,7 @@ import { publicJinnangFact, publicMarchArrival } from "../engine/broadcast-recor
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { publicLandOutcomeOf } from "../engine/movement-flow";
 import { createTreasureDeck } from "../engine/treasures";
+import { isTreasureSaleMode } from "../engine/treasure-trade";
 import { bankruptcyDecisionOf } from "./bankruptcy-decisions";
 import { landDecisionOf } from "./land-decisions";
 import { seatDecisionPointOf } from "./player-submissions";
@@ -149,7 +150,7 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
     case "resolveTreasureOwner": {
       const action = cmd.action;
       if (action?.type === "skip") return { type, action: { type: action.type } };
-      if (action?.type === "fair" || action?.type === "premium") {
+      if (isTreasureSaleMode(action?.type)) {
         return {
           type,
           action: { type: action.type, treasureId: logTreasureId(action.treasureId) },

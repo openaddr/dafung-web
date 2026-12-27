@@ -17,7 +17,8 @@ import {
   type LandDecisionCommand,
 } from "../room/land-decisions";
 import type { LobbyView } from "../room/seat-projection";
-import type { TreasureDecision, TreasureOwnerCommand } from "../room/treasure-decisions";
+import { isTreasureSaleMode, type TreasureOwnerCommand } from "../engine/treasure-trade";
+import type { TreasureDecision } from "../room/treasure-decisions";
 import type { ReactionDecision } from "./reaction-choices";
 import type {
   SeatDecisionDetails,
@@ -233,7 +234,7 @@ function isPlayerSubmission(value: unknown): value is PlayerSubmission {
     if (!isRecord(action) || Object.keys(cmd).length !== 2) return false;
     if (action.type === "skip") return Object.keys(action).length === 1;
     return (
-      (action.type === "fair" || action.type === "premium") &&
+      isTreasureSaleMode(action.type) &&
       typeof action.treasureId === "string" &&
       action.treasureId.length > 0 &&
       Object.keys(action).length === 2

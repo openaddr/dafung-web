@@ -15,6 +15,7 @@ import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
 import type { PropertyDef } from "./economy";
 import type { TreasureDef } from "./treasures";
+import type { TreasureOwnerAction, TreasureOwnerCommand } from "./treasure-trade";
 import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
 import { dispatchMoment } from "./moment-stages";
@@ -154,13 +155,7 @@ export type GameCommand =
   | { type: "buyProperty" }
   | { type: "upgradeProperty" }
   | { type: "endDecision" }
-  | {
-      type: "resolveTreasureOwner";
-      action:
-        | { type: "fair"; treasureId: string }
-        | { type: "premium"; treasureId: string }
-        | { type: "skip" };
-    }
+  | TreasureOwnerCommand
   | { type: "declareBankruptcy" }
   | { type: "confirmBankruptcySettle"; assets: BankruptcyAsset[] }
   | UseJinnangCommand
@@ -506,12 +501,7 @@ export class GameEngine {
   }
 
   /** 城主抉择:公道买卖/坐地起价/跳过(escrow 托管语义见 treasure-flow.resolveTreasureOwner)。薄委托。 */
-  resolveTreasureOwner(
-    action:
-      | { type: "fair"; treasureId: string }
-      | { type: "premium"; treasureId: string }
-      | { type: "skip" },
-  ): void {
+  resolveTreasureOwner(action: TreasureOwnerAction): void {
     resolveTreasureOwner(this, action);
   }
 

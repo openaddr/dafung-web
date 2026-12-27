@@ -11,6 +11,7 @@ import {
 } from "../engine/jinnang";
 import { isActiveSkill, skillById } from "../engine/skills";
 import { treasureCatalogEntryOf } from "../engine/treasures";
+import type { TreasureSaleMode } from "../engine/treasure-trade";
 import type { SeatSnapshot } from "./seat-record";
 import type { BankruptcyDecision } from "../room/bankruptcy-decisions";
 import type { SkillSwapDecision } from "../room/skill-swap-decisions";
@@ -18,7 +19,6 @@ import type {
   TreasureDecision,
   TreasureTradeCandidate,
   TreasureTradeIntent,
-  TreasureTradeMode,
 } from "../room/treasure-decisions";
 import {
   reactionStatusForSeat,
@@ -117,7 +117,7 @@ export interface SkillSwapInteractionView extends SkillSwapDecision {
 
 interface TreasureInteractionView {
   readonly decision: TreasureDecision;
-  readonly mode: Exclude<TreasureTradeMode, "skip"> | null;
+  readonly mode: TreasureSaleMode | null;
   readonly selectedTreasure: TreasureTradeCandidate | null;
   readonly canCancel: boolean;
   readonly canConfirm: boolean;

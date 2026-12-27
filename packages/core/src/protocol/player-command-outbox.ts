@@ -1,8 +1,8 @@
 import { submissionMsg, type PlayerCommand, type SubmissionResultMsg } from "./wire";
-import type { TreasureTradeMode } from "../room/treasure-decisions";
+import type { TreasureSaleMode } from "../engine/treasure-trade";
 
 type SubmissionScope = "decision" | "autopilot";
-type Sale = { order: number; mode: Exclude<TreasureTradeMode, "skip"> };
+type Sale = { order: number; mode: TreasureSaleMode };
 type PendingSubmission = {
   id: string;
   frame: string;

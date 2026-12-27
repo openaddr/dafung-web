@@ -3,6 +3,7 @@
 import { availableStratagem } from "./trend-stratagem";
 import type { GameEngine, TurnPhase } from "./authority";
 import { canUpgrade } from "./economy";
+import { treasureOwnerChoices } from "./treasure-trade";
 import { bankruptcySaleOptions, type BankruptcySaleOption } from "./bankruptcy";
 import { tileIndexOfProperty, type Board, type TileDef } from "./board";
 import type { ActiveSkillDef } from "./skills";
@@ -87,15 +88,6 @@ function decisionChoices(e: GameEngine): ChoiceOption[] {
   }
   // 非决策性 pendingLand(理论上到不了):仅剩默认行为
   return [{ id: "skip", label: "放弃", available: true }];
-}
-
-/** AwaitingTreasureOwner(城主三选,天然 ≥2,永不自动执行;registry 供 bot/未来技能消费)。 */
-function treasureOwnerChoices(): ChoiceOption[] {
-  return [
-    { id: "fair", label: "公道买卖", available: true },
-    { id: "premium", label: "坐地起价", available: true },
-    { id: "decline", label: "不交易", available: true },
-  ];
 }
 
 /** 清算仅有整批出售并清偿与认破产;重大不可逆事件不自动执行。 */

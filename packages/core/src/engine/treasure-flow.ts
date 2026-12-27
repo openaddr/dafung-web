@@ -2,6 +2,7 @@
 import type { GameEngine } from "./authority";
 import { logTreasureProceeds } from "./bankruptcy";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
+import type { TreasureOwnerAction } from "./treasure-trade";
 import { findHolding } from "./player";
 import { formatMoney } from "./money";
 import { tryUpgradeHolding } from "./economy";
@@ -101,13 +102,7 @@ export function finishTreasureExploration(
  *  公道买卖且成交 → 城池 +1 级(他人到达城池本身不升级,升级只挂在公道买卖上)。
  *  两种交易都是 visitor → owner 玩家间付银(无银行注入);成交后珍宝先进交割托管区(escrowTreasure),
  *  买家付清价款才交货。托管中的珍宝不可变卖抵债，买家破产时该珍宝回到牌堆。 */
-export function resolveTreasureOwner(
-  g: GameEngine,
-  action:
-    | { type: "fair"; treasureId: string }
-    | { type: "premium"; treasureId: string }
-    | { type: "skip" },
-): void {
+export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction): void {
   if (!g.assertPhase("AwaitingTreasureOwner", "ResolveTreasureOwner")) return;
   const tv = g.treasureVisitor!;
   const owner = g.players[tv.ownerIdx];
