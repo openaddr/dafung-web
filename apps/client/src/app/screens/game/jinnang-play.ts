@@ -12,7 +12,7 @@ import { jinnangPreview } from "./jinnang-targets";
 export const JINNANG_WRONG_PHASE = "当前阶段不可使用";
 const PRIMARY_ACTION = {
   selectTargets: { label: "选择目标", variant: "primary" },
-  confirmTarget: { label: "确定", variant: "commit" },
+  confirmTarget: { label: "确认出牌", variant: "commit" },
   playCard: { label: "出牌", variant: "commit" },
   useSkill: { label: "发动", variant: "commit" },
 } as const;
@@ -76,6 +76,12 @@ export function useJinnangPlay(
   const canSelect = interactive && decisionPoint !== null && targets === null;
   const hasDraft = selected !== null || targets !== null;
   const confirmAction = readingOption === undefined ? jinnang.confirmAction : "playCard";
+  // 题头与取消并排，长名和范围仍在牌文首行完整呈现。
+  const confirmation = preview.scope?.confirmation;
+  const primaryAction =
+    confirmation?.kind === "single" && confirmation.action.length <= 4
+      ? { ...PRIMARY_ACTION.confirmTarget, label: confirmation.action }
+      : PRIMARY_ACTION[confirmAction];
   const cancel = () => {
     if (readingOption !== undefined) {
       setReading(null);
@@ -171,7 +177,7 @@ export function useJinnangPlay(
               : scope,
         };
       },
-      primaryAction: hasDraft ? PRIMARY_ACTION[confirmAction] : null,
+      primaryAction: hasDraft ? primaryAction : null,
       cancelLabel: hasDraft ? "取消" : undefined,
       canConfirm,
       canCancel: readingOption === undefined ? jinnang.canCancel : canSelect,

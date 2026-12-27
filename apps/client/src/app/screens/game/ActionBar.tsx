@@ -2,10 +2,12 @@
 import { useId } from "react";
 import { useStore } from "zustand";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
+import { Sym } from "@app/screens/shared/Sym";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { JinnangScope } from "./jinnang-targets";
 import { heldCardAction } from "./jinnang-play";
+import { MatchSeal } from "./MatchHeading";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
@@ -75,30 +77,52 @@ export function ReactionReading({
   return cardId === undefined ? null : <JinnangReading cardId={cardId} />;
 }
 
+function TargetSummary({ scope }: { scope: JinnangScope }) {
+  const { confirmation, label, summary, objects } = scope;
+  if (confirmation?.kind === "single") {
+    const [target] = objects;
+    return (
+      <div className="match-target-summary">
+        <Sym name="target" size={14} />
+        {summary}
+        <span className="match-target-object" role="group" aria-label={label}>
+          <MatchSeal player={target.player} />
+          {target.city}
+        </span>
+      </div>
+    );
+  }
+  // 候选和逐城清单供读屏，范围选定后只在牌文上方显示起点、受击数与己城提醒。
+  return (
+    <div className={confirmation ? "match-target-summary" : "sr-only"}>
+      {confirmation && <Sym name={confirmation.kind === "own" ? "flame" : "target"} size={14} />}
+      {summary}
+      {objects.length > 0 && (
+        <span className={confirmation ? "sr-only" : undefined}>
+          {summary && "，"}
+          <span role="group" aria-label={label}>
+            {objects.map(({ player, city }) => player.guohao + (city ?? "")).join("、")}
+          </span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ActionReading({ detail, readingCardId, scope }: ReadingProps) {
   const summaryId = useId();
   return (
     <div className="match-card-action-reading">
+      <div id={summaryId} role="status" aria-atomic="true" data-target={scope?.confirmation?.kind}>
+        {scope && <TargetSummary scope={scope} />}
+        {detail !== undefined && <div className="match-action-copy">{detail}</div>}
+      </div>
       {readingCardId !== undefined && (
         <JinnangReading
           cardId={readingCardId}
           describedBy={detail !== undefined || scope !== undefined ? summaryId : undefined}
         />
       )}
-      <div id={summaryId} role="status" aria-atomic="true">
-        {detail !== undefined && <div className="match-action-copy">{detail}</div>}
-        {/* 沙盘高亮与攻防读数已经给出目标。读屏仍能随草选听到对应的对象。 */}
-        {scope && (
-          <div className="sr-only">
-            {scope.summary}
-            {scope.objects.length > 0 && (
-              <span role="group" aria-label={scope.label}>
-                {scope.objects.map(({ player, city }) => player.guohao + (city ?? "")).join("、")}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
     </div>
   );
 }

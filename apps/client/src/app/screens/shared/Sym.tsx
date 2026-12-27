@@ -10,6 +10,8 @@ type SymName =
   | "close"
   | "minus"
   | "expand"
+  | "target"
+  | "flame"
   | "overview"
   | "settings";
 
@@ -33,6 +35,20 @@ const PATHS: Record<SymName, ReactNode> = {
   minus: <path d="M5 8 H17" fill="none" />,
   // 展开/下拉 ▾:行尾「还有下级可选」提示(地图行尾/设置分组)
   expand: <path d="M4 6 L10 11.5 L16 6" fill="none" />,
+  target: (
+    <g fill="none" strokeWidth="1.35">
+      <circle cx="11" cy="8" r="5.4" />
+      <circle cx="11" cy="8" r="1.1" fill="currentColor" />
+      <path d="M11 .7v3.2 M11 12.1v3.2 M3.7 8h3.2 M15.1 8h3.2" />
+    </g>
+  ),
+  flame: (
+    <path
+      stroke="none"
+      d="M10 0c5 2 2 6 5 7l1-3c4 6 1 12-5 12S2 11 6 5q0 3 2 3c2-2 3-5 2-8Zm1 8c0 2-2 3-2 5a2 2 0 1 0 4 0c0-2-1-3-2-5Z"
+      fillRule="evenodd"
+    />
+  ),
   // 三横菜单，打开对局设置。
   overview: (
     <>

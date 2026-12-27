@@ -115,7 +115,7 @@ it("第二组冲车扣除后，暂收应答和作废都留在第二组，再选�
   const host = document.createElement("div");
   const style = document.createElement("style");
   style.textContent = `[data-testid="${TESTIDS.jinnangHand}"] { width: 202px; }
-    [data-hand-index] { width: 58.58px; }`;
+    [data-hand-index] { width: 49.5px; }`;
   document.head.append(style);
   document.body.append(host);
   const root = createRoot(host);
@@ -159,7 +159,7 @@ it("第二组冲车扣除后，暂收应答和作废都留在第二组，再选�
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 202 });
   try {
     const rest = [
-      ...Array(17).fill("投石"),
+      ...Array(9).fill("投石"),
       ...Array(13).fill("冲车"),
       ...Array(5).fill("识破诡计"),
     ];
@@ -168,7 +168,7 @@ it("第二组冲车扣除后，暂收应答和作废都留在第二组，再选�
       (b) => b.textContent === "下一组锦囊",
     )!;
     act(() => next.click());
-    const ram = () => host.querySelector<HTMLButtonElement>('[aria-label="冲车，第 18 张"]');
+    const ram = () => host.querySelector<HTMLButtonElement>('[aria-label="冲车，第 10 张"]');
     act(() => ram()!.click());
     expect(picks).toEqual([0]);
     act(() => root.render(null)); // 进入选目标，普通牌架卸载。
@@ -176,7 +176,7 @@ it("第二组冲车扣除后，暂收应答和作废都留在第二组，再选�
     expect(ram()).not.toBeNull();
     render(rest, "作废后继续出牌");
     act(() => ram()!.click());
-    expect(picks).toEqual([0, 17]);
+    expect(picks).toEqual([0, 9]);
     render(rest, "出牌", "另一局");
     expect(ram()).toBeNull();
   } finally {

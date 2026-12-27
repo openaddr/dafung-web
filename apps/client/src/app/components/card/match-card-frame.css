@@ -57,15 +57,48 @@
   white-space: nowrap;
 }
 
-/* 顺叠处只加深后牌左侧墨边。横题始终按整张牌居中，自然遮字，抬起露全。 */
+/* 牌与触区不动。横题按两侧未被邻牌挡住的纸边居中，左邻抬起时角印一同让位。 */
+.stacked-hand-card {
+  --hand-overlap: max(0px, var(--match-card-width) - var(--hand-pitch));
+  --covered-start: 0px;
+  --covered-end: 0px;
+}
+
+.stacked-hand-card:not(:last-child, [data-raised]) {
+  --covered-end: var(--hand-overlap);
+}
+
+.stacked-hand-card[data-raised] + .stacked-hand-card {
+  --covered-start: var(--hand-overlap);
+}
+
+.stacked-hand-card .match-card-frame-corner {
+  inset-inline-start: calc(1px + var(--covered-start));
+}
+
+.stacked-hand-card .match-card-frame-name {
+  --visible-name: calc(var(--match-card-width) - var(--covered-start) - var(--covered-end) - 4px);
+  padding-inline: var(--covered-start) var(--covered-end);
+  font-size: min(16px, var(--visible-name) / var(--characters));
+}
+
 .stacked-hand-card + .stacked-hand-card:not([data-raised]) > .match-card-frame {
   border-inline-start-color: var(--card-ink);
 }
 
-/* 「挟天子以令诸侯」保留完整横题，字面略收窄，避免过度降低字高。 */
-.stacked-hand-card .match-card-frame-name[data-long] > span {
-  font-size: calc(var(--match-card-width) * 1.16 / var(--characters));
-  transform: scaleX(0.78);
+/* 只在手牌架把「挟天子 / 以令诸侯」分两行，画心和纸边共享同一留高。 */
+.stacked-hand-card .match-card-frame:has(.match-card-frame-name[data-long]) {
+  --card-legend: min(30px, var(--match-card-width) * 0.52);
+}
+
+.stacked-hand-card .match-card-frame-name[data-long] {
+  font-size: min(13px, var(--visible-name) / 4);
+  line-height: calc(var(--card-legend) / 2);
+  text-align: center;
+}
+
+.stacked-hand-card .match-card-frame-name[data-long] > span > span {
+  display: block;
 }
 
 .match-card-frame:is([data-mark="守"], [data-mark="被动"]) {

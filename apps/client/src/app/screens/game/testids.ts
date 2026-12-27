@@ -121,7 +121,7 @@ export const TESTIDS = {
   actionbarPlay: "actionbar-play",
   /** 无草选时的「结束出牌」按钮。 */
   actionbarPass: "actionbar-pass",
-  /** 目标段主按钮「确定」或「发动」。 */
+  /** 目标段主按钮，锦囊按草选显示确认动作，主动技显示「发动」。 */
   actionbarTarget: "actionbar-target",
   /** 目标段「取消」或「作罢」。 */
   actionbarCancel: "actionbar-cancel",
