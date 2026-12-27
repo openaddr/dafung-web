@@ -29,7 +29,7 @@ import {
   cityLevelReading,
 } from "@app/fx/city-settlement";
 import { CityStrikeReceipt } from "./CityStrikeReceipt";
-import { FX, holdReadout, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
+import { CITY_STRIKE, FX, holdReadout, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
 import {
   confirmedFireWall,
   publicExploration,
@@ -366,6 +366,10 @@ function PublicCardsNotice({
     })
     .join("，");
 
+  const reached = useFxStore(
+    ({ strike }) => strike.frame?.strike === frame?.strike && strike.frame?.stage === "target",
+  );
+  const emptyFire = !broadcastVisible && reached && confirmedFireWall(table)?.ids.length === 0;
   const result =
     table.stage === "voided" || table.stage === "failed" || table.stage === "restored"
       ? "，" + JINNANG_VERDICT[table.stage]
@@ -390,7 +394,7 @@ function PublicCardsNotice({
           className="public-card-table"
           // 活窗由应答公告通知。整叠按序可查，只在揭晓后主动报告判词。
           role={table.stage === "waiting" ? "img" : "status"}
-          aria-label={label + result}
+          aria-label={label + result + (emptyFire ? "，无城受击" : "")}
           aria-description={
             table.stage === "waiting"
               ? "等待响应"
@@ -420,6 +424,21 @@ function PublicCardsNotice({
               enterMs={index === count - 1 ? enterMs : null}
             />
           ))}
+          {emptyFire && (
+            <span
+              className="public-fire-clear"
+              aria-hidden="true"
+              style={{
+                animationDuration: `${CITY_STRIKE.feedbackMs}ms`,
+                animationDelay:
+                  frame?.strike && !frame.aligned
+                    ? `${CITY_STRIKE.line(frame.strike.nearby)}ms`
+                    : undefined,
+              }}
+            >
+              无城受击
+            </span>
+          )}
         </div>
       )}
     </div>

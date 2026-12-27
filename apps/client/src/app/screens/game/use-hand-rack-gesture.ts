@@ -2,6 +2,7 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
+  useState,
   type FocusEvent,
   type MouseEvent,
   type PointerEvent,
@@ -81,10 +82,12 @@ export function useHandRackGesture(
   flip: (direction: -1 | 1) => void,
 ) {
   const active = useRef<RackContact | null>(null);
+  const [touching, setTouching] = useState(false);
   const cancel = useCallback(() => {
     const contact = active.current;
     if (contact === null) return;
     active.current = null;
+    setTouching(false);
     contact.detach();
     stopGlow(contact);
     preview.setState(IDLE, true);
@@ -107,6 +110,7 @@ export function useHandRackGesture(
       row: null,
     };
     active.current = contact;
+    setTouching(true);
     return contact;
   };
 
@@ -180,6 +184,7 @@ export function useHandRackGesture(
   };
 
   return {
+    touching,
     events: {
       onPointerDown: press,
       onPointerMove: move,

@@ -65,15 +65,15 @@
     opacity: 0;
   }
   18% {
-    transform: skewX(-9deg) scale(0.95, 0.8);
+    transform: skewX(-9deg) scale(0.96, 0.68);
     opacity: 1;
   }
   38% {
-    transform: skewX(7deg) scale(1, 1.04);
+    transform: skewX(7deg) scale(1, 0.83);
   }
   60% {
-    transform: skewX(-5deg) scale(0.9, 0.8);
-    opacity: 0.96;
+    transform: skewX(-5deg) scale(0.88, 0.61);
+    opacity: 0.78;
   }
   to {
     transform: translateY(-58px) scale(0.65, 0.42);

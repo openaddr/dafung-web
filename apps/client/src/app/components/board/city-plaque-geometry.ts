@@ -34,13 +34,13 @@ export function visiblePlaqueBottom(
   scale: number,
   {
     level,
-    showDefenseReadout,
+    defenseReadout,
     recoveryPreview,
-  }: Pick<TileVisualState, "level" | "showDefenseReadout" | "recoveryPreview">,
+  }: Pick<TileVisualState, "level" | "defenseReadout" | "recoveryPreview">,
 ) {
   const { y, height, barHeight } = CITY_PLAQUE;
   if (level === null) return y + height * scale;
-  if (showDefenseReadout || recoveryPreview !== undefined) return plaqueBottom(scale);
+  if (defenseReadout || recoveryPreview !== undefined) return plaqueBottom(scale);
   return y + (height + barHeight) * scale;
 }
 

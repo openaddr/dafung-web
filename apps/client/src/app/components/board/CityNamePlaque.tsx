@@ -153,7 +153,7 @@ export function CityNamePlaque({
           />
           {state.recoveryPreview !== undefined ? (
             <CityDefenseReadout width={width} value={state.recoveryPreview} />
-          ) : state.showDefenseReadout ? (
+          ) : state.defenseReadout ? (
             <CityDefenseReadout width={width} value={defense} shieldPoints={shieldPoints} />
           ) : null}
         </>

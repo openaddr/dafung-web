@@ -421,7 +421,14 @@ export async function present(
           await Promise.all(
             payment.rewards.map(({ playerId, amount }) =>
               sink.cashFly(
-                { playerId, from: { tileIndex: strike.tileIndex }, amount },
+                {
+                  playerId,
+                  from: {
+                    tileIndex: strike.tileIndex,
+                    ...(loss.impact === "hit" && { afterHit: true as const }),
+                  },
+                  amount,
+                },
                 strikeSignal,
               ),
             ),

@@ -804,7 +804,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
         ...shielded.state,
         isSeatLocation: true,
         isSeatHolding: true,
-        showDefenseReadout: true,
+        defenseReadout: "preview" as const,
         firePreview: "affected" as const,
         reactionTarget: "fire" as const,
       },
@@ -834,7 +834,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       });
     }
     // 攻城比较随本席草选立即出现和撤下，底板与触区保持原位。
-    const exact = { ...shielded, state: { ...shielded.state, showDefenseReadout: true } };
+    const exact = { ...shielded, state: { ...shielded.state, defenseReadout: "preview" as const } };
     const touchBounds = () => {
       const target = cityTarget.querySelector("rect")!;
       return ["x", "y", "width", "height"].map((key) => target.getAttribute(key));

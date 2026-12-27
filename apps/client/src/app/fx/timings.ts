@@ -111,6 +111,10 @@ export const CITY_STRIKE = {
   },
   improve: (cardId: string | null) =>
     scStage(cardId === "增援" ? Motion.dur.fast : Motion.dur.slow),
+  // 结算读数独立短留，不占用演出队列。
+  get readoutMs() {
+    return scStage(1050);
+  },
   get feedbackMs() {
     return scStage(Motion.dur.fx);
   },

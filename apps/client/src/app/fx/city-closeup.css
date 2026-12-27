@@ -18,6 +18,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+.city-shield-loss,
+.city-defense-number {
+  font-size: 1.15em;
+  line-height: 1;
+}
+.city-shield-loss {
+  display: inline-flex;
+  gap: 0.16em;
+  align-items: center;
+}
+.city-shield-loss svg {
+  width: 0.88em;
+  height: 1em;
+}
+.city-shield-loss,
+.city-defense-loss {
+  color: var(--color-paper);
+}
+.city-defense-number {
+  color: color-mix(in srgb, var(--color-danger) 53%, var(--color-paper));
+}
+
+/* 降级同牌省去重复的防字。窄城格也能把实扣和等级变化分开。 */
+.fx-city-delta:has(.city-loss-level) {
+  gap: 0.15em;
+  padding: 0.06em 0.18em;
+}
+.city-defense-loss:has(+ .city-loss-level) .city-defense-number {
+  font-size: 1em;
+}
+.city-defense-loss + .city-loss-level {
+  padding-inline-start: 0.15em;
+  border-inline-start: calc(1px / var(--bv-world-scale)) solid var(--color-gold);
+  color: var(--color-paper);
+}
+
 .fx-city-delta:empty {
   display: none;
 }
