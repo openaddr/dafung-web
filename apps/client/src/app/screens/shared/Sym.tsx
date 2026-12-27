@@ -10,6 +10,8 @@ type SymName =
   | "close"
   | "minus"
   | "expand"
+  | "nextGroup"
+  | "watch"
   | "target"
   | "flame"
   | "overview"
@@ -35,6 +37,13 @@ const PATHS: Record<SymName, ReactNode> = {
   minus: <path d="M5 8 H17" fill="none" />,
   // 展开/下拉 ▾:行尾「还有下级可选」提示(地图行尾/设置分组)
   expand: <path d="M4 6 L10 11.5 L16 6" fill="none" />,
+  nextGroup: <path d="M4 2.5L11 7.5L18 2.5M4 8.5L11 13.5L18 8.5" strokeWidth={2.2} fill="none" />,
+  watch: (
+    <g fill="none">
+      <path d="M1 8Q11 -5 21 8Q11 21 1 8Z" />
+      <circle cx="11" cy="8" r="3" />
+    </g>
+  ),
   target: (
     <g fill="none" strokeWidth="1.35">
       <circle cx="11" cy="8" r="5.4" />

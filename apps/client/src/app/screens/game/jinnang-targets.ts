@@ -18,7 +18,10 @@ export interface JinnangScope {
   label: string;
   summary?: string;
   objects: { id: number; player: Pick<BoardSeat, "guohao" | "colorIndex">; city?: string }[];
-  confirmation?: { kind: "single"; action: string } | { kind: "range" | "own" };
+  confirmation?:
+    | { kind: "single"; action: string }
+    | { kind: "range" }
+    | { kind: "own"; cities: string[] };
 }
 
 interface JinnangPreview {
@@ -107,17 +110,16 @@ export function jinnangPreview(
     }
     const origin = seatBoard.cities[sourceTileIndex].tile.name;
     const result = affected.size === 0 ? "无城受击" : `${affected.size} 城受击`;
-    const warning =
-      own.size === 0
-        ? ""
-        : "，含己城" + Array.from(own, (id) => seatBoard.cities[id].tile.name).join("、");
     return {
       cityReadoutTiles: affected,
       fireWallPreview: { sourceTileIndex, own, affected },
       scope: {
         label: "受击城池",
-        summary: `${origin}起 · ${result}${warning}`,
-        confirmation: { kind: own.size > 0 ? "own" : "range" },
+        summary: `${origin}起 · ${result}`,
+        confirmation:
+          own.size === 0
+            ? { kind: "range" }
+            : { kind: "own", cities: Array.from(own, (id) => seatBoard.cities[id].tile.name) },
         objects: Array.from(affected, cityObject),
       },
     };

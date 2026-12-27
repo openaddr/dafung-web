@@ -20,6 +20,7 @@ const homeArt = document.querySelector<HTMLImageElement>("#home-art")!;
 rootStyle.setProperty("--home-art", `url("${homeArt.src}")`);
 rootStyle.setProperty("--match-board-art", `url("${CITY_ART_URLS.terrain}")`);
 rootStyle.setProperty("--match-table-art", `url("${CITY_ART_URLS.table}")`);
+rootStyle.setProperty("--match-hand-art", `url("${CITY_ART_URLS.hand}")`);
 
 async function prepareViewport() {
   installMotionPreference(isTauri() ? window.DafungMotion : null);

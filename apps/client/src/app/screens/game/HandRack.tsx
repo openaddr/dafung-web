@@ -511,16 +511,23 @@ export const HandRack = memo(function HandRack({
             </div>
           ))}
           {groups.length > 1 && (
-            <div className="hand-group-position" role="status" aria-hidden={targeting}>
+            <div
+              className="hand-group-position"
+              role="status"
+              aria-hidden={targeting}
+              data-pair={groups.length === 2 || undefined}
+            >
               <span className="sr-only">
                 锦囊第 {group + 1} 组，共 {groups.length} 组
               </span>
               {groups.map(([row], i) => (
                 <span key={row.first} aria-hidden="true" data-current={group === i || undefined} />
               ))}
-              {!targeting && group > 0 && <Sym name="expand" className="hand-prev" />}
-              {!targeting && group + 1 < groups.length && (
-                <Sym name="expand" className="hand-next" />
+              {!targeting && (
+                <span className="hand-group-direction">
+                  {group > 0 && <Sym name="nextGroup" className="hand-prev" size={11} />}
+                  {group + 1 < groups.length && <Sym name="nextGroup" size={11} />}
+                </span>
               )}
             </div>
           )}

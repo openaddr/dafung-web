@@ -48,19 +48,22 @@
 }
 .bv-seat-location {
   position: absolute;
-  inset: auto auto 6px 8px;
-  padding: 3px 7px;
-  border: 1px solid var(--color-gold-wash);
+  inset: auto auto 4px 5px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid var(--color-pawn-picked-ring);
   border-radius: 4px;
   margin: 0;
-  background: var(--color-panel);
+  background: color-mix(in srgb, var(--color-pawn-picked-edge) 50%, var(--color-panel));
   color: var(--color-paper);
   font: 13px / 1.2 var(--font-wenkai);
   pointer-events: none;
 }
 /* 关中图左下的成都贴近边缘，定位回执与公开牌共用上沿留位。 */
 .bv-seat-location[data-map-id="guanzhong"] {
-  inset-block: 6px auto;
+  inset-block: 4px auto;
 }
 .bv-location-window {
   display: block;

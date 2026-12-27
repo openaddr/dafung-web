@@ -24,6 +24,7 @@ const OTHER_CARD_URLS = [...SKILL_ART_URLS, ...TREASURE_ART_URLS].filter(
 );
 const TEXTURE_URLS = [
   CITY_ART_URLS.table,
+  CITY_ART_URLS.hand,
   ...TREASURE_CATALOG_ART_URLS,
   "/assets/textures/texture-zhulin.webp",
 ];

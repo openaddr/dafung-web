@@ -42,11 +42,13 @@ import { BankruptcyExit } from "./BankruptcyExit";
 import {
   POINT_MOTION,
   LINE_PAINT,
+  CITY_RING_RADIUS,
   JINNANG_FEATHER_D,
   cashArc,
   cashRadius,
   expandEffectBox,
-  jinnangEffectBox,
+  jinnangRoute,
+  jinnangStroke,
   pathEffectBox,
   rotatingScaleBox,
   unionEffectBoxes,
@@ -283,9 +285,7 @@ function Seal({ seal, centers }: { seal: SealFx; centers: CityCenters }) {
 }
 
 const jline = LINE_PAINT.jinnang;
-const CITY_RING_RADIUS = 151;
 const RING_STROKE = 8;
-type ProjectedLine = Parameters<typeof jinnangEffectBox>[0];
 
 /** 在棋面和城匾读数处断笔，保持指示线的原始方向、端点与播放进度。 */
 function lineClip({ centers, fit, projection }: BoardLayout, cities: readonly CityScene[]) {
@@ -319,23 +319,6 @@ function lineClip({ centers, fit, projection }: BoardLayout, cities: readonly Ci
   return path;
 }
 
-function projectLine(centers: CityCenters, { from, to }: CardLine): ProjectedLine {
-  const start = anchorPosition(centers, from);
-  const end = anchorPosition(centers, to);
-  return { x1: start.x, y1: start.y, x2: end.x, y2: end.y };
-}
-
-/** 起止位置始终取公告，墨线让开棋面和城匾。同格两棋之间留出一小段可辨方向的笔画。 */
-function lineBetween(line: ProjectedLine, start: number, end: number): ProjectedLine {
-  const { x1, y1, x2, y2 } = line;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const length = Math.hypot(dx, dy);
-  const from = Math.min(start / length, 0.32);
-  const to = Math.min(end / length, 0.32);
-  return { x1: x1 + dx * from, y1: y1 + dy * from, x2: x2 - dx * to, y2: y2 - dy * to };
-}
-
 function JinnangLine({
   line,
   mode,
@@ -343,18 +326,18 @@ function JinnangLine({
   waitMs = 0,
   entering = false,
 }: {
-  line: ProjectedLine;
+  line: ReturnType<typeof jinnangRoute>;
   mode: "preview" | "pending" | "strike" | "trace" | "transient";
   growMs: number;
   waitMs?: number;
   entering?: boolean;
 }) {
-  const { x1, y1, x2, y2 } = line;
+  const { box, angle, d } = jinnangStroke(line);
   const pathLength = mode === "pending" || mode === "preview" ? undefined : 1;
   return (
     <FxViewport
       className={`fx-jline fx-jline-${mode}${entering ? " fx-jline-enter" : ""}`}
-      box={jinnangEffectBox(line)}
+      box={box}
       style={
         {
           "--fx-line-ms": `${growMs}ms`,
@@ -366,20 +349,24 @@ function JinnangLine({
         } as CSSProperties
       }
     >
-      <g clipPath="url(#fx-line-clip)">
-        <line className="fx-svg-jline-halo" {...line} pathLength={pathLength} />
-        <line
+      <g clipPath="url(#fx-line-clip)" fill="none">
+        <path className="fx-svg-jline-halo" d={d} pathLength={pathLength} />
+        <path
           className="fx-svg-jline-stroke"
           data-fx-jinnang-line=""
-          {...line}
+          d={d}
           pathLength={pathLength}
         />
-        <circle className="fx-svg-jline-anchor" cx={x1} cy={y1} r={jline.anchorRadius} />
+        <circle
+          className="fx-svg-jline-anchor"
+          cx={line.from.x}
+          cy={line.from.y}
+          r={jline.anchorRadius}
+        />
         <path
           className="fx-svg-jline-feather"
           d={JINNANG_FEATHER_D}
-          fill="none"
-          transform={`translate(${x2} ${y2}) rotate(${(Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI})`}
+          transform={`translate(${line.to.x} ${line.to.y}) rotate(${angle})`}
         />
       </g>
     </FxViewport>
@@ -404,7 +391,7 @@ function AimRing({ x, y, radius, stage }: { x: number; y: number; radius: number
 
 /** 首拍亮棋，待定虚线跨环保留。终判收线或改实线，落定后只留上一组起止。 */
 function CardDirection({
-  centers,
+  layout,
   aim,
   current,
   frame,
@@ -412,7 +399,7 @@ function CardDirection({
   fireWall,
   spreadMs,
 }: {
-  centers: CityCenters;
+  layout: BoardLayout;
   aim: CardAim;
   current: PublicCardsFx | null;
   frame: StrikeFrame | null;
@@ -420,6 +407,7 @@ function CardDirection({
   fireWall: boolean;
   spreadMs: number;
 }) {
+  const { centers } = layout;
   const stage = frame?.stage;
   if (stage === "voided" || current?.table.stage === "voided" || current?.table.stage === "failed")
     return null;
@@ -444,20 +432,19 @@ function CardDirection({
       />
       {!starting &&
         aim.lines.map((anchors, index) => {
-          const line = projectLine(centers, anchors);
           const radius =
             aim.seatRadii === null ? CITY_RING_RADIUS : aim.seatRadii[index] + RING_STROKE;
           return (
             <Fragment key={index}>
               <JinnangLine
-                line={lineBetween(line, aim.radius, radius)}
+                line={jinnangRoute(layout, anchors, aim.radius, radius)}
                 mode={mode}
                 growMs={CITY_STRIKE.line(aim.nearby) - spreadMs}
                 waitMs={waitMs}
                 entering={current?.enter === "root" && !frame?.aligned}
               />
               {!fireWall && (aim.seatRadii !== null || frame === null) && (
-                <AimRing x={line.x2} y={line.y2} radius={radius} stage={mode} />
+                <AimRing {...anchorPosition(centers, anchors.to)} radius={radius} stage={mode} />
               )}
             </Fragment>
           );
@@ -664,8 +651,9 @@ export const BoardFxLayer = memo(function BoardFxLayer({
       )}
       {draftLine && (
         <JinnangLine
-          line={lineBetween(
-            projectLine(centers, draftLine),
+          line={jinnangRoute(
+            layout,
+            draftLine,
             pawnDiameter(cities[draftLine.from.tileIndex].state.occupantCount) / 2,
             CITY_RING_RADIUS,
           )}
@@ -680,7 +668,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
               ? `root-${table.rootSeq}`
               : current?.id
           }
-          centers={centers}
+          layout={layout}
           aim={aim}
           frame={frame}
           current={current}
@@ -692,7 +680,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
       {lines.map(({ id, ...line }) => (
         <JinnangLine
           key={id}
-          line={projectLine(centers, line)}
+          line={{ from: anchorPosition(centers, line.from), to: anchorPosition(centers, line.to) }}
           mode="transient"
           growMs={FX.jinnangLineMs}
         />

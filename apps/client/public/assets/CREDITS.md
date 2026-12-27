@@ -122,6 +122,22 @@
 - **audio:home-bgm** — 《天书奇谈》页游登录加载界面配乐（scene1，本地归档），作者和授权待核 — 464480B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/home/home-bgm.mp3)
 - **audio:room-bgm** — 《天书奇谈》页游通用城镇配乐（scene2，本地归档），作者和授权待核 — 512545B（MP3，去除文件头填充） — 2026-11-30 ⚠️ review_required · [曲目文件](audio/music/room/room-bgm.mp3)
 
+## 月下密探与右翼山水
+
+2026-12-27 采用本项目对局高保真稿的两张独立原画。由 OpenAI ImageGen 生成 1254×1254 PNG，随本项目使用。用 cwebp 1.5.0 等比缩放转码，保留完整构图。牌名、分类和描边由牌框绘制。
+
+- **jinnang:scout**（军情密探）— [画心](jinnang/scout.webp)，420×420 WebP，42178 B，质量 90。替换原 V27 图集里的骑手，图集仍供其他牌使用。
+
+```text
+Use case: illustration-story. Create ONE premium, full bleed square illustration for the small tactics card 军情密探 (military espionage), in a historical Three Kingdoms ink-and-mineral-pigment Chinese board game. It must read clearly as a tiny 55px icon, so plan graphic light/dark masses and a single very recognizable silhouette. Medium close-up side/back view of an anonymous Eastern Han intelligence scout in a dark teal cloth head wrap with tied tails and dark teal cloth tunic, leaning over a stone battlement, tense angular adult male Chinese face in profile gazing to the right. He occupies the LEFT half. He discreetly clutches a very visible small ivory bamboo slip message bundle with a vermilion cord in the warm light at bottom center. Beyond his profile on the RIGHT a distant gabled Chinese watchtower and a lone triangular red enemy pennant cut crisply against a huge pale moon in the misty turquoise night. His gaze and the distant fort strongly communicate spying. Bold triangular composition, upper left a patch of plain deep shadow for the game's separate stamp. Style of traditional hand-painted Chinese historical storybook illustrations, realistic anatomy, subtle gouache and ink texture on silk, crisp dark brushwork, restricted palette of jade teal, gold cream and red, painterly. Keep strong value contrast and readable silhouettes, no busy detail. NO text, no writing of any kind, no seals, no frame, no watermark, no UI, no horses, no fantasy armor, no modern items. Square 1:1.
+```
+
+- **texture:hand-landscape**（右翼山水）— [底图](textures/hand-landscape.webp)，768×768 WebP，23526 B，质量 86。仅在锦囊页下部显露，读牌时淡化。
+
+```text
+Use case: stylized-concept. Asset type: a single dark landscape ink painting for a Three Kingdoms Chinese board game's carved lacquer side panel. Perfect SQUARE 1:1 image, full bleed, absolutely no UI or captions. Art direction: a fine ancient Chinese gold-on-black lacquer painting of remote mist-wrapped mountain ridges and a tiny gabled frontier fort in the far distance at dusk, one or two tiny triangular war flags. Traditional guohua ink washes, delicate weathered broken hints of antique bronze-gold brushwork, matte near-black tea-brown lacquer, restricted muted warm monochromatic. The emotional feel of contemporary high-end Chinese strategy game art. Composition is critical: upper 40% plain unbroken dark espresso negative space fading into the black sky. All landscape concentrated in LOWER half. A faded very small pale amber circular sun at 66% x, 51% y, above layered distant mountains, to the right of center. Golden mist on the water. A steep dark forested bank edged in gold to the lower-left, distant silhouettes of a small Han dynasty watch tower with flags atop a ridge at lower right, framed by a few ancient black pines sweeping in from the lower right. Bottom edge fades into dark. Keep it low contrast and moody enough for a secondary surface under cards. No text, seals, logos, picture frames, borders or characters. Not a poster, no lights or sparks, only the subtle elegance of black silk, ink and powdered gold.
+```
+
 ## 城池与行军锦囊画心
 
 2026-12-04 使用内置 OpenAI ImageGen 生成。以下画心共用风格提示，每条记录各自的画面提示。

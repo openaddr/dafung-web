@@ -62,6 +62,7 @@
 
 .match-card-action-reading > .match-card-reading {
   touch-action: pan-y;
+  text-wrap: balance;
 }
 
 /* 目标跟随草选更新，牌文自身保留阅读位置。普通使用限制仍在牌文下方。 */
@@ -83,6 +84,10 @@
   text-wrap: pretty;
 }
 
+.match-own-city {
+  display: inline-block;
+}
+
 .match-target-summary > svg,
 .match-target-object {
   flex: none;
@@ -94,6 +99,21 @@
 
 .match-card-action-reading:has(> [data-target]) > .match-card-reading {
   min-block-size: 1lh;
+}
+
+/* 小屏为完整的己城警告留出两行，牌文避免剩下孤字。 */
+@container hand-reading (width < 215px) {
+  .match-target-summary {
+    font-size: 13px;
+    line-height: 1.3;
+    padding-block: 0 3px;
+  }
+
+  .match-card-action-reading > .match-card-reading {
+    padding: 0 3px;
+    font-size: 12px;
+    line-height: 16px;
+  }
 }
 
 .match-action-copy {
@@ -131,7 +151,7 @@
   }
 }
 
-/* 操作等宽等高。保留漆金双线给可提交的行动，未就绪时退回墨底。 */
+/* 操作等高。保留漆金双线给可提交的行动，未就绪时退回墨底。 */
 .match-card-action-buttons {
   display: grid;
   flex: none;
@@ -201,6 +221,11 @@
 .match-card-actions:has(.match-card-action-buttons > :nth-child(2)) {
   flex: 1;
   min-inline-size: calc(2 * var(--touch-primary) + 1px);
+}
+
+/* 给四字主操作留出漆金双线的内距。取消仍有完整的触区。 */
+.match-heading .match-card-action-buttons:has(> :nth-child(2)) {
+  grid-template-columns: minmax(var(--touch-primary), 0.8fr) minmax(var(--touch-primary), 1fr);
 }
 
 .match-heading .target-action-button:not(:only-child) {
