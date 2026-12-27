@@ -194,7 +194,7 @@ export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCar
     : publicInspectionOf(view, snapshot.players);
 }
 
-export function samePublicWindow(current: PublicCardTable | null, table: PublicCardTable) {
+function samePublicWindow(current: PublicCardTable | null, table: PublicCardTable) {
   return (
     current?.kind === "jinnang" &&
     current.stage === "waiting" &&
@@ -205,8 +205,21 @@ export function samePublicWindow(current: PublicCardTable | null, table: PublicC
   );
 }
 
+type PublicCardFrame = Pick<PublicCardsCue, "gameId" | "table">;
+
+/** 当前窗尚无在播帧时，牌叠与指示线共用本局同一原计、同一环的首条排队演出。 */
+export function queuedPublicCards(
+  pending: readonly PublicCardsCue[],
+  gameId: string,
+  table: PublicCardTable | null | undefined,
+  frame: PublicCardFrame | null,
+) {
+  if (frame !== null || table?.kind !== "jinnang") return undefined;
+  return pending.find((cue) => cue.gameId === gameId && samePublicWindow(table, cue.table));
+}
+
 /** 活窗优先。只有同局、同一原计的当前环能沿用入叠动画，恢复或校准直接静摆。 */
-export function visiblePublicCards<Frame extends Pick<PublicCardsCue, "gameId" | "table">>(
+export function visiblePublicCards<Frame extends PublicCardFrame>(
   snapshot: PublicCardsSnapshot & Pick<SeatSnapshot, "gameId" | "turnNumber">,
   frame: Frame | null,
 ): { table: PublicCardTable | null; frame: Frame | null } {

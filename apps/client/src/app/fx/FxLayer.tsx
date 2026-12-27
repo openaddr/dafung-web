@@ -35,7 +35,7 @@ import { CityStrikeMark } from "./CityStrikeMark";
 import { CityStrikeApproach } from "./CityStrikeMotion";
 import { FireWall } from "./FireWall";
 import { AmbushMotion, PawnCardMotion } from "./JinnangMotion";
-import { samePublicWindow, visiblePublicCards } from "./public-cards";
+import { queuedPublicCards, visiblePublicCards } from "./public-cards";
 import { useFxStore, type CashFlyFx, type SealFx, type PublicCardsFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
 import { BankruptcyExit } from "./BankruptcyExit";
@@ -512,11 +512,9 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   const current = visible === null ? cards : visible.frame;
   const table = visible === null ? current?.table : visible.table;
   const queued = useFxStore((s) =>
-    live !== null && table?.kind === "jinnang" && !current
-      ? s.pendingPublicCards.find(
-          (cue) => cue.gameId === live.gameId && samePublicWindow(table, cue.table),
-        )
-      : undefined,
+    live === null
+      ? undefined
+      : queuedPublicCards(s.pendingPublicCards, live.gameId, table, current),
   );
   const queuedLines = useFxStore((s) => s.jinnangLines);
   const lines = live !== null && current === null ? [] : queuedLines;
