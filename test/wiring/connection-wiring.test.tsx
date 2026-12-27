@@ -26,10 +26,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
-import {
-  roundSkillDecisionOf,
-  roundSkillDecisionPointOf,
-} from "@dafung/core/room/round-skill-decisions";
+import { roundSkillDecisionPointOf } from "@dafung/core/room/round-skill-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import { loadArchivedGame, waitForGameArchive } from "@app/gameLogArchive";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
@@ -1601,15 +1598,15 @@ it.each(["reduce", "no-preference", "snap"])(
 );
 
 async function deliverRoundDraft(authority: GameEngine, events: GameEvent[]) {
-  const draft = roundSkillDecisionOf(authority, 1)!;
+  const frame = seatEventBatch(authority, 1, events);
   await act(async () =>
     sockets[0].receive({
-      ...seatEventBatch(authority, 1, events),
+      ...frame,
       decisionPoint: roundSkillDecisionPointOf(authority, 1),
-      decisionOptions: draft,
+      decisionOptions: { kind: "roundSkillDraft" },
     }),
   );
-  return draft;
+  return frame.decisionDetails.roundSkillDraft!;
 }
 
 it("跨环到满级己城后下一席也掷六，两笔掷金分别归入各自的行军", async () => {
@@ -1863,7 +1860,7 @@ it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连�
     sockets[1].receive({
       ...summary(),
       decisionPoint: roundSkillDecisionPointOf(authority, 1),
-      decisionOptions: draft,
+      decisionOptions: { kind: "roundSkillDraft" },
     });
   });
   expect(viewport().scrollTop).toBe(32);

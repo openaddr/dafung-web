@@ -83,11 +83,13 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
       const restored = await Promise.all(players.map(room.connect));
       expect(await first.readUntil(isReceipt, "同编号重发")).toEqual(saved);
       expect(first.view.decisionPoint).toBeNull();
+      expect(first.view.decisionOptions).toBeUndefined();
       expect(first.view.roundSkillDraft).toMatchObject({
         candidates: offers[0],
         confirmedSkillId: privateIds[0],
       });
       expect(last.view.decisionPoint).toBe(lastPoint);
+      expect(last.view.decisionOptions).toEqual({ kind: "roundSkillDraft" });
       expect(last.view.roundSkillDraft).toMatchObject({
         candidates: offers[1],
         confirmedSkillId: null,

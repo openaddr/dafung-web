@@ -500,8 +500,8 @@ describe("OnlineController 原座恢复", () => {
     expect(engine.turnPhase).toBe("AwaitingRoundSkillDraft");
     const { decisionPoint, decisionOptions, snapshot } = controller.seatView;
     expect(decisionPoint).toBeString();
-    if (decisionOptions?.kind !== "roundSkillDraft") throw new Error("缺少轮首选技候选");
-    expect(snapshot.roundSkillDraft).toEqual(decisionOptions);
+    expect(decisionOptions).toEqual({ kind: "roundSkillDraft" });
+    expect(snapshot.roundSkillDraft!.candidates.length).toBeGreaterThan(0);
     expect(snapshot.nextSkillDraftRound).toBeGreaterThan(engine.round);
     expect(groups()).toEqual([
       ["roundEnd", 1, 3],
