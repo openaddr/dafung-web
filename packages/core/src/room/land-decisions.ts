@@ -1,4 +1,5 @@
 import type { GameCommand, GameEngine } from "../engine/authority";
+import type { ChoiceOption } from "../engine/choices";
 import type { PendingLand } from "../engine/movement-flow";
 
 const LAND_COMMANDS = {
@@ -26,13 +27,16 @@ export interface LandDecision {
   options: readonly LandDecisionOption[];
 }
 
-/** 权威确定的落格选项，同一份可用性供下行与玩家提交校验。 */
-export function landDecisionOf(engine: GameEngine): LandDecision {
+/** 下行复用本席当拍的选项集。提交校验独立读取引擎当前的选项集。 */
+export function landDecisionOf(
+  engine: GameEngine,
+  choices: readonly ChoiceOption[] = engine.choicesFor(),
+): LandDecision {
   const pending = engine.pendingLand;
   if (engine.turnPhase !== "AwaitingDecision" || pending === null)
     throw new Error("地产决策点缺少权威落格上下文");
   const property = engine.pendingLandDef();
-  const options = engine.choicesFor().map((option): LandDecisionOption => {
+  const options = choices.map((option): LandDecisionOption => {
     if (!Object.hasOwn(LAND_COMMANDS, option.id)) throw new Error(`未知地产选项 ${option.id}`);
     const command = LAND_COMMANDS[option.id as keyof typeof LAND_COMMANDS];
     const base = {

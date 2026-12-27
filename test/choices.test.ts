@@ -47,17 +47,16 @@ describe("选项集注册表(choices.ts)", () => {
   it("城防升级在未满级时可用，满级时只剩放弃并显示原因", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const p = e.activePlayer;
     const { def } = freeProperty(e);
     grantProperty(e, e.activeIndex, def.id, 1);
     armDecision(e, "OwnProperty", def.id);
-    expect(opt(e.choicesFor(), "upgrade")!.available).toBe(true);
-    // 满级
-    const h = p.properties.find((x) => x.propertyId === def.id)!;
-    h.level = def.maxLevel;
-    const up = opt(e.choicesFor(), "upgrade")!;
-    expect(up.available).toBe(false);
-    expect(up.reason).toBe("已满级");
+    const upgrade = opt(e.choicesFor(), "upgrade")!;
+    expect(upgrade.available).toBe(true);
+    expect(upgrade.reason).toBeUndefined();
+    grantProperty(e, e.activeIndex, def.id, def.maxLevel);
+    const maxed = opt(e.choicesFor(), "upgrade")!;
+    expect(maxed.available).toBe(false);
+    expect(maxed.reason).toBe("已满级");
   });
 
   it("珍宝交涉:fair/premium/decline 三选全可用(城主抉择,永不自动)", () => {

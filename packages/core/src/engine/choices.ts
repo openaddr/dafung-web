@@ -74,12 +74,13 @@ function decisionChoices(e: GameEngine): ChoiceOption[] {
   if (pending?.kind === "OwnProperty") {
     const def = e.pendingLandDef();
     const holding = findHolding(p, def.id);
+    const available = holding !== null && canUpgrade(holding);
     return [
       {
         id: "upgrade",
         label: "城防升级",
-        available: holding != null && canUpgrade(holding),
-        reason: "已满级",
+        available,
+        reason: available ? undefined : "已满级",
       },
       { id: "skip", label: "放弃", available: true },
     ];
