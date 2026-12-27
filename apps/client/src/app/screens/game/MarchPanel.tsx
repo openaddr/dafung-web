@@ -2,7 +2,7 @@ import type { Board } from "@dafung/core/engine/board";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
 import { useFxStore } from "@app/fx/fxStore";
-import { useMarchSteps } from "@app/fx/useMarch";
+import { useStopBeat, useMarchSteps } from "@app/fx/useMarch";
 import {
   visibleBroadcast,
   type BroadcastGroup,
@@ -90,7 +90,9 @@ export function marchReceiptText(
 export function MarchProgress({
   readout,
   compact = false,
+  stopStyle,
 }: {
+  stopStyle?: React.CSSProperties;
   compact?: boolean;
   readout: MarchReadout | NonNullable<MarchTrail["progress"]>;
 }) {
@@ -104,7 +106,12 @@ export function MarchProgress({
           骰 {die}
         </span>
         {totalSteps > die && <span className="text-gold-bright">+{totalSteps - die}</span>}
-        <span role="img" aria-label={`已走 ${walked} 格，计划 ${totalSteps} 格`}>
+        <span
+          className={stopStyle && "march-intercept"}
+          style={stopStyle}
+          role="img"
+          aria-label={`已走 ${walked} 格，计划 ${totalSteps} 格`}
+        >
           {readout.stage === "moving" && timeline ? (
             <>
               <span className="sr-only">
@@ -141,6 +148,11 @@ function MarchStatus({
   refusedBy?: string;
 }) {
   const { stage } = readout;
+  const beat = useStopBeat(stage === "arrived" && !readout.aligned ? readout.stopBeat : undefined);
+  const stopStyle = beat && {
+    animationDelay: `${beat.delay}ms`,
+    animationDuration: `${beat.duration}ms`,
+  };
   const supply = useFxStore(({ pendingSupplies }) => {
     if (stage !== "arrived" || !readout.supply) return undefined;
     const { cashBefore, amount } = readout.supply;
@@ -163,6 +175,7 @@ function MarchStatus({
       ? marchReceiptText(readout, supply, receipt)
       : [waiting, receipt?.rollIncome].filter(Boolean).join(" · ") || null;
   const refusal = stage === "arrived" && refusedBy ? `城主${refusedBy}不交易` : null;
+  const secondary = [refusal, detail].filter(Boolean).join(" · ") || null;
   return (
     <BroadcastStatus
       seat={readout}
@@ -175,8 +188,16 @@ function MarchStatus({
               ? "放行后继续行军"
               : "正在行军"
       }
-      secondary={[refusal, detail].filter(Boolean).join(" · ") || null}
-      figure={<MarchProgress readout={readout} />}
+      secondary={
+        stopStyle ? (
+          <span className="march-intercept" style={stopStyle}>
+            {secondary}
+          </span>
+        ) : (
+          secondary
+        )
+      }
+      figure={<MarchProgress readout={readout} stopStyle={stopStyle} />}
     />
   );
 }

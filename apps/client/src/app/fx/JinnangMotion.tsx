@@ -8,10 +8,10 @@ import {
   type ViewBox,
 } from "@app/components/board/board-viewport";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
-import type { StrikeFrame } from "./city-strike";
 import { useFxStore, type PublicCardsFx } from "./fxStore";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
+import { useStopBeat } from "./useMarch";
 import type { PublicCardsCue } from "./public-cards";
 import { cardMotionMs, CITY_STRIKE, holdReadout, nextFrame } from "./timings";
 import { JinnangArt, type ActionArt } from "./JinnangArt";
@@ -22,25 +22,49 @@ function CardMotion({
   tile,
   at,
   delay = 0,
+  duration = cardMotionMs(),
   back,
+  amount,
 }: {
   art: ActionArt;
   tile: number;
   at: BoardPos;
   delay?: number;
+  duration?: number;
   back?: BoardPos;
+  amount?: number;
 }) {
   const style = {
-    "--card-beat": `${cardMotionMs()}ms`,
+    "--card-beat": `${duration}ms`,
     "--card-delay": `${delay}ms`,
     ...(back && { "--return-to": `${back.x - at.x}px ${back.y - at.y}px` }),
   } as CSSProperties;
   return (
-    <FxViewport box={pathEffectBox([at], 148)} style={style} className={back && "fx-jade-flight"}>
+    <FxViewport
+      box={pathEffectBox([at], art === "cityDamageBonus" ? 212 : 148)}
+      style={style}
+      className={back && "fx-jade-flight"}
+    >
       <g transform={`translate(${at.x} ${at.y})`} data-card-motion={art} data-tile={tile}>
         <g className="fx-card-motion" strokeLinejoin="round" strokeLinecap="round">
           <JinnangArt art={art} />
         </g>
+        {amount !== undefined && (
+          <text
+            className="fx-hone-amount"
+            x={44}
+            y={0}
+            fontSize={76}
+            fontWeight={800}
+            fill="var(--color-gold-bright)"
+            stroke="var(--color-bg-deep)"
+            strokeWidth={16}
+            paintOrder="stroke"
+            textAnchor="middle"
+          >
+            +{amount}
+          </text>
+        )}
       </g>
     </FxViewport>
   );
@@ -49,7 +73,7 @@ function CardMotion({
 function pawnEffect({ table, aim }: Pick<PublicCardsCue, "table" | "aim">) {
   if (!aim || table.kind !== "jinnang" || (table.stage !== "played" && table.stage !== "restored"))
     return null;
-  return jinnangCardOf(table.root.cardId).effect.kind;
+  return jinnangCardOf(table.root.cardId).effect;
 }
 
 /** 只给本席这次窥探或换技留一拍。由排队转为亮牌时沿用同一次弹窗，不重新计时。 */
@@ -69,7 +93,7 @@ export function useCardDialogMotion(
     cue.table.kind === "jinnang" &&
     cue.table.root.seat === seat &&
     !cue.reading?.signal.aborted &&
-    pawnEffect(cue) === dialog;
+    pawnEffect(cue)?.kind === dialog;
   const playing =
     !reduced &&
     dialog !== null &&
@@ -109,8 +133,9 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
   const reduced = usePrefersReducedMotion();
   const { table, aim } = card;
   if (reduced || card.aligned || table.kind !== "jinnang" || !aim) return null;
-  const art = pawnEffect(card);
-  if (!art) return null;
+  const effect = pawnEffect(card);
+  if (!effect) return null;
+  const art = effect.kind;
   const { centers, fit } = layout;
   const direct = table.rootSeq === null;
   // 有后续弹窗的两种动作随亮牌开始，与指示线并行。
@@ -141,9 +166,22 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
         />
       );
     }
+    case "cityDamageBonus": {
+      // 刃尖在上，枪尾留在棋边。上缘和末列收在沙盘内。
+      const x = Math.max(fit.x + 110, Math.min(from.x + aim.radius + 42, fit.x + fit.w - 110));
+      const y = Math.max(fit.y + 126, from.y - aim.radius - 89);
+      return (
+        <CardMotion
+          art={art}
+          amount={effect.amount}
+          tile={aim.from.tileIndex}
+          at={{ x, y }}
+          delay={direct ? CITY_STRIKE.source(aim.nearby) : 0}
+        />
+      );
+    }
     case "extraTurn":
     case "marchBonus":
-    case "cityDamageBonus":
       return (
         <CardMotion
           art={art}
@@ -164,25 +202,16 @@ export function AmbushMotion({ centers }: { centers: CityCenters }) {
       ? marchArrival
       : null,
   );
-  if (!arrival) return null;
-  const { x, y } = centers[arrival.tileIndex];
-  return (
-    <CardMotion key={arrival.turn} art="ambush" tile={arrival.tileIndex} at={{ x, y: y - 72 }} />
-  );
-}
-
-/** 只在确实加盾、回防或熄火的回执上动。到期、回都和升级均不套用锦囊图案。 */
-export function CityAidMotion({ frame, center }: { frame: StrikeFrame; center: BoardPos }) {
-  const { stage, strike } = frame;
-  if (strike.cardId === null) return null;
-  const art =
-    stage === "fortify" || stage === "purify"
-      ? stage
-      : stage === "restore" && strike.cardId === "修缮"
-        ? "mend"
-        : stage === "restore" && strike.cardId === "增援"
-          ? "reinforce"
-          : null;
-  if (!art) return null;
-  return <CardMotion art={art} tile={strike.tileIndex} at={{ x: center.x, y: center.y - 76 }} />;
+  const beat = useStopBeat(arrival?.stopBeat);
+  if (!arrival || !beat) return null;
+  // 与驿道箭头共用相邻城心的中点，正下方的出口多让开一段城匾。
+  const { tileIndex } = arrival;
+  const { x, y } = centers[tileIndex];
+  const next = centers[(tileIndex + 1) % centers.length];
+  const dx = next.x - x;
+  const dy = next.y - y;
+  const horizontal = Math.abs(dx) > Math.abs(dy);
+  const t = !horizontal && dy > 0 ? 0.57 : 0.5;
+  const exit = { x: x + dx * t, y: y + dy * t - (horizontal ? 55 : 0) };
+  return <CardMotion key={arrival.turn} art="ambush" {...beat} tile={tileIndex} at={exit} />;
 }

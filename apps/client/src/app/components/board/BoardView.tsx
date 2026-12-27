@@ -54,7 +54,7 @@ interface BoardViewProps {
   /** 本席当前需要比较防御值和护盾的城池。与命中范围、可点城格分别投影。 */
   cityReadoutTiles?: ReadonlySet<number>;
   /** 草选补防或布防时，只给点中的城预览实际前后值。 */
-  recoveryPreview?: string;
+  cityChangePreview?: string;
   /** 已草选的都城或目标城。 */
   cityPickedTileIndex?: number | null;
   /** 全席按权威顺序看到的选都候选，用于绘制金环和序号印。 */
@@ -132,7 +132,7 @@ export const BoardView = memo(function BoardView({
   onFirstPaint,
   cityTargetTiles,
   cityReadoutTiles,
-  recoveryPreview,
+  cityChangePreview,
   cityPickedTileIndex,
   candidateTiles,
   activeTileIndex,
@@ -330,7 +330,7 @@ export const BoardView = memo(function BoardView({
         defenseReadout: preview ? "preview" : result ? "result" : null,
         shieldLoss: result?.shieldLoss,
         defenseLoss: result?.defenseLoss,
-        recoveryPreview: cityPickedTileIndex === tile.index ? recoveryPreview : undefined,
+        cityChangePreview: cityPickedTileIndex === tile.index ? cityChangePreview : undefined,
         isCityPicked:
           cityPickedTileIndex === tile.index ||
           sourceTileIndex === tile.index ||
@@ -359,7 +359,7 @@ export const BoardView = memo(function BoardView({
     candidateOrder,
     cityTargetTiles,
     cityReadoutTiles,
-    recoveryPreview,
+    cityChangePreview,
     cityPickedTileIndex,
     locatedSeat,
     seatLocations,

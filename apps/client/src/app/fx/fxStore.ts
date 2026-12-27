@@ -6,7 +6,15 @@ import { HandDraws } from "./hand-draw";
 import { create, type StoreApi } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
-import { cardImpactMs, CITY_STRIKE, FX, getCatchupScale, nextFrame, PUBLIC_CARDS } from "./timings";
+import {
+  cardImpactMs,
+  cardMotionMs,
+  CITY_STRIKE,
+  FX,
+  getCatchupScale,
+  nextFrame,
+  PUBLIC_CARDS,
+} from "./timings";
 import type {
   ActionProgress,
   BankruptcyExitEvent,
@@ -827,7 +835,11 @@ export const useFxStore = create<FxState>()(
         return;
       }
       const arrival =
-        !readout.aligned && prefersReducedMotion() ? { ...readout, aligned: true } : readout;
+        readout.aligned || prefersReducedMotion()
+          ? { ...readout, aligned: true }
+          : readout.interceptedBy
+            ? { ...readout, stopBeat: { at: performance.now(), duration: cardMotionMs() } }
+            : readout;
       set({ marchReadout: arrival, marchArrival: arrival });
       expireAfter(() => {
         if (get().marchReadout === arrival) set({ marchReadout: null });

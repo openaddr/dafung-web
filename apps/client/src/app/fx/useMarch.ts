@@ -7,7 +7,7 @@
 //   - 边界(abandonMarch/abandonAllMarches/resetFx)按 id 作废会话。
 // React 只接管驻留棋子。起步至最后一格，由 HTML 宿主上的同一条位移动画连续
 // 插值，读数在过格时更新。翻向只换坐标，沿用动画的时间轴（ADR-0045）。
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { Board, BoardPos } from "@dafung/core/engine/board";
 import { Motion } from "@dafung/core/engine/theme";
 import {
@@ -21,6 +21,7 @@ import { motionPreference, prefersReducedMotion } from "@app/hooks/use-media-que
 import { useFxStore } from "./fxStore";
 import { FX, getCatchupScale, MARCH, nextFrame, scStage, waitForPlayback } from "./timings";
 import type {
+  MarchArrival,
   MarchCues,
   MarchReadout,
   MarchSegmentFrames,
@@ -33,6 +34,14 @@ import { marchRoad } from "./effect-viewport";
 /** 最近走到的城格，起步前为出发槽位。 */
 export const marchPos = new Map<string, BoardAnchor & { atInspection?: boolean }>();
 const tokenCenters = new WeakMap<HTMLElement, CityCenters>();
+
+/** 沙盘和播报共享实际落地时刻。切签后以负延时对齐，已过的亮边不再播放。 */
+export function useStopBeat(beat: MarchArrival["stopBeat"]) {
+  return useMemo(
+    () => beat && { duration: beat.duration, delay: Math.min(0, beat.at - performance.now()) },
+    [beat],
+  );
+}
 
 /** 摘要只还原仍有效的暂驻或已走末段。没有行军会话，也不派发落地效果。 */
 export function restoreMarch(

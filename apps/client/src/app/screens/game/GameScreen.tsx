@@ -504,7 +504,13 @@ function GameScreenLive({
       );
     }
     if (jinnangAction === null || resourceTab !== "jinnang") return null;
-    return <HandReading preview={rack.preview} readCard={jinnangAction.readCard} />;
+    return (
+      <HandReading
+        damageBonus={jinnangAction.damageBonus}
+        preview={rack.preview}
+        readCard={jinnangAction.readCard}
+      />
+    );
   })();
 
   const playActions = awayFromDraft ? (
@@ -632,7 +638,7 @@ function GameScreenLive({
             }
             {...citySelection}
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
-            recoveryPreview={jinnangAction?.recoveryPreview}
+            cityChangePreview={jinnangAction?.cityChangePreview}
             fireWallPreview={jinnangAction?.fireWallPreview}
             announcedCities={announcedTargets?.kind === "city" ? announcedTargets : undefined}
             fireWallResult={

@@ -1,0 +1,313 @@
+/* 先读实增，再在同一个位置读总量。两组读数一起参与避让测量。 */
+.city-gain {
+  display: inline-grid;
+  justify-items: center;
+}
+.city-gain > span {
+  grid-area: 1/1;
+}
+
+:where(html:not([data-reduced-motion])) {
+  .city-gain > :first-child {
+    animation: gain-change var(--city-feedback) linear both;
+  }
+  .city-gain > :last-child {
+    animation: gain-total var(--city-feedback) linear both;
+  }
+
+  .fx-city-aid [class] {
+    animation-duration: var(--card-beat);
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+  }
+  .fx-shield-arc {
+    animation-name: shield-wrap;
+  }
+  .fx-fortify {
+    animation-name: shield-rise;
+  }
+  .fx-shield-light {
+    animation-name: shield-polish;
+  }
+  .fx-shield-bind {
+    animation: shield-bind var(--city-improve) linear both;
+  }
+  .fx-repair-hammer {
+    animation-name: hammer-down;
+  }
+  .fx-repair-stone {
+    animation-name: stone-join;
+  }
+  .fx-repair-joint {
+    animation-name: mortar-set;
+  }
+  .fx-mortar {
+    animation-name: mortar-dust;
+  }
+  .fx-aid-column {
+    animation-name: aid-reach;
+  }
+  .fx-aid-flag {
+    animation-name: aid-plant;
+    transform-origin: 0 70px;
+  }
+  .fx-doused {
+    animation-name: flame-douse;
+    transform-box: fill-box;
+    transform-origin: bottom;
+  }
+  .fx-quench {
+    animation-name: water-sweep;
+  }
+  .fx-steam {
+    animation-name: water-steam;
+  }
+}
+
+@keyframes gain-change {
+  0%,
+  38% {
+    opacity: 1;
+  }
+  45%,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes gain-total {
+  0%,
+  43% {
+    opacity: 0;
+  }
+  51%,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes shield-wrap {
+  from {
+    opacity: 0;
+    scale: 0.5 0.2;
+    translate: 0 50px;
+  }
+  39%,
+  59% {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    scale: 1.1 0.22;
+    translate: 0 69px;
+  }
+}
+@keyframes shield-rise {
+  from {
+    opacity: 0;
+    translate: 0 65px;
+    scale: 0.58 0.82;
+  }
+  28% {
+    opacity: 1;
+    translate: 0 -3px;
+    scale: 1.06;
+  }
+  42%,
+  66% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 1;
+  }
+  87% {
+    translate: 102px 71px;
+    scale: 0.43;
+    opacity: 0.7;
+  }
+  to {
+    translate: 90px 165px;
+    scale: 0.18;
+    opacity: 0;
+  }
+}
+@keyframes shield-polish {
+  0%,
+  23% {
+    opacity: 0;
+    translate: -5px 0;
+  }
+  42% {
+    opacity: 0.82;
+  }
+  62%,
+  to {
+    opacity: 0;
+    translate: 85px 18px;
+  }
+}
+@keyframes shield-bind {
+  0%,
+  65% {
+    opacity: 0;
+  }
+  85% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes hammer-down {
+  from {
+    opacity: 0;
+    rotate: 12deg;
+  }
+  14% {
+    opacity: 1;
+    rotate: 21deg;
+  }
+  37%,
+  43% {
+    rotate: -91deg;
+  }
+  65%,
+  76% {
+    rotate: -54deg;
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    rotate: -48deg;
+  }
+}
+@keyframes stone-join {
+  0% {
+    translate: 43px 4px;
+    opacity: 0;
+  }
+  23%,
+  32% {
+    translate: 13px 0;
+    opacity: 1;
+  }
+  42%,
+  75% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 21px;
+  }
+}
+@keyframes mortar-set {
+  0%,
+  32%,
+  86%,
+  to {
+    opacity: 0;
+  }
+  44%,
+  64% {
+    opacity: 1;
+  }
+}
+@keyframes mortar-dust {
+  0%,
+  33% {
+    opacity: 0;
+    scale: 0.1;
+  }
+  45% {
+    opacity: 1;
+  }
+  77%,
+  to {
+    opacity: 0;
+    scale: 1.21;
+    translate: 0 10px;
+  }
+}
+
+@keyframes aid-reach {
+  from {
+    opacity: 0;
+    translate: var(--aid-from);
+    scale: 0.62;
+  }
+  22% {
+    opacity: 1;
+  }
+  37% {
+    translate: 0 8px;
+    scale: 1;
+  }
+  49%,
+  74% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 -19px;
+  }
+}
+@keyframes aid-plant {
+  0% {
+    rotate: -12deg;
+  }
+  37% {
+    rotate: 16deg;
+  }
+  60%,
+  to {
+    rotate: 3deg;
+  }
+}
+@keyframes flame-douse {
+  18% {
+    opacity: 1;
+    scale: 1;
+  }
+  43%,
+  to {
+    opacity: 0;
+    scale: 0.5 0.12;
+  }
+}
+@keyframes water-sweep {
+  0% {
+    opacity: 0;
+    translate: -54px 10px;
+    scale: 0.12;
+  }
+  29% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+  66% {
+    opacity: 1;
+    translate: 91px -4px;
+  }
+  to {
+    opacity: 0;
+    translate: 162px 7px;
+    scale: 1 0.25;
+  }
+}
+@keyframes water-steam {
+  0%,
+  30% {
+    opacity: 0;
+    scale: 0.3;
+  }
+  54% {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 0;
+    translate: 6px -64px;
+  }
+}

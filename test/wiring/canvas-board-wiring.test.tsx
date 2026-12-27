@@ -864,7 +864,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           isActive: !shielded.state.isActive,
           isCityTarget: true,
           isCityPicked: true,
-          recoveryPreview: "6→12",
+          cityChangePreview: "6→12",
         },
       }),
     );

@@ -19,7 +19,7 @@ export interface TileVisualState {
   /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
   shieldLoss?: number;
   defenseLoss?: number;
-  recoveryPreview?: string;
+  cityChangePreview?: string;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;
   isSeatLocation: boolean;
@@ -112,7 +112,7 @@ export function cityAccessibleDescription(
   if (isSeatLocation) parts.push("当前所选棋子所在城");
   if (isSeatHolding) parts.push("当前所选席位名下城池");
   if (defenseReadout === "preview") parts.push("攻城预览");
-  if (state.recoveryPreview !== undefined) parts.push("预计变化 " + state.recoveryPreview);
+  if (state.cityChangePreview !== undefined) parts.push("预计变化 " + state.cityChangePreview);
   if (occupants) parts.push("同城" + occupants);
   if (firePreview !== null && isCityPicked) parts.push("火烧连营目标");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");

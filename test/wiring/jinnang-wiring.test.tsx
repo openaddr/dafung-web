@@ -888,6 +888,37 @@ function attackPreviews(el: HTMLElement) {
     .map(({ index }) => index);
 }
 
+it("两次磨枪后投石草选带加成，改选盾城保留原盾，不预扣防御", () => {
+  let route: TileDef[];
+  const { el } = startGame((e) => {
+    route = unownedRoute(e, 2);
+    const [plain, guarded] = route;
+    for (const tile of route) grantProperty(e, 1, tile.propertyId, 1);
+    setDefense(e, 1, plain.propertyId, 4);
+    armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 1, ["布防"]);
+    const shield = { type: "useJinnang", cardId: "布防" } as const;
+    e.submitCommand(shield);
+    e.submitCommand({ ...shield, targets: [guarded.index] });
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["临阵磨枪", "临阵磨枪", "投石"]);
+    for (let i = 0; i < 2; i++)
+      e.submitCommand({ type: "useJinnang", cardId: "临阵磨枪", handIndex: 0 });
+  });
+  const [plain, guarded] = route!;
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("投石"))!);
+  expect(el.textContent).toContain("3＋2＝5");
+  click(q(el, TESTIDS.actionbarPlay)!);
+  const city = (tile: TileDef) => el.querySelector(TESTIDS.cityTarget(tile.index))!;
+  click(city(plain));
+  expect(city(plain).getAttribute("aria-description")).toContain("预计变化 4→0");
+  click(city(guarded));
+  expect(city(guarded).getAttribute("aria-description")).not.toContain("预计变化");
+  expect(city(guarded).getAttribute("aria-description")).toContain("护盾 6");
+  expect(el.textContent).toContain("3＋2＝5");
+});
+
 it("选牌先比较可攻击城，冲车仅含驿道两格内敌城，切页和取消撤掉预览", () => {
   let route: TileDef[];
   const { el, engine } = startGame((e) => {

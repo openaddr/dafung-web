@@ -10,7 +10,7 @@ import {
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore } from "@app/fx/fxStore";
 import { useNetStore } from "@app/store/netStore";
-import { cityRecoveryPreview } from "@app/screens/game/jinnang-play";
+import { cityChangePreview } from "@app/screens/game/jinnang-play";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink, createMemorySink } from "@app/fx/sinks";
@@ -465,9 +465,9 @@ it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾�
   grantProperty(engine, 0, JINYANG, 3);
   giveJinnang(engine, 0, ["布防", "布防", "修缮"]);
   const preview = (cardId: string) => {
-    const { players, round } = seatReplicaForTest(engine, 0).snapshot;
-    const city = readSeatBoard(players, { board, catalog }).cities[jinyangIndex];
-    return cityRecoveryPreview(cardId, city, round);
+    const { snapshot } = seatReplicaForTest(engine, 0);
+    const city = readSeatBoard(snapshot.players, { board, catalog }).cities[jinyangIndex];
+    return cityChangePreview(cardId, city, snapshot);
   };
   setDefense(engine, 0, JINYANG, 19);
   expect(preview("修缮")).toContain("19→20");

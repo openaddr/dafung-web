@@ -126,6 +126,25 @@
   text-wrap: pretty;
 }
 
+/* 单城把算式放在城名旁。范围先保留受击数与己城提醒，再给每城伤害。 */
+.match-attack-preview {
+  display: block;
+  padding: 0 5px 3px;
+  color: var(--color-paper);
+  font: 14px/1.3 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.match-attack-preview b {
+  color: var(--color-gold-bright);
+}
+[data-target="single"]:has(.match-attack-preview) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .match-own-city {
   display: inline-block;
 }
@@ -144,7 +163,15 @@
 }
 
 /* 小屏为完整的己城警告留出两行，牌文避免剩下孤字。 */
+@container hand-reading (width < 234px) and (height >= 90px) {
+  [data-target="single"]:has(.match-attack-preview) > span,
+  [data-target="single"]:has(.match-attack-preview) > .match-target-summary {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
+}
 @container hand-reading (width < 215px) {
+  .match-attack-preview,
   .match-target-summary {
     font-size: 13px;
     line-height: 1.3;
@@ -172,6 +199,7 @@
   }
 
   .match-target-summary,
+  .match-attack-preview,
   .match-action-copy,
   .match-card-action-reading > .match-card-reading {
     font-size: 12px;

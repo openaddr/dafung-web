@@ -157,8 +157,8 @@ export function CityNamePlaque({
             level={level}
             shieldPoints={shieldPoints}
           />
-          {state.recoveryPreview !== undefined ? (
-            <CityDefenseReadout width={width} value={state.recoveryPreview} />
+          {state.cityChangePreview !== undefined ? (
+            <CityDefenseReadout width={width} value={state.cityChangePreview} />
           ) : state.defenseReadout ? (
             <CityDefenseReadout
               width={width}
@@ -293,6 +293,17 @@ function CityDefensePaint({
           paintOrder="stroke"
           fill={rgba(colors.shield)}
         />
+        {transition?.kind === "shield" && shieldPoints > transition.shield && (
+          <rect
+            className="fx-shield-bind"
+            {...fill}
+            x={fill.x + defenseWidth}
+            width={shieldWidth}
+            fill="var(--color-paper)"
+            stroke="var(--color-gold-bright)"
+            strokeWidth={2}
+          />
+        )}
         {repaired && (
           <g className="fx-city-repair">
             <rect

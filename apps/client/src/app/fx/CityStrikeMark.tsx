@@ -14,11 +14,41 @@ import type { StrikeFrame, StrikeLoss } from "./city-strike";
 import { CapitalLoss, CityCloseup, CityLevelChange, CitySeal } from "./CityCloseup";
 import { CityImpact } from "./CityStrikeMotion";
 import { FireEmbers } from "./FireWall";
-import { CityAidMotion } from "./JinnangMotion";
+import { CityAidMotion } from "./CityAidMotion";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
 
 const HALF_WIDTH = 52;
+
+function CityGain({
+  label,
+  gain,
+  total,
+  still,
+}: {
+  label: "盾" | "防";
+  gain: number;
+  total: number;
+  still: boolean;
+}) {
+  const color = label === "盾" ? "text-paper" : "text-money";
+  if (still)
+    return (
+      <span className={color}>
+        {label} {total}（+{gain}）
+      </span>
+    );
+  return (
+    <span className={`city-gain ${color}`}>
+      <span>
+        {label} +{gain}
+      </span>
+      <span>
+        {label} {total}
+      </span>
+    </span>
+  );
+}
 
 /** 已公布的受击火源仍有描金，只有本席选城需要让出反馈。 */
 function selectingCity(state: CityScene["state"]) {
@@ -53,7 +83,7 @@ export function CityStrikeMark({
   const { plaque } = layout.projection;
   const center = layout.centers[strike.tileIndex];
   const { x, y } = center;
-  const still = reduced || frame.aligned;
+  const still = reduced || frame.aligned === true;
   const capital = loss.beforeLevel !== undefined && loss.impact === "capitalBreached";
   const shade =
     focus &&
@@ -149,7 +179,7 @@ export function CityStrikeMark({
           </g>
         </FxViewport>
       )}
-      {!still && <CityAidMotion frame={frame} center={center} />}
+      {!still && <CityAidMotion frame={frame} centers={layout.centers} plaque={plaque} />}
       {!still &&
         (stage === "shield" || stage === "defense") &&
         (loss.origin === "fireBlast" ? (
@@ -174,7 +204,12 @@ export function CityStrikeMark({
             <CitySeal guohao={owner.ownerGuohao} color={owner.ownerColorIndex} />
           ))}
         {loss.origin === "fortify" && (
-          <span className="text-paper">盾 +{loss.shield - loss.beforeShield}</span>
+          <CityGain
+            still={still}
+            label="盾"
+            gain={loss.shield - loss.beforeShield}
+            total={loss.shield}
+          />
         )}
         {loss.origin === "expired" && (
           <span className="text-paper">盾到期 −{loss.beforeShield}</span>
@@ -182,7 +217,12 @@ export function CityStrikeMark({
         {loss.origin === "purify" && <span className="text-paper">熄火</span>}
         {!owner && damage > 0 && <span className="city-damage-total">−{damage}</span>}
         <CapitalLoss stage={stage} loss={loss} />
-        {loss.restored > 0 && <span className="text-money">防 +{loss.restored}</span>}
+        {loss.restored > 0 &&
+          (loss.origin === "restore" && (strike.cardId === "修缮" || strike.cardId === "增援") ? (
+            <CityGain still={still} label="防" gain={loss.restored} total={loss.defense} />
+          ) : (
+            <span className="text-money">防 +{loss.restored}</span>
+          ))}
         {loss.rankingCleared && <span className="text-paper">伤害榜已清空</span>}
         {loss.origin === "upgrade" && <CityLevelChange loss={loss} stage={stage} />}
       </div>
