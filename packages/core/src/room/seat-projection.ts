@@ -554,6 +554,25 @@ export function autopilotDecisionOf(r: RoomSession, seat: number): AutopilotDeci
   };
 }
 
+/** 落格授权从本席选项集派生。清算则由授权的可变卖资产决定选项可用性。 */
+function projectSeatState(e: GameEngine, seat: number, decisionPoint: string | null) {
+  const progress = seatProgressOf(e);
+  if (decisionPoint !== null && e.turnPhase === "AwaitingDecision") {
+    const decisionDetails = seatDecisionDetailsOf(e, seat);
+    return {
+      progress,
+      decisionDetails,
+      decisionOptions: landDecisionOf(e, decisionDetails.choices),
+    };
+  }
+  const decisionOptions = decisionPoint === null ? undefined : decisionOptionsOf(e, seat);
+  return {
+    progress,
+    decisionDetails: seatDecisionDetailsOf(e, seat, decisionOptions),
+    decisionOptions,
+  };
+}
+
 function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
   if (e.turnPhase === "AwaitingRoundSkillDraft") return { kind: "roundSkillDraft" };
   if (e.phase === "Setup") {
@@ -573,7 +592,6 @@ function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
       kind: "contestPrize",
       candidates: structuredClone(requireContestPrizes(e.contestPrizes)),
     };
-  if (e.turnPhase === "AwaitingDecision") return landDecisionOf(e);
   if (e.turnPhase === "AwaitingTreasureOwner") return treasureDecisionOf(e);
   if (e.turnPhase === "AwaitingBankruptcySettle") return bankruptcyDecisionOf(e);
   if (e.turnPhase === "AwaitingReaction") return reactionChoicesForSeat(e, seat);
@@ -632,20 +650,12 @@ function assembleSeatDownlinkShot(
   const reactionTiming =
     view != null && reactionQueriesSeat(view, viewerSeat) ? reactionTimingOf(r) : undefined;
   const decisionPoint = seatDecisionPointOf(r, viewerSeat);
-  const decisionOptions =
-    e !== null && decisionPoint !== null ? decisionOptionsOf(e, viewerSeat) : undefined;
+  const state = e === null ? null : projectSeatState(e, viewerSeat, decisionPoint);
   const autopilot = autopilotDecisionOf(r, viewerSeat);
   const decisionCursor = {
     decisionPoint,
     autopilotDecisionPoint: autopilot?.decisionPoint ?? null,
   };
-  const state =
-    e === null
-      ? null
-      : {
-          progress: seatProgressOf(e),
-          decisionDetails: seatDecisionDetailsOf(e, viewerSeat, decisionOptions),
-        };
   const visibleEvents = redactEvents(batch, viewerSeat);
   // 房间元数据可单独改变本席的操作权，例如在原反应窗内收回托管。
   const decisionChanged =
@@ -655,10 +665,21 @@ function assembleSeatDownlinkShot(
       decisionCursor.autopilotDecisionPoint !== previousDecision.autopilotDecisionPoint);
   const hasEvents = visibleEvents.length > 0 || decisionChanged;
   if (hasEvents && state === null) throw new Error("未开始的房间不能发送对局事件");
-  const decision = { reactionTiming, decisionPoint, decisionOptions, autopilot };
+  const decision = {
+    reactionTiming,
+    decisionPoint,
+    decisionOptions: state?.decisionOptions,
+    autopilot,
+  };
   const events =
     state !== null && hasEvents
-      ? encodeDownlink({ type: "events", events: visibleEvents, ...state, ...decision })
+      ? encodeDownlink({
+          type: "events",
+          events: visibleEvents,
+          progress: state.progress,
+          decisionDetails: state.decisionDetails,
+          ...decision,
+        })
       : null;
   if (summary === null) return { events, decisionCursor, snapshot: null, logCursor: null };
   const snapshot = summary.viewForSeat(viewerSeat, state?.progress, state?.decisionDetails);

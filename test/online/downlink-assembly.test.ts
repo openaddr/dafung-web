@@ -10,7 +10,7 @@
 // 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
 import { finishRoomCapitals } from "./room-capitals";
 import { submitAutopilot } from "./room-autopilot";
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
 import { RecentBroadcast, readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { RoomRegistry } from "@dafung/core/room/room";
@@ -28,6 +28,7 @@ import {
   giveJinnang,
   giveTreasure,
   grantProperty,
+  pinDice,
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
@@ -96,6 +97,37 @@ function privacyBatch(): GameEvent[] {
 }
 
 describe("assembleDownlinkShot · 座位下行", () => {
+  it.each(["buy", "upgrade"] as const)(
+    "落格 %s 的授权、事件和摘要只取一次本席选项集",
+    async (id) => {
+      const { reg, roomId, token, engine } = await roomAtPlaying();
+      const choices = spyOn(engine, "choicesFor");
+      try {
+        const [from, city] = unownedRoute(engine, 2);
+        const seat = engine.activeIndex;
+        if (id === "upgrade") grantProperty(engine, seat, city.propertyId, 1);
+        setCash(engine, seat, engine.catalog.get(city.propertyId)!.purchasePrice);
+        placePlayer(engine, seat, from.index);
+        armPhase(engine, { turnPhase: "Roll" });
+        pinDice(engine, "march", [1]);
+        expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+        choices.mockClear();
+        const room = reg.get(roomId)!;
+        const shot = assembleDownlinkShot(room, new Set([0, 1]), seat, engine.gameEvents, true);
+        const batch: EventBatchMsg = JSON.parse(shot.events!);
+        const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
+        expect(snapshot.choices.map((option) => option.id)).toEqual([id, "skip"]);
+        expect(batch.decisionDetails.choices).toEqual(snapshot.choices);
+        expect(batch.decisionOptions?.kind).toBe("landDecision");
+        expect(batch.decisionOptions).toEqual(snapshot.decisionOptions);
+        expect(choices).toHaveBeenCalledTimes(1);
+      } finally {
+        choices.mockRestore();
+        reg.dismissRoom(roomId, token);
+      }
+    },
+  );
+
   it("座位看见自己的手牌、牌库余量及本席受问资格", async () => {
     const { reg, roomId } = await roomAtPlaying();
     const room = reg.get(roomId)!;
