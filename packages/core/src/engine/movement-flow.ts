@@ -6,7 +6,7 @@ import { capitalSupplyAmountOf } from "./city-income";
 import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { findHolding } from "./player";
-import { jinnangCardOf, REACTION_EXPECT } from "./jinnang";
+import { matchesReactionWindow } from "./jinnang";
 import { consumeReactionCard, openReactionWindow, type MarchDecision } from "./reaction-window";
 import { cashAfterGain, formatMoney } from "./money";
 import {
@@ -174,9 +174,7 @@ export function marchTraverse(g: GameEngine, walked: number, decisions: MarchDec
       if (owner != null && owner !== mover && !owner.isBankrupt) {
         const ownerSeat = g.players.indexOf(owner);
         if (decisions.some((decision) => decision.seat === ownerSeat)) continue;
-        const ambushId = owner.jinnangHand.find(
-          (id) => jinnangCardOf(id).effect.kind === REACTION_EXPECT.march,
-        );
+        const ambushId = owner.jinnangHand.find((id) => matchesReactionWindow(id, "march"));
         if (ambushId != null) {
           if (g.lastRoll === null) throw new Error("拦检缺少行军骰点");
           openReactionWindow(

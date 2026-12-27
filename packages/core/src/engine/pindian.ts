@@ -1,6 +1,6 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent } from "./game-events";
-import { PINDIAN_BONUS_CARD } from "./jinnang";
+import { matchesReactionWindow, PINDIAN_BONUS_CARD } from "./jinnang";
 import { openReactionWindow } from "./reaction-window";
 import { skillDieFaces } from "./skills";
 import type { TreasureDef } from "./treasures";
@@ -40,7 +40,9 @@ export function openPindianWindow(g: GameEngine, pindian: Pindian): boolean {
   const { kind, rolls } = pindian;
   const queriedBySeat = rolls
     .map(({ seat }) => seat)
-    .filter((seat) => g.players[seat].jinnangHand.includes(PINDIAN_BONUS_CARD));
+    .filter((seat) =>
+      g.players[seat].jinnangHand.some((id) => matchesReactionWindow(id, "pindian")),
+    );
   if (queriedBySeat.length === 0) return false;
   const preview: PindianPreview =
     kind === "treasure"

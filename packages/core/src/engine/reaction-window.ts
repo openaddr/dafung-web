@@ -3,7 +3,7 @@
 import type { MovePath } from "./board";
 import type { GameEngine } from "./authority";
 import { botReactionDecision } from "./bot";
-import { jinnangCardOf, REACTION_EXPECT } from "./jinnang";
+import { jinnangCardOf, matchesReactionWindow } from "./jinnang";
 import { emitGameEvent } from "./game-events";
 import { REACTION_WINDOW_MS } from "./constants";
 import type { Pindian, PindianPreview } from "./pindian";
@@ -191,9 +191,7 @@ export function counterResponders(
       (seat) =>
         seat !== announcerSeat &&
         targetSeats.includes(seat) &&
-        g.players[seat].jinnangHand.some(
-          (cardId) => jinnangCardOf(cardId).effect.kind === REACTION_EXPECT.jinnang,
-        ),
+        g.players[seat].jinnangHand.some((id) => matchesReactionWindow(id, "jinnang")),
     );
 }
 
@@ -390,7 +388,7 @@ export function reactionAnswerError(
       g.players[seat].jinnangHand[handIndex] !== cardId
     )
       return "respondReaction:所选反应锦囊不在该位置";
-    if (jinnangCardOf(cardId).effect.kind !== REACTION_EXPECT[pr.view.kind])
+    if (!matchesReactionWindow(cardId, pr.view.kind))
       return `respondReaction:【${cardId}】非本窗可打的反应牌`;
   } else if (cardId !== undefined || handIndex !== undefined)
     return "respondReaction:选择不用时不能指定反应锦囊";
