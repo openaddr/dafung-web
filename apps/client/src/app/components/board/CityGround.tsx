@@ -13,18 +13,16 @@ const contour = {
   名: "M6 170V133L0 116Q20 116 26 100H64V96L49 79Q80 79 92 55Q120 61 148 55Q160 79 191 79L176 96V100H214Q220 116 240 116L234 133V170L120 174Z",
 } satisfies Record<CityScene["tier"], string>;
 
-/** 选城时只描轮廓。未选目标和免伤城用虚线，波及己城时与城匾同用双色纹。 */
+/** 普通候选只标城匾。命中范围仍沿城楼描边，免伤城用虚线，己城用双色纹。 */
 export function CityOutline({ tier, state }: GroundProps) {
   const highlight = cityHighlight(state);
   const picked = state.isCityPicked && state.capitalCandidateOrder === null;
-  const target = state.isCityTarget && state.capitalCandidateOrder === null;
-  if (highlight === null && !state.isActive && !target && !picked) return null;
+  if (highlight === null && !state.isActive && !picked) return null;
 
   const { x, y, width } = cityBuildingBox({ tier, ownerColorIndex: state.ownerColorIndex });
-  const focus = highlight === "focus" && !picked && !target;
+  const focus = highlight === "focus" && !picked;
   const fire = highlight === "affected" || highlight === "own";
   const range = highlight === "range";
-  const dashed = range || (target && !picked && !fire);
   const edge = focus
     ? colors.focusEdge
     : fire || range
@@ -36,7 +34,7 @@ export function CityOutline({ tier, state }: GroundProps) {
       transform={`translate(${x} ${y}) scale(${width / CITY_ART_CELL.width})`}
       fill="none"
       strokeLinejoin="round"
-      strokeDasharray={dashed ? "14 9" : undefined}
+      strokeDasharray={range ? "14 9" : undefined}
     >
       <path d={contour[tier]} stroke={rgba(edge)} strokeWidth={picked ? 13 : 10} />
       <path d={contour[tier]} stroke={rgba(ink)} strokeWidth={picked ? 8 : 6} />

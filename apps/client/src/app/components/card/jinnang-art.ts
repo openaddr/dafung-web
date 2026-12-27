@@ -20,7 +20,7 @@ export const JINNANG_STORY_ART: ReadonlyMap<string, JinnangStoryArt> = new Map<
     { src: "/assets/jinnang/v27-imperial.webp", alt: "曹操向端坐殿上的汉献帝奉上诏书" },
   ],
   ["火烧连营", { src: MATCH_CARD_ART_ATLAS, column: 0, row: 0, alt: "烈焰从城楼屋顶腾起" }],
-  ["军情密探", { src: MATCH_CARD_ART_ATLAS, column: 1, row: 0, alt: "带红缨的骑手策马疾驰" }],
+  ["军情密探", { src: "/assets/jinnang/scout.webp", alt: "密探手握密札，隔着城墙遥望月下的敌楼" }],
   [
     "识破诡计",
     { src: MATCH_CARD_ART_ATLAS, column: 2, row: 0, alt: "双手解开系着印章和红绳的竹简" },

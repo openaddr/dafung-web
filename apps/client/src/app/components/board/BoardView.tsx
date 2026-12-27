@@ -5,6 +5,7 @@ import type { Board } from "@dafung/core/engine/board";
 import { fireWallSplashTiles } from "@dafung/core/engine/choices";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
+import { Sym } from "@app/screens/shared/Sym";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeBoardLayout } from "./board-viewport";
 import { CanvasBoard, SeatLocationOutline } from "./CanvasBoard";
@@ -423,6 +424,7 @@ export const BoardView = memo(function BoardView({
         data-map-id={mapId}
         role="status"
       >
+        {location !== null && <Sym name="watch" size={12} />}
         {timeline ? (
           <>
             <span className="sr-only">{location}</span>

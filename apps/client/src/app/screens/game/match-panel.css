@@ -33,6 +33,27 @@
   min-block-size: 0;
 }
 
+/* 山水贴四签上沿，手牌和正文共用一张静止底图。 */
+.match-panel:has(> .match-panel-content > :not([hidden]) .handzone) {
+  isolation: isolate;
+}
+
+.match-panel:has(> .match-panel-content > :not([hidden]) .handzone)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 calc(var(--touch-primary) + 1px);
+  aspect-ratio: 1;
+  max-height: calc(100% - var(--touch-primary) - 1px);
+  background: var(--match-hand-art) center bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(transparent, var(--color-bg) 48%);
+  pointer-events: none;
+}
+
+.match-panel:has(> .match-panel-footer .match-card-action-reading)::before {
+  opacity: 0.34;
+}
+
 /* 木纹亮处也要看清收支和城损。只提亮读数，保留牌印、倒计时和席色。 */
 .match-panel :is(.text-attr-cash, .text-money) {
   color: color-mix(in srgb, var(--color-money) 76%, var(--color-paper));

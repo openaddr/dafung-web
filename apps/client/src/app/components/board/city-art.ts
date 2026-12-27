@@ -4,6 +4,7 @@ import { CITY_PLAQUE } from "./city-plaque-geometry";
 export const CITY_ART_URLS = {
   terrain: "/assets/textures/match-board-v27.webp",
   table: "/assets/textures/match-table-v27.webp",
+  hand: "/assets/textures/hand-landscape.webp",
   buildings: "/assets/textures/match-cities-three.webp",
   roof: "/assets/textures/match-cities-roof-three.webp",
 } as const;

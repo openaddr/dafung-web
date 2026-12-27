@@ -1,6 +1,6 @@
 import { useId, type CSSProperties } from "react";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
-import { Theme, rgba } from "@dafung/core/engine/theme";
+import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CITY_PLAQUE, cityPlaqueSize } from "./city-plaque-geometry";
 import type { CityHighlight, TileVisualState } from "./city-scene";
 
@@ -11,6 +11,18 @@ const highlightEdges = {
   own: Theme.cityArt.fireHalo,
   range: Theme.cityArt.fireEdge,
 };
+
+/** 四角跟城匾同缩放。下角停在防御条两侧，让开条下确数。 */
+function TargetCorners({ width, bottom }: { width: number; bottom: number }) {
+  const x = width / 2 + 4;
+  const corners = `M${-x} -43v-15h17M${x} -43v-15h-17M${-x} ${bottom - 13}v13h14M${x} ${bottom - 13}v13h-14`;
+  return (
+    <g fill="none">
+      <path d={corners} stroke={rgba(Theme.goldBright)} strokeWidth={5.5} />
+      <path d={corners} stroke={rgba(Theme.cityArt.fireEdge)} strokeWidth={3.5} />
+    </g>
+  );
+}
 
 /** 沙盘局部演出提供上一拍的实值，静态贴图和详情只画当前值。 */
 export type PlaqueTransition = {
@@ -36,11 +48,13 @@ export function CityNamePlaque({
   transition?: PlaqueTransition;
 }) {
   const { level, defense, shieldPoints, isCityPicked } = state;
-  const owned = level !== null && defense !== null;
+  const seat = state.ownerColorIndex === null ? null : playerSealPaint(state.ownerColorIndex);
+  const owned = seat !== null && level !== null && defense !== null;
   const { width, gradeWidth, textLength } = cityPlaqueSize(name, maxWidth, owned);
   const { y, height, nameY, nameFontSize, barHeight } = CITY_PLAQUE;
   const frame = { x: -width / 2, y, width, height: owned ? height + barHeight : height, rx: 3.5 };
   const highlightEdge = highlight === null ? null : highlightEdges[highlight];
+  const candidate = state.isCityTarget && !isCityPicked && state.firePreview === null;
   const accent = isCityPicked ? Theme.goldBright : highlightEdge;
   const paper = state.isCityTarget ? Theme.seatCandidateSurface : colors.neutralFill;
   const stripes = useId();
@@ -60,6 +74,22 @@ export function CityNamePlaque({
           </pattern>
         </defs>
       )}
+      {isCityPicked && (state.isCityTarget || state.firePreview !== null) && (
+        <TargetCorners width={maxWidth} bottom={y + frame.height + 1} />
+      )}
+      {candidate && (
+        <rect
+          x={frame.x - 2.5}
+          y={frame.y - 2.5}
+          width={frame.width + 5}
+          height={frame.height + 5}
+          rx={5}
+          fill="none"
+          stroke={rgba(Theme.cityArt.fireEdge, 0.75)}
+          strokeWidth={2}
+          strokeDasharray="3 3"
+        />
+      )}
       {accent !== null && (
         <rect
           {...frame}
@@ -69,7 +99,12 @@ export function CityNamePlaque({
           strokeDasharray={highlight === "range" ? "7 5" : undefined}
         />
       )}
-      <rect {...frame} fill={rgba(owned ? colors.frame : colors.neutralFrame)} />
+      <rect
+        {...frame}
+        fill={rgba(owned ? colors.frame : colors.neutralFrame)}
+        stroke={owned && accent === null ? rgba(seat.fill) : undefined}
+        strokeWidth={1.5}
+      />
       <rect
         x={frame.x + 1.5}
         y={y + 1.5}
@@ -86,16 +121,16 @@ export function CityNamePlaque({
             width={gradeWidth - 1}
             height={frame.height - 2}
             rx={1.5}
-            fill={rgba(Theme.bg)}
+            fill={rgba(seat.fill)}
           />
           <text
             x={frame.x + gradeWidth / 2 + 0.5}
             y={frame.y + frame.height / 2}
             dominantBaseline="central"
             fontFamily="system-ui, sans-serif"
-            fontSize={(gradeWidth * 4) / 3}
+            fontSize={gradeWidth * 1.15}
             fontWeight={700}
-            fill={rgba(Theme.goldBright)}
+            fill={rgba(seat.ink)}
           >
             {level}
           </text>

@@ -1,5 +1,7 @@
 import type { BoardPos } from "@dafung/core/engine/board";
 import { CITY_ART_BOX, TILE_SCALE } from "@app/components/board/city-scene";
+import { anchorPosition, type BoardLayout } from "@app/components/board/board-viewport";
+import type { CardLine } from "./city-strike";
 
 /** 动态宿主内的世界坐标绘制盒(ADR-0045):一个逻辑单位仍是一个宿主px。 */
 export interface EffectBox {
@@ -74,6 +76,7 @@ export const LINE_PAINT = {
   miterLimit: 4,
 } as const;
 
+export const CITY_RING_RADIUS = 151;
 export const JINNANG_FEATHER_D = LINE_PAINT.jinnang.feather
   .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x},${p.y}`)
   .join(" ");
@@ -96,31 +99,65 @@ export function pathEffectBox(
   return expandEffectBox({ x, y, width: right - x, height: bottom - y }, padding);
 }
 
-/** 光晕端点、起点圆锚与按真实旋向展开的箭羽并集。 */
-export function jinnangEffectBox(line: {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-}): EffectBox {
+interface JinnangRoute {
+  from: BoardPos;
+  to: BoardPos;
+  curve?: { first: BoardPos; last: BoardPos };
+}
+
+/** 起止位置始终取公告，墨线让开棋面和城匾。同格两棋之间留出一小段可辨方向的笔画。 */
+export function jinnangRoute(
+  { centers, fit }: BoardLayout,
+  anchors: CardLine,
+  start: number,
+  end: number,
+): JinnangRoute {
+  const a = anchorPosition(centers, anchors.from);
+  const b = anchorPosition(centers, anchors.to);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  // 同排指城从棋肩起笔，绕到城顶。控制点内收半笔，整段曲线也在沙盘内。
+  // 斜跨和选人仍按两端连线裁切，避免把多目标线挤到同一排。
+  const origin = centers[anchors.from.tileIndex];
+  if (anchors.to.offset === undefined && origin.y === b.y && origin.x !== b.x) {
+    const lift = Math.min(290, end + Math.abs(dx) * 0.1);
+    const roof = Math.max(fit.y + LINE_PAINT.jinnang.haloStroke / 2, b.y - lift);
+    const from = { x: a.x + (Math.sign(dx) * start) / 2, y: a.y - (start * Math.sqrt(3)) / 2 };
+    const to = { x: b.x, y: b.y - end };
+    const inset = (to.x - from.x) / 4;
+    return {
+      from,
+      to,
+      curve: { first: { x: from.x + inset, y: roof }, last: { x: to.x - inset, y: roof } },
+    };
+  }
+  const length = Math.hypot(dx, dy);
+  const from = Math.min(start / length, 0.32);
+  const to = Math.min(end / length, 0.32);
+  return {
+    from: { x: a.x + dx * from, y: a.y + dy * from },
+    to: { x: b.x - dx * to, y: b.y - dy * to },
+  };
+}
+
+/** 用同一条路径给箭羽定向、给笔画留出包络。曲线始终落在四点的凸包内。 */
+export function jinnangStroke({ from, to, curve }: JinnangRoute) {
   const shape = LINE_PAINT.jinnang;
-  const angle = Math.atan2(line.y2 - line.y1, line.x2 - line.x1);
+  const tail = curve ? curve.last : from;
+  const angle = Math.atan2(to.y - tail.y, to.x - tail.x);
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const feather = shape.feather.map((p) => ({
-    x: line.x2 + p.x * cos - p.y * sin,
-    y: line.y2 + p.x * sin + p.y * cos,
+    x: to.x + p.x * cos - p.y * sin,
+    y: to.y + p.x * sin + p.y * cos,
   }));
-  return unionEffectBoxes(
-    pathEffectBox(
-      [
-        { x: line.x1, y: line.y1 },
-        { x: line.x2, y: line.y2 },
-      ],
-      Math.max(shape.haloStroke / 2, shape.anchorRadius),
-    ),
+  const points = curve ? [from, curve.first, curve.last, to] : [from, to];
+  const box = unionEffectBoxes(
+    pathEffectBox(points, Math.max(shape.haloStroke / 2, shape.anchorRadius)),
     pathEffectBox(feather, (shape.featherStroke / 2) * LINE_PAINT.miterLimit),
   );
+  const draw = curve ? `C${curve.first.x} ${curve.first.y} ${curve.last.x} ${curve.last.y}` : "L";
+  return { box, angle: (angle * 180) / Math.PI, d: `M${from.x} ${from.y}${draw} ${to.x} ${to.y}` };
 }
 
 export function expandEffectBox(box: EffectBox, padding: number): EffectBox {

@@ -103,7 +103,7 @@
 
 .hand-group-position {
   position: absolute;
-  inset: auto 14px 0;
+  inset: auto 4px 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -114,6 +114,7 @@
 .hand-group-position > span[aria-hidden] {
   flex: 1;
   height: 100%;
+  border-radius: 2px;
   background: var(--color-gold-wash);
 }
 
@@ -121,34 +122,51 @@
   background: var(--color-gold-bright);
 }
 
-.hand-group-position > svg {
+.hand-group-direction {
+  display: none;
   position: absolute;
-  bottom: -1px;
-  width: 14px;
-  height: 11px;
+  left: 50%;
+  transform: translateX(-50%);
   color: var(--color-gold-bright);
 }
 
 .hand-prev {
-  right: 100%;
   transform: rotate(180deg);
 }
 
-.hand-next {
-  left: 100%;
-}
-
-/* 矮屏和响应窗要给公开牌、读秒让高，只留分段金线。 */
-.match-panel:has(.match-panel-cards .public-card-table, .reaction-response)
-  .hand-group-position
-  > svg {
-  display: none;
-}
-
-@container match-panel (height < 300px) {
-  .hand-group-position > svg {
-    display: none;
+/* 双组在金线中央留出方向，三组以上把双箭头靠在金线上方，避免切开当中的进度段。 */
+@container match-panel (height >= 300px) {
+  .handzone .stacked-hand-cards[data-grouped] {
+    --hand-end: 17px;
   }
+
+  .handzone .hand-group-position {
+    bottom: 3px;
+  }
+
+  .handzone .hand-group-position[data-pair] {
+    bottom: 7px;
+  }
+
+  .match-panel:not(:has(.match-panel-cards .public-card-table))
+    .handzone
+    .hand-group-position[data-pair]:has(.hand-group-direction) {
+    gap: 22px;
+  }
+
+  .match-panel:not(:has(.match-panel-cards .public-card-table)) .handzone .hand-group-direction {
+    display: flex;
+  }
+
+  .handzone .hand-group-position:not([data-pair]) .hand-group-direction {
+    bottom: 2px;
+  }
+}
+
+/* 分段金线已隔开牌文。矮屏和应答只留金线，位置与第二排牌底错开。 */
+.match-panel-content:has(> :not([hidden]) .handzone [data-grouped])
+  + .match-panel-footer:has(> .match-card-action-reading) {
+  border-block-start: 0;
 }
 
 /* 最矮的应答窗下沿只余一像素，金线不侵入第二排牌面。 */
@@ -236,7 +254,9 @@
 .stacked-hand-card[data-raised] > .match-card-frame {
   outline: 2px solid var(--color-gold-bright);
   border-color: var(--card-xin);
-  box-shadow: 0 3px 5px var(--color-bg-deep);
+  box-shadow:
+    0 3px 5px var(--color-bg-deep),
+    0 1px 6px var(--color-gold);
   transition-duration: var(--dur-hand-raise);
 }
 

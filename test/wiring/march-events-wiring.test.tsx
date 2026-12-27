@@ -427,7 +427,7 @@ it("长停后点左席或在途国号按可见步定位", async () => {
     const location = host.querySelector("#bv-seat-location")!;
     expect(location.textContent).toBe(`魏 · ${tile.name}`);
     // 临时打开的定位框和城名直接接上棋子的当前帧。
-    const name = location.querySelector("[aria-hidden]")?.getAnimations()[0];
+    const name = location.querySelector('[data-steps][aria-hidden="true"]')?.getAnimations()[0];
     const outline = host.querySelector(".bv-march-location")?.getAnimations()[0];
     for (const marker of [name, outline]) {
       expect(marker?.currentTime).toBe(travel.currentTime);

@@ -187,7 +187,7 @@
   /* 整盘避让路径由多条线共用。只让 WebView 栅格化本线的笔画、圆帽和箭羽包络。 */
   overflow: hidden;
 }
-.fx-jline line,
+.fx-jline :is(.fx-svg-jline-halo, .fx-svg-jline-stroke),
 .fx-svg-jline-feather {
   stroke-linecap: round;
   stroke: var(--color-gold-bright);
@@ -197,6 +197,13 @@
   stroke: var(--color-bg-deep);
   stroke-width: var(--fx-jline-halo-stroke);
 }
+.fx-jline-preview .fx-svg-jline-halo {
+  stroke: color-mix(in srgb, var(--color-bg-deep) 76%, var(--color-match-wood-rim));
+  stroke-width: calc(var(--fx-jline-halo-stroke) * 0.78);
+}
+.fx-jline-preview .fx-svg-jline-stroke {
+  stroke-width: calc(var(--fx-jline-stroke) * 0.72);
+}
 .fx-svg-jline-anchor {
   fill: var(--color-gold-bright);
 }
@@ -204,8 +211,8 @@
   stroke-width: var(--fx-jline-feather-stroke);
   stroke-miterlimit: var(--fx-line-miter-limit);
 }
-.fx-jline-preview line,
-.fx-jline-pending line {
+.fx-jline-preview :is(.fx-svg-jline-halo, .fx-svg-jline-stroke),
+.fx-jline-pending :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
   stroke-dasharray: 34 36;
 }
 .fx-jline-pending .fx-svg-jline-feather,
@@ -236,7 +243,7 @@
   visibility: hidden;
 }
 :where(html:not([data-reduced-motion])) {
-  .fx-jline-strike line {
+  .fx-jline-strike :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
     stroke-dasharray: 1;
     animation: fx-strike-grow var(--fx-line-ms) var(--ease-out) var(--fx-line-wait) both;
   }
@@ -250,7 +257,7 @@
   .fx-jline-transient {
     animation: fx-jline-life var(--fx-line-ms) var(--ease-out) both;
   }
-  .fx-jline-transient line {
+  .fx-jline-transient :is(.fx-svg-jline-halo, .fx-svg-jline-stroke) {
     stroke-dasharray: 1;
     animation: fx-strike-grow calc(var(--fx-line-ms) * 2 / 7) var(--ease-out) both;
   }

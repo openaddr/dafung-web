@@ -32,6 +32,7 @@ export function MatchJinnangCardFace({ cardId, ...props }: MatchJinnangCardFaceP
     <MatchCardFrame
       {...props}
       name={card.id}
+      data-jinnang=""
       art={<JinnangArt cardId={card.id} />}
       corner={card.tags.map((tag) => JINNANG_FAMILY[tag].label).join("·")}
     />

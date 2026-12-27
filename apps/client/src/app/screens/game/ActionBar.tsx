@@ -96,7 +96,21 @@ function TargetSummary({ scope }: { scope: JinnangScope }) {
   return (
     <div className={confirmation ? "match-target-summary" : "sr-only"}>
       {confirmation && <Sym name={confirmation.kind === "own" ? "flame" : "target"} size={14} />}
-      {summary}
+      <span>
+        {summary}
+        {confirmation?.kind === "own" && (
+          <>
+            ，
+            {confirmation.cities.map((city, index) => (
+              <span className="match-own-city" key={city}>
+                {index === 0 && "含己城"}
+                {city}
+                {index < confirmation.cities.length - 1 && "、"}
+              </span>
+            ))}
+          </>
+        )}
+      </span>
       {objects.length > 0 && (
         <span className={confirmation ? "sr-only" : undefined}>
           {summary && "，"}

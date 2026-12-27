@@ -1,6 +1,12 @@
 import { expect, it } from "bun:test";
 import { matchWingWidths } from "@app/android-safe-area";
-import { cashArc, cashRadius } from "@app/fx/effect-viewport";
+import {
+  cashArc,
+  cashRadius,
+  CITY_RING_RADIUS,
+  jinnangRoute,
+  LINE_PAINT,
+} from "@app/fx/effect-viewport";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { CAPITAL_FLAG_FOOT, capitalFlagBox } from "@app/components/board/CapitalFlag";
 import { computeBoardLayout, fitBoardViewport } from "@app/components/board/board-viewport";
@@ -11,7 +17,7 @@ import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
 
-it("374px 净宽下，题头两个等宽操作各留 44px，沙盘保有至少三分之一净宽", () => {
+it("374px 净宽下，题头两个操作各留 44px，沙盘保有至少三分之一净宽", () => {
   const { rail, panel } = matchWingWidths(374);
   expect(rail).toBeGreaterThanOrEqual(74);
   const pairSpace = panel - 3 - 3 - 2 * 40;
@@ -29,6 +35,28 @@ it("贴上沿的铜钱向下拱，含外圈的整段飞行留在沙盘内", () =
   expect(Math.max(x, cx, endX) + cashRadius).toBeLessThanOrEqual(board.right);
   expect(Math.max(y, cy, endY) + cashRadius).toBeLessThanOrEqual(board.bottom);
   expect(cashArc({ x: 120, y: 310 }, board, 96)).toMatchObject({ x: 120, y: 310, endY: 96 });
+});
+
+it("从咸阳指向辽东时，弧线越过晋阳、临淄的棋面且不出沙盘上沿", () => {
+  const { board } = loadMap(guanzhong);
+  const offset = pawnSlot(0, 1);
+  const radius = pawnDiameter(1) / 2;
+  for (const width of [367, 496]) {
+    const layout = computeBoardLayout(board, { mapId: "guanzhong", width, height: 375 });
+    const line = jinnangRoute(
+      layout,
+      { from: { tileIndex: 1, offset }, to: { tileIndex: 5 } },
+      radius,
+      CITY_RING_RADIUS,
+    );
+    const edge = LINE_PAINT.jinnang.haloStroke / 2;
+    expect(line.curve).toBeDefined();
+    const { first, last } = line.curve!;
+    expect(Math.min(first.y, last.y) - edge).toBeGreaterThanOrEqual(layout.fit.y);
+    expect(Math.max(first.y, last.y) + edge).toBeLessThan(layout.centers[2].y + offset.y - radius);
+    expect(line.to.x).toBeCloseTo(layout.centers[5].x);
+    expect(line.to.y).toBeLessThan(layout.centers[5].y + offset.y - radius);
+  }
 });
 
 it("矮屏同城棋面完整留在本城触区内，避开上一排和本城等级", () => {
