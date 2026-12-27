@@ -1,5 +1,6 @@
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
+import { takeTreasures } from "../treasure-deck";
 import { describe, it, expect, spyOn } from "bun:test";
 import { GameEngine } from "@dafung/core/engine/authority";
 import type {
@@ -671,7 +672,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
     ]);
     expect(firstExtra.some((event) => event.kind === "roundEnded")).toBe(false);
     expect(replica.snapshot.players[last]).toMatchObject({
-      cash: 8200,
+      cash: 8500,
       position: buy.index,
       jinnangHand: ["横征暴敛", cardId],
     });
@@ -700,7 +701,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
     expect(["AwaitingJinnang", "Roll"]).toContain(authority.turnPhase);
     expectTurn(first, 2, 5, authority.turnPhase);
     expect(roundEnd.filter((event) => event.kind === "roundEnded")).toHaveLength(1);
-    expect(replica.snapshot.players[last].cash).toBe(8290);
+    expect(replica.snapshot.players[last].cash).toBe(8575);
     expect(authority.players[last].cash).toBe(replica.snapshot.players[last].cash);
   });
 
@@ -980,7 +981,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     const nextSeat = 1 - debtor;
     giveJinnang(e, nextSeat, []);
     setJinnangPiles(e, ["半路杀出"], ["识破诡计"]);
-    grantProperty(e, debtor, "prop-jinyang", 1); // 关中晋阳 1 级变卖价 900
+    grantProperty(e, debtor, "prop-jinyang", 1); // 关中晋阳 1 级变卖价 750
     setCash(e, debtor, 50);
     e.payOrLiquidate(e.activePlayer, null, 400);
     const replica = seatReplicaForTest(e, nextSeat);
@@ -997,8 +998,8 @@ describe("座位副本从权威事件推进抉择与资产", () => {
       applySeatEventsForTest(copy, e, viewer);
     }
 
-    expect(e.players[debtor].cash).toBe(550);
-    expect(replica.snapshot.players[debtor].cash).toBe(550);
+    expect(e.players[debtor].cash).toBe(400);
+    expect(replica.snapshot.players[debtor].cash).toBe(400);
     expect(e.pendingDebt).toBeNull();
     expect(replica.snapshot.pendingDebt).toBeNull();
     expect(e.activeIndex).toBe(nextSeat);
@@ -1397,12 +1398,12 @@ describe("折叠投影器 · 城池族", () => {
     });
     expect(events.filter(({ kind }) => kind === "cashChanged")).toMatchObject([
       { seat: 2, delta: 20, reason: "city-damage" },
-      { seat: 2, delta: 90, reason: "city-conquest" },
-      { seat: 2, delta: 72, reason: "city-conquest-pool" },
-      { seat: 1, delta: 108, reason: "city-conquest-pool" },
+      { seat: 2, delta: 75, reason: "city-conquest" },
+      { seat: 2, delta: 60, reason: "city-conquest-pool" },
+      { seat: 1, delta: 90, reason: "city-conquest-pool" },
     ]);
     for (const { snapshot } of [replica, seatReplicaForTest(e, 2)]) {
-      expect(snapshot.players.map(({ cash }) => cash)).toEqual([10000, 10108, 10182]);
+      expect(snapshot.players.map(({ cash }) => cash)).toEqual([10000, 10090, 10155]);
       expect(snapshot.players[0].properties).toEqual([]);
       expect(snapshot.players[1].properties).toMatchObject([
         { propertyId: city.propertyId, level: 1, defense: 40, damageRanking: [] },
@@ -1766,8 +1767,7 @@ describe("折叠投影器 · 破产族", () => {
     const debtor = e.activeIndex;
     const buyer = (debtor + 1) % 3;
     const seller = (debtor + 2) % 3;
-    const [reservedItem, otherItem] = createTreasureDeck().filter((t) => t.name === "小斛");
-    const inherited = createTreasureDeck().find(({ id }) => id === "doudai-29")!;
+    const [reservedItem, otherItem, inherited] = takeTreasures(e, "小斛", "小斛", "豆袋");
     giveTreasure(e, debtor, [inherited, otherItem]);
     giveTreasure(e, seller, [reservedItem]);
     setCash(e, debtor, 50);
@@ -1794,6 +1794,7 @@ describe("折叠投影器 · 破产族", () => {
     const bankruptcy = [...reserved, ...submit({ type: "declareBankruptcy" })];
     applySeatEventsForTest(afterBankruptcy, e, buyer, bankruptcy);
     expect(e.treasureDeck.at(-1)).toMatchObject(reservedItem);
+    expect(e.treasureDeck.filter(({ id }) => id === reservedItem.id)).toHaveLength(1);
     expect(e.activeIndex).toBe(buyer);
     const pass = submit({ type: "useJinnang", cardId: null });
     const march = submit({ type: "rollAndMove" });

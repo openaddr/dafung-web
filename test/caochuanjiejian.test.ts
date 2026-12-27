@@ -206,8 +206,8 @@ it("火攻者凭累计伤害接城，冲车打出最后一击，原城主收牌�
       { seat: 0, damage: 6 },
     ],
   });
-  // 县城攻陷奖励 90，180 两奖池按 6:10 分为 68、112，最后一击另得 30。
-  expect([last.cash - before[0], successor.cash - before[1]]).toEqual([188, 112]);
+  // 县城攻陷奖励 75，150 两奖池按 6:10 分为 56、94，最后一击另得 30。
+  expect([last.cash - before[0], successor.cash - before[1]]).toEqual([161, 94]);
   expect(owner.jinnangHand).toEqual(["冲车"]);
   expect(successor.heldSkills[0].lastFiredRound).toBeNull();
   play(game, "投石", city.index);

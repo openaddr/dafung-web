@@ -14,7 +14,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-xianyang",
@@ -24,7 +24,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-jinyang",
@@ -32,9 +32,9 @@
       "pos": [-190, -480],
       "group": "f",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-youzhou",
@@ -42,9 +42,9 @@
       "pos": [190, -480],
       "group": "f",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-linzi",
@@ -52,9 +52,9 @@
       "pos": [570, -480],
       "group": "g",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-liaodong",
@@ -62,9 +62,9 @@
       "pos": [950, -480],
       "group": "f",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-xiapi",
@@ -74,7 +74,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-xuchang",
@@ -84,7 +84,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-luoyang",
@@ -93,7 +93,7 @@
       "group": "a",
       "tier": "名",
       "price": 2300,
-      "tradeMult": [2, 3, 4, 5],
+      "tradeMult": [3, 4, 5, 6],
       "tradeAdd": [0, 0, 0, 0]
     },
     {
@@ -102,9 +102,9 @@
       "pos": [-190, -160],
       "group": "e",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-changan",
@@ -113,7 +113,7 @@
       "group": "a",
       "tier": "名",
       "price": 2300,
-      "tradeMult": [2, 3, 4, 5],
+      "tradeMult": [3, 4, 5, 6],
       "tradeAdd": [0, 0, 0, 0]
     },
     {
@@ -124,7 +124,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-xiangyang",
@@ -134,7 +134,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-wolong",
@@ -142,9 +142,9 @@
       "pos": [190, 160],
       "group": "b",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-hefei",
@@ -153,7 +153,7 @@
       "group": "g",
       "tier": "名",
       "price": 2300,
-      "tradeMult": [2, 3, 4, 5],
+      "tradeMult": [3, 4, 5, 6],
       "tradeAdd": [0, 0, 0, 0]
     },
     {
@@ -164,7 +164,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-kuiji",
@@ -174,7 +174,7 @@
       "tier": "郡",
       "price": 2300,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [150, 300, 450, 600]
+      "tradeAdd": [300, 450, 600, 750]
     },
     {
       "id": "prop-chaisang",
@@ -182,9 +182,9 @@
       "pos": [570, 480],
       "group": "h",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-chibi",
@@ -193,7 +193,7 @@
       "group": "b",
       "tier": "名",
       "price": 2300,
-      "tradeMult": [2, 3, 4, 5],
+      "tradeMult": [3, 4, 5, 6],
       "tradeAdd": [0, 0, 0, 0]
     },
     {
@@ -202,9 +202,9 @@
       "pos": [-190, 480],
       "group": "c",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-jiangzhou",
@@ -212,9 +212,9 @@
       "pos": [-570, 480],
       "group": "d",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-chengdu",
@@ -223,7 +223,7 @@
       "group": "d",
       "tier": "名",
       "price": 2300,
-      "tradeMult": [2, 3, 4, 5],
+      "tradeMult": [3, 4, 5, 6],
       "tradeAdd": [0, 0, 0, 0]
     },
     {
@@ -232,9 +232,9 @@
       "pos": [-950, 160],
       "group": "d",
       "tier": "县",
-      "price": 1800,
+      "price": 1500,
       "tradeMult": [1, 1, 1, 1],
-      "tradeAdd": [50, 100, 150, 200]
+      "tradeAdd": [100, 150, 200, 250]
     },
     {
       "id": "prop-jieting",
@@ -243,7 +243,7 @@
       "group": "e",
       "tier": "名",
       "price": 2300,
-      "tradeMult": [2, 3, 4, 5],
+      "tradeMult": [3, 4, 5, 6],
       "tradeAdd": [0, 0, 0, 0]
     }
   ]

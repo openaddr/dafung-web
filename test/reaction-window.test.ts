@@ -28,6 +28,7 @@ import {
 import { armJinnang } from "./jinnang-hand";
 import { unownedRoute } from "./city-route";
 import { makeEngine, finishSetup } from "./guanzhong-opening";
+import { setSealPair } from "./treasure-deck";
 
 const SEATS3: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
@@ -283,6 +284,7 @@ describe("拼点响应窗", () => {
     const seat = e.activeIndex;
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     giveJinnang(e, seat, ["寻宝", "略胜一筹", "急行令"]);
+    const [seal, kept] = setSealPair(e);
     e.dice.setRngState(45);
     e.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
 
@@ -293,7 +295,7 @@ describe("拼点响应窗", () => {
       preview: {
         kind: "treasure",
         rolls: [{ seat, roll: 6 }],
-        treasure: { id: "seal-1", level: 7 },
+        treasure: { id: seal.id, level: 7 },
       },
     });
     const restored = makeEngine(42);
@@ -306,11 +308,12 @@ describe("拼点响应窗", () => {
       handIndex: 0,
     });
 
-    expect(restored.activePlayer.treasures.map((treasure) => treasure.id)).toEqual(["seal-1"]);
+    expect(restored.activePlayer.treasures.map(({ id }) => id)).toEqual([seal.id]);
+    expect(restored.treasureDeck.map(({ id }) => id)).toEqual([kept.id]);
     expect(
       restored.snapshot().events.find((event) => event.kind === "treasureExplored"),
     ).toMatchObject({
-      outcome: { kind: "gained", die: 6, bonus: 1 },
+      outcome: { kind: "gained", treasure: { id: seal.id }, die: 6, bonus: 1 },
     });
     expect(restored.activePlayer.jinnangHand).toEqual(["急行令"]);
     expect(restored.pendingReaction).toBeNull();

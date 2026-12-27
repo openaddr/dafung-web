@@ -15,7 +15,8 @@ import { giveTreasure } from "@dafung/core/engine/planter";
 import { finishSetup } from "./guanzhong-opening";
 import { MAP } from "./../scripts/engine-helpers";
 
-const START_CASH = 300; // 压低起手金:让清算/破产路径在无直写 cash 的情况下自然触发
+// 吴直付 300 两后还剩 20 两可在破产时清偿，魏买入 600 两的珍宝仍需先变卖旧藏。
+const START_CASH = 320;
 
 function makeEngine(): GameEngine {
   const seats: SeatConfig[] = [
@@ -108,14 +109,14 @@ describe("对局日志现金对账(#617)", () => {
     expect(rowOf(e, `treasureBuy buyer=${shu.id}`, "treasure=t1").amount).toBe(-100); // 买家实付 -
     expect(rowOf(e, "escrowDeliver", "treasure=t1").amount).toBeUndefined(); // 资产交割不挂 amount
 
-    // S3(吴回):吴坐地起价购蜀 t2(街亭 Lv1 名城 ×2,价 200)——直付 premium
+    // S3 吴在一级名城街亭以指导价的三倍购入蜀的 t2，直接支付 300 两。
     shu.treasures.push(tr("t2", 1));
     forceVisit(e, "prop-jieting", 1);
     e.resolveTreasureOwner({ type: "premium", treasureId: "t2" });
     passJinnang(e); // → 魏
-    expect(rowOf(e, "treasurePremium", "treasure=t2").amount).toBe(200);
+    expect(rowOf(e, "treasurePremium", "treasure=t2").amount).toBe(300);
     expect(rowOf(e, "treasurePremium", "treasure=t2").player).toBe("蜀");
-    expect(rowOf(e, `treasureBuy buyer=${wu.id}`, "treasure=t2").amount).toBe(-200);
+    expect(rowOf(e, `treasureBuy buyer=${wu.id}`, "treasure=t2").amount).toBe(-300);
 
     // S4(魏回):魏公道买卖购蜀 t5(Lv5,价 600 超过手头现金)→ 变卖旧藏(200)自救清偿——清算成交
     wei.treasures.push(tr("spare-t", 2));

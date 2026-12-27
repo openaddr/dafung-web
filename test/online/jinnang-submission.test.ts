@@ -14,6 +14,7 @@ import {
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
+import { setSealPair } from "../treasure-deck";
 import { eventFrame, openHeadlessTestRoom } from "./headless-player-room";
 
 const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
@@ -209,8 +210,11 @@ it("把投石当作寻宝，探宝应答中恢复，重发应答后两席只见�
     armPhase(engine, { round: 13 });
     armStratagem(engine, "寻宝");
     giveJinnang(engine, 0, ["投石", "略胜一筹", "急行令"]);
-    engine.dice.setRngState(46); // 原骰六点，探得七级传国玉玺。
+    const [seal] = setSealPair(engine);
+    engine.dice.setRngState(46); // 抽到第一件，原骰六点。
+    return seal.id;
   });
+  const sealId = room.scenario!;
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
@@ -229,7 +233,11 @@ it("把投石当作寻宝，探宝应答中恢复，重发应答后两席只见�
     const wires = [await room.connect(actor), await room.connect(peer)];
     expect(actor.view.snapshot.pendingReaction?.view).toMatchObject({
       kind: "pindian",
-      preview: { kind: "treasure", rolls: [{ seat: 0, roll: 6 }], treasure: { id: "seal-1" } },
+      preview: {
+        kind: "treasure",
+        rolls: [{ seat: 0, roll: 6 }],
+        treasure: { id: sealId, level: 7 },
+      },
     });
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["略胜一筹", "急行令"]);
     const lost = room.dropNextReceipt();
@@ -242,7 +250,7 @@ it("把投石当作寻宝，探宝应答中恢复，重发应答后两席只见�
     expect(await actor.readUntil(isReceipt, "重发略胜一筹")).toEqual(receipt);
     for (const player of [actor, peer]) {
       const { players, trend, jinnangDiscard, pendingReaction } = player.view.snapshot;
-      expect(players[0].treasures.map(({ id }) => id)).toEqual([...initial, "seal-1"]);
+      expect(players[0].treasures.map(({ id }) => id)).toEqual([...initial, sealId]);
       expect(players[0].jinnangHand).toEqual(player === actor ? ["急行令"] : []);
       expect(trend?.stratagem).toEqual({ cardId: "寻宝", usedSeats: [0] });
       expect(jinnangDiscard).toEqual(["投石", "略胜一筹"]);

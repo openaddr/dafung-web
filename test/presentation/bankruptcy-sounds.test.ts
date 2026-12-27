@@ -50,7 +50,7 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
   grantProperty(engine, seat, city, 1);
   giveTreasure(engine, seat, [treasure]);
   setCash(engine, seat, 0);
-  armDebt(engine, 1000, null);
+  armDebt(engine, 850, null);
 
   const replica = new SeatReplica(seatSummary(engine, 1 - seat));
   const playCommand = async (command: GameCommand) => {
@@ -68,7 +68,7 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
 
   const asset = { kind: "treasure", id: treasure.id } as const;
   expect(await playCommand({ type: "confirmBankruptcySettle", assets: [asset] })).toEqual([]);
-  expect(replica.snapshot.pendingDebt?.amount).toBe(1000);
+  expect(replica.snapshot.pendingDebt?.amount).toBe(850);
 
   const calls = await playCommand({
     type: "confirmBankruptcySettle",

@@ -22,7 +22,7 @@ function finishTurn(g: GameEngine) {
   g.submitCommand({ type: "endDecision" });
 }
 
-it("富甲天下不计预告轮补给，购城、两次交易和两轮守城后净减 570 两，全桌无人可领奖", () => {
+it("富甲天下不计预告轮补给，购城、两次交易和两轮守城后净减 270 两，全桌无人可领奖", () => {
   const g = makeThreeSeatGame();
   finishSetupWithoutJinnang(g);
   armPhase(g, { activeIndex: 2, round: 6, turnNumber: 18 });
@@ -53,7 +53,7 @@ it("富甲天下不计预告轮补给，购城、两次交易和两轮守城后�
   g.submitCommand({ type: "buyProperty" });
   expect(g.snapshot().trendContest?.scores).toEqual([-2300, 0, 0]);
 
-  // 吴郡为 1 级郡城，两件 5 级珍宝各卖 750 两。
+  // 吴郡为 1 级郡城，两件 5 级珍宝各卖 900 两，每轮守城另领 115 两。
   const treasures = createTreasureDeck()
     .filter((t) => t.level === 5)
     .slice(0, 2);
@@ -65,10 +65,10 @@ it("富甲天下不计预告轮补给，购城、两次交易和两轮守城后�
     finishTurn(g);
     if (g.round === 9) finishTurn(g);
   }
-  expect(g.players[0].cash).toBe(4430);
+  expect(g.players[0].cash).toBe(4730);
   expect(g.snapshot().trendContest).toMatchObject({
     phase: "finished",
-    scores: [-570, -1500, 0],
+    scores: [-270, -1800, 0],
     leadingSeats: [],
     winnerSeat: null,
   });

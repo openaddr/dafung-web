@@ -8,9 +8,9 @@ import { roundedMoneyPercent } from "./money";
 /** 从 1 级起，分别折算地图购入价和基础补给。 */
 const CITY_INCOME_BY_LEVEL = [
   { incomePercent: 5, supplyPercent: 100 },
-  { incomePercent: 7, supplyPercent: 120 },
-  { incomePercent: 10, supplyPercent: 140 },
-  { incomePercent: 15, supplyPercent: 160 },
+  { incomePercent: 10, supplyPercent: 120 },
+  { incomePercent: 15, supplyPercent: 140 },
+  { incomePercent: 20, supplyPercent: 160 },
 ] as const;
 
 function cityIncomeRatesOf(level: number) {

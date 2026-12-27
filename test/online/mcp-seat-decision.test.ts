@@ -366,7 +366,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
       kind: "landDecision",
       landing: { tileIndex: destination.index, propertyId: destination.propertyId },
       options: expect.arrayContaining([
-        expect.objectContaining({ command: "buyProperty", cost: 1_800, available: true }),
+        expect.objectContaining({ command: "buyProperty", cost: 1_500, available: true }),
       ]),
     });
     await act(room, guest, { type: "chooseLand", command: "buyProperty" });

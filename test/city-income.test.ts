@@ -81,9 +81,9 @@ it("轮末按大额购入价发放 4 级非都城的守城收益", () => {
   expect(e.gameEvents.find((event) => event.kind === "cashChanged")).toMatchObject({
     seat: 0,
     reason: "city-income",
-    delta: 7.5e306,
+    delta: 1e307,
   });
-  expect(e.players[0].cash).toBe(7.5e306);
+  expect(e.players[0].cash).toBe(1e307);
 });
 
 it("投石攻陷高价城时，发放攻陷奖励并按 1 比 39 分配结算奖励", () => {
@@ -128,8 +128,8 @@ it("轮末现金加上守城收益超出有限范围时，到账前报告", () =
 it("轮末按易主后归属及降级后等级逐城发银，最高现金并列拼点", () => {
   const e = makeEngine();
   armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
-  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 2300 两，降为 2 级后领 161 两
-  grantProperty(e, 3, "prop-youzhou", 2); // 幽州 1800 两，降为 1 级后领 90 两
+  grantProperty(e, 3, "prop-xiapi", 3); // 下邳 2300 两，降为 2 级后领 230 两
+  grantProperty(e, 3, "prop-youzhou", 2); // 幽州 1500 两，降为 1 级后领 75 两
   giveJinnang(e, 2, ["投石", "投石"]);
   for (const propertyId of ["prop-xiapi", "prop-youzhou"]) {
     setDefense(e, 3, propertyId, 1);
@@ -160,7 +160,7 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
   const target = e.targetNetWorth;
   setCash(e, 0, target);
   setCash(e, 2, target - 85);
-  setCash(e, 3, target - 221);
+  setCash(e, 3, target - 275);
   pinDice(e, "duel", [2, 5]);
   armPhase(e, { turnPhase: "AwaitingDecision" });
   const replica = seatReplicaForTest(e, 2);
@@ -179,8 +179,8 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
     expect(
       readOwnedCities(queried, 3).map(({ tile, owner }) => [tile.propertyId, owner.currentIncome]),
     ).toEqual([
-      ["prop-youzhou", 90],
-      ["prop-xiapi", 161],
+      ["prop-youzhou", 75],
+      ["prop-xiapi", 230],
     ]);
     expect(queried.cities[tileIndexOfProperty(board, "prop-kuiji")]).toMatchObject({
       owner: null,
@@ -191,8 +191,8 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
     e.gameEvents.filter((ev) => ev.kind === "cashChanged" && ev.reason === "city-income"),
   ).toMatchObject([
     { seat: 2, delta: 115 },
-    { seat: 3, delta: 161 },
-    { seat: 3, delta: 90 },
+    { seat: 3, delta: 230 },
+    { seat: 3, delta: 75 },
   ]);
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([
     "turnEnded",
@@ -231,8 +231,8 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
   const replica = seatReplicaForTest(e, anchor);
   submit(e, { type: "endDecision" });
   applySeatEventsForTest(replica, e, anchor);
-  expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 100);
-  expect(e.players[later].cash).toBe(cashBefore[later] + 180);
+  expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 85);
+  expect(e.players[later].cash).toBe(cashBefore[later] + 225);
   expect(e.round).toBe(2);
   const broadcast = new RecentBroadcast();
   broadcast.accept({ board, ...replica.snapshot }, replica.snapshot.events);
@@ -246,8 +246,8 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
     number: 1,
     complete: true,
     cash: [
-      { seat: anchor, amount: 90, tileIndex: tileIndexOfProperty(board, eligibleCities[0]) },
-      { seat: later, amount: 180, tileIndex: tileIndexOfProperty(board, eligibleCities[1]) },
+      { seat: anchor, amount: 75, tileIndex: tileIndexOfProperty(board, eligibleCities[0]) },
+      { seat: later, amount: 225, tileIndex: tileIndexOfProperty(board, eligibleCities[1]) },
     ],
   });
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([

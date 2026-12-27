@@ -10,7 +10,6 @@ import {
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
-import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { bankruptcyDecisionOf } from "@dafung/core/room/bankruptcy-decisions";
 import { reactionChoicesForSeat } from "@dafung/core/room/reaction-decisions";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
@@ -19,6 +18,7 @@ import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { autoSetup, createEngine, MAP } from "../scripts/engine-helpers";
 import { unownedRoute } from "./city-route";
+import { takeTreasures } from "./treasure-deck";
 
 function playingEngine() {
   const engine = createEngine({
@@ -115,7 +115,7 @@ it("单款多件只预选首件，同款改选保留方式，撤销后同一步�
   grantProperty(engine, 0, city.propertyId, 1);
   armVisitor(engine, city.propertyId, 0);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingTreasureOwner" });
-  const items = createTreasureDeck().filter(({ name }) => name === "胡饼");
+  const items = takeTreasures(engine, "胡饼", "胡饼");
   giveTreasure(engine, 0, items);
   const seat = new SeatInteraction(() => {
     throw new Error("交易草选不应发送指令");
@@ -157,7 +157,7 @@ it("清算摘要按当前库存保留仍可变卖的珍宝实例", () => {
   armPhase(engine, { activeIndex: 0 });
   setCash(engine, 0, 100);
   armDebt(engine, 1000, null);
-  const items = createTreasureDeck().filter(({ name }) => name === "小斛");
+  const items = takeTreasures(engine, "小斛", "小斛", "小斛");
   giveTreasure(engine, 0, items);
   const seat = new SeatInteraction(() => {
     throw new Error("清算草选不应发送指令");

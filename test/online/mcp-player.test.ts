@@ -307,7 +307,8 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
         winner: "p0",
         winReason: "TargetNetWorth",
       });
-      expect(end.view.snapshot.players[0].netWorth).toBe(3180);
+      expect(end.view.snapshot.players[0].netWorth).toBe(3480);
+      expect(end.view.snapshot.players[1].cash).toBe(1220);
       expect(end.events.find(({ kind }) => kind === "gameOver")).toMatchObject({
         seat: 0,
         reason: "TargetNetWorth",
@@ -388,15 +389,16 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     await recovering.observe();
     const tracking = new McpSeatClient(mcp, host, timeout);
     await tracking.observe();
-    let eventsSinceOpening = 0;
+    const eventsSinceOpening: Observation["events"] = [];
     async function advanceToEventCount(minimum: number) {
-      for (let step = 0; step < 120 && eventsSinceOpening < minimum; step++) {
+      for (let step = 0; step < 120 && eventsSinceOpening.length < minimum; step++) {
         await tick(1_000);
         const progress = await tracking.observe();
-        eventsSinceOpening += progress.events.length;
+        expect(progress.eventGap).toBeNull();
+        eventsSinceOpening.push(...progress.events);
         if (progress.view?.snapshot.phase === "GameOver") break;
       }
-      expect(eventsSinceOpening).toBeGreaterThanOrEqual(minimum);
+      expect(eventsSinceOpening.length).toBeGreaterThanOrEqual(minimum);
     }
     const observedPoint = opening.view?.autopilot?.decisionPoint;
     if (observedPoint === undefined) throw new Error("种子 11 缺少托管授权");
@@ -425,7 +427,12 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
     ]);
     expect(caughtUp.events.length).toBeGreaterThan(96);
     expect(following).toMatchObject({ events: [], eventCursor: caughtUp.eventCursor });
-    await advanceToEventCount(289); // 保留 256 条，首个 32 条游标刚过期，第三页末仍可续读
+    // 一次推进可能跨过多页。保留追平时的最后一页，待第一页末游标过期后重读。
+    const tail = await observe();
+    expect(tail.events).toEqual(caughtUp.events.slice(-32));
+    const tailStart = eventsSinceOpening.length - tail.events.length;
+    await advanceToEventCount(289); // 第一页末之后至少又积累了 257 条事件。
+    expect(eventsSinceOpening.length - tailStart).toBeLessThanOrEqual(256);
     await expect(
       call("observe_seat", { ...host, eventCursor: first.eventCursor }),
     ).rejects.toMatchObject({
@@ -434,8 +441,8 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
       resync: "observe_seat",
     });
 
-    let page = await observe(third.eventCursor);
-    expect(page.events).toEqual(caughtUp.events.slice(96, 128));
+    let page = await observe(tail.eventFromCursor);
+    expect(page.events).toEqual(tail.events);
     const retainedEvents = [...page.events];
     for (let pageIndex = 1; pageIndex < 8 && page.hasMoreEvents; pageIndex++) {
       expect(page.events).toHaveLength(32);
@@ -445,6 +452,7 @@ it("MCP 按事件分页追赶积压，过期后可从当前座位摘要续接", 
       retainedEvents.push(...page.events);
     }
     expect(page.hasMoreEvents).toBe(false);
+    expect(retainedEvents).toEqual(eventsSinceOpening.slice(tailStart));
     const current = await observe();
     expect(current.view!.snapshot.turnNumber).toBeGreaterThan(caughtUp.view!.snapshot.turnNumber);
     expect(current.events).toEqual(retainedEvents.slice(-current.events.length));

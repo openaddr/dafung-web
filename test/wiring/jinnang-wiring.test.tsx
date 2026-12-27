@@ -34,6 +34,7 @@ import {
   armLanding,
   armDebt,
   armPhase,
+  filterTreasureDeckByLevel,
   giveJinnang,
   giveTreasure,
   grantProperty,
@@ -1784,7 +1785,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
       defense: 40,
       fullDefense: 40,
       currentIncome: 115,
-      trade: { multiplier: 2, addition: 0 },
+      trade: { multiplier: 3, addition: 0 },
     });
     // 同批进入下一轮，新购名城随即入账 115 两守城收益。
     expect(purchased.seats[0].cash).toBe(cashBefore - 2300 + 115);
@@ -2557,6 +2558,7 @@ describe("手牌架内容与临时显隐", () => {
     const { el, engine } = startGame((e) => {
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
       giveJinnang(e, 0, ["寻宝", "略胜一筹", "急行令"]);
+      filterTreasureDeckByLevel(e, 7);
       e.dice.setRngState(46);
     });
     const notice = () => q(el, TESTIDS.noticeBanner)!.textContent;

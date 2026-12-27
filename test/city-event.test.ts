@@ -88,8 +88,8 @@ describe("关中图城池落格", () => {
 
   it.each([
     { city: "卧龙岗", level: 2, treasure: "hat", price: 100 },
-    { city: "卧龙岗", level: 3, treasure: "hat", price: 250 },
-    { city: "卧龙岗", level: 2, treasure: "edict", price: 900 },
+    { city: "卧龙岗", level: 3, treasure: "hat", price: 300 },
+    { city: "卧龙岗", level: 2, treasure: "edict", price: 950 },
     { city: "都城", level: 3, treasure: "hat", price: 100 },
   ])(
     "电脑城主在 $level 级 $city 出售 $treasure 时收 $price 两",

@@ -17,7 +17,6 @@ import {
   setCash,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { useFxStore } from "@app/fx/fxStore";
 import { readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { OnlineController } from "@app/controllers/online";
@@ -41,6 +40,7 @@ import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type:
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
 import { unownedRoute, unownedRouteTo } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
+import { takeTreasures } from "../treasure-deck";
 
 const MAP = loadMap(guanzhongData);
 
@@ -377,14 +377,13 @@ describe("OnlineController 原座恢复", () => {
       finishOpening(engine);
       const [sale] = unownedRouteTo(engine, 1, "县");
       const [start, visit] = unownedRouteTo(engine, 2, "名");
-      const treasure = createTreasureDeck().find(({ id }) => id === "seal-1");
-      if (treasure === undefined) throw new Error("公道买卖缺少传国玉玺");
+      const [treasure] = takeTreasures(engine, "传国玉玺");
       armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
       placePlayer(engine, 0, start.index);
       grantProperty(engine, 0, sale.propertyId, 1);
       grantProperty(engine, 1, visit.propertyId, 1);
       giveTreasure(engine, 1, [treasure]);
-      setCash(engine, 0, 400);
+      setCash(engine, 0, 550);
       pinDice(engine, "march", [1]);
 
       serveRoom(roomFields(true, false, 3), 2);
@@ -426,12 +425,15 @@ describe("OnlineController 原座恢复", () => {
         assets: [{ kind: "property", id: sale.propertyId }],
       });
 
+      const buyer = controller.seatView.snapshot.players[0];
+      expect(buyer.treasures.map(({ id }) => id)).toContain(treasure.id);
+      expect(engine.treasureDeck.map(({ id }) => id)).not.toContain(treasure.id);
       expect(trades()).toHaveLength(1);
       expect(trades()?.[0]).toMatchObject({
         id: upgrade?.id,
         receipts: [
           { kind: "city", tileIndex: visit.index, holding: { seat: 1, level: 2 } },
-          { kind: "notice", text: `${engine.players[0].guohao} 变卖「${sale.name}」 +900 两` },
+          { kind: "notice", text: `${engine.players[0].guohao} 变卖「${sale.name}」 +750 两` },
           {
             kind: "trade",
             price: 1200,
@@ -439,7 +441,7 @@ describe("OnlineController 原座恢复", () => {
             sellerSeat: 1,
             arrival: { tileIndex: visit.index },
           },
-          { kind: "bankruptcy", amountPaid: 1200, saleProceeds: 900, cashAfter: 100 },
+          { kind: "bankruptcy", amountPaid: 1200, saleProceeds: 750, cashAfter: 100 },
         ],
       });
     },

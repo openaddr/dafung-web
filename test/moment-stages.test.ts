@@ -153,7 +153,7 @@ it("火烧连营逐笔结清一城的得银和失城时机，再扣下一座城�
   submit(engine, { type: "useJinnang", cardId: "火烧连营", targets: [1] });
 
   expect(engine.findOwner("prop-jinyang")).toBe(engine.players[0]);
-  expect(engine.activePlayer.cash).toBe(10282);
+  expect(engine.activePlayer.cash).toBe(10237);
   expect(engine.players[1].cash).toBe(10017);
   expect(engine.activePlayer.properties[0]).toMatchObject({
     propertyId: "prop-youzhou",
@@ -169,8 +169,8 @@ it("火烧连营逐笔结清一城的得银和失城时机，再扣下一座城�
     { kind: "cashChanged", seat: 0, delta: 5 },
     { kind: "cashChanged", seat: 0, delta: 7 },
     { kind: "skillFired", skillId: cityReward.id },
-    { kind: "cashChanged", seat: 0, delta: 90 },
-    { kind: "cashChanged", seat: 0, delta: 180 },
+    { kind: "cashChanged", seat: 0, delta: 75 },
+    { kind: "cashChanged", seat: 0, delta: 150 },
     { kind: "cashChanged", seat: 1, delta: 17 },
     { kind: "skillFired", skillId: cityLost.id },
     { kind: "propertyDamaged", propertyId: "prop-youzhou" },

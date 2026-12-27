@@ -24,6 +24,7 @@ import {
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { sampleEvent as ev, samplePath, publicEventBodies } from "./public-event-samples";
 import { createDice } from "@dafung/core/engine/dice";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import {
   armDebt,
   armLanding,
@@ -365,9 +366,10 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     const tileIndex = game.offeredCapitals[0];
     expect(game.pickCapital(seat, tileIndex).ok).toBe(true);
     armPhase(game, { phase: "Playing", turnPhase: "Roll", activeIndex: 0 });
+    const seal = createTreasureDeck().find(({ name }) => name === "传国玉玺")!;
     const trade = {
       type: "resolveTreasureOwner",
-      action: { type: "fair", treasureId: "seal-1", token: "nested-extra-field" },
+      action: { type: "fair", treasureId: seal.id, token: "nested-extra-field" },
       wsUrl: "command-extra-field",
     } as const;
     game.submitCommand(trade);
@@ -384,7 +386,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       type: "confirmBankruptcySettle",
       assets: [
         { kind: "treasure", id: "unrecognized-treasure" },
-        { kind: "treasure", id: "seal-1" },
+        { kind: "treasure", id: seal.id },
         { kind: "property", id: "unrecognized-property" },
       ],
     });
@@ -399,11 +401,11 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
       projected.filter((line) => line.category === "cmd").map((line) => JSON.parse(line.detail)),
     ).toEqual([
       { type: "pickCapital", seat, tileIndex },
-      { type: "resolveTreasureOwner", action: { type: "fair", treasureId: "seal-1" } },
+      { type: "resolveTreasureOwner", action: { type: "fair", treasureId: seal.id } },
       { type: "resolveTreasureOwner", action: { type: "premium" } },
       {
         type: "confirmBankruptcySettle",
-        assets: [{ kind: "treasure" }, { kind: "treasure", id: "seal-1" }, { kind: "property" }],
+        assets: [{ kind: "treasure" }, { kind: "treasure", id: seal.id }, { kind: "property" }],
       },
     ]);
     const warnings = projected.filter((line) => line.brief.startsWith("[警告]"));

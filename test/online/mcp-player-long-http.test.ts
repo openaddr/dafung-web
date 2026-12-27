@@ -200,7 +200,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         await toggleAutopilot(seat, true, await seat.observe());
       await toggleAutopilot(firstCapitalSeat, true, await firstCapitalSeat.observe());
 
-      const marchTurn = 16;
+      const marchTurn = 21;
       const beforeMarch = await advanceUntil(
         beforeDisconnect,
         advance,
