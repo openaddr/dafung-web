@@ -199,7 +199,6 @@ function finalizeBankruptcy(
   if (p.jinnangHand.length > 0) {
     g.jinnangDiscard.push(...p.jinnangHand);
     p.jinnangHand = [];
-    p.jinnangHandCount = 0;
   }
   // 原都城回到无主，出局时一并结束都城身份。
   p.capitalIndex = -1;

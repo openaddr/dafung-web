@@ -569,6 +569,5 @@ export function consumeReactionCard(
   if (p.jinnangHand[handIndex] !== cardId)
     throw new Error("响应窗结算：所选反应锦囊已离开指定位置");
   p.jinnangHand.splice(handIndex, 1);
-  p.jinnangHandCount = p.jinnangHand.length;
   g.jinnangDiscard.push(cardId);
 }

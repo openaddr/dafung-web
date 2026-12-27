@@ -6,7 +6,14 @@ import { GameEngine } from "@dafung/core/engine/authority";
 import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { grantProperty, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
+import {
+  giveJinnang,
+  grantProperty,
+  pinDice,
+  placePlayer,
+  setCash,
+} from "@dafung/core/engine/planter";
+import { armJinnang } from "./jinnang-hand";
 import { testEngine } from "@dafung/core/engine/testing";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
@@ -52,10 +59,7 @@ function finishSetup(e: GameEngine): GameEvent[] {
     }
     history.push(...e.snapshot().events); // 每个编排步一批,折叠成全史
   }
-  e.players.forEach((p) => {
-    p.jinnangHand = [];
-    p.jinnangHandCount = 0;
-  });
+  e.players.forEach((_, seat) => giveJinnang(e, seat, []));
   if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
   return history;
 }
@@ -252,14 +256,10 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
   it("识破横征暴敛时，事件公开实际打出的识破、作废的锦囊和两位诸侯", () => {
     const e = makeEngine(3);
     finishSetup(e);
-    const user = e.activePlayer;
-    const userSeat = e.players.indexOf(user);
+    const userSeat = e.activeIndex;
     const otherSeat = userSeat === 0 ? 1 : 0;
-    user.jinnangHand = ["横征暴敛"];
-    user.jinnangHandCount = 1;
-    e.players[otherSeat].jinnangHand = ["识破诡计"];
-    e.players[otherSeat].jinnangHandCount = 1;
-    e.turnPhase = "AwaitingJinnang";
+    armJinnang(e, ["横征暴敛"]);
+    giveJinnang(e, otherSeat, ["识破诡计"]);
     beginGameEventBatch(e);
     e.resolveJinnang("横征暴敛"); // AOE:开识破窗等应答
     expect(phaseOf(e)).toBe("AwaitingReaction");

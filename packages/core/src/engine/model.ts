@@ -54,10 +54,8 @@ export interface Player {
   learnedSkillIds: string[];
   treasures: TreasureDef[]; // 持有的珍宝
   jinnangHand: string[]; // 锦囊手牌(#122):暗置牌 id,内容仅本人可见(联机经投影,ADR-0016)
-  /** 锦囊手牌数(公开信息,引擎状态):与 jinnangHand.length 同步维护于唯一改动点
-   *  (抽牌/打牌)。为什么独立成字段:联机客户端经「restore→重新 snapshot」hydrate,
-   *  投影层注入的视图字段会在重生成时丢失——数量是全员可见的游戏状态,必须由引擎持有。 */
-  jinnangHandCount: number;
+  /** 权威按完整锦囊手牌读取张数。座位副本独立记录公开张数（ADR-0016）。 */
+  readonly jinnangHandCount: number;
 }
 
 /** 命令守卫允许进回执和座位日志的固定理由。 */

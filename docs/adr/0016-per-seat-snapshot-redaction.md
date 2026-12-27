@@ -18,6 +18,8 @@
 
 ## 实现口径(T1 落地时定,2026-09-09)
 
+> 下列张数维护方式已由 [2026-12-27 修订](#锦囊张数的来源)替代。
+
 - **数量是引擎状态,不是投影产物**:手牌数/牌库剩余数全员可见,而联机客户端以「restore→重新 snapshot」重水合,投影层注入的视图字段会在重生成时丢失——故 `jinnangHandCount`/`jinnangDeckCount` 为引擎正式字段,在抽牌等唯一改动点维护;投影只裁内容,不造数据。
 - **传输层「最新者胜」合并**:快速托管局是单 tick 数百步的 bot 连锁,逐步直发全量快照会灌爆 WS 背压(Bun 超限静默丢消息,页面永久停留旧态)——broadcast 按座位标记脏,同一 tick 合并为一份终态发送;人类节奏流程(每命令一 tick)语义不变。
 
@@ -44,3 +46,11 @@
 ## 修订（2026-12-12，应答隐私）
 
 同一窗可以收到多份用牌应答，只有结算采用的牌才算打出。匿名占位的数量和次序也可能揭示持牌者。因此事件与摘要都只交付本席的受问资格和提交，旁观席只看见公开公告与收窗结果。权威保留完整记录。见[响应窗契约](./0075-reaction-selection-and-presentation.md#响应窗公告)。
+
+## 锦囊张数的来源
+
+2026-12-27 修订。早期客户端把裁剪过的快照恢复成引擎，必须另存其他座位的锦囊手牌张数和牌库余量。[单机与联机](./0066-local-protocol-hydration.md)以及[无界面玩家](./0076-player-interaction-protocol.md#座位可见性)现已使用独立的 [SeatReplica](../../packages/core/src/protocol/seat-replica.ts)。[房间恢复](../../packages/core/src/room/room-record.ts)、[提交试算](../../packages/core/src/room/player-submissions.ts)和 [CLI 读档](../../scripts/engine-helpers.ts)使用的权威快照都保留完整牌列。
+
+权威引擎从各席锦囊手牌和牌库的长度读取 `jinnangHandCount` 和 `jinnangDeckCount`。摸牌、洗回、出牌和破产只改变牌列。[权威快照](../../packages/core/src/engine/snapshot.ts)继续保存这两个读数。恢复前逐席核对张数和牌库余量，任何一项与牌列长度不符就拒绝载入。
+
+公开范围保持不变。[座位摘要](../../packages/core/src/room/seat-projection.ts)保留各席张数和牌库余量，只附本席锦囊手牌，隐藏牌库顺序。副本按[事件批](../../packages/core/src/protocol/event-fold.ts)独立更新公开张数，不能从旁席的空牌列推算。

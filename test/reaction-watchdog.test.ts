@@ -10,6 +10,7 @@ import type { ServerMsg } from "@dafung/core/protocol/wire";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { MAP } from "../scripts/engine-helpers";
+import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
 
 /** 测试用最小地图清单与 provider(同 test/online/room.test.ts 口径:零 fs,所有 id 返同一图)。 */
 const VALID_MAP_IDS = new Set(["guanzhong", "zhongyuan"]);
@@ -93,14 +94,9 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     const { reg, roomId, events, e, guestToken } = await playingRoom(clock);
     // 布场:seat0(真人)出横征暴敛(全体域,宣布即入窗,无目标段);seat1 持识破诡计
     // =唯一被询问座位(jinnang 窗询问集=持识破者,引擎单源)。
-    e.activeIndex = 0;
-    e.pendingJinnang = null;
-    e.pendingSkill = null;
-    e.turnPhase = "AwaitingJinnang";
-    e.players[0].jinnangHand = ["横征暴敛"];
-    e.players[0].jinnangHandCount = 1;
-    e.players[1].jinnangHand = ["识破诡计"];
-    e.players[1].jinnangHandCount = 1;
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 0, ["横征暴敛"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     const userCashBefore = e.players[0].cash;
     const guestCashBefore = e.players[1].cash;
     const botCashBefore = e.players[2].cash;
@@ -163,14 +159,9 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     const { reg, roomId, events, e } = await playingRoom(clock);
     // 布场:seat2(bot)出火烧连营以 seat1 的城为火源(持识破诡计=被询问者)。出牌者=bot:
     // 收窗后电脑应能完成当前回合。
-    e.activeIndex = 2;
-    e.pendingJinnang = null;
-    e.pendingSkill = null;
-    e.turnPhase = "AwaitingJinnang";
-    e.players[2].jinnangHand = ["火烧连营"];
-    e.players[2].jinnangHandCount = 1;
-    e.players[1].jinnangHand = ["识破诡计"];
-    e.players[1].jinnangHandCount = 1;
+    armPhase(e, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, 2, ["火烧连营"]);
+    giveJinnang(e, 1, ["识破诡计"]);
     // seat1 种一座非都城 Lv2 城当火源(城指向域 #1389,提交火源城 tileIndex):
     // 都城挪出落点格防重叠,城从 catalog 取无主格。
     const capId1 = e.board.at(e.players[1].capitalIndex)?.propertyId;

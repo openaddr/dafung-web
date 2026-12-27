@@ -229,8 +229,7 @@ describe("锦囊 bot 策略(#148)", () => {
     const e = prepared(42, SEATS3);
     armJinnang(e, ["军情密探"]);
     expect(jinnangIntent(e, "军情密探").use).toBe(false); // 手牌 1
-    e.activePlayer.jinnangHand = ["军情密探", "随机应变"];
-    e.activePlayer.jinnangHandCount = 2;
+    giveJinnang(e, e.activeIndex, ["军情密探", "随机应变"]);
     expect(jinnangIntent(e, "军情密探").use).toBe(true); // 手牌 2
     // 固定并列最高现金，避免各席选都后余银不同影响结果。
     e.players[1].cash = 1000;

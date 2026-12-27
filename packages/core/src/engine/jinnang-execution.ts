@@ -71,9 +71,7 @@ function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] 
       reshuffleDiscardIntoDeck(g, seat);
     }
     const id = g.jinnangDeck.pop()!;
-    g.jinnangDeckCount = g.jinnangDeck.length;
     p.jinnangHand.push(id);
-    p.jinnangHandCount = p.jinnangHand.length;
     cards.push(id);
     g.logEvent(
       "system",
@@ -88,14 +86,13 @@ function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] 
 
 /** 弃牌堆洗回牌库(牌库耗尽的正式机制,非防御逻辑):弃牌堆骰序(diceShuffle 单源,
  *  g.dice 驱动——与开局 buildJinnangDeck 同一随机源,rngState 随快照序列化,联机/恢复
- *  确定性一致)整体洗成新牌库,弃堆清空,公开计数同步。宣告走事件面:对局日志一行
+ *  确定性一致)整体洗成新牌库,弃堆清空。宣告走事件面:对局日志一行
  *  (jinnangReshuffle 机读前缀)与 jinnangReshuffled 事件。事件只含洗回张数，
  *  洗后牌序按 ADR-0016 保密。 */
 function reshuffleDiscardIntoDeck(g: GameEngine, seat: number): void {
   const deck = diceShuffle(g.jinnangDiscard, g.dice);
   g.jinnangDeck = deck;
   g.jinnangDiscard = [];
-  g.jinnangDeckCount = g.jinnangDeck.length;
   const p = g.players[seat];
   g.logEvent(
     "system",
@@ -282,7 +279,6 @@ function requireOwnedCity(g: GameEngine, def: ReturnType<typeof jinnangCardOf>, 
 /** 出牌时将锦囊从手牌移入弃牌堆。 */
 function consumeJinnangCard(g: GameEngine, p: Player, cardId: string, handIndex: number): void {
   p.jinnangHand.splice(handIndex, 1);
-  p.jinnangHandCount = p.jinnangHand.length;
   g.jinnangDiscard.push(cardId);
 }
 
