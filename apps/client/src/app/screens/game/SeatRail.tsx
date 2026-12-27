@@ -15,6 +15,7 @@ import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
+import { observeSeatEdgeReceipts } from "./seat-edge-receipts";
 import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
 
@@ -295,7 +296,7 @@ const SeatCell = memo(function SeatCell({
       {receiptEdge &&
         delta !== undefined &&
         createPortal(
-          <span data-testid={TESTIDS.seatEdgeReceipt(seat)} style={{ order: seat }}>
+          <span data-testid={TESTIDS.seatEdgeReceipt(seat)} data-seat={seat}>
             <span>{p.guohao}</span>
             {formatReceipt(delta)}
           </span>,
@@ -412,6 +413,7 @@ export function SeatRail({
   const above = useRef<HTMLDivElement>(null);
   const below = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<(HTMLDivElement | undefined)[]>([]);
+  useLayoutEffect(() => observeSeatEdgeReceipts(above.current!, below.current!), []);
   const count = warlords.length;
   const updateSeatGauge = useCallback(
     (list: HTMLElement) => {

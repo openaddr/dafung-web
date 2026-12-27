@@ -67,7 +67,9 @@ type WiringController = GameControllerClass & {
 let newWiringController: (e: GameEngine) => WiringController;
 
 const TREASURE_DECK = createTreasureDeck();
-const SMALL_HU = TREASURE_DECK.find(({ name }) => name === "小斛")!;
+const [SMALL_HU, SECOND_HU] = TREASURE_DECK.filter(({ name }) => name === "小斛");
+const STRAW_HAT = TREASURE_DECK.find(({ name }) => name === "草帽")!;
+const HU_BING = TREASURE_DECK.find(({ name }) => name === "胡饼")!;
 const SMALL_HU_PRICE = formatMoney(guidePriceOf(SMALL_HU.level));
 const SEED = 1486;
 
@@ -122,33 +124,31 @@ async function finishExit(query: () => Element | null, label: string): Promise<v
   expect(query() === null, label).toBe(true);
 }
 
-/** 首座为持宝城主，第二席为访客。给访客备足现金以隔离清算分支，返回被访城的地产 ID。 */
+/** 首座持有汉中，第二席来访。给访客备足现金以隔离清算分支。 */
 function plantTrade(handles: ReturnType<typeof startGame>, level: number | "max" = 1): string {
   const { engine, plant, snap } = handles;
   plant({
     kind: "giveTreasure",
     seat: 0,
-    treasures: [...snap().players[0].treasures, SMALL_HU],
+    treasures: [STRAW_HAT, HU_BING, SMALL_HU, SECOND_HU],
   });
   plant({ kind: "setCash", seat: 1, cash: Math.max(snap().players[1].cash, 5000) });
-  const owned = new Set(engine.players.flatMap((p) => p.properties.map((h) => h.propertyId)));
-  const tile = engine.board.tiles.find((t) => t.propertyId != null && !owned.has(t.propertyId));
-  if (tile?.propertyId == null) throw new Error("接线测试:无主城缺席(种植前提失真)");
+  const propertyId = "prop-hanzhong";
   plant({
     kind: "grantProperty",
     seat: 0,
-    propertyId: tile.propertyId,
-    level: level === "max" ? engine.catalog.get(tile.propertyId)!.maxLevel : level,
+    propertyId,
+    level: level === "max" ? engine.catalog.get(propertyId)!.maxLevel : level,
   });
-  plant({ kind: "placePlayer", seat: 1, position: tile.index });
-  plant({ kind: "armVisitor", propertyId: tile.propertyId, ownerSeat: 0 });
+  plant({ kind: "placePlayer", seat: 1, position: engine.tileIndexOfProperty(propertyId) });
+  plant({ kind: "armVisitor", propertyId, ownerSeat: 0 });
   plant({
     kind: "armPhase",
     phase: "Playing",
     activeIndex: 1,
     turnPhase: "AwaitingTreasureOwner",
   });
-  return tile.propertyId;
+  return propertyId;
 }
 
 beforeAll(async () => {
@@ -1709,10 +1709,16 @@ describe("右栏珍宝交易", () => {
       expect(reading()).toBeNull();
       expect(item.getAttribute("aria-pressed")).toBe("false");
     }
-    for (const event of ["pointermove", "pointercancel", "lostpointercapture"]) {
+    for (const event of [
+      "pointermove",
+      "pointercancel",
+      "lostpointercapture",
+      "dafung-safe-area",
+    ]) {
       point(item, "pointerdown");
       if (event === "pointermove") hit.mockReturnValueOnce(document.body);
-      point(item, event, 748);
+      if (event === "dafung-safe-area") window.dispatchEvent(new Event(event));
+      else point(item, event, 748);
       await clock.advance(917);
       point(item, "pointerup");
       point(item, "click");
@@ -1726,7 +1732,7 @@ describe("右栏珍宝交易", () => {
     expect(reading()).toBeNull();
   });
 
-  it("先选珍宝，切换方式、查看沙盘并恢复后只提交一次成交", async () => {
+  it("汉中首次选宝保留方式，换宝须重选，查阅恢复后只提交一件小斛", async () => {
     using back = androidBack();
     const handles = startGame();
     const propertyId = plantTrade(handles, 2);
@@ -1734,28 +1740,56 @@ describe("右栏珍宝交易", () => {
     const { engine, snap } = handles;
     const panel = docQ(TESTIDS.treasureTrade)!;
     const shelf = panel.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+    const hat = docQ(TESTIDS.treasureTradeItem(STRAW_HAT.id))!;
+    const bing = docQ(TESTIDS.treasureTradeItem(HU_BING.id))!;
     const item = docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!;
     const confirm = docQ(TESTIDS.treasureTradeConfirm)!;
     const quote = panel.querySelector("output")!;
-    expect(confirm.hasAttribute("disabled")).toBe(true);
-    click(item);
-    expect(confirm.hasAttribute("disabled")).toBe(true);
     const fair = docQ(TESTIDS.treasureTradeMode("fair"))!;
     const premium = docQ(TESTIDS.treasureTradeMode("premium"))!;
-    const offer = useGameStore.getState().seatView!.treasure!.selectedTreasure!;
-    expect(fair.textContent).toContain(`+${SMALL_HU_PRICE}`);
-    expect(premium.textContent).toContain(`+${formatMoney(offer.premiumPrice)}`);
-    click(premium);
     const upgradedDefense = quote.querySelector(".treasure-trade-defense strong")!;
+    const checkOffers = (name: string, guidePrice: string, premiumPrice: string) => {
+      expect(panel.querySelector("footer output")?.textContent).toBe(name);
+      expect(fair.querySelector("data")?.textContent).toBe(guidePrice);
+      expect(premium.querySelector("data")?.textContent).toBe(premiumPrice);
+    };
+    const logLenBefore = engine.log.length;
+    click(fair);
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    click(hat);
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    checkOffers("草帽", "100 两", "400 两");
+    click(bing);
+    checkOffers("胡饼", "100 两", "400 两");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(fair.getAttribute("aria-pressed")).toBe("false");
     expect(upgradedDefense.getAttribute("aria-hidden")).toBe("true");
-    expect(quote.textContent).toContain("不升级");
-    expect(quote.textContent).toContain(`+${formatMoney(offer.premiumPrice)}`);
+    click(premium);
+    // 横屏换向或导航栏收放可能只变安全区。即使松手仍命中原控件，也不能沿用旧触点。
+    for (const target of [hat, fair, confirm, docQ(TESTIDS.treasureTradeSkip)!]) {
+      using _hit = spyOn(document, "elementFromPoint").mockReturnValue(target);
+      point(target, "pointerdown");
+      window.dispatchEvent(new Event("dafung-safe-area"));
+      point(target, "pointerup");
+      point(target, "click");
+      expect(snap().turnPhase).toBe("AwaitingTreasureOwner");
+      expect(bing.getAttribute("aria-pressed")).toBe("true");
+      expect(premium.getAttribute("aria-pressed")).toBe("true");
+    }
+    checkOffers("胡饼", "100 两", "400 两");
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+    click(item);
+    checkOffers("小斛", "200 两", "500 两");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    expect(premium.getAttribute("aria-pressed")).toBe("false");
+    click(premium);
+    expect(upgradedDefense.getAttribute("aria-hidden")).toBe("true");
+    expect(quote.textContent).toContain("2 级");
     click(fair);
     expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(upgradedDefense.getAttribute("aria-hidden")).toBe("false");
     expect(quote.textContent).toContain("2→3 级");
     expect(quote.textContent).toContain("11/30→11/20");
-    expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(shelf.contains(confirm)).toBe(false);
     shelf.scrollTop = 58;
     const city = engine.board.at(snap().players[1].position);
@@ -1767,18 +1801,18 @@ describe("右栏珍宝交易", () => {
     expect(docQ(T.cityLevelsDialog)).toBeNull();
     expect(shelf.scrollTop).toBe(58);
     expect(confirm.hasAttribute("disabled")).toBe(false);
-    const other = docQ(TESTIDS.treasureTradeItem(snap().players[0].treasures[0].id))!;
     const contact = { bubbles: true, pointerType: "touch", pointerId: 1, isPrimary: true };
-    act(() => other.dispatchEvent(new PointerEvent("pointerdown", contact)));
+    act(() => hat.dispatchEvent(new PointerEvent("pointerdown", contact)));
     await clock.advance(500);
     act(() => {
-      other.dispatchEvent(new PointerEvent("pointerup", contact));
-      other.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+      hat.dispatchEvent(new PointerEvent("pointerup", contact));
+      hat.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
     });
     const reading = docQ(TESTIDS.treasureTradeReading);
-    expect(reading !== null).toBe(true);
-    click(q(reading!, TESTIDS.modalClose)!);
+    expect(reading?.textContent).toContain(STRAW_HAT.name);
+    back.press();
     await settle();
+    expect(docQ(TESTIDS.treasureTradeReading)).toBeNull();
     expect(shelf.scrollTop).toBe(58);
     expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)?.level).toBe(2);
@@ -1794,49 +1828,84 @@ describe("右栏珍宝交易", () => {
     expect(shelf.scrollTop).toBe(58);
     expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(snap().turnPhase).toBe("AwaitingTreasureOwner");
-    const logLenBefore = engine.log.length;
     click(confirm);
-    const cmdLine = engine.log
+    const commands = engine.log
       .slice(logLenBefore)
-      .find((l) => l.category === "cmd" && l.detail.includes("resolveTreasureOwner"));
-    if (cmdLine == null) throw new Error("接线测试:resolveTreasureOwner 命令留痕缺席");
-    expect(JSON.parse(cmdLine.detail)).toEqual({
-      type: "resolveTreasureOwner",
-      action: { type: "fair", treasureId: SMALL_HU.id },
-    });
+      .filter((line) => line.category === "cmd")
+      .map((line) => JSON.parse(line.detail));
+    expect(commands).toEqual([
+      { type: "resolveTreasureOwner", action: { type: "fair", treasureId: SMALL_HU.id } },
+    ]);
     expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)).toMatchObject({
       level: 3,
       defense: 11,
     });
+    expect(snap().players[0].treasures.map((t) => t.id)).toEqual([
+      STRAW_HAT.id,
+      HU_BING.id,
+      SECOND_HU.id,
+    ]);
     expect(snap().players[1].treasures.some((t) => t.id === SMALL_HU.id)).toBe(true);
     await clock.advance(0);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
   });
 
-  it("访客清算期间仅升级，城主恢复后仍待付款，不提前交割", async () => {
-    const handles = startGame();
-    const propertyId = plantTrade(handles);
-    handles.plant({ kind: "setCash", seat: 1, cash: 0 });
-    const [seller, visitor] = handles.snap().players;
-    click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
+  it("访客清算期间仅升级，城主恢复后仍待付款，付清才交割一次", async () => {
+    const engine = seedEngine();
+    const propertyId = "prop-hanzhong";
+    for (const op of [
+      { kind: "grantProperty", seat: 0, propertyId, level: 2 },
+      { kind: "giveTreasure", seat: 0, treasures: [HU_BING] },
+      { kind: "giveTreasure", seat: 1, treasures: [STRAW_HAT] },
+      { kind: "setCash", seat: 1, cash: 40 },
+      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+      { kind: "placePlayer", seat: 1, position: engine.tileIndexOfProperty(propertyId) - 1 },
+      { kind: "pinDice", channel: "march", values: [1] },
+    ] satisfies PlantOp[])
+      applyPlant(engine, op);
+    engine.submitCommand({ type: "rollAndMove" });
+    const { el, snap, controller } = mountScrolls(engine);
+    const [seller, visitor] = snap().players;
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     click(docQ(TESTIDS.treasureTradeConfirm)!);
     await settle();
-    expect(handles.snap().turnPhase).toBe("AwaitingBankruptcySettle");
-    expect(handles.snap().players[0].cash).toBe(seller.cash);
-    expect(
-      handles.snap().players[0].properties.find((p) => p.propertyId === propertyId)?.level,
-    ).toBe(2);
-    expect(handles.snap().players[1].treasures).toEqual(visitor.treasures);
+    expect(snap().turnPhase).toBe("AwaitingBankruptcySettle");
+    expect(snap().players[0].cash).toBe(seller.cash);
+    expect(snap().players[0].properties.find((p) => p.propertyId === propertyId)?.level).toBe(3);
+    expect(snap().players[1].treasures).toEqual(visitor.treasures);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
-    expect(docQ(TESTIDS.treasureTradeWaiting)?.textContent).toContain(SMALL_HU.name);
     expect(docQ(T.bankruptcyScroll)).toBeNull();
     act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(docQ(TESTIDS.treasureTradeWaiting)?.textContent).toContain(SMALL_HU.name);
-    expect(handles.el.textContent).not.toContain("珍宝成交");
+    act(() => controller.resync());
+    const waiting = docQ(TESTIDS.treasureTradeWaiting)!;
+    expect(waiting.textContent).toContain(`${visitor.guohao}待付${seller.guohao} 100 两`);
+    expect(waiting.textContent).toMatch(/胡饼托管中.*汉中已升至三级/);
+    expect(el.textContent).not.toContain("珍宝成交");
+    const toggle = waiting.querySelector("button")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    click(toggle);
+    expect(waiting.textContent).toMatch(/现银 40 两.*缺口 60 两/);
+    await act(async () => {
+      engine.submitCommand({
+        type: "confirmBankruptcySettle",
+        assets: [{ kind: "treasure", id: STRAW_HAT.id }],
+      });
+      controller.receiveEvents();
+    });
+    expect(docQ(TESTIDS.treasureTradeWaiting)).toBeNull();
+    expect(el.textContent).not.toContain("珍宝成交");
+    const coin = docQ(TESTIDS.cashFly(0))!;
+    await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+    expect(snap().players[0].cash).toBe(seller.cash + 100);
+    expect(snap().players[1].cash).toBe(40);
+    expect(snap().players[1].treasures.map(({ id }) => id)).toEqual([HU_BING.id]);
+    click(broadcastTrigger(el, "珍宝成交"));
+    const receipt = docQ(TESTIDS.citySettlement)!.textContent;
+    expect(receipt).toContain(`${visitor.guohao} −100 两`);
+    expect(receipt.match(/魏 \+100 两/g)).toHaveLength(1);
   });
 
-  it("满级城公道交易仅预览入账，成交后维持满级", async () => {
+  it("满级城公道买卖不预览升级，成交后维持满级", async () => {
     const handles = startGame();
     const propertyId = plantTrade(handles, "max");
     const { engine, snap } = handles;
@@ -1845,7 +1914,6 @@ describe("右栏珍宝交易", () => {
     click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     const quote = docQ(TESTIDS.treasureTrade)!.querySelector("output")!;
-    expect(quote.textContent).toContain(`+${SMALL_HU_PRICE}`);
     expect(quote.textContent).toContain("已满级");
     expect(quote.textContent).not.toContain("→");
 
@@ -2513,19 +2581,30 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     expect(snap().decisionOwner).toBe(0);
     expect(entry() === null).toBe(true);
     expect(report.closest("[hidden]") !== null).toBe(true);
+    const [treasure] = snap().players[0].treasures;
+    const item = docQ(TESTIDS.treasureTradeItem(treasure.id))!;
+    const confirm = docQ(TESTIDS.treasureTradeConfirm)!;
+    expect(item.getAttribute("aria-pressed")).toBe("true");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
     expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
     pressBack();
     expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") !== null).toBe(true);
     click(docQ(TESTIDS.modalRestore)!);
     expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
+    expect(item.getAttribute("aria-pressed")).toBe("true");
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    expect(confirm.hasAttribute("disabled")).toBe(false);
     pressBack();
     expect(useGameStore.getState().seatView?.treasure?.mode).toBeNull();
+    expect(item.getAttribute("aria-pressed")).toBe("false");
+    expect(confirm.hasAttribute("disabled")).toBe(true);
     expect(docQ(TESTIDS.modalRestore) === null).toBe(true);
+    pressBack();
+    click(docQ(TESTIDS.modalRestore)!);
+    expect(item.getAttribute("aria-pressed")).toBe("false");
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
-    const [treasure] = snap().players[0].treasures;
-    click(docQ(TESTIDS.treasureTradeItem(treasure.id))!);
-    click(docQ(TESTIDS.treasureTradeConfirm)!);
+    click(item);
+    click(confirm);
     await settle();
     expect(snap().turnPhase).not.toBe("AwaitingTreasureOwner");
     expect(snap().players[1].treasures.some(({ id }) => id === treasure.id)).toBe(true);

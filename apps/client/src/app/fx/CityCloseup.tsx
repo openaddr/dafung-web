@@ -21,7 +21,7 @@ export function CapitalLoss({ stage, loss }: { stage: Stage; loss: StrikeLoss })
   );
 }
 
-function CitySeal({ guohao, color }: { guohao: string; color: number }) {
+export function CitySeal({ guohao, color }: { guohao: string; color: number }) {
   const seal = playerSealPaint(color);
   return (
     <span
@@ -33,29 +33,25 @@ function CitySeal({ guohao, color }: { guohao: string; color: number }) {
   );
 }
 
-/** 城旁和右栏按同一拍揭晓，先见底，再换等级，最后亮新一级的满值。 */
+/** 播报随城匾逐拍揭晓，先见底，再换等级，最后列出新一级的满值。 */
 export function CityLevelChange({
   stage,
   loss,
-  compact = false,
 }: {
   stage: Stage;
   loss: Extract<StrikeLoss, { level: number }>;
-  compact?: boolean;
 }) {
   const { beforeLevel, beforeDefense, level, defense } = loss;
   const lowered = level < beforeLevel;
-  const reading = (level: number, defense: number) =>
-    compact ? `${level}级${defense}` : cityLevelReading(level, defense);
   return (
     <span className="city-level-change">
-      {reading(beforeLevel, beforeDefense)}
+      {cityLevelReading(beforeLevel, beforeDefense)}
       {lowered && <span className="text-danger">→{beforeDefense - loss.defenseLoss}</span>}
       <span className={lowered ? "city-lowered text-paper" : "text-gold-bright"}>
         {stage !== "defense" && (
           <>
-            {lowered && !compact ? " 降至" : compact ? "→" : " → "}
-            {stage === "lowered" ? `${level}级` : reading(level, defense)}
+            {lowered ? " 降至" : " → "}
+            {stage === "lowered" ? `${level}级` : cityLevelReading(level, defense)}
           </>
         )}
       </span>
@@ -81,82 +77,57 @@ export function CityCloseup({
   const { tile } = city;
   const former = <CitySeal guohao={loss.ownerGuohao} color={loss.ownerColorIndex} />;
   if (loss.impact === "capitalBreached") {
-    return (["full", "compact"] as const).map((size) => (
-      <div
-        key={size}
-        className="fx-city-closeup fx-city-capital"
-        data-compact={size === "compact" || undefined}
-        data-stage={stage}
-        data-strike-tile={tile.index}
-        style={style}
-      >
+    if (stage !== "retained") return null;
+    return (
+      <div className="fx-city-closeup fx-city-capital" data-strike-tile={tile.index} style={style}>
         {former}
-        {size === "full" && (
-          <span>
-            {tile.name} {loss.level}级
-          </span>
-        )}
-        <span className="text-paper-dim">
-          防 {loss.beforeDefense}→{loss.defense}
-        </span>
-        <span className="city-capital-loss">
-          <CapitalLoss stage={stage} loss={loss} />
-        </span>
+        <CapitalLoss stage={stage} loss={loss} />
       </div>
-    ));
+    );
   }
   if (loss.takeover) {
-    // 退旧印时只显示最后一击。接城拍才把新国号、满防和异席判据交给两种排版。
+    // 见底先留给实扣。退旧印时只交代最后一击，交接后才揭晓新主和判据。
+    if (stage !== "vacated" && stage !== "taken") return null;
     const revealed = stage === "taken" ? loss.takeover : null;
-    return (["full", "compact"] as const).map((size) => (
-      <div
-        key={size}
-        className="fx-city-closeup fx-city-takeover"
-        data-compact={size === "compact" || undefined}
-        data-stage={stage}
-        data-strike-tile={tile.index}
-        style={style}
-      >
-        <span className="city-ownership">
-          {size === "full" && tile.name}
-          {former}
-          <span className="text-danger">{loss.beforeDefense}→0</span>
-          <span className="city-successor">
-            {revealed === null ? (
-              source !== null && `${source}最后一击`
-            ) : revealed.toSeat === null ? (
-              "→ 无主"
-            ) : (
-              <>
-                →
-                <CitySeal guohao={revealed.ownerGuohao} color={revealed.ownerColorIndex} />
-                {cityLevelReading(revealed.level, revealed.defense)}
-              </>
-            )}
-          </span>
-        </span>
-        {revealed?.decision && (
-          <span>
-            {source !== null && `${source}最后一击 · `}
-            {revealed.ownerGuohao}
-            {revealed.decision.reason}
-          </span>
+    const lastHit = source === null ? null : `${source}最后一击`;
+    const successor = revealed && (
+      <span className="city-successor">
+        {revealed.toSeat === null ? (
+          "无主"
+        ) : (
+          <CitySeal guohao={revealed.ownerGuohao} color={revealed.ownerColorIndex} />
         )}
-      </div>
-    ));
+      </span>
+    );
+    const mark = {
+      className: "fx-city-closeup fx-city-takeover",
+      "data-stage": stage,
+      "data-strike-tile": tile.index,
+      style,
+    };
+    return (
+      <>
+        <div {...mark}>
+          <span className="city-ownership">
+            {former}
+            {revealed === null ? lastHit : <>→{successor}</>}
+          </span>
+          {revealed?.decision && (
+            <span>
+              {lastHit && `${lastHit} · `}
+              {revealed.ownerGuohao}
+              {revealed.decision.reason}
+            </span>
+          )}
+        </div>
+        {revealed?.decision && (
+          <div {...mark} data-compact="">
+            {lastHit && `${lastHit} · `}
+            {successor}接城
+          </div>
+        )}
+      </>
+    );
   }
-  if (loss.impact !== "demolished") return null;
-  return (
-    <>
-      <div className="fx-city-closeup" data-strike-tile={tile.index} style={style}>
-        {former}
-        <span>{tile.name}</span>
-        <CityLevelChange stage={stage} loss={loss} />
-      </div>
-      <div className="fx-city-closeup" data-compact="" data-strike-tile={tile.index} style={style}>
-        <span>{tile.name}</span>
-        <CityLevelChange stage={stage} loss={loss} compact />
-      </div>
-    </>
-  );
+  return null;
 }

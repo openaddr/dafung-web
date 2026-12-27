@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CapitalFlag, capitalFlagBox } from "@app/components/board/CapitalFlag";
 import type { BoardLayout } from "@app/components/board/board-viewport";
 import { plaqueBottom, plaqueTransform } from "@app/components/board/city-plaque-geometry";
@@ -10,10 +9,9 @@ import {
   type CityScene,
 } from "@app/components/board/city-scene";
 import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/CityNamePlaque";
-import { Building } from "@app/components/board/tile-building";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
-import { CapitalLoss, CityCloseup, CityLevelChange } from "./CityCloseup";
+import { CapitalLoss, CityCloseup, CityLevelChange, CitySeal } from "./CityCloseup";
 import { CityImpact } from "./CityStrikeMotion";
 import { FireEmbers } from "./FireWall";
 import { CityAidMotion } from "./JinnangMotion";
@@ -48,7 +46,9 @@ export function CityStrikeMark({
   const reduced = usePrefersReducedMotion();
   const { strike, stage } = frame;
   const city = cities[strike.tileIndex];
+  const damage = loss.shieldLoss + loss.defenseLoss;
   if (selectingCity(city.state) || (stage === "shield" && loss.shieldLoss === 0)) return null;
+  if (damage > 0 && city.state.defenseReadout === null) return null;
   if (!layout.projection) return null;
   const { plaque } = layout.projection;
   const center = layout.centers[strike.tileIndex];
@@ -62,16 +62,10 @@ export function CityStrikeMark({
     (stage === "defense" || stage === "capitalBreach" || stage === "retained")
       ? layout.fit
       : null;
-  const lowered =
-    loss.beforeLevel !== undefined &&
-    (stage === "paid" || stage === "rebuilt" || stage === "lowered") &&
-    loss.level < loss.beforeLevel;
   const retained = capital && (stage === "retained" || stage === "paid");
   const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
-  const leaving = loss.takeover !== null && (stage === "defense" || stage === "vacated");
-  const owner = retained || leaving ? loss : takeover;
-  const seal =
-    owner && owner.ownerColorIndex !== null ? playerSealPaint(owner.ownerColorIndex) : null;
+  // 交接或保旗时，城格放不下特写也只显示归属或实扣银两。
+  const owner = retained || stage === "vacated" ? loss : takeover;
   const scale = TILE_SCALE;
   const width =
     Math.max(HALF_WIDTH, (plaque.width / 2 + (strike.cardId === "修缮" ? 9 : 3)) * plaque.scale) *
@@ -102,6 +96,7 @@ export function CityStrikeMark({
   }
   const style = {
     "--city-feedback": `${CITY_STRIKE.feedbackMs}ms`,
+    "--city-hit": `${CITY_STRIKE.barMs}ms`,
     "--city-improve": `${improveMs}ms`,
     "--city-vacate": `${CITY_STRIKE.vacateMs}ms`,
   } as CSSProperties;
@@ -128,22 +123,6 @@ export function CityStrikeMark({
           </g>
         </FxViewport>
       )}
-      {!still && stage === "vacated" && (
-        <FxViewport
-          className="fx-city-vacated"
-          style={{ animationDuration: `${CITY_STRIKE.vacateMs}ms` }}
-          box={{
-            x: x + CITY_ART_BOX.x * TILE_SCALE,
-            y: y + CITY_ART_BOX.y * TILE_SCALE,
-            width: CITY_ART_BOX.w * TILE_SCALE,
-            height: CITY_ART_BOX.h * TILE_SCALE,
-          }}
-        >
-          <g transform={`translate(${x} ${y}) scale(${TILE_SCALE})`}>
-            <Building tier={city.tier} ownerColorIndex={loss.ownerColorIndex} />
-          </g>
-        </FxViewport>
-      )}
       {!still && stage !== "paid" && (
         <FxViewport
           key={stage}
@@ -164,6 +143,7 @@ export function CityStrikeMark({
                 maxWidth={plaque.width}
                 highlight={null}
                 transition={transition}
+                lowered={stage === "lowered"}
               />
             </g>
           </g>
@@ -187,14 +167,12 @@ export function CityStrikeMark({
         style={style}
       >
         {still && takeover && <span className="text-paper-dim">{loss.ownerGuohao}→</span>}
-        {owner && (
-          <span
-            className="font-brush text-paper"
-            style={seal ? { backgroundColor: rgba(seal.fill), color: rgba(seal.ink) } : undefined}
-          >
-            {owner.ownerGuohao === null ? "无主" : owner.ownerGuohao}
-          </span>
-        )}
+        {owner &&
+          (owner.ownerColorIndex === null ? (
+            <span className="text-paper">无主</span>
+          ) : (
+            <CitySeal guohao={owner.ownerGuohao} color={owner.ownerColorIndex} />
+          ))}
         {loss.origin === "fortify" && (
           <span className="text-paper">盾 +{loss.shield - loss.beforeShield}</span>
         )}
@@ -202,32 +180,13 @@ export function CityStrikeMark({
           <span className="text-paper">盾到期 −{loss.beforeShield}</span>
         )}
         {loss.origin === "purify" && <span className="text-paper">熄火</span>}
-        {!takeover && loss.shieldLoss > 0 && (
-          <span className="city-shield-loss">
-            <svg viewBox="0 0 16 18" fill="none" aria-hidden="true">
-              <path d="M8 1 15 4v4q0 5-7 9-7-4-7-9V4Z" stroke="currentColor" strokeWidth="1.6" />
-              <path d="M8 4v10q4.5-3 4.5-6V5.6Z" fill="currentColor" />
-            </svg>
-            <span className="sr-only">盾</span>−{loss.shieldLoss}
-          </span>
-        )}
-        {!takeover && stage !== "shield" && loss.defenseLoss > 0 && (
-          <span className="city-defense-loss">
-            <span className={lowered ? "sr-only" : undefined}>防 </span>
-            <span className="city-defense-number">−{loss.defenseLoss}</span>
-          </span>
-        )}
-        {lowered && (
-          <span className="city-loss-level">
-            {loss.beforeLevel}→{loss.level}级
-          </span>
-        )}
+        {!owner && damage > 0 && <span className="city-damage-total">−{damage}</span>}
         <CapitalLoss stage={stage} loss={loss} />
         {loss.restored > 0 && <span className="text-money">防 +{loss.restored}</span>}
         {loss.rankingCleared && <span className="text-paper">伤害榜已清空</span>}
         {loss.origin === "upgrade" && <CityLevelChange loss={loss} stage={stage} />}
       </div>
-      {focus && !still && stage !== "shield" && stage !== "paid" && (
+      {owner && focus && !still && stage !== "paid" && (
         <CityCloseup
           city={city}
           stage={stage}

@@ -18,40 +18,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.city-shield-loss,
-.city-defense-number {
+.city-damage-total {
   font-size: 1.15em;
   line-height: 1;
-}
-.city-shield-loss {
-  display: inline-flex;
-  gap: 0.16em;
-  align-items: center;
-}
-.city-shield-loss svg {
-  width: 0.88em;
-  height: 1em;
-}
-.city-shield-loss,
-.city-defense-loss {
-  color: var(--color-paper);
-}
-.city-defense-number {
   color: color-mix(in srgb, var(--color-danger) 53%, var(--color-paper));
-}
-
-/* 降级同牌省去重复的防字。窄城格也能把实扣和等级变化分开。 */
-.fx-city-delta:has(.city-loss-level) {
-  gap: 0.15em;
-  padding: 0.06em 0.18em;
-}
-.city-defense-loss:has(+ .city-loss-level) .city-defense-number {
-  font-size: 1em;
-}
-.city-defense-loss + .city-loss-level {
-  padding-inline-start: 0.15em;
-  border-inline-start: calc(1px / var(--bv-world-scale)) solid var(--color-gold);
-  color: var(--color-paper);
 }
 
 .fx-city-delta:empty {
@@ -69,56 +39,44 @@
   padding-inline: 0.2em;
 }
 
-/* 给下一拍的新等级留足一位等级和两位防御，避免同一座城换拍时横跳。 */
-.fx-city-closeup .city-lowered {
-  display: inline-block;
-  min-inline-size: 6.4em;
-}
-
-.fx-city-closeup[data-compact] .city-lowered {
-  min-inline-size: 3.8em;
-}
-
 .fx-city-closeup .font-brush {
   padding: 0.08em;
   border-radius: 0.12em;
 }
 
-/* 零防到实扣保留同一枚原主印。读数留位，不提前揭晓余额。 */
-.fx-city-capital .city-capital-loss {
-  min-inline-size: 4em;
-}
-
-.fx-city-capital[data-stage="retained"] {
+/* 保旗亮原主，交接亮新主。 */
+.fx-city-capital,
+.fx-city-takeover[data-stage="taken"] {
   border-color: var(--color-gold-bright);
 }
 
-.fx-city-capital[data-stage="retained"] .font-brush {
+.fx-city-capital .font-brush,
+.fx-city-takeover .city-successor .font-brush {
+  font-size: 1.16em;
   outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
 }
 
-/* 旧印与击破值保持在同一行。两行高度放不下时，沿邻城屋面排成一行。 */
+/* 两行先看归属、再看原因。只有一行时并列最后一击和接城人。 */
 .fx-city-takeover {
   flex-direction: column;
-  gap: 0;
-  padding-block: 0.08em;
+  gap: 0.12em;
+  padding-block: 0.14em;
   font-size: max(58px, calc(11px / var(--bv-world-scale)));
 }
 
 .fx-city-takeover[data-compact] {
   flex-direction: row;
+  gap: 0.15em;
+}
+
+.fx-city-takeover .city-ownership {
+  display: flex;
+  align-items: center;
   gap: 0.3em;
 }
 
-.fx-city-takeover .city-ownership,
 .fx-city-takeover .city-successor {
   display: flex;
-  align-items: center;
-  gap: 0.22em;
-}
-
-.fx-city-takeover .city-successor {
-  min-inline-size: 6.8em;
   color: var(--color-gold-bright);
 }
 
@@ -127,17 +85,9 @@
   animation: none;
 }
 
-.fx-city-takeover[data-stage="taken"] {
-  border-color: var(--color-gold-bright);
-}
-
 .fx-city-takeover[data-stage="taken"] .city-ownership > .font-brush {
   filter: grayscale(1);
   opacity: 0.8;
-}
-
-.fx-city-takeover .city-successor .font-brush {
-  outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
 }
 
 :where(html:not([data-reduced-motion])) {

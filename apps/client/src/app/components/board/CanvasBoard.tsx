@@ -15,13 +15,18 @@ interface CitySprite {
   bitmap: Promise<HTMLImageElement>;
 }
 
-// 选城草选随输入层即时增撤，不能烧进异步底图。选都候选、已公布的城况仍照常绘制。
+// 草选和定位描边随输入层即时增撤，不能烧进异步底图。选都候选、已公布的城况仍照常绘制。
 function cityBackground(city: CityScene): CityScene {
   const { state } = city;
-  if (!state.isCityTarget || state.capitalCandidateOrder !== null) return city;
+  const draft = state.isCityTarget && state.capitalCandidateOrder === null;
+  if (!draft && !state.isSeatHolding) return city;
   return {
     ...city,
-    state: { ...state, isCityTarget: false, isCityPicked: false, firePreview: null },
+    state: {
+      ...state,
+      isSeatHolding: false,
+      ...(draft && { isCityTarget: false, isCityPicked: false, firePreview: null }),
+    },
   };
 }
 
@@ -50,13 +55,24 @@ function samePaintInput(a: CityScene, b: CityScene) {
   );
 }
 
-const SEAT_LOCATION_OUTLINE = "M-50 -43H-64V-16M50 -43H64V-16";
+// 定位用两侧折角，让开旗面和城匾四角框。快查与选人保留原来的青色角标。
+const SEAT_LOCATION_OUTLINE = "M-61 -25L-69 -13L-61 -1M61 -25L69 -13L61 -1";
+const CITY_MARK = "M-50 -43H-64V-16M50 -43H64V-16";
 
-export function SeatLocationOutline() {
+export function SeatLocationOutline({ locating }: { locating: boolean }) {
+  const d = locating ? SEAT_LOCATION_OUTLINE : CITY_MARK;
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <path d={SEAT_LOCATION_OUTLINE} stroke={rgba(Theme.cityArt.focusEdge)} strokeWidth={7} />
-      <path d={SEAT_LOCATION_OUTLINE} stroke={rgba(Theme.cityArt.focusedPlaque)} strokeWidth={3} />
+      <path
+        d={d}
+        stroke={rgba(locating ? Theme.bgDeep : Theme.cityArt.focusEdge)}
+        strokeWidth={7}
+      />
+      <path
+        d={d}
+        stroke={rgba(locating ? Theme.paper : Theme.cityArt.focusedPlaque)}
+        strokeWidth={locating ? 4 : 3}
+      />
     </g>
   );
 }
@@ -94,7 +110,7 @@ export function CanvasBoard({
   pixelRatio,
   layout,
   cities,
-  movingLocation,
+  seatLocation,
   quickLookTile,
   targetsOnly,
   onTileClick,
@@ -105,7 +121,7 @@ export function CanvasBoard({
   pixelRatio: number | undefined;
   layout: BoardLayout;
   cities: readonly CityScene[];
-  movingLocation?: number;
+  seatLocation?: { tileIndex: number; moving: boolean };
   quickLookTile?: number;
   targetsOnly?: boolean;
   onTileClick?: (index: number) => void;
@@ -167,7 +183,7 @@ export function CanvasBoard({
       sameMap && last !== null
         ? last.cities.flatMap(({ state }, index) => {
             const next = paintCities[index].state;
-            // 退色拍屋面已灰，转无主还要在揭晓拍撤下等级和空槽。
+            // 交接时立即同步屋面、等级和防御条，无人接城才撤下等级与空槽。
             return state.ownerColorIndex !== next.ownerColorIndex ||
               (state.level === null) !== (next.level === null)
               ? [index]
@@ -308,14 +324,15 @@ export function CanvasBoard({
         </g>
         <g aria-hidden="true" pointerEvents="none">
           {paintedCities.map((city, index) => {
-            const { tile, state } = city;
-            const located = state.isSeatLocation && tile.index !== movingLocation;
+            const { tile } = city;
+            const locating = tile.index === seatLocation?.tileIndex;
+            const marked = cities[index].state.isSeatLocation && !(locating && seatLocation.moving);
             const reading = tile.index === quickLookTile;
             const loading = image!.sprites[index] === null;
-            return located || reading || loading ? (
+            return marked || reading || loading ? (
               <g key={tile.index} transform={cityTransform(centers[tile.index])}>
                 {loading && <PendingCity {...city} />}
-                {(located || reading) && <SeatLocationOutline />}
+                {(marked || reading) && <SeatLocationOutline locating={marked && locating} />}
                 {reading && (
                   <ellipse
                     cy={10}

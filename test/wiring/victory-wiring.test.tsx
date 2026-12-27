@@ -758,15 +758,15 @@ it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和�
   const [start, city] = unownedRoute(engine, 2);
   armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
   placePlayer(engine, 0, start.index);
-  grantProperty(engine, 1, city.propertyId, 1);
-  giveTreasure(engine, 1, [{ id: "hat", name: "草帽", level: 1 }]);
+  grantProperty(engine, 1, city.propertyId, 2);
+  giveTreasure(engine, 1, [{ id: "hubing", name: "胡饼", level: 1 }]);
   setCash(engine, 0, 40);
   setCash(engine, 1, 4100);
   pinDice(engine, "march", [1]);
   engine.submitCommand({ type: "rollAndMove" });
   engine.submitCommand({
     type: "resolveTreasureOwner",
-    action: { type: "fair", treasureId: "hat" },
+    action: { type: "fair", treasureId: "hubing" },
   });
   expect(engine.turnPhase).toBe("AwaitingBankruptcySettle");
   const controller = mount(engine);
@@ -775,16 +775,21 @@ it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和�
     controller.playDuelBatch(0);
   });
   const verdict = host.querySelector('[aria-label="事件播报"]')?.textContent;
-  expect(verdict).toContain("魏破产");
-  expect(verdict).toContain("蜀实收 40 两");
-  expect(verdict).toMatch(/草帽.*未成交.*归.*堆/);
-  expect(verdict).toContain(`${city.name}已升至 2 级`);
+  expect(verdict).toMatch(/魏破产.*胡饼未成交.*蜀收余银 40 两/);
+  expect(verdict).toContain(`${city.name}保留三级`);
+  const receipt = [
+    ...host.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="最近回合播报"] button[aria-expanded]',
+    ),
+  ].find((button) => button.textContent.includes("胡饼未成交"));
+  await act(async () => receipt!.click());
+  expect(find(TESTIDS.citySettlement)?.textContent).toMatch(/胡饼.*归.*堆/);
   await clock.advance(CEREMONY.settleMs);
   await act(async () => controller.resync(true));
-  expect(find(T.victoryScreen)?.textContent).toContain("蜀实收 40 两");
+  expect(find(T.victoryScreen)?.textContent).toMatch(/魏破产.*胡饼未成交.*蜀收余银 40 两/);
   expect(find(T.victoryRankSeat(1))?.textContent).toContain("4140 两");
   expect(find(T.victoryRankSeat(0))?.textContent).toContain("0 两");
-  expect(engine.treasureDeck.filter(({ id }) => id === "hat")).toHaveLength(1);
+  expect(engine.treasureDeck.filter(({ id }) => id === "hubing")).toHaveLength(1);
 });
 
 it("与债主同城破产时在原都城倒旗，回前台不补演或重复收款", async () => {
@@ -830,7 +835,7 @@ it("清算时仍可定位，出局即撤旧城定位，点灰印直查该席破�
   const inspect = () => find<HTMLButtonElement>(TESTIDS.seatLocate(1))!.click();
   const location = () => host.querySelector('#board-wrap [role="status"]')!.textContent;
   await act(async () => inspect());
-  expect(location()).toBe(`蜀 · ${engine.board.at(engine.activePlayer.position).name}`);
+  expect(location()).toBe(`蜀在${engine.board.at(engine.activePlayer.position).name} · 城主为蜀`);
   await act(async () => {
     engine.submitCommand({ type: "declareBankruptcy" });
     controller.playDuelBatch(0);

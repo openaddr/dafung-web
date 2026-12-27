@@ -16,6 +16,9 @@ export interface TileVisualState {
   /** 当前可点的选都候选或出牌目标。 */
   isCityTarget: boolean;
   defenseReadout: "preview" | "result" | null;
+  /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
+  shieldLoss?: number;
+  defenseLoss?: number;
   recoveryPreview?: string;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;
@@ -36,10 +39,9 @@ export interface TileVisualState {
 export type CityHighlight = TileVisualState["firePreview"] | "focus";
 
 export function cityHighlight(state: TileVisualState): CityHighlight {
-  const focus = state.isSeatHolding || state.reactionTarget !== null;
-  return (
-    state.firePreview ?? (state.reactionTarget === "fire" ? "affected" : focus ? "focus" : null)
-  );
+  if (state.firePreview !== null) return state.firePreview;
+  if (state.reactionTarget === "fire") return "affected";
+  return state.isSeatHolding ? "focus" : null;
 }
 
 export interface CityScene {
@@ -97,6 +99,8 @@ export function cityAccessibleDescription(
     capitalCandidateOrder,
     isSeatHolding,
     defenseReadout,
+    shieldLoss,
+    defenseLoss,
     occupants,
     isCityPicked,
     firePreview,
@@ -118,6 +122,8 @@ export function cityAccessibleDescription(
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("暂停行军，等待城主决定是否拦停");
   if (reactionTarget === "ambush") parts.push("已指定拦停，行人到达时打出半路杀出");
+  if (shieldLoss !== undefined) parts.push(`扣盾 ${shieldLoss} 点`);
+  if (defenseLoss !== undefined) parts.push(`扣防 ${defenseLoss} 点`);
   if (state.level === null) return [...parts, "无主"].join("，");
   parts.push(
     state.isCapital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",

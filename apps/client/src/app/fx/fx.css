@@ -1115,17 +1115,9 @@
   }
 }
 :where(html:not([data-reduced-motion])) {
-  .fx-city-vacated {
-    animation: fx-city-vacate var(--ease-out) both;
-  }
   .fx-city-plaque [data-city-defense-bar] rect[style] {
     animation-name: fx-city-fill;
     animation-timing-function: var(--ease-out);
-  }
-}
-@keyframes fx-city-vacate {
-  to {
-    opacity: 0;
   }
 }
 @keyframes fx-city-fill {

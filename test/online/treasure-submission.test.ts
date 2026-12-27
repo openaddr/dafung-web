@@ -18,13 +18,11 @@ import {
   submissionMsg,
   type EventBatchMsg,
   type PlayerSubmission,
-  type ServerMsg,
   type SnapshotMsg,
-  type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
 
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 type TreasureVisit = {
@@ -34,9 +32,6 @@ type TreasureVisit = {
   sockets: Awaited<ReturnType<TestRoom["socket"]>>[];
   landings: EventBatchMsg[];
 };
-
-const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
 
 function prepareTreasureVisit(engine: GameEngine, visitorCash: number, tier: "郡" | "县") {
   const treasure = (id: string) => ({
@@ -55,11 +50,13 @@ function prepareTreasureVisit(engine: GameEngine, visitorCash: number, tier: "�
   grantProperty(engine, 0, city.propertyId, 1);
   setDefense(engine, 0, city.propertyId, 7);
   placePlayer(engine, 1, start.index);
+  placePlayer(engine, 2, start.index);
   giveJinnang(engine, 0, []);
   giveJinnang(engine, 1, ["军情密探"]);
+  giveJinnang(engine, 2, ["军情密探"]);
   setJinnangPiles(engine, [], []);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
-  pinDice(engine, "march", [1]);
+  pinDice(engine, "march", [1, 1]);
   return city;
 }
 
@@ -244,7 +241,7 @@ it.each([
   },
 );
 
-it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在托管中", async () => {
+it("公道买卖挂债托管，访客破产后下笔仍预选已受理的方式，确认才出售", async () => {
   await withTreasureVisit(async ({ room, players, city }) => {
     const [owner, visitor] = players;
     owner.act({ type: "chooseTreasureMode", mode: "fair" });
@@ -275,6 +272,37 @@ it("公道买卖价款不足时，访客在原回合进入清算，珍宝留在�
     expect(debt.players[0].properties).toContainEqual(
       expect.objectContaining({ propertyId: city.propertyId, level: 2, defense: 7 }),
     );
+    expect(visitor.act({ type: "declareBankruptcy" })).toEqual({ status: "submitted" });
+    expect(await visitor.readUntil(isReceipt, "访客破产回执")).toMatchObject({
+      outcome: "accepted",
+    });
+    await room.advance(1);
+    const next = players[2];
+    await next.readUntil(eventFrame("turnStarted"), "破产后换席");
+    expect(next.act({ type: "pass" })).toEqual({ status: "submitted" });
+    expect(await next.readUntil(isReceipt, "第二位访客结束出牌")).toMatchObject({
+      outcome: "accepted",
+    });
+    await room.advance(AUTO_ROLL_DELAY_MS + 2);
+    await owner.readUntil(
+      (message) => message.type === "events" && message.decisionOptions?.kind === "treasureOwner",
+      "下一席到达已升级的城",
+    );
+    expect(owner.view.treasure).toMatchObject({
+      mode: "fair",
+      selectedTreasure: { id: "hat-0", guidePrice: 100, premiumPrice: 400 },
+      canConfirm: true,
+    });
+    expect(owner.act({ type: "confirm" })).toEqual({ status: "submitted" });
+    expect(owner.act({ type: "confirm" }).status).toBe("unavailable");
+    expect(await owner.readUntil(isReceipt, "第二笔交易回执")).toMatchObject({
+      outcome: "accepted",
+    });
+    await room.advance(1);
+    const settled = await owner.readUntil(eventFrame("treasureTraded"), "第二笔珍宝交割");
+    expect(settled.events.filter(({ kind }) => kind === "treasureTraded")).toMatchObject([
+      { buyerSeat: 2, sellerSeat: 0, price: 100, treasureId: "hat-0" },
+    ]);
   }, 200);
 });
 

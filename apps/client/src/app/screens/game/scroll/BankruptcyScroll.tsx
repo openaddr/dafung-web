@@ -13,6 +13,7 @@ import type {
 import type { SeatBoard, WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
+import type { BroadcastAction } from "@app/fx/recent-broadcast";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { CityName } from "../CityLevelsDialog";
 import { CityPortrait } from "../TileThumb";
@@ -24,7 +25,7 @@ import { SCROLL_TESTIDS as T } from "./testids";
 interface BankruptcyScrollProps {
   debtor: Pick<WarlordDetails, "guohao" | "properties" | "treasures">;
   reservedTreasureId: string | null;
-  tradeUpgrade?: string;
+  tradeUpgrade?: BroadcastAction["tradeUpgrade"];
   seatBoard: SeatBoard;
   view: BankruptcyInteractionView;
   interactive: boolean;
@@ -125,7 +126,7 @@ function SaleCard({
       >
         {face}
         <span>{option.name}</span>
-        <span className="bankruptcy-price">+{price}</span>
+        <span className="bankruptcy-price">{price}</span>
       </Toggle>
     );
   }
@@ -231,7 +232,7 @@ export function BankruptcyScroll({
                 {debtor.guohao}应付{creditor} <strong>{formatMoney(debt.amount)}</strong>
               </span>
               {reserved && <span>{reserved.name}托管中</span>}
-              {tradeUpgrade && <span>{tradeUpgrade}</span>}
+              {tradeUpgrade && <span>{tradeUpgrade.completed}</span>}
               <span>
                 现银 <strong>{formatMoney(cash)}</strong>
               </span>
@@ -343,7 +344,7 @@ export function BankruptcyScroll({
             ? `余银 ${formatMoney(cash)}归银行，持有的 ${debtor.treasures.length} 件珍宝销毁。`
             : `余银 ${formatMoney(cash)}与持有的 ${debtor.treasures.length} 件珍宝归${seatBoard.seats[debt.creditorSeat].guohao}。`}
           {reserved && `「${reserved.name}」交易未成交，托管珍宝回到牌堆。`}
-          {tradeUpgrade && `${tradeUpgrade}，保留升级。`}
+          {tradeUpgrade && `${tradeUpgrade.retained}。`}
         </ConfirmDialog>
       )}
     </>

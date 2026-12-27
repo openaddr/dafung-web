@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
 import { pendingStrikeCash, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
+import { CITY_STRIKE } from "@app/fx/timings";
 import {
   RecentBroadcast,
   readBroadcastHistory,
@@ -690,12 +691,32 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
     fx.play(positions);
     expect(receipts()).toEqual([]);
     expect(strikePlaque(current(), jinyangIndex)).toMatchObject({ ownerGuohao: "蜀", defense: 2 });
-    await clock.runAllAsync();
-    expect(strikePlaque(current(), jinyangIndex)).toMatchObject({
+    // 交接前一刻，旧印退色，城匾仍按蜀的席色保留一级与零防。
+    await clock.tickAsync(
+      CITY_STRIKE.source(false) +
+        CITY_STRIKE.card(false) +
+        CITY_STRIKE.line(false) +
+        CITY_STRIKE.breachMs +
+        CITY_STRIKE.vacateMs -
+        1,
+    );
+    expect(strikePlaque(current(), jinyangIndex, 1)).toMatchObject({
+      ownerGuohao: "蜀",
+      ownerColorIndex: state.players[1].colorIndex,
+      isSeatHolding: true,
+      level: 1,
+      defense: 0,
+    });
+    expect(receipts()).toEqual([]);
+    await clock.tickAsync(1);
+    expect(strikePlaque(current(), jinyangIndex, 2)).toMatchObject({
       ownerGuohao: "吴",
+      ownerColorIndex: state.players[2].colorIndex,
+      isSeatHolding: true,
       level: 1,
       defense: 40,
     });
+    await clock.runAllAsync();
     expect(receipts()).toMatchObject([
       {
         actorSeat: 0,

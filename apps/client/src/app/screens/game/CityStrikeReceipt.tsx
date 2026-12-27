@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { readBoardOccupancy, type BoardRect } from "@app/components/board/board-occupancy";
 import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { cityPlacement } from "@app/fx/city-placement";
-import type { StrikeFrame } from "@app/fx/city-strike";
+import { strikeReceiptFrames, type StrikeFrame } from "@app/fx/city-strike";
 
 function fireReceipt({ loss, group }: StrikeFrame) {
   return (
@@ -52,7 +52,12 @@ function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFram
     if (node.childElementCount > 0)
       sizes.set(Number(node.dataset.strikeTile), node.getBoundingClientRect());
   }
-  const cities = frame.group ? frame.group.cities : [frame];
+  // 只有火烧连营按回执顺序给己城留位。到期燃烧与护盾到期仍按原顺序排。
+  const cities = frame.strike.fireSource
+    ? strikeReceiptFrames(frame)
+    : frame.group
+      ? frame.group.cities
+      : [frame];
   const marks = cities.map(({ strike: { tileIndex } }) => ({
     tile: tileIndex,
     delta: sizes.get(tileIndex) ?? null,
@@ -66,7 +71,7 @@ function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFram
     geometry,
     marks,
     receipt.getBoundingClientRect(),
-    cities[0].strike.fireSource?.tileIndex,
+    frame.strike.fireSource?.tileIndex,
   );
   if (closeup || deltas.length > 0) {
     const host = board.querySelector("#bv-fx")!.getBoundingClientRect();

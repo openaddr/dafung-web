@@ -1,6 +1,6 @@
 .treasure-trade-panel {
   display: grid;
-  grid-template-rows: auto minmax(var(--touch-target), 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   block-size: 100%;
   min-block-size: 0;
   gap: 4px;
@@ -19,10 +19,15 @@
 }
 
 .treasure-trade-context {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  flex: none;
   flex-wrap: wrap;
   gap: 0 2px;
   justify-content: space-between;
   color: var(--color-paper-dim);
+  background: var(--color-match-wood-shade);
   font-variant-numeric: tabular-nums;
 }
 
@@ -46,25 +51,43 @@
 }
 
 .treasure-trade-shelf {
-  grid-row: 2;
-  container-type: size;
+  container: trade-shelf / size;
   min-block-size: 0;
 }
 
 .treasure-trade-shelf [data-slot="scroll-area-viewport"] {
+  display: flex;
+  flex-direction: column;
   overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 
 .treasure-trade-cards {
-  /* 预留选中描边和抬牌高度，更多藏品只滚动牌架。 */
-  --match-card-width: max(var(--touch-target), min(74px, 29cqi, (100cqb - 13px) * 0.75));
+  /* 城防换至第二行也能完整露出一排牌。上下另留 13px 给抬牌和描边。 */
+  --trade-context-space: 78px;
+  --match-card-width: max(
+    var(--touch-target),
+    min(74px, 29cqi, (100cqb - var(--trade-context-space) - 13px) * 0.75)
+  );
+  flex: 1 0 auto;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-content: center;
   gap: 10px 6px;
-  min-block-size: 100cqb;
   padding: 9px 5px 4px;
+}
+
+/* 腾不出城防和一排牌时，城防跟牌同卷。题头、报价和操作在卷外。 */
+@container trade-shelf (height < 145px) {
+  .treasure-trade-context {
+    position: static;
+    background: transparent;
+  }
+
+  .treasure-trade-cards {
+    --trade-context-space: 0px;
+  }
 }
 
 .treasure-trade-card {
@@ -92,31 +115,58 @@
 }
 
 .treasure-trade-footer {
-  grid-row: 3;
   display: grid;
   gap: 4px;
 }
 
+/* 先选方式时也留好宝名和单价的空间，首次选宝不挪动牌架与触区。 */
+.treasure-trade-selected {
+  min-block-size: 1lh;
+  font: 16px / 1.2 var(--font-wenkai);
+  text-align: center;
+}
+
 .treasure-trade-modes .target-action-button {
   flex-direction: column;
+  min-block-size: 64px;
+  padding-block: 7px;
+  gap: 1px;
   font-size: clamp(14px, 6.4cqi, 16px);
   color: var(--color-paper);
 }
 
-.treasure-trade-modes .target-action-button > span {
-  color: var(--color-gold-bright);
+.treasure-trade-modes data {
+  min-block-size: 1lh;
   font: 14px/1.1 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+.treasure-trade-modes .target-action-button > span {
+  font: 12px/1.1 var(--font-wenkai);
+}
+
+.treasure-trade-modes .target-action-button:not([data-pressed]) > data {
+  color: var(--color-gold-bright);
+}
+
+.treasure-trade-modes .target-action-button[data-pressed] {
+  color: var(--color-bg-deep);
+}
+
 .treasure-trade-modes .target-action-button[data-pressed]::after {
+  border-color: var(--color-gold);
+  background: var(--color-seat-candidate-surface);
+  box-shadow: none;
+}
+
+.treasure-trade-footer .target-action-button[data-variant="commit"]:enabled::after {
   border-color: var(--color-gold-bright);
-  box-shadow: inset 0 0 0 1px var(--color-gold);
-  background: linear-gradient(
-    color-mix(in srgb, var(--color-gold) 26%, var(--color-panel)),
-    var(--color-panel-hi)
-  );
+  background: linear-gradient(var(--color-lacquer), var(--color-bg-deep));
+  box-shadow:
+    inset 0 0 0 2px var(--color-bg-deep),
+    inset 0 0 0 3px var(--color-gold-bright),
+    var(--ink-shadow-sm);
 }
 
 .treasure-trade-quote {
@@ -157,28 +207,24 @@
   }
 }
 
-/* 最矮分屏里选宝、报价一起滚动，成交与退出始终在安全区内。 */
-@container match-panel (height < 220px) {
-  .treasure-trade-panel {
-    grid-template-rows: auto 100px auto auto;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .treasure-trade-footer {
-    display: contents;
-  }
-  .treasure-trade-panel .match-decision-actions {
-    position: sticky;
-    inset-block-end: 0;
-    background: var(--color-match-wood-shade);
-  }
-}
-
 .treasure-trade-debt {
   display: grid;
   gap: 1px;
   color: var(--color-paper);
-  font-size: 14px;
+}
+
+.treasure-trade-debt > :last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--color-paper-dim);
+}
+
+.match-panel-broadcast-status .broadcast-detail {
+  margin-inline-start: 4px;
+  font: 13px / 1.35 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 与下一笔行军、待答共用原先的 8 + 50px，手牌架起点不变。 */

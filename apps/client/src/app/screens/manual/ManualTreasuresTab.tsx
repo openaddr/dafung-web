@@ -42,7 +42,10 @@ export default function ManualTreasuresTab() {
   return (
     <>
       <p className="mb-2 text-sm text-paper-dim">
-        公道买卖按指导价成交，未满级的城池升一级。升级不恢复防御值，超过新上限的部分舍去。
+        公道买卖按指导价出售，获受理后未满级的城池升一级。升级不恢复防御值，超过新上限的部分舍去。坐地起价不升级。
+      </p>
+      <p className="mb-2 text-sm text-paper-dim">
+        访客付清后才交货收款。清算期间珍宝由系统托管。若访客破产，交易未成交，珍宝回到牌堆。城主收取余银，城池保留已升的等级。
       </p>
       <div className="manual-treasure-rows">
         {TREASURE_CATALOG.map((t) => (

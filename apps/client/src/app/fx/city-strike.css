@@ -25,6 +25,9 @@
   .fx-city-plaque [data-city-defense-bar][data-rescale] rect[style] {
     animation-name: city-shield-retreat;
   }
+  .fx-city-plaque [data-city-hit] {
+    animation: city-hit-reading var(--city-hit) var(--ease-out);
+  }
   .fx-city-repair {
     animation: city-restored var(--city-improve) linear both;
   }
@@ -44,6 +47,14 @@
   to {
     x: var(--bar-x);
     width: var(--bar-end-width);
+  }
+}
+
+@keyframes city-hit-reading {
+  0%,
+  65% {
+    fill: var(--color-gold-bright);
+    stroke: var(--color-lacquer);
   }
 }
 
