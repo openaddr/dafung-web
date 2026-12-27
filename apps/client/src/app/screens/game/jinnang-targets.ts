@@ -1,7 +1,6 @@
 import type { Board } from "@dafung/core/engine/board";
 import {
-  fireWallSplashTiles,
-  isFireWallCityImmune,
+  fireWallArea,
   isSkillOption,
   jinnangTargetOk,
   ownedJinnangCityTargets,
@@ -96,31 +95,21 @@ export function jinnangPreview(
     const sourceTileIndex = picked;
     if (sourceTileIndex === undefined)
       return { scope: { label: "可选城池", summary: `可选 ${available.length} 城`, objects: [] } };
-    const affected = new Set<number>();
-    const own = new Set<number>();
-    for (const { index } of fireWallSplashTiles(board, sourceTileIndex)) {
-      const { owner, capital } = seatBoard.cities[index];
-      if (
-        owner === null ||
-        isFireWallCityImmune(owner.level, owner.defense, capital?.seat === owner.seat)
-      )
-        continue;
-      affected.add(index);
-      if (owner.seat === seat) own.add(index);
-    }
+    const { affectedTiles, ownTiles } = fireWallArea(publicBoard, seat, sourceTileIndex);
+    const affected = new Set(affectedTiles);
     const origin = seatBoard.cities[sourceTileIndex].tile.name;
-    const result = affected.size === 0 ? "无城受击" : `${affected.size} 城受击`;
+    const result = affectedTiles.length === 0 ? "无城受击" : `${affectedTiles.length} 城受击`;
     return {
       cityReadoutTiles: affected,
-      fireWallPreview: { sourceTileIndex, own, affected },
+      fireWallPreview: { sourceTileIndex, own: new Set(ownTiles), affected },
       scope: {
         label: "受击城池",
         summary: `${origin}起 · ${result}`,
         confirmation:
-          own.size === 0
+          ownTiles.length === 0
             ? { kind: "range" }
-            : { kind: "own", cities: Array.from(own, (id) => seatBoard.cities[id].tile.name) },
-        objects: Array.from(affected, cityObject),
+            : { kind: "own", cities: ownTiles.map((id) => seatBoard.cities[id].tile.name) },
+        objects: affectedTiles.map(cityObject),
       },
     };
   }

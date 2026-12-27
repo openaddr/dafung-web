@@ -34,7 +34,7 @@ export type JinnangEffect =
   | { kind: "skillSwap" }
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
-  | { kind: "fireWall"; damage: number } // 火烧连营的逐城伤害由 fireWallSplashCities 确定受击城
+  | { kind: "fireWall"; damage: number } // 火烧连营按驿道顺序逐城结算
   | { kind: "cityDamage"; damage: number; maxDistance: number | null }
   | { kind: "cityDefenseRecovery"; amount: number; maxDistance: number | null }
   | { kind: "cityDamageBonus"; amount: number }

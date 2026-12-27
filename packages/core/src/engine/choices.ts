@@ -197,39 +197,6 @@ export function skillCityTargets(
   return out;
 }
 
-// ─────────── 火烧连营城指向域(#1389,谓词全局唯一单源,形制对齐 skillCityTargets)───────────
-
-/** 火烧连营火源候选(#1389 城目标域):全部城池格(全城池制 #826 下棋盘每格都是城;
- *  无距离限制——任意城皆可为溅射中心,含无主城=几何中心(自身免伤)与己城)。
- *  choices 选项装配、目标段候选、bot 中心打分全回查本口,UI/bot 不复制谓词(ADR-0013)。
- *  确定性:tileIndex 序;排序归消费方(bot 自带打分)。 */
-export interface FireWallCenterTarget {
-  propertyId: string;
-  tileIndex: number;
-  name: string; // 城名(候选钮 label 基底)
-  ownerSeat: number | null; // null=无主(可作火源而自身免伤,#1386)
-  level: number | null; // null=无主(城池等级只在持有态上)
-}
-
-function fireWallCity(e: GameEngine, tile: TileDef) {
-  const owner = e.findOwner(tile.propertyId);
-  const holding = owner === null ? null : findHolding(owner, tile.propertyId);
-  if (owner !== null && holding == null)
-    throw new Error(`fireWallCity:城 ${tile.propertyId} 城主与持有失配(状态机 bug)`);
-  const target: FireWallCenterTarget = {
-    propertyId: tile.propertyId,
-    tileIndex: tile.index,
-    name: tile.name,
-    ownerSeat: owner === null ? null : e.players.indexOf(owner),
-    level: holding == null ? null : holding.level,
-  };
-  return { target, owner, holding };
-}
-
-export function fireWallCenterTargets(e: GameEngine): FireWallCenterTarget[] {
-  return e.board.tiles.map((tile) => fireWallCity(e, tile).target);
-}
-
 interface OwnedJinnangCityTarget extends Pick<PropertyHolding, "shield"> {
   propertyId: string;
   tileIndex: number;
@@ -243,6 +210,7 @@ interface OwnedJinnangCityTarget extends Pick<PropertyHolding, "shield"> {
 interface CityTargetBoard {
   readonly board: Board;
   readonly players: readonly {
+    readonly capitalIndex: number;
     readonly position: number;
     readonly isBankrupt: boolean;
     readonly properties: readonly Pick<
@@ -301,19 +269,17 @@ export function ownedJinnangCityTargets(
 }
 
 function jinnangCityTargets(e: GameEngine, userSeat: number, effect: JinnangEffect) {
-  return effect.kind === "fireWall"
-    ? fireWallCenterTargets(e)
-    : ownedJinnangCityTargets(e, userSeat, effect);
-}
-
-/** 火烧连营溅射清单，供结算、公告和 bot 决策。火源=中心 tileIndex,受击面=
- *  中心 + 前方距离 1、2 格上的城(#1386 前方距离谓词)。
- *  immune=有主但为打空都城(1 级防御 0)——对火焰伤害免疫
- *  (defense.applyCityDamage 吸收),仍在溅射面内
- *  (挨了打只是被吸收,果分战报照记)。按距火源的顺序处理。 */
-export interface FireWallBurnCity extends FireWallCenterTarget {
-  defense: number | null; // 无主城没有持有态
-  immune: boolean; // 有主打空都城:伤害被吸收(1 级都城打空即停免疫,#1386)
+  if (effect.kind !== "fireWall") return ownedJinnangCityTargets(e, userSeat, effect);
+  // 火源不受归属、距离和免伤限制，无主城也可选。
+  return e.board.tiles.map(({ propertyId, index: tileIndex, name }) => {
+    const owner = e.findOwner(propertyId);
+    return {
+      propertyId,
+      tileIndex,
+      name,
+      ownerSeat: owner === null ? null : e.players.indexOf(owner),
+    };
+  });
 }
 
 /** 火源与前方溅射按统一规则给出，沙盘预览和实际结算沿相同城格顺序。 */
@@ -324,26 +290,46 @@ export function fireWallSplashTiles(board: Board, centerTileIndex: number) {
     .sort((a, b) => forward(a) - forward(b) || a.index - b.index);
 }
 
-export function isFireWallCityImmune(level: number, defense: number, isCapital: boolean): boolean {
-  return isCapital && level === INITIAL_CITY_LEVEL && defense === 0;
+/** 宣布席按座位序包含免伤都城的城主。受击城与城主按驿道顺序列出，供草选、识破和电脑选城。 */
+export function fireWallArea(
+  { board, players }: CityTargetBoard,
+  userSeat: number,
+  sourceTileIndex: number,
+) {
+  const announcedSeats = new Set<number>();
+  const ownerSeats = new Set<number>();
+  const affectedTiles: number[] = [];
+  const ownTiles: number[] = [];
+  const enemyLevels: number[] = [];
+  for (const tile of fireWallSplashTiles(board, sourceTileIndex)) {
+    const city = fireWallCity(players, tile);
+    if (city === null) continue;
+    announcedSeats.add(city.seat);
+    if (city.immune) continue;
+    ownerSeats.add(city.seat);
+    affectedTiles.push(tile.index);
+    if (city.seat === userSeat) ownTiles.push(tile.index);
+    else enemyLevels.push(city.level);
+  }
+  return {
+    announcedSeats: [...announcedSeats].sort((a, b) => a - b),
+    ownerSeats: [...ownerSeats],
+    affectedTiles,
+    ownTiles,
+    enemyLevels,
+  };
 }
 
-export function fireWallSplashCities(e: GameEngine, centerTileIndex: number): FireWallBurnCity[] {
-  return fireWallSplashTiles(e.board, centerTileIndex).map((tile) => {
-    const { target, owner, holding } = fireWallCity(e, tile);
-    return {
-      ...target,
-      defense: holding == null ? null : holding.defense,
-      immune:
-        owner !== null &&
-        holding != null &&
-        isFireWallCityImmune(
-          holding.level,
-          holding.defense,
-          tile.propertyId === e.board.at(owner.capitalIndex).propertyId,
-        ),
-    };
-  });
+function fireWallCity(players: CityTargetBoard["players"], tile: TileDef) {
+  for (const [seat, player] of players.entries()) {
+    const holding = player.properties.find((h) => h.propertyId === tile.propertyId);
+    if (holding === undefined) continue;
+    const { level, defense } = holding;
+    const immune =
+      player.capitalIndex === tile.index && level === INITIAL_CITY_LEVEL && defense === 0;
+    return { seat, level, immune };
+  }
+  return null;
 }
 
 /** 出牌阶段列出锦囊、主动技和结束出牌选项。进入目标段后，
