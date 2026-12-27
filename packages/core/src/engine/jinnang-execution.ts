@@ -7,7 +7,8 @@ import {
   activeSkillOf,
   cityTargetOptionId,
   computeChoices,
-  fireWallSplashCities,
+  fireWallArea,
+  fireWallSplashTiles,
   hasUsableJinnang,
   otherLivingSeats,
   skillOptionId,
@@ -305,26 +306,13 @@ function settleJinnangPlay(
   let responseTargetSeats: number[];
   if (def.effect.kind === "fireWall") {
     const sourceTileIndex = requireCityTileIndex(def, targets);
-    const splash = fireWallSplashCities(g, sourceTileIndex);
-    const cityIds: number[] = [];
-    const ownTiles: number[] = [];
-    const owners = new Set<number>();
-    const affectedOwners = new Set<number>();
-    for (const { tileIndex, ownerSeat, immune } of splash) {
-      if (ownerSeat === null) continue;
-      owners.add(ownerSeat);
-      if (!immune) {
-        cityIds.push(tileIndex);
-        if (ownerSeat === userSeat) ownTiles.push(tileIndex);
-        affectedOwners.add(ownerSeat);
-      }
-    }
-    announcedSeats = [...owners].sort((a, b) => a - b);
-    responseTargetSeats = [...affectedOwners];
+    const area = fireWallArea(g, userSeat, sourceTileIndex);
+    announcedSeats = area.announcedSeats;
+    responseTargetSeats = area.ownerSeats;
     reactionTargets = {
       kind: "city",
-      ids: cityIds,
-      fireWall: { sourceTileIndex, ownerSeats: responseTargetSeats, ownTiles },
+      ids: area.affectedTiles,
+      fireWall: { sourceTileIndex, ownerSeats: area.ownerSeats, ownTiles: area.ownTiles },
     };
   } else if (def.targetDomain === "one-city") {
     const { tile, ownerSeat } = requireOwnedCity(g, def, targets);
@@ -780,7 +768,8 @@ function fireWallStrike(
   if (def.effect.kind !== "fireWall")
     throw new Error(`fireWallStrike:锦囊【${def.id}】非 fireWall 效果(分派 bug)`); // 零兜底
   const center = requireCityTileIndex(def, targets);
-  const cities = fireWallSplashCities(g, center);
+  // 前一城的城损时机可能改变后一城的归属。这里只固定驿道顺序。
+  const cities = fireWallSplashTiles(g.board, center);
   const {
     id: cardId,
     effect: { damage },
@@ -789,8 +778,7 @@ function fireWallStrike(
   g.fireWallSeq = castSeq;
   const user = g.players[userSeat];
   let strongest: { propertyId: string; impact: CityDamageImpact } | "published" | null = null;
-  for (const [i, { propertyId, tileIndex }] of cities.entries()) {
-    const name = g.board.at(tileIndex).name;
+  for (const [i, { propertyId, index: tileIndex, name }] of cities.entries()) {
     const victim = g.findOwner(propertyId);
     if (victim === null) {
       // 无主城不受火焰伤害(#1386):不调单点;溅射锚/占位照记一行(战报逐城一行)

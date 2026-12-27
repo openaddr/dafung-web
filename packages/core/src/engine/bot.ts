@@ -15,8 +15,7 @@ import {
 } from "./jinnang";
 import {
   activeSkillOf,
-  fireWallCenterTargets,
-  fireWallSplashCities,
+  fireWallArea,
   skillCityTargets,
   isSkillOption,
   ownedJinnangCityTargets,
@@ -91,28 +90,20 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
       return { use: ranked.length > 0, targets: ranked.map(({ seat }) => seat) };
     }
     case "fireWall": {
-      // 火烧连营(#1389 溅射化,统一原则与人类同规则):择溅射收益最大的中心——
-      // 有效命中(他人之城且可受损:有主、非打空都城免疫)数最多 → 受击城等级和最高
-      // → 中心 tileIndex 小(确定性,全序键无并列歧义);无主城允许当锚(自身免伤,
-      // 看的是它溅到的邻居)。无有效命中(溅射全为无主/免疫/己城)则不出。
-      // targets=偏好序的中心城 tileIndex(城指向域提交通道,与火攻技同款)。
-      const scored = fireWallCenterTargets(engine)
-        .map((c) => {
-          const hits = fireWallSplashCities(engine, c.tileIndex).filter(
-            (b): b is typeof b & { ownerSeat: number; level: number } =>
-              b.ownerSeat != null && b.ownerSeat !== mySeat && !b.immune && b.level != null,
-          );
+      // 任意城都能作火源。优先命中更多敌城，再比敌城等级和、火源格序。
+      const targets = engine.board.tiles
+        .map(({ index: tileIndex }) => {
+          const { enemyLevels } = fireWallArea(engine, mySeat, tileIndex);
           return {
-            tileIndex: c.tileIndex,
-            hits: hits.length,
-            levelSum: hits.reduce((s, b) => s + b.level, 0),
+            tileIndex,
+            hits: enemyLevels.length,
+            levelSum: enemyLevels.reduce((sum, level) => sum + level, 0),
           };
         })
-        .sort((a, b) => b.hits - a.hits || b.levelSum - a.levelSum || a.tileIndex - b.tileIndex);
-      return {
-        use: scored[0]!.hits > 0,
-        targets: scored.filter((s) => s.hits > 0).map((s) => s.tileIndex),
-      };
+        .filter(({ hits }) => hits > 0)
+        .sort((a, b) => b.hits - a.hits || b.levelSum - a.levelSum || a.tileIndex - b.tileIndex)
+        .map(({ tileIndex }) => tileIndex);
+      return { use: targets.length > 0, targets };
     }
     case "cityDamage": {
       const { damage } = def.effect;
