@@ -229,7 +229,7 @@ export async function present(
     }
     // 读牌停顿归上一张。到真正亮牌、起步或命中的这一拍，才让题头和播报接手。
     if (ev.kind === "publicCards" && forVictory && ev.table.stage !== "stopped") continue;
-    if (ev.kind === "duelSigns" && ev.forVictory !== undefined && !forVictory) continue;
+    if (ev.kind === "duelSigns" && ev.contest === null && !forVictory) continue;
     if (
       ev.kind === "publicCards" ||
       (ev.kind === "treasureExploration" &&

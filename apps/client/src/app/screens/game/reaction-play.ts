@@ -14,7 +14,7 @@ import {
 } from "@app/store/gameStore";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
-import { sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
+import { duelTitle, sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
 import { useLayoutEffect, useState } from "react";
 import { marchBonusText } from "./MarchPanel";
 import { explorationGap } from "./TreasureExploration";
@@ -52,7 +52,7 @@ export function pindianAnnouncement(
       range: `「${name}」${level} 级\n原骰 ${roll} 点 · ${explorationGap(level, roll)}`,
     };
   }
-  const subject = "决胜拼点";
+  const subject = duelTitle(preview.kind === "contest" ? preview.name : null);
   const points = preview.rolls.map(({ seat, roll }) => `${seatLabel(seat)} ${roll} 点`).join("、");
   return { actor, subject, text: subject, range: `原骰 ${points}` };
 }

@@ -1,4 +1,4 @@
-// 决胜签面与判词共用一面玄墨幕。每轮点数在提取时定格，胜负印、播报和声音同拍揭晓。
+// 竞赛和决胜共用一面玄墨幕。每轮点数在提取时定格，胜负印、播报和声音同拍揭晓。
 import { useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
@@ -12,6 +12,7 @@ import { getAudio } from "./audio";
 import { useFxStore } from "./fxStore";
 import {
   duelSide,
+  duelTitle,
   settledDuelSides,
   isBlowout,
   type DuelSignsEvent,
@@ -22,6 +23,8 @@ import { DUEL, holdReadout, nextFrame } from "./timings";
 // 仅保留当前演出的幕与等待句柄。终局、离局和前后台切换立即撤销当前拍。
 interface DuelCurtain {
   overlay: HTMLDivElement;
+  turn: number;
+  contest: DuelSignsEvent["contest"];
   table: HTMLDivElement;
   signs: SignHandle[];
   playback: AbortController;
@@ -30,7 +33,7 @@ interface DuelCurtain {
 const useCurtain = create<DuelCurtain | null>(() => null);
 
 /** 明细挂入正在演出的同一面幕，换签不重建，撤幕立即离场。 */
-export const useDuelOverlay = () => useCurtain((curtain) => curtain?.overlay);
+export const useDuelOverlay = () => useCurtain();
 
 export function finishDuelSigns(): void {
   const active = useCurtain.getState();
@@ -199,7 +202,7 @@ function applyVerdict(
     } else leaders.push(sign.side.guohao);
   }
   if (ev.winnerSeat === null) status.textContent = `平局，${leaders.join("、")}重掷`;
-  const mySeat = ev.forVictory?.selfSeat;
+  const mySeat = ev.selfSeat;
   const self = signs.find((s) => s.side.seat === mySeat);
   if (self != null && !blowout) {
     overlay.classList.add("duel-self-weighted");
@@ -208,11 +211,9 @@ function applyVerdict(
   }
   seal.classList.remove("duel-seal-slam");
   seal.classList.add("duel-seal-pulse");
-  if (ev.forVictory !== undefined) {
-    useFxStore.setState(({ pendingDuels }) => ({
-      pendingDuels: pendingDuels.filter((pending) => pending !== ev),
-    }));
-  }
+  useFxStore.setState(({ pendingDuels }) => ({
+    pendingDuels: pendingDuels.filter((pending) => pending !== ev),
+  }));
   // 判词音(#769 双音高):己方视角拆胜/败两音高,旁观局与平局保持中性单音。
   getAudio().play(
     self == null || ev.winnerSeat == null
@@ -316,22 +317,25 @@ export function AwaitingDuel({
 async function playDuelSigns(ev: DuelSignsEvent, host: HTMLDivElement): Promise<void> {
   // 后一轮活窗已占用沙盘时，前一轮直接留在签下。静态终榜直读回执。
   const { pendingDuels } = useFxStore.getState();
-  if (ev.forVictory !== undefined && !pendingDuels.includes(ev)) return;
+  if (!pendingDuels.includes(ev)) return;
   if (document.hidden || prefersReducedMotion()) {
     finishDuelSigns();
     return;
   }
   let curtain = useCurtain.getState();
   const repeat = curtain !== null;
-  const shown = ev.forVictory?.shown;
+  const { shown, turn, contest } = ev;
   if (!curtain) {
     const signs = shown ? previousSigns(shown) : [];
     const overlay = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "duel-title";
+    title.textContent = duelTitle(contest);
     const table = document.createElement("div");
     table.className = "duel-table";
-    overlay.append(table);
+    overlay.append(title, table);
     host.append(overlay);
-    curtain = { overlay, table, signs, playback: new AbortController() };
+    curtain = { overlay, table, signs, turn, contest, playback: new AbortController() };
     useCurtain.setState(curtain, true);
   }
   const { overlay } = curtain;

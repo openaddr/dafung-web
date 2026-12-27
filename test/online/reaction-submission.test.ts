@@ -1,5 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import {
+  armFirstTrend,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -33,6 +35,14 @@ async function connectThreeSeats(room: TestRoom) {
 
 const answered = eventFrame("reactionAnswered");
 
+function startCardContest(game: GameEngine) {
+  // 测试房固定由吴首动，蜀是末席。
+  armPhase(game, { activeIndex: 0, round: 7, turnNumber: 21, turnPhase: "AwaitingDecision" });
+  armFirstTrend(game, "奇谋百出");
+  game.submitCommand({ type: "endDecision" });
+  armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+}
+
 async function playLevy(player: HeadlessPlayer, ...others: HeadlessPlayer[]) {
   expect(player.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
   expect(player.act({ type: "confirm" })).toEqual({ status: "submitted" });
@@ -41,10 +51,12 @@ async function playLevy(player: HeadlessPlayer, ...others: HeadlessPlayer[]) {
   );
 }
 
-it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开战报", async () => {
+it("多人识破只扣选中的一张，反识破恢复收支，奇谋百出只给实际出牌者计分", async () => {
   const twoCounters = ["识破诡计", "火烧连营", "识破诡计"];
-  const room = await openHeadlessTestRoom(twoCounters, (game) => {
+  const room = await openHeadlessTestRoom([], (game) => {
+    startCardContest(game);
     giveJinnang(game, 0, ["横征暴敛", ...twoCounters]);
+    giveJinnang(game, 1, twoCounters);
     giveJinnang(game, 2, twoCounters);
   });
   openRooms.push(room);
@@ -107,6 +119,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   expect(firstReceipt).toMatchObject({ outcome: "accepted" });
   expect(firstReceipt).not.toHaveProperty("logOffset");
   await wei.readUntil(answered, "魏收到自己的应答");
+  expect(wei.view.snapshot.trendContest).toMatchObject({ scores: [1, 0, 0], scoredCards: [] });
   expect(wei.view.decisionPoint).toBeNull();
   expect(wei.view.reaction).toMatchObject({
     answered: true,
@@ -141,6 +154,9 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
     "handIndex",
   );
   expect(JSON.stringify(publicClose.events)).not.toContain("handIndex");
+  expect(publicClose.events.find((event) => event.kind === "trendContestChanged")).toMatchObject({
+    contest: { scores: [1, 1, 0], scoredCards: [] },
+  });
   expect(ownClose.events.find((event) => event.kind === "reactionAnswered")).toMatchObject({
     handIndex: 2,
     spentCards: [{ seat: 1, cardId: "识破诡计", handIndex: 2 }],
@@ -166,6 +182,18 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
   const continued = await Promise.all(
     [shu, wu, wei].map((peer) => peer.readUntil(answered, "蜀反识破")),
   );
+  const scores = [2, 1, 0];
+  expect(shu.view.snapshot.trendContest).toMatchObject({
+    scores,
+    scoredCards: [
+      { seat: 0, cardId: "横征暴敛" },
+      { seat: 0, cardId: "识破诡计" },
+    ],
+  });
+  expect(wu.view.snapshot.trendContest).toMatchObject({
+    scores,
+    scoredCards: [{ seat: 1, cardId: "识破诡计" }],
+  });
   for (const frame of continued) {
     expect(frame.events).toContainEqual(
       expect.objectContaining({
@@ -196,6 +224,7 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
     ),
   );
   await room.connect(wei);
+  expect(wei.view.snapshot.trendContest).toMatchObject({ scores, scoredCards: [] });
   const [shuRulings, wuRulings, weiRulings] = [shu, wu, wei].map((peer) =>
     peer.queries.warReport.filter(({ brief }) => brief.includes("恢复生效")),
   );
@@ -221,6 +250,58 @@ it("整张识破按牌位和座次扣牌，反识破恢复收支并写入公开�
     expect(peer.view.snapshot.pendingDebt).toBeNull();
     expect(peer.view.snapshot.turnPhase).toBe("AwaitingJinnang");
     expect(peer.view.reaction).toBeNull();
+  }
+});
+
+it("兵粮寸断被识破仍各得一分，次轮归座重发识破时各席只收自己的计分牌名", async () => {
+  const room = await openHeadlessTestRoom([], (game) => {
+    startCardContest(game);
+    giveJinnang(game, 0, ["兵粮寸断"]);
+    giveJinnang(game, 2, ["识破诡计", "净化"]);
+    const [start] = unownedRoute(game, 2);
+    placePlayer(game, 0, start.index);
+    pinDice(game, "march", [1]);
+  });
+  openRooms.push(room);
+  const { shu, wu, wei, weiWire } = await connectThreeSeats(room);
+  const peers = [shu, wu, wei];
+  expect(shu.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+  expect(shu.act({ type: "confirm" }).status).toBe("submitted");
+  await shu.readUntil(eventFrame("jinnangTargetStepChanged"), "选择目标");
+  expect(shu.act({ type: "toggleTarget", id: 2 }).status).toBe("draft");
+  expect(shu.view.snapshot.trendContest?.scores).toEqual([0, 0, 0]);
+  expect(shu.act({ type: "confirm" }).status).toBe("submitted");
+  await wei.readUntil(eventFrame("reactionOpened"), "魏收到兵粮寸断");
+  const counter = submissionMsg({
+    roomId: room.id,
+    seat: 2,
+    submissionId: "魏识破兵粮寸断",
+    decisionPoint: wei.view.decisionPoint!,
+    cmd: { type: "respondReaction", seat: 2, use: true, cardId: "识破诡计", handIndex: 0 },
+  });
+  weiWire.sendRaw(counter);
+  const accepted = await wei.readUntil(isReceipt, "识破回执");
+  expect(accepted.outcome).toBe("accepted");
+  await shu.readUntil(eventFrame("jinnangVoided"), "兵粮寸断失效");
+  expect(shu.view.snapshot.trendContest?.scores).toEqual([1, 0, 1]);
+  await room.advance(AUTO_ROLL_DELAY_MS);
+  await shu.readUntil(eventFrame("marchArrived"), "蜀到达无主城");
+  expect(shu.act({ type: "chooseLand", command: "endDecision" }).status).toBe("submitted");
+  await shu.readUntil(eventFrame("roundStarted"), "第九轮开始");
+  room.restart();
+  const wires = await Promise.all(peers.map(room.connect));
+  wires[2].sendRaw(counter);
+  expect(await wei.readUntil(isReceipt, "次轮重发原应答")).toEqual(accepted);
+  const records = [[{ seat: 0, cardId: "兵粮寸断" }], [], [{ seat: 2, cardId: "识破诡计" }]];
+  for (const peer of peers) {
+    const { snapshot } = peer.view;
+    expect(snapshot.round).toBe(9);
+    expect(snapshot.trendContest).toMatchObject({
+      scores: [1, 0, 1],
+      scoredCards: records[peer.seat],
+    });
+    expect(snapshot.players[2].jinnangHand).toEqual(peer === wei ? ["净化"] : []);
+    expect(snapshot.players[2].skipNextDraw).toBe(false);
   }
 });
 
@@ -360,11 +441,13 @@ it.each([
 
 it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定的一张牌", async () => {
   const cards = ["半路杀出", "火烧连营", "半路杀出"];
-  const room = await openHeadlessTestRoom(["半路杀出"], (game) => {
+  const room = await openHeadlessTestRoom([], (game) => {
+    startCardContest(game);
     const [start, first, middle, last, destination] = unownedRoute(game, 5);
     placePlayer(game, 0, start.index);
     for (const city of [first, last, destination]) grantProperty(game, 2, city.propertyId, 1);
     grantProperty(game, 1, middle.propertyId, 1);
+    giveJinnang(game, 1, ["半路杀出"]);
     giveJinnang(game, 2, cards);
     game.gainSkill(2, "shengougolei");
     pinDice(game, "march", [4]);
@@ -411,6 +494,7 @@ it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定�
   expect(wu.view.reaction).toMatchObject({ marchTargets: [middle.index] });
   expect(wei.view.decisionPoint).toBeNull();
   for (const [i, peer] of peers.entries()) {
+    expect(peer.view.snapshot.trendContest?.scores).toEqual([0, 0, 0]);
     expect(peer.view.snapshot.marchTargetTileIndex).toBe(peer === wei ? last.index : null);
     expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 20, jinnangHandCount: 3 });
     const answer = frames[i].events.find((event) => event.kind === "reactionAnswered");
@@ -443,6 +527,10 @@ it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定�
       ...(peer === wei ? { handIndex: 2 } : {}),
     });
     expect(peer.view.snapshot.marchTargetTileIndex).toBeNull();
+    expect(peer.view.snapshot.trendContest).toMatchObject({
+      scores: [0, 0, 1],
+      scoredCards: peer === wei ? [{ seat: 2, cardId: "半路杀出" }] : [],
+    });
     expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 20, jinnangHandCount: 2 });
     expect(peer.view.snapshot.players[0].position).toBe(last.index);
   }

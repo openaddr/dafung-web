@@ -923,6 +923,7 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
     const out = synth(e, [
       {
         kind: "duelResolved",
+        contest: null,
         seat: 0,
         round: 1,
         turn: 1,
@@ -936,6 +937,14 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
     expect(out).toEqual([
       {
         kind: "duelSigns",
+        contest: null,
+        turn: 1,
+        selfSeat: null,
+        shown: null,
+        rolls: [
+          { seat: 0, roll: 6 },
+          { seat: 1, roll: 1 },
+        ],
         sides: [
           { seat: 0, guohao: "魏", colorIndex: 0, roll: 6 },
           { seat: 1, guohao: "蜀", colorIndex: 1, roll: 1 },
@@ -950,6 +959,7 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
     const out = synth(e, [
       {
         kind: "duelResolved",
+        contest: null,
         seat: 1,
         round: 1,
         turn: 1,
@@ -977,6 +987,7 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
     const out = synth(e, [
       {
         kind: "duelResolved",
+        contest: null,
         seat: 2,
         round: 1,
         turn: 1,
@@ -1001,6 +1012,7 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
       synth(e, [
         {
           kind: "duelResolved",
+          contest: null,
           seat: 0,
           round: 1,
           turn: 1,
@@ -1016,6 +1028,7 @@ describe("拼点签面直译(#637,ADR-0030:duelResolved → duelSigns)", () => {
       synth(e, [
         {
           kind: "duelResolved",
+          contest: null,
           seat: 0,
           round: 1,
           turn: 1,
@@ -1348,6 +1361,14 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         { kind: "sealStamped", tileIndex: 0, char: "得", tone: "gold", sound: null },
         {
           kind: "duelSigns",
+          contest: "猛攻时刻",
+          turn: 1,
+          rolls: [
+            { seat: 0, roll: 6 },
+            { seat: 1, roll: 1 },
+          ],
+          shown: null,
+          selfSeat: null,
           sides: [
             { seat: 0, guohao: "魏", colorIndex: 0, roll: 6 },
             { seat: 1, guohao: "蜀", colorIndex: 1, roll: 1 },

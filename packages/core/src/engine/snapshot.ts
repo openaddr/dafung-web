@@ -12,6 +12,10 @@ import type { MovePath } from "./board";
 import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
 import type { GameEvent } from "./game-events";
 import type { PendingSkillSwap } from "./skill-swap";
+import { validateTrendSnapshot } from "./world-trend";
+import { availableStratagem } from "./trend-stratagem";
+import { validateContestSnapshot } from "./trend-contest";
+import { validateContestPrizeSnapshot } from "./contest-prize";
 import type { MatchStatisticsState } from "./match-statistics";
 import { skillById } from "./skills";
 import { JINNANG_ATTACK_LIMIT_PER_TURN } from "./jinnang";
@@ -42,6 +46,10 @@ export interface GameSnapshot {
   turnNumber: number;
   round: number;
   roundAnchor: number;
+  trend: GameEngine["trend"];
+  trendContest: GameEngine["trendContest"];
+  contestPrizes: GameEngine["contestPrizes"];
+  contestPrize: GameEngine["contestPrize"];
   /** 当前活跃玩家待接续的额外回合，仅在权威快照中保存。 */
   pendingExtraTurn?: true;
   activeIndex: number;
@@ -76,7 +84,7 @@ export interface GameSnapshot {
   // 决策相位选项集(ADR-0013):纯派生数据(choices.ts 注册表),UI/调试可见;
   // 联机零负担——无需序列化恢复,重 hydrate 后重算即得。
   choices: ChoiceOption[];
-  // 决策归属座位(engine.decisionOwner 透出,纯派生):珍宝交涉=城主,其余=activeIndex。
+  // 由 engine.decisionOwner 派生，珍宝交涉和竞赛领奖可能不归当前行动席。
   // 等待文案/视角归属直接消费快照,各端不再手抄「ownerIdx ?? activeIndex」推导(spec #107 C1)。
   decisionOwner: number;
   // PRNG 状态:CLI/联机跨进程续掷(不丢 rng 连续性)
@@ -195,6 +203,34 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
   scalar("round"),
   // 轮次锚点需跨进程恢复,否则恢复后 round 计数会漂移
   scalar("roundAnchor"),
+  {
+    key: "trend",
+    read: (e) => structuredClone(e.trend),
+    write: (e, s) => {
+      e.trend = structuredClone(s.trend);
+    },
+  },
+  {
+    key: "trendContest",
+    read: (e) => structuredClone(e.trendContest),
+    write: (e, s) => {
+      e.trendContest = structuredClone(s.trendContest);
+    },
+  },
+  {
+    key: "contestPrizes",
+    read: (e) => structuredClone(e.contestPrizes),
+    write: (e, s) => {
+      e.contestPrizes = structuredClone(s.contestPrizes);
+    },
+  },
+  {
+    key: "contestPrize",
+    read: (e) => structuredClone(e.contestPrize),
+    write: (e, s) => {
+      e.contestPrize = structuredClone(s.contestPrize);
+    },
+  },
   scalar("pendingExtraTurn"),
   scalar("activeIndex"),
   {
@@ -298,7 +334,12 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
         s.players[s.activeIndex]?.jinnangHand[handIndex] !== cardId
       )
         throw new Error(`恢复锦囊目标段缺有效牌位：${cardId} @ ${handIndex}`);
-      e.pendingJinnang = { cardId, handIndex };
+      if (pending.asCardId !== undefined) {
+        const available = availableStratagem(s.trend, s.activeIndex);
+        if (available === null || pending.asCardId !== available)
+          throw new Error("恢复锦囊目标段时本席没有对应的妙计机会");
+      }
+      e.pendingJinnang = { ...pending };
     },
   },
   {
@@ -586,6 +627,9 @@ export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
     if (jinnangHandCount !== jinnangHand.length)
       throw new Error(`快照座位 ${seat} 的锦囊手牌张数与牌列不符`);
   });
+  validateTrendSnapshot(s);
+  validateContestSnapshot(s);
+  validateContestPrizeSnapshot(s);
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");

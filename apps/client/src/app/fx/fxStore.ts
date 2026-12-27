@@ -226,7 +226,7 @@ interface FxState extends TimedQueues {
   cashFlies: CashFlyFx[];
   /** 实时胜局的归账、拼点和卷轴交棒。 */
   victoryPresentation: VictoryPresentation | null;
-  /** 实时终局尚未宣判的各轮签面，签面、席位栏和播报共用。 */
+  /** 竞赛与决胜尚未宣判的各轮签面，签面、席位栏和播报共用。 */
   pendingDuels: readonly DuelSignsEvent[];
 
   spawnCoinRain(at: BoardAnchor): void;
@@ -283,7 +283,7 @@ export function queuePendingReceipts(events: readonly PresentationEvent[], first
   const payments: PendingPayment[] = [];
   const publicCards: PublicCardsCue[] = [];
   const strikes: StrikeResult[] = [];
-  const victoryDuels: DuelSignsEvent[] = [];
+  const duels: DuelSignsEvent[] = [];
   for (const event of events) {
     switch (event.kind) {
       case "capitalFounded":
@@ -311,7 +311,7 @@ export function queuePendingReceipts(events: readonly PresentationEvent[], first
         publicCards.push(event);
         break;
       case "duelSigns":
-        if (event.forVictory !== undefined) victoryDuels.push(event);
+        duels.push(event);
         break;
     }
   }
@@ -338,7 +338,7 @@ export function queuePendingReceipts(events: readonly PresentationEvent[], first
   if (payments.length)
     update.strike = { ...fx.strike, pending: fx.strike.pending.concat(payments) };
   if (Object.keys(update).length) useFxStore.setState(update);
-  return { explorations, publicCards, strikes, victoryDuels };
+  return { explorations, publicCards, strikes, duels };
 }
 
 /** 开局和清场都重新分配队列、映射和取消信号。建都与破产退场各自完成收尾。 */

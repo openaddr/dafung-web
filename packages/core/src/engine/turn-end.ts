@@ -1,10 +1,13 @@
 import type { GameEngine } from "./authority";
 import { settleCityBurning } from "./city-burning";
 import { awardCityIncome, planCityIncome } from "./city-income";
+import { continueContestDuel } from "./contest-settlement";
 import { expireCityShields, setCityDamageBonus } from "./defense";
 import { beginTurnJinnang } from "./jinnang-execution";
 import { grantRoundSkills, openRoundSkillDraft, roundSkillAnswerError } from "./round-skill-draft";
 import { declareVictory } from "./victory";
+import { finishTrendContest } from "./trend-contest";
+import { closeRoundTrend, openRoundTrend } from "./world-trend";
 
 export function endTurn(g: GameEngine): void {
   // 决策载荷已被消费，进入时机前离开原抉择相位，派发失败时仍可诊断（#649）。
@@ -39,9 +42,18 @@ export function endTurn(g: GameEngine): void {
   const incomes = planCityIncome(g).filter(({ amount }) => amount > 0);
   for (const [index, city] of incomes.entries())
     awardCityIncome(g, city, index === incomes.length - 1);
+  const leaders = finishTrendContest(g);
+  closeRoundTrend(g);
+  if (leaders.length > 0) continueContestDuel(g, leaders);
+  else resumeAfterContest(g);
+}
+
+export function resumeAfterContest(g: GameEngine): void {
+  g.turnPhase = "EndTurn";
   if (g.alivePlayers().length === 0) throw new Error("回合收尾无存活玩家");
   if (declareVictory(g)) return;
   g.round += 1;
+  openRoundTrend(g);
   if (!openRoundSkillDraft(g)) resumeAfterRoundSkillDraft(g);
 }
 

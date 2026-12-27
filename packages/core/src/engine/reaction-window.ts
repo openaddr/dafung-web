@@ -134,6 +134,8 @@ export type MarchDecision =
 interface JinnangPlay {
   userSeat: number;
   cardId: string;
+  /** 妙计的实牌在弃牌堆中的位置，不随同名弃牌或后续识破改变。 */
+  original?: { cardId: string; discardIndex: number };
   /** 出牌命令已确定的目标参数，随根锦囊保存至链终。 */
   targets: number[];
 }
@@ -454,8 +456,14 @@ function announceCounterLink(
     userSeat: rootUserSeat,
     cardId: rootCardId,
     targets: rootTargets,
+    original,
   } = previous.kind === "jinnang" ? previous : previous.root;
-  const root = { userSeat: rootUserSeat, cardId: rootCardId, targets: rootTargets };
+  const root = {
+    userSeat: rootUserSeat,
+    cardId: rootCardId,
+    targets: rootTargets,
+    ...(original === undefined ? {} : { original }),
+  };
   const negatesRoot = previous.kind === "jinnang" || !previous.negatesRoot;
   const counteredSeat = previous.userSeat;
   const targetSeats = [counteredSeat];

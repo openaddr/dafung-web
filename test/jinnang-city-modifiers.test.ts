@@ -4,6 +4,7 @@ import type { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { findHolding } from "@dafung/core/engine/player";
 import {
+  armFirstTrend,
   armLanding,
   armPhase,
   giveJinnang,
@@ -107,6 +108,30 @@ it("临阵磨枪在本回合的每笔城池伤害中生效，额外回合开始�
   play(g, "挟天子以令诸侯");
   finishTurn(g);
   expect(g.snapshot()).toMatchObject({ activeIndex: 0, cityDamageBonus: 0 });
+});
+
+it("东风与临阵磨枪叠加后火攻先扣盾，投石和冲车只加临阵磨枪", () => {
+  const g = makeEngine();
+  armPhase(g, { phase: "Playing", round: 8, activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  armFirstTrend(g, "东风已至");
+  grantProperty(g, 1, CITY, 1);
+  giveJinnang(g, 1, ["布防"]);
+  play(g, "布防", TILE);
+  armPhase(g, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(g, 0, TILE);
+  g.gainSkill(0, "huogong");
+  giveJinnang(g, 0, ["临阵磨枪", "投石", "冲车"]);
+  play(g, "临阵磨枪");
+  const fire = { type: "useSkill", skillId: "huogong" } as const;
+  g.submitCommand(fire);
+  g.submitCommand({ ...fire, targets: [TILE] });
+  expect(g.gameEvents.filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+    { shieldLoss: 6, defenseLoss: 6 },
+  ]);
+  play(g, "投石", TILE);
+  expect(findHolding(g.players[1], CITY)?.defense).toBe(30);
+  play(g, "冲车", TILE);
+  expect(findHolding(g.players[1], CITY)?.defense).toBe(20);
 });
 
 it("额外回合清除未用的临阵磨枪，升级后的布防照常抵挡冲车", () => {

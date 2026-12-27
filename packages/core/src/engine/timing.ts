@@ -55,7 +55,7 @@ export const MOMENTS = [
   /** 失城在非都城被攻陷后派发。
    *  ctx.propertyId/ctx.tileIndex = 被攻陷的城。subject = 原城主。 */
   "PropertyLost",
-  /** 得宝后：探宝、交易交割或窃玉偷香。ctx.treasureId = 所得珍宝。subject = 得宝者。 */
+  /** 得宝后：探宝、交易交割、窃玉偷香与竞赛领奖均逐件派发。ctx.treasureId = 所得珍宝。subject = 得宝者。 */
   "TreasureGained",
   /** 售宝后:交涉成交(escrow 交割,卖家视角;买家破产退宝不触发)+ 破产变卖珍宝,两处。
    *  ctx.treasureId/ctx.amount = 售价。subject = 卖家。 */
@@ -65,7 +65,7 @@ export const MOMENTS = [
   /** 交涉成交:escrow 买家付清价款、交割完成(fair/premium 同;买家破产退宝不触发)。
    *  ctx.buyerSeat/ctx.sellerSeat/ctx.amount = 成交价。subject = 城主(= 卖家)。 */
   "TradeSettled",
-  /** 得锦囊进手：起手发牌与实际回合摸牌在本次锦囊全部入手后各派发一次。
+  /** 得锦囊进手：起手发牌、实际回合摸牌与竞赛领奖各在本次锦囊全部入手后派发一次。
    *  ctx.count = 本次实际入手张数(牌库空落空不派,与 jinnangDrawn 事件「无转移不产」同口径)。
    *  暗牌不带牌 id(ADR-0016 保密口径)。subject = 得牌者。 */
   "JinnangGained",
@@ -133,6 +133,8 @@ export interface MomentCtx {
   treasureId?: string;
   /** 锦囊牌 id(JinnangAnnounced)。 */
   cardId?: string;
+  /** 用锦囊妙计时实际消耗的原牌，cardId 仍指本次牌效。 */
+  originalCardId?: string;
   /** 出牌阶段扣除的手牌位置，仅持牌席可见。反应牌在收窗时扣除。 */
   handIndex?: number;
   /** 此次宣布来自反应窗，扣牌已由收窗记录。 */

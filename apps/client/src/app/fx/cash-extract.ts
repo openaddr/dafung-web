@@ -14,6 +14,7 @@ import {
   type StrikeLoss,
 } from "./city-strike";
 import type { createMarchExtractor } from "./march-extract";
+import { nextReceiptIndex } from "./settlement-receipt";
 import type {
   CashArrivalCue,
   CashPresentationEvent,
@@ -301,7 +302,7 @@ export function createCashExtractor(
       ev.reason === "levyAll" && ev.delta > 0 ? levyReceipt(i) : cashChangeSound(ev, cursors),
     );
     // 时机派发器在效果落账后立即报告触发。只把同席紧邻的技能实收交给该枚铜钱。
-    const next = events[i + 1];
+    const next = events[nextReceiptIndex(events, i)];
     if (
       ev.reason === "skill" &&
       next?.kind === "skillFired" &&

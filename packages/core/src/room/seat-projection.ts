@@ -9,9 +9,11 @@ import { roundSkillDecisionOf } from "./round-skill-decisions";
 // 座位摘要和大厅消息共用房间字段，客户端从任一消息都能读取完整房间信息。
 import type { GameCommand, GameEngine, TurnPhase } from "../engine/authority";
 import { capitalChoiceOf } from "../engine/setup-flow";
+import { requireContestPrizes } from "../engine/contest-prize";
 import { bankruptcyChoices } from "../engine/choices";
 import { SKILL_SWAP_CARD } from "../engine/jinnang";
 import { nextSkillDraftRound } from "../engine/round-skill-draft";
+import { publicTrend } from "../engine/world-trend";
 import { skillSwapUnavailable } from "../engine/skill-swap";
 import {
   publicLogWarningReason,
@@ -170,6 +172,7 @@ function projectLogCommand(cmd: LoggedCommand): Record<string, unknown> | null {
       };
     case "useSkill":
     case "chooseRoundSkill":
+    case "chooseContestPrize":
     case "resolveSkillSwap":
     case "useJinnang":
     case "respondReaction":
@@ -323,6 +326,16 @@ function projectSeatSummaryWithLog(
     turnNumber: e.turnNumber,
     round: e.round,
     roundAnchor: e.roundAnchor,
+    trend: publicTrend(e.trend),
+    contestPrize: structuredClone(e.contestPrize),
+    trendContest: structuredClone(
+      e.trendContest?.name === "奇谋百出"
+        ? {
+            ...e.trendContest,
+            scoredCards: e.trendContest.scoredCards.filter((c) => c.seat === seat),
+          }
+        : e.trendContest,
+    ),
     activeIndex: e.activeIndex,
     cityDamageBonus: e.cityDamageBonus,
     targetNetWorth: e.targetNetWorth,
@@ -391,6 +404,7 @@ function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
  *    · 城池族 propertyBought/propertyUpgraded/propertyRejected/
  *      assetTransferred/assetLiquidated;
  *    · 金钱族 cashChanged(delta/reason/counterpartSeat 皆公开结算);
+ *    · 竞赛领奖 contestPrizeGranted 只公布实际奖项，锦囊仅公布张数；
  *    · 珍宝族 treasureExplored/treasureGained/treasureSold/treasureTraded/treasureStolen——名字是明置
  *      信息:珍宝列表随快照全员可见(ADR-0016「珍宝不裁」),引擎战报公开记名
  *      (jinnang-execution stealTreasure 的 logEvent),窃宝动作本就公开、被窃珍宝对
@@ -446,6 +460,9 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "turnEnded":
       case "turnStarted":
       case "roundEnded":
+      case "trendChanged":
+      case "trendContestChanged":
+      case "contestPrizeGranted":
       case "roundSkillDraftOpened":
       case "roundStarted":
       case "gameOver":
@@ -552,6 +569,11 @@ function decisionOptionsOf(e: GameEngine, seat: number): DecisionOptions {
     };
   }
   if (e.turnPhase === "AwaitingSkillSwap") return skillSwapDecisionOf(e);
+  if (e.turnPhase === "AwaitingContestPrize")
+    return {
+      kind: "contestPrize",
+      candidates: structuredClone(requireContestPrizes(e.contestPrizes)),
+    };
   if (e.turnPhase === "AwaitingDecision") return landDecisionOf(e);
   if (e.turnPhase === "AwaitingTreasureOwner") return treasureDecisionOf(e);
   if (e.turnPhase === "AwaitingBankruptcySettle") return bankruptcyDecisionOf(e);

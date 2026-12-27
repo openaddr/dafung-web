@@ -10,7 +10,11 @@ import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
-import type { GameEvent, TreasureExploredBody } from "@dafung/core/engine/game-events";
+import type {
+  DuelResolvedBody,
+  GameEvent,
+  TreasureExploredBody,
+} from "@dafung/core/engine/game-events";
 import type { PublicCardsCue } from "./public-cards";
 import type {
   CardAim,
@@ -410,15 +414,19 @@ export interface CashFlyEvent {
 /** 拼点签面（ADR-0030）。座位升序决定签位和同轮错拍落定顺序。 */
 export interface DuelSignsEvent {
   kind: "duelSigns";
+  contest: DuelResolvedBody["contest"];
+  turn: number;
   sides: DuelSide[];
   winnerSeat: number | null;
   /** 与播报共享当轮公开掷点的对象身份。即使两轮点数完全相同也分别揭晓。 */
-  forVictory?: {
-    rolls: readonly PindianRoll[];
-    selfSeat: number | null;
-    /** 当前窗已经向玩家展示原骰，收窗只接加点和判词。 */
-    shown: readonly DuelSide[] | null;
-  };
+  rolls: readonly PindianRoll[];
+  selfSeat: number | null;
+  /** 当前窗已经向玩家展示原骰，收窗只接加点和判词。 */
+  shown: readonly DuelSide[] | null;
+}
+
+export function duelTitle(contest: DuelResolvedBody["contest"]): string {
+  return contest === null ? "决胜拼点" : `${contest} · 竞赛拼点`;
 }
 
 type DuelSeat = Pick<SeatSnapshot["players"][number], "colorIndex" | "guohao">;

@@ -65,6 +65,21 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "折叠推进回合并清理待处理抉择，出牌阶段由校准确认。提取时清空行军游标，终局从最后一个实际开始的回合切批",
   },
+  trendChanged: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "全桌同步天下大势，选择技能和出牌时直接读取已公开的活动",
+  },
+  trendContestChanged: {
+    fold: "must-fold",
+    fx: "silent",
+    why: "权威逐笔公布竞赛成绩，座位直接读取全桌分数与本场结算结果",
+  },
+  contestPrizeGranted: {
+    fold: "must-fold",
+    fx: "presented",
+    why: "随榜单保留公开领奖回执，资产按入账事件更新。同次领奖的三件珍宝共用一次得印",
+  },
   roundSkillDraftOpened: {
     fold: "must-fold",
     fx: "presented",

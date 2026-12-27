@@ -19,6 +19,11 @@ export function roundedMoneyPercent(amount: number, percent: number): number {
   return Math.round(moneyShare(amount, percent, 100));
 }
 
+/** 现金净变动保留方向，收支相抵时标明持平。 */
+export function formatCashChange(amount: number): string {
+  return (amount < 0 ? "−" : amount === 0 ? "±" : "+") + formatMoney(Math.abs(amount));
+}
+
 /** 收入入账后须保有有限的现金余额。 */
 export function cashAfterGain(cash: number, amount: number, description: string): number {
   const balance = cash + amount;

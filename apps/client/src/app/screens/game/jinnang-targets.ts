@@ -7,7 +7,7 @@ import {
   skillCityTargets,
   type ChoiceOption,
 } from "@dafung/core/engine/choices";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { activeSkillById } from "@dafung/core/engine/skills";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { SeatView } from "@app/store/gameStore";
@@ -66,7 +66,8 @@ export function jinnangPreview(
         chosen && pendingJinnang !== null
           ? {
               kind: "single",
-              action: (attack ? "攻" : pendingJinnang.cardId) + seatBoard.cities[picked].tile.name,
+              action:
+                (attack ? "攻" : playedCardId(pendingJinnang)) + seatBoard.cities[picked].tile.name,
             }
           : undefined,
     },
@@ -86,8 +87,8 @@ export function jinnangPreview(
     );
   }
   let cardId: string;
-  if (pendingJinnang !== null) cardId = pendingJinnang.cardId;
-  else if (selectedOption !== null) cardId = selectedOption.id;
+  if (pendingJinnang !== null) cardId = playedCardId(pendingJinnang);
+  else if (selectedOption !== null) cardId = playedCardId(selectedOption);
   else return {};
   const { effect, targetDomain } = jinnangCardOf(cardId);
   if (effect.kind === "fireWall") {

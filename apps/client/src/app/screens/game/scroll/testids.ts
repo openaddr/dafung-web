@@ -7,6 +7,8 @@ export const SCROLL_TESTIDS = {
   scrollClose: "scroll-close",
 
   // ── 各决策卷轴 ──
+  contestPrizeOption: (index: number) => `scroll-contest-prize-${index}` as const,
+  contestPrizeConfirm: "scroll-contest-prize-confirm",
   bankruptcyScroll: "scroll-bankruptcy",
   bankruptcyDebt: "scroll-bankruptcy-debt",
   bankruptcyProgress: "scroll-bankruptcy-progress",

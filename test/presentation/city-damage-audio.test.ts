@@ -20,6 +20,7 @@ import { applyCityDamage } from "@dafung/core/engine/defense";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import {
   armDebt,
+  armFirstTrend,
   armLanding,
   armPhase,
   giveJinnang,
@@ -395,9 +396,12 @@ it.each([
   ]);
 });
 
-it("直接对齐城况时，旁观席仍能看见处变不惊的实际得银", async () => {
+it("富甲天下直接对齐城况时，旁观席仍能看见处变不惊的实际得银", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armPhase(engine, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingDecision", round: 7 });
+  armFirstTrend(engine, "富甲天下");
+  engine.submitCommand({ type: "endDecision" });
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 2);
   engine.gainSkill(1, "chubianbujing");
   giveJinnang(engine, 0, ["投石"]);

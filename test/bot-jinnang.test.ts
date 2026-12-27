@@ -11,6 +11,7 @@ import { type Dice } from "@dafung/core/engine/dice";
 import { botAct, jinnangIntent } from "@dafung/core/engine/bot";
 import {
   armPhase,
+  armStratagem,
   giveJinnang,
   grantProperty,
   placePlayer,
@@ -54,6 +55,18 @@ function stubDice(e: GameEngine, float = 0.99) {
 }
 
 describe("锦囊 bot 策略(#148)", () => {
+  it("用无目标的急行令当投石，托管接手时沿用投石的目标段", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", round: 13, turnPhase: "AwaitingJinnang", activeIndex: 1 });
+    armStratagem(e, "投石");
+    giveJinnang(e, 1, ["急行令"]);
+    grantProperty(e, 0, e.board.at(13).propertyId, 1);
+    e.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0, asCardId: "投石" });
+    botAct(e);
+    expect(e.players[0].properties).toMatchObject([{ defense: 37 }]);
+    expect(e.jinnangDiscard).toEqual(["急行令"]);
+  });
+
   it("电脑用冲车攻陷两格内的敌城，棋子靠近的城主仍受城格距离限制", () => {
     const e = makeEngine();
     const near = e.board.at(14);

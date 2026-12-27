@@ -94,7 +94,21 @@ export interface BroadcastMarch {
   readonly arrival: BroadcastMarchArrival | null;
 }
 
-type ResolvedDuel = Pick<Extract<GameEvent, { kind: "duelResolved" }>, "sides" | "winnerSeat">;
+type ResolvedDuel = Extract<GameEvent, { kind: "duelResolved" }>;
+
+/** 同一轮末可先拼竞赛再拼决胜。只取本次拼点此前的平局，按时间顺序还原退签。 */
+export function duelTies(
+  groups: readonly BroadcastGroup[],
+  turn: number,
+  contest: ResolvedDuel["contest"],
+) {
+  const ties: ResolvedDuel[] = [];
+  for (const { actions } of groups)
+    for (const { duel } of actions)
+      if (duel?.winnerSeat === null && duel.turn === turn && duel.contest === contest)
+        ties.push(duel);
+  return ties.reverse();
+}
 
 export interface BroadcastAction {
   readonly id: number;
@@ -417,8 +431,7 @@ class BroadcastWindow {
           exploration = first;
         } else exploration = treasureExplorationOf(state, event);
       }
-      const duel =
-        event.kind === "duelResolved" ? { sides: event.sides, winnerSeat: event.winnerSeat } : null;
+      const duel = event.kind === "duelResolved" ? event : null;
       const receipts = this.city.readout;
       if (
         march !== null ||
@@ -509,7 +522,11 @@ class BroadcastWindow {
           reveal(response);
           response = undefined;
         }
-        if (event.kind === "cashChanged" && event.reason === "skill")
+        // 仅剩银两时，自动领奖与竞赛拼点同批。判词前不能从余额看出胜者。
+        if (
+          event.kind === "cashChanged" &&
+          (event.reason === "skill" || event.reason === "contest-prize")
+        )
           changes.push({ seq: this.seq, seat: eventSeat(state.players, event), cash: event.delta });
         const end = i + 1 === starts.length ? cues.length : starts[i + 1];
         for (let j = starts[i]; j < end; j++) {
@@ -615,7 +632,10 @@ class BroadcastWindow {
           this.openAction({ kind: "duel", seat: null });
         }
         break;
+      case "contestPrizeGranted":
       case "jinnangDrawn":
+        // 领奖独立于守城收益。奖励摸牌和逐件得宝触发的技能都归获奖席这次领奖。
+        if (event.kind === "jinnangDrawn" && event.origin === "contest-prize") break;
         this.openAction({ kind: "settlement", seat: seat() });
         break;
       case "skillActivated":

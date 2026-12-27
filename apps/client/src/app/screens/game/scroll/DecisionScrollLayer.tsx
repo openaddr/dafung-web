@@ -14,6 +14,7 @@ import { waitForGameArchive } from "@app/gameLogArchive";
 import { returnHome } from "@app/screens/shared/return-home";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ContestPrizeScroll } from "./ContestPrizeScroll";
 import { SkillSwapScroll } from "./SkillSwapScroll";
 import { VictoryScreen } from "./VictoryScreen";
 import type { ScrollDecision } from "./scroll-decision";
@@ -102,6 +103,8 @@ export function DecisionScrollLayer({
           winner={winner}
           players={players}
           statistics={snapshot.statistics}
+          trendContest={snapshot.trendContest}
+          contestPrize={snapshot.contestPrize}
           bankruptcy={turnGroup?.actions.find((action) => action.bankruptcy)?.bankruptcy}
           selfSeat={seat}
           round={snapshot.round}
@@ -119,6 +122,16 @@ export function DecisionScrollLayer({
       onIntent: (intent: SeatIntent) => (interactive ? act(intent) : undefined),
     };
     switch (scrollDecision.kind) {
+      case "contestPrize":
+        return (
+          <ContestPrizeScroll
+            {...controls}
+            name={snapshot.trendContest!.name}
+            cash={players[seat].cash}
+            target={snapshot.targetNetWorth}
+            view={scrollDecision.view}
+          />
+        );
       case "bankruptcy":
         return (
           <BankruptcyScroll

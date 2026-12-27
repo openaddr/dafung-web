@@ -1,0 +1,133 @@
+.trend-standings-trigger {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  min-block-size: var(--touch-target);
+  padding: 2px 8px;
+  border-block-end: 1px solid var(--color-gold-wash);
+  background: linear-gradient(90deg, var(--color-panel-hi), transparent);
+  font: 12px/1.3 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  color: var(--color-paper);
+  touch-action: manipulation;
+}
+
+.trend-standings-trigger:focus-visible {
+  outline: 2px dashed var(--color-gold);
+  outline-offset: -2px;
+}
+
+.trend-standings-trigger > :first-child {
+  font-size: 14px;
+  color: var(--color-gold-bright);
+}
+
+.trend-standings-trigger > :nth-child(2) {
+  text-align: end;
+  color: var(--color-paper-dim);
+}
+
+.trend-standings-trigger > :last-child {
+  display: flex;
+  align-items: center;
+  color: var(--color-gold);
+}
+
+.trend-standings {
+  --settings-panel-width: 480px;
+  font: 14px/1.4 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.trend-standings p {
+  margin: 6px 0;
+  color: var(--color-paper-dim);
+}
+
+.trend-standings .contest-prize-treasures {
+  max-inline-size: 260px;
+  margin: 6px auto;
+  padding: 4px 12px;
+  background: var(--color-panel-hi);
+}
+
+.trend-scored-cards > span {
+  display: inline-block;
+  white-space: nowrap;
+  color: var(--color-paper);
+}
+
+.trend-standings ol {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 0 0;
+}
+
+.trend-standings li {
+  display: grid;
+  grid-template-columns: 3.25em 3em minmax(0, 1fr) 7ch;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-block-end-color: var(--hairline);
+  color: var(--color-paper);
+}
+
+.trend-standings li > :last-child {
+  text-align: end;
+}
+
+.trend-standings li[data-self] {
+  border-color: var(--color-gold-deep);
+  background: var(--color-panel-hi);
+  color: var(--color-gold-bright);
+}
+
+.trend-standings [data-bankrupt] .match-statistics-seal {
+  filter: grayscale(1);
+  text-decoration: line-through;
+}
+
+.trend-standings [data-cash] li {
+  grid-template-columns: 3.25em 3em minmax(0, 1fr) 10ch;
+}
+
+/* 同一刻度以中线为零，净增向右，净减向左。 */
+.trend-standings [data-cash] .match-statistics-track {
+  position: relative;
+}
+
+.trend-standings [data-cash] .match-statistics-track::after {
+  content: "";
+  position: absolute;
+  inset-block: -2px;
+  inset-inline-start: 50%;
+  inline-size: 1px;
+  background: var(--color-paper-dim);
+}
+
+.trend-standings [data-cash] .match-statistics-track > span {
+  margin-inline-start: 50%;
+  inline-size: 50%;
+}
+
+:is(.trend-standings, .trend-standings-trigger) [data-delta] {
+  white-space: nowrap;
+}
+
+:is(.trend-standings, .trend-standings-trigger) [data-delta="1"] {
+  color: var(--color-money);
+}
+
+:is(.trend-standings, .trend-standings-trigger) [data-delta="-1"] {
+  color: var(--color-danger);
+}
+
+.victory-restart[data-contest] > button {
+  min-inline-size: 0;
+  inline-size: min(136px, 31%);
+  padding-inline: 4px;
+}

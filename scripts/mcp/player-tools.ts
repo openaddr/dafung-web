@@ -41,7 +41,9 @@ const seatIntent = z.discriminatedUnion("type", [
     asset: z.strictObject({ kind: z.enum(["treasure", "property"]), id: key }),
   }),
   z.strictObject({ type: z.literal("selectCard"), handIndex: index }),
+  z.strictObject({ type: z.literal("selectStratagem"), handIndex: index }),
   z.strictObject({ type: z.literal("selectRoundSkill"), skillId: key }),
+  z.strictObject({ type: z.literal("selectContestPrize"), index }),
   z.strictObject({ type: z.literal("selectSkill"), optionId: key }),
   z.strictObject({ type: z.literal("toggleTarget"), id: index }),
   z.strictObject({

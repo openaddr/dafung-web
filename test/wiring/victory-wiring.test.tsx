@@ -1,4 +1,4 @@
-import type { PlayerCommand } from "@dafung/core/protocol/wire";
+import type { PlayerCommand, SeatDecision } from "@dafung/core/protocol/wire";
 import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 import { afterAll, afterEach, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { MediaAudioPlayer, setAudio, subscribeAudioPlayback, type SoundEvent } from "@app/fx/audio";
@@ -24,10 +24,12 @@ import { useNetStore } from "@app/store/netStore";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
+import { requireContestPrizes } from "@dafung/core/engine/contest-prize";
 import { createDice } from "@dafung/core/engine/dice";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   armDebt,
+  armFirstTrend,
   armLanding,
   armPhase,
   giveJinnang,
@@ -38,6 +40,7 @@ import {
   setCash,
   setDefense,
   setJinnangPiles,
+  setTreasureDeck,
 } from "@dafung/core/engine/planter";
 import { IDBObjectStore } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
@@ -45,6 +48,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import rawMap from "../../packages/core/maps/guanzhong.json";
 import { grantIncomeCity, unownedRoute } from "../city-route";
+import { prepareContestDuel } from "../contest-duel";
 import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -95,15 +99,32 @@ beforeAll(async () => {
     }
 
     protected override submitCommand(command: PlayerCommand): void {
-      if (command.type !== "respondReaction") throw new Error("终局卷轴不发游戏命令");
+      if (command.type !== "respondReaction" && command.type !== "chooseContestPrize")
+        throw new Error("终局卷轴不发游戏命令");
       this.authority.submitCommand(command);
       this.playDuelBatch(0);
+    }
+
+    private prizeDecision(): SeatDecision | undefined {
+      const g = this.authority;
+      if (g.turnPhase !== "AwaitingContestPrize" || g.decisionOwner !== this.mySeat) return;
+      return {
+        decisionPoint: `领奖/${g.round}`,
+        decisionOptions: {
+          kind: "contestPrize",
+          candidates: requireContestPrizes(g.contestPrizes),
+        },
+      };
     }
 
     playDuelBatch(remainingMs: number): void {
       const frame = seatEventBatch(this.authority, this.mySeat);
       this.acceptSeatEvents(
-        { ...frame, ...reactionFrame(this.authority, this.mySeat, remainingMs) },
+        {
+          ...frame,
+          ...reactionFrame(this.authority, this.mySeat, remainingMs),
+          ...this.prizeDecision(),
+        },
         performance.now(),
       );
       this.sync();
@@ -111,7 +132,10 @@ beforeAll(async () => {
 
     resync(reconnect = false): void {
       this.acceptSeatSummary(
-        seatSummary(this.authority, this.mySeat, reactionFrame(this.authority, this.mySeat)),
+        seatSummary(this.authority, this.mySeat, {
+          ...reactionFrame(this.authority, this.mySeat),
+          ...this.prizeDecision(),
+        }),
         performance.now(),
         reconnect,
       );
@@ -466,6 +490,39 @@ it("终榜首触无 click 可进退统计和再战，迟到点击不多退一层
     await Bun.sleep(0);
   });
   expect(useGameStore.getState().screen).toBe("setup");
+});
+
+it("归座终榜可查同轮结束的富甲天下，系统返回后仍是整局胜者", () => {
+  using back = androidBack();
+  const engine = seedEngine(["魏", "蜀"]);
+  armPhase(engine, {
+    activeIndex: (engine.roundAnchor + 1) % 2,
+    round: 7,
+    turnNumber: 14,
+    turnPhase: "AwaitingDecision",
+  });
+  armFirstTrend(engine, "富甲天下");
+  setCash(engine, 0, engine.targetNetWorth - 150);
+  engine.submitCommand({ type: "endDecision" });
+  grantIncomeCity(engine, 0, "县");
+  grantIncomeCity(engine, 1, "郡");
+  for (let i = 0; i < 4; i++) {
+    armPhase(engine, { turnPhase: "AwaitingDecision" });
+    engine.submitCommand({ type: "endDecision" });
+  }
+  engine.submitCommand({ type: "chooseContestPrize", index: 1 });
+  const controller = mount(engine);
+  expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
+  expect(find(TESTIDS.worldTrend, find(T.victoryScreen)!)).not.toBeNull();
+  press(TESTIDS.worldTrend);
+  expect(find(TESTIDS.trendStandings, document)?.querySelector("li")?.textContent).toContain("蜀");
+  expect(find(TESTIDS.trendStandings, document)?.textContent).toContain("蜀 已领锦囊 7 张");
+  expect(prizeReceipts(controller)).toMatchObject([
+    { kind: "notice", seat: 1, figure: { kind: "cards", count: 7 } },
+  ]);
+  back.press();
+  expect(find(TESTIDS.trendStandings, document)).toBeNull();
+  expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
 });
 
 it("等待后首按再战遭安卓取消不离场，连续再战只归档一次终局现场", async () => {
@@ -1274,6 +1331,153 @@ it("决胜反应立即可答，判词不重响上一批的守城收益", async (
   await readDuel(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
   expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
+});
+
+function prizeReceipts(controller: WiringController) {
+  const end = controller.broadcasts.getState().find(({ kind }) => kind === "roundEnd")!;
+  return end.actions[0].receipts;
+}
+
+it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确认只提交一次", async () => {
+  using back = androidBack();
+  const engine = seedEngine(["魏", "蜀", "吴"]);
+  prepareContestDuel(engine);
+  engine.gainSkill(0, "delongwangshu");
+  giveJinnang(engine, 0, ["略胜一筹"]);
+  pinDice(engine, "duel", [6, 6, 5]);
+  const controller = mount(engine);
+  await act(async () => {
+    engine.submitCommand({ type: "endDecision" });
+    controller.playDuelBatch(8000);
+  });
+  expect(controller.seatView.reaction?.canRespond).toBe(true);
+  expect(host.textContent).toContain("猛攻时刻 · 竞赛拼点");
+  await act(async () => find<HTMLButtonElement>(TESTIDS.reactionConfirm)!.click());
+  expect(engine.trendContest).toMatchObject({ winnerSeat: 0 });
+  const result = () => find(TESTIDS.worldTrend)?.textContent;
+  expect(result()).toContain("并列拼点");
+  expect(find(T.contestPrizeConfirm)).toBeNull();
+  await clock.advance(DUEL.curtainMs);
+  await readDuel(DUEL.landMs);
+  await readDuel(DUEL.verdictMs - DUEL.landMs);
+  expect(result()).toContain("魏 待领奖");
+  using commands = spyOn(engine, "submitCommand");
+  expect(find<HTMLButtonElement>(T.contestPrizeConfirm)!.disabled).toBe(true);
+  const cards = find(T.contestPrizeOption(1))!;
+  expect(cards.textContent).toContain("7 张");
+  expect(cards.textContent).not.toContain("投石");
+  const treasures = controller.seatView.contestPrize!.candidates[2].treasures;
+  const preview = () => find(T.contestPrizeOption(2))!.textContent;
+  for (const { name } of treasures) expect(preview()).toContain(name);
+  press(T.contestPrizeOption(0));
+  await act(async () => {
+    controller.discardPresentation();
+    controller.resync(true);
+  });
+  expect(result()).toContain("魏 待领奖");
+  expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
+  expect(find(T.victoryScreen)).toBeNull();
+  for (const { name } of treasures) expect(preview()).toContain(name);
+  expect(find(T.contestPrizeOption(0))!.getAttribute("aria-pressed")).toBe("true");
+  press(TESTIDS.modalMinimize);
+  press(TESTIDS.worldTrend);
+  expect(find(TESTIDS.trendStandings, document)).not.toBeNull();
+  back.press();
+  back.press();
+  expect(find(T.contestPrizeOption(0))!.getAttribute("aria-pressed")).toBe("true");
+  back.press();
+  expect(find<HTMLButtonElement>(T.contestPrizeConfirm)!.disabled).toBe(true);
+  press(T.contestPrizeOption(1));
+  press(T.contestPrizeOption(2));
+  const balance = controller.seatView.snapshot.players[0].cash;
+  expect(find(T.scrollShell)!.querySelector('[role="status"]')!.textContent).toContain(
+    `现银 ${balance} 两`,
+  );
+  expect(commands).not.toHaveBeenCalled();
+  await act(async () => {
+    const confirm = press(T.contestPrizeConfirm);
+    confirm.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  });
+  expect(commands.mock.calls).toEqual([[{ type: "chooseContestPrize", index: 2 }]]);
+  expect(controller.seatView.snapshot.contestPrize).toEqual({
+    seat: 0,
+    kind: "treasure",
+    treasures,
+  });
+  const receipts = prizeReceipts(controller);
+  expect(receipts[0]).toMatchObject({ kind: "notice", seat: 0, title: "竞赛奖励 · 珍宝 3 件" });
+  expect(
+    receipts.flatMap((row) =>
+      row.kind === "notice" && row.figure?.kind === "money" ? [row.figure.amount] : [],
+    ),
+  ).toEqual([20, 20, 20]);
+  expect(controller.seatView.snapshot.players[0].cash).toBe(balance + 60);
+  expect(useFxStore.getState().seals.filter(({ char }) => char === "得")).toHaveLength(1);
+  expect(result()).toContain("魏 已领珍宝 3 件");
+  expect(find(T.contestPrizeConfirm)).toBeNull();
+  press(TESTIDS.worldTrend);
+  await clock.settle();
+  for (const { name } of treasures) {
+    expect(find(TESTIDS.trendStandings, document)!.textContent).toContain(name);
+  }
+  back.press();
+});
+
+it("仅剩银两自动领奖，拼点判词前余额不提前揭晓获奖席", async () => {
+  const engine = seedEngine(["魏", "蜀", "吴"]);
+  prepareContestDuel(engine);
+  pinDice(engine, "duel", [5, 6, 4]);
+  setJinnangPiles(engine, [], []);
+  setTreasureDeck(engine, []);
+  const controller = mount(engine);
+  const balance = engine.players[1].cash;
+  const assets = () => find(TESTIDS.seatLocate(1))!.getAttribute("aria-label");
+  await act(async () => {
+    engine.submitCommand({ type: "endDecision" });
+    controller.playDuelBatch(0);
+  });
+  expect(controller.seatView.snapshot.contestPrize).toEqual({ seat: 1, kind: "cash", cash: 1000 });
+  await clock.advance(DUEL.curtainMs);
+  expect(find(TESTIDS.duelVerdict, document)?.dataset.verdict).toBe("pending");
+  expect(assets()).toContain(`现金 ${balance} 两`);
+  await clock.advance(DUEL.windupMs);
+  await clock.advance(DUEL.shakeMs);
+  await clock.advance(DUEL.clackGapMs);
+  await clock.advance(DUEL.clackGapMs);
+  await readDuel(DUEL.verdictMs);
+  await readDuel(DUEL.holdMs);
+  await clock.advance(DUEL.fadeOutMs);
+  expect(assets()).toContain(`现金 ${balance + 1000} 两`);
+  expect(find(T.contestPrizeConfirm)).toBeNull();
+});
+
+it("两项可领时，点置灰锦囊不改动草选，确认银两当轮达标", async () => {
+  const engine = seedEngine(["魏", "蜀", "吴"]);
+  prepareContestDuel(engine);
+  pinDice(engine, "duel", [6, 5, 4]);
+  setCash(engine, 0, 14000);
+  setJinnangPiles(engine, ["投石"], []);
+  engine.submitCommand({ type: "endDecision" });
+  const controller = mount(engine);
+  const unavailable = find<HTMLButtonElement>(T.contestPrizeOption(1))!;
+  expect(unavailable.disabled).toBe(true);
+  expect(unavailable.textContent).toContain(
+    controller.seatView.contestPrize!.candidates[1].unavailableReason!,
+  );
+  press(T.contestPrizeOption(0));
+  press(T.contestPrizeOption(1));
+  expect(find(T.contestPrizeOption(0))!.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => {
+    press(T.contestPrizeConfirm);
+  });
+  expect(controller.seatView.snapshot).toMatchObject({
+    phase: "GameOver",
+    round: 9,
+    contestPrize: { seat: 0, kind: "cash", cash: 1000 },
+  });
+  expect(prizeReceipts(controller)).toMatchObject([
+    { kind: "notice", seat: 0, figure: { kind: "money", amount: 1000 } },
+  ]);
 });
 
 async function closeThreeSeatDuel() {

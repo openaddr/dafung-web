@@ -10,6 +10,9 @@ import type { LogEvent } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
 import type { PublicPlayerRecord } from "../engine/player-record";
 import type { ReactionAnswer, ReactionView } from "../engine/reaction-window";
+import type { PublicTrend } from "../engine/world-trend";
+import type { TrendContest } from "../engine/trend-contest";
+import type { ContestPrizeReceipt } from "../engine/contest-prize";
 
 /** 本席另收自己的锦囊手牌，其他座位的手牌只有张数。 */
 export interface SeatPlayer extends PublicPlayerRecord {
@@ -64,6 +67,9 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   turnNumber: number;
   round: number;
   roundAnchor: number;
+  trend: PublicTrend | null;
+  trendContest: TrendContest | null;
+  contestPrize: ContestPrizeReceipt | null;
   activeIndex: number;
   cityDamageBonus: number;
   targetNetWorth: number;

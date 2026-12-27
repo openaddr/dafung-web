@@ -23,6 +23,15 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
     { kind: "turnEnded" },
     { kind: "turnStarted" },
     { kind: "roundEnded" },
+    {
+      kind: "trendChanged",
+      trend: { name: "东风已至", phase: "announced", startRound: 8, endRound: 9 },
+    },
+    {
+      kind: "trendContestChanged",
+      contest: { name: "猛攻时刻", phase: "active", startRound: 8, endRound: 9, scores: [9, 0] },
+    },
+    { kind: "contestPrizeGranted", prize: { kind: "cash", seat: 0, cash: 1000 } },
     { kind: "roundSkillDraftOpened" },
     { kind: "roundStarted", activeIndex: 0 },
     { kind: "gameOver", reason: "aborted", statistics: null },
@@ -171,6 +180,7 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
     { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
     {
       kind: "duelResolved",
+      contest: null,
       sides: [
         { seat: 0, roll: 6 },
         { seat: 1, roll: 2 },

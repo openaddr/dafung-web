@@ -40,6 +40,7 @@ export function broadcastFact(event: GameEvent) {
     case "turnStarted":
     case "turnEnded":
     case "roundEnded":
+    case "contestPrizeGranted":
     case "roundSkillDraftOpened":
     case "roundStarted":
     case "diceRolled":

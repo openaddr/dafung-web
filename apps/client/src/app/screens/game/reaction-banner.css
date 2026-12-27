@@ -36,7 +36,7 @@
   color: var(--color-paper);
 }
 
-.match-panel > .counter-receipt {
+.match-panel-body > .counter-receipt {
   margin-inline: 8px;
 }
 

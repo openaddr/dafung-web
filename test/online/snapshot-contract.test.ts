@@ -7,6 +7,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { botAct } from "@dafung/core/engine/bot";
 import { SNAPSHOT_FIELDS, type GameSnapshot } from "@dafung/core/engine/snapshot";
 import {
+  armFirstTrend,
   armHeldSkill,
   armPhase,
   grantProperty,
@@ -208,6 +209,35 @@ describe("权威快照契约", () => {
     });
     expect(source.snapshot().players[1].properties[0]).toEqual(originalHolding);
     expect(restored.snapshot().players[1].properties[0]).toEqual(originalHolding);
+  });
+
+  it("恢复时拒绝缺失、非法或与当前轮次不符的天下大势", () => {
+    const engine = makeEngine(7);
+    armPhase(engine, { round: 8, phase: "Playing" });
+    armFirstTrend(engine, "东风已至");
+    const snapshot = engine.snapshot();
+    const wind = snapshot.trend!;
+    for (const trend of [
+      undefined,
+      null,
+      { ...wind, name: "未知" },
+      { ...wind, name: ["东风已至"] },
+      { ...wind, phase: "未知" },
+      { ...wind, endRound: 10 },
+      { ...wind, phase: "announced" },
+      { ...wind, phase: "scheduled" },
+      { ...wind, remaining: undefined },
+      { ...wind, remaining: [] },
+      { ...wind, remaining: [wind.remaining[1], ...wind.remaining.slice(1)] },
+      {
+        ...wind,
+        name: "五谷丰登",
+        remaining: ["猛攻时刻", "奇谋百出", "富甲天下", "东风已至", "锦囊妙计"],
+      },
+    ]) {
+      const saved = JSON.parse(JSON.stringify({ ...snapshot, trend }));
+      expect(() => engine.restoreFromSnapshot(saved)).toThrow(/快照 trend/);
+    }
   });
 
   it("拒绝恢复指向目录外城池的落格结果", () => {

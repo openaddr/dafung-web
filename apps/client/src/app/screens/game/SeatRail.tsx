@@ -4,7 +4,7 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
-import { formatMoney } from "@dafung/core/engine/money";
+import { formatCashChange } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
@@ -18,10 +18,6 @@ import { getController } from "@app/controllers/registry";
 import { observeSeatEdgeReceipts } from "./seat-edge-receipts";
 import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
-
-function formatReceipt(amount: number) {
-  return (amount < 0 ? "−" : amount === 0 ? "±" : "+") + formatMoney(Math.abs(amount));
-}
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
 interface SeatTargetState {
@@ -298,7 +294,7 @@ const SeatCell = memo(function SeatCell({
         createPortal(
           <span data-testid={TESTIDS.seatEdgeReceipt(seat)} data-seat={seat}>
             <span>{p.guohao}</span>
-            {formatReceipt(delta)}
+            {formatCashChange(delta)}
           </span>,
           receiptEdge,
         )}
@@ -308,10 +304,10 @@ const SeatCell = memo(function SeatCell({
             {p.guohao}
             {receiptLabel}
           </span>
-          {formatReceipt(receipt)}
+          {formatCashChange(receipt)}
         </span>
       ) : (
-        <DeltaFloats floats={cashFloats} fmt={formatReceipt} />
+        <DeltaFloats floats={cashFloats} fmt={formatCashChange} />
       )}
       {passive && !staticReceipt && (
         <div

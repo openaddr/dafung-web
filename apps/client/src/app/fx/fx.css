@@ -417,6 +417,13 @@
   grid-area: 1 / 2 / 2 / 3;
   z-index: 4;
 }
+.duel-title {
+  text-align: center;
+  font-family: var(--font-wenkai);
+  font-size: clamp(14px, 5cqh, 18px);
+  color: var(--color-gold-bright);
+  line-height: 1.5;
+}
 .duel-overlay:not(.duel-awaiting) {
   animation: fx-fade-in var(--dur-med) var(--ease-out);
 }

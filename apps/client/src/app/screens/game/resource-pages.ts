@@ -92,7 +92,8 @@ export function useResourcePages(
 
   const handReady =
     jinnang?.hand.canSelect === true &&
-    jinnang.hand.options.some((option) => option.handIndex !== undefined && option.available);
+    (jinnang.hand.stratagem?.available === true ||
+      jinnang.hand.options.some((option) => option.handIndex !== undefined && option.available));
   // 首次挂载已在出牌阶段时沿用恢复的视图，不重放本回合开场。
   const evaluatedTurn = useRef(snapshot.phase === "Playing" ? snapshot.turnNumber : null);
   const wasDisconnected = useRef(connDown);

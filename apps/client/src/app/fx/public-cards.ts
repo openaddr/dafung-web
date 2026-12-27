@@ -308,16 +308,15 @@ export function createPublicCardReader(
       }
       case "jinnangAnnounced": {
         const card = jinnangCardOf(event.cardId);
-        // 寻宝和实际采用的加点共用一张公开珍宝牌。决胜拼点仍走原亮牌通路。
+        // 探宝随珍宝牌显示加点，竞赛随签面显示。决胜拼点仍走原亮牌通路。
         if (card.effect.kind === "exploreTreasure") break;
-        if (
-          card.effect.kind === "pindianBonus" &&
-          events
+        if (card.effect.kind === "pindianBonus") {
+          const result = events
             .slice(i + 1)
-            .find((next) => next.kind === "treasureExplored" || next.kind === "duelResolved")
-            ?.kind === "treasureExplored"
-        )
-          break;
+            .find((next) => next.kind === "treasureExplored" || next.kind === "duelResolved");
+          if (result === undefined) throw new Error("拼点加点缺少结算结果");
+          if (result.kind === "treasureExplored" || result.contest !== null) break;
+        }
         if (event.reaction === true && card.effect.kind !== "pindianBonus") break;
         const root = { seat: eventSeat(tokens, event), cardId: event.cardId };
         const opening = nextJinnangWindow(events, i, root);

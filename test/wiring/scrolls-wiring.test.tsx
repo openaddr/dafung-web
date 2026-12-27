@@ -1732,9 +1732,14 @@ describe("右栏珍宝交易", () => {
     expect(reading()).toBeNull();
   });
 
-  it("汉中首次选宝保留方式，换宝须重选，查阅恢复后只提交一件小斛", async () => {
+  it("汉中首次选宝保留方式，换宝须重选，暂收查榜和查看沙盘后只提交一件小斛", async () => {
     using back = androidBack();
     const handles = startGame();
+    const { roundAnchor, players } = handles.engine;
+    const last = (roundAnchor + players.length - 1) % players.length;
+    handles.plant({ kind: "armPhase", round: 7, activeIndex: last, turnPhase: "AwaitingDecision" });
+    handles.plant({ kind: "armFirstTrend", name: "富甲天下" });
+    handles.writeEngine((e) => e.submitCommand({ type: "endDecision" }));
     const propertyId = plantTrade(handles, 2);
     handles.plant({ kind: "setDefense", seat: 0, propertyId, defense: 11 });
     const { engine, snap } = handles;
@@ -1820,6 +1825,14 @@ describe("右栏珍宝交易", () => {
     click(mapCity);
     expect(docQ(T.tileDetailScroll) === null).toBe(true);
     click(docQ(TESTIDS.modalMinimize)!);
+    expect(panel.hasAttribute("hidden")).toBe(true);
+    expect(docQ(TESTIDS.worldTrend)).not.toBeNull();
+    click(docQ(TESTIDS.worldTrend)!);
+    await settle();
+    expectActiveDialog(docQ(TESTIDS.trendStandings)!);
+    back.press();
+    await settle();
+    expect(docQ(TESTIDS.trendStandings)).toBeNull();
     expect(panel.hasAttribute("hidden")).toBe(true);
     click(mapCity);
     expect(docQ(T.tileDetailScroll)).not.toBeNull();
