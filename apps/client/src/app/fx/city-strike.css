@@ -22,12 +22,6 @@
 }
 
 :where(html:not([data-reduced-motion])) {
-  .fx-city-stone-shot {
-    animation: city-shot linear both;
-  }
-  .fx-tumbling-stone {
-    animation: city-tumble linear both;
-  }
   .fx-city-ram,
   .fx-ram-wheel {
     animation: city-ram var(--ram-beat) var(--ease-in) both;
@@ -50,9 +44,6 @@
   .fx-city-gate {
     animation: city-force var(--ease-out) both;
   }
-  .fx-city-shard {
-    animation: city-shatter var(--ease-out) both;
-  }
   .fx-city-plaque [data-city-defense-bar][data-rescale] rect[style] {
     animation-name: city-shield-retreat;
   }
@@ -64,30 +55,6 @@
     stroke: var(--color-pawn-picked-edge);
     stroke-width: 0.9;
     animation: city-sparks var(--city-improve) var(--ease-out) both;
-  }
-}
-
-@keyframes city-shot {
-  from {
-    translate: var(--launch);
-  }
-  25% {
-    translate: var(--rise);
-  }
-  50% {
-    translate: var(--peak);
-  }
-  75% {
-    translate: var(--fall);
-  }
-  to {
-    translate: 0 0;
-  }
-}
-
-@keyframes city-tumble {
-  to {
-    rotate: 270deg;
   }
 }
 
@@ -155,16 +122,6 @@
   }
   to {
     translate: 0 0;
-    opacity: 0;
-  }
-}
-
-@keyframes city-shatter {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: var(--cast);
     opacity: 0;
   }
 }

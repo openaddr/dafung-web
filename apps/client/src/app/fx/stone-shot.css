@@ -1,0 +1,132 @@
+/* 发射与收势都在落线拍内。击中、退盾和扣防仍由城损回执触发。 */
+:where(html:not([data-reduced-motion])) {
+  .fx-city-stone-shot {
+    animation: stone-arc var(--flight) linear both;
+  }
+  .fx-tumbling-stone {
+    animation: stone-roll var(--flight) linear both;
+  }
+  .fx-stone-wake {
+    animation: stone-wake var(--flight) linear both;
+  }
+  .fx-stone-crack {
+    animation: stone-crack var(--burst) linear both;
+  }
+  .fx-stone-chip {
+    animation: stone-chip var(--burst) linear both;
+  }
+  .fx-stone-dust {
+    animation: stone-dust var(--burst) var(--ease-out) both;
+  }
+}
+
+@keyframes stone-arc {
+  from {
+    offset-distance: 0%;
+  }
+  31% {
+    offset-distance: 37%;
+  }
+  55% {
+    offset-distance: 56%;
+  }
+  88%,
+  to {
+    offset-distance: 100%;
+  }
+}
+
+@keyframes stone-roll {
+  from {
+    rotate: 0deg;
+    scale: 0.73;
+  }
+  42% {
+    scale: 1.08;
+  }
+  88%,
+  to {
+    rotate: var(--roll);
+    scale: 0.91;
+  }
+}
+
+@keyframes stone-wake {
+  from {
+    scale: 0.42 0.8;
+    opacity: 0.32;
+  }
+  25% {
+    scale: 0.93 1;
+    opacity: 0.87;
+  }
+  50% {
+    scale: 0.81 0.82;
+    opacity: 0.55;
+  }
+  80% {
+    scale: 1;
+    opacity: 1;
+  }
+  93%,
+  to {
+    scale: 0.42 0.8;
+    opacity: 0;
+  }
+}
+
+@keyframes stone-crack {
+  from {
+    scale: 0.67;
+    opacity: 1;
+  }
+  18% {
+    scale: 1;
+    opacity: 1;
+  }
+  51%,
+  to {
+    scale: 0.79;
+    opacity: 0;
+  }
+}
+
+@keyframes stone-chip {
+  from {
+    translate: 0 0;
+    rotate: 0deg;
+    opacity: 0;
+  }
+  13% {
+    opacity: 0;
+  }
+  26% {
+    opacity: 1;
+  }
+  48% {
+    translate: var(--crest);
+  }
+  67% {
+    opacity: 1;
+  }
+  to {
+    translate: var(--land);
+    rotate: var(--spin);
+    opacity: 0;
+  }
+}
+
+@keyframes stone-dust {
+  from {
+    scale: 0.16 0.3;
+    opacity: 0;
+  }
+  33% {
+    scale: 0.84 1;
+    opacity: 0.9;
+  }
+  to {
+    scale: 1.14 0.72;
+    opacity: 0;
+  }
+}
