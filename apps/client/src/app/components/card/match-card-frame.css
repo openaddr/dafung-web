@@ -64,11 +64,14 @@
   --covered-end: 0px;
 }
 
-.stacked-hand-card:not(:last-child, [data-raised]) {
+/* 同排相邻的两张制衡选牌，右牌盖住左牌，指下牌始终居前。 */
+.stacked-hand-card:not(:last-child, [data-raised]),
+.stacked-hand-card[data-raised]:not([data-exchange-preview]):has(+ [data-raised]) {
   --covered-end: var(--hand-overlap);
 }
 
-.stacked-hand-card[data-raised] + .stacked-hand-card {
+.stacked-hand-card[data-raised] + .stacked-hand-card:not([data-raised]),
+.stacked-hand-card[data-exchange-preview] + .stacked-hand-card {
   --covered-start: var(--hand-overlap);
 }
 

@@ -108,7 +108,7 @@
 }
 
 /* 目标跟随草选更新，牌文自身保留阅读位置。普通使用限制仍在牌文下方。 */
-.match-card-action-reading > [role="status"]:not([data-target]) {
+.match-card-action-reading > [role="status"]:not([data-target], :has(.match-attack-preview)) {
   order: 1;
 }
 
@@ -158,7 +158,7 @@
   color: color-mix(in srgb, var(--color-danger) 52%, var(--color-paper));
 }
 
-.match-card-action-reading:has(> [data-target]) > .match-card-reading {
+.match-card-action-reading:has(> [data-target], .match-attack-preview) > .match-card-reading {
   min-block-size: 1lh;
 }
 
@@ -190,6 +190,15 @@
   color: var(--color-gold-bright);
   font: 13px / 1.35 var(--font-wenkai);
   overflow-wrap: anywhere;
+}
+
+/* 次数单独占一行，选城后仍让城名与伤害算式相邻。 */
+.match-action-copy + .match-attack-remaining,
+.match-attack-preview + .match-attack-remaining {
+  flex-basis: 100%;
+  padding-block: 0;
+  color: var(--color-paper-dim);
+  text-wrap: balance;
 }
 
 /* 矮横屏先收紧行距，给目标和规则各留出阅读位置。 */

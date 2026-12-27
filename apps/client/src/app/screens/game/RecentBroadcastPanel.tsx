@@ -131,6 +131,16 @@ function cityOutcome(row: CitySettlementRow, board: SeatBoard) {
     : result;
 }
 
+/** 栏窄时先在技能名后换行，让国号与技能、收下的整张牌名各自连读。 */
+function SkillOutcome({ label, text }: { label: string; text: string }) {
+  return (
+    <>
+      <span className="whitespace-nowrap">{label}，</span>
+      <span className="inline-block text-balance">{text}</span>
+    </>
+  );
+}
+
 function actionSummary(
   action: BroadcastAction,
   board: SeatBoard,
@@ -222,10 +232,12 @@ function actionSummary(
         ...(purchase !== undefined && moneyFigure(purchase.amount)),
       };
     }
-    if (count === 1 && firstCity.origin === "burning") {
-      const protection = notices.find(
-        (notice) => notice.protectedTileIndex === firstCity.tileIndex,
+    const protectionAt = (tileIndex: number) =>
+      notices.find(
+        ({ outcome }) => outcome?.kind === "protection" && outcome.tileIndex === tileIndex,
       );
+    if (count === 1 && firstCity.origin === "burning") {
+      const protection = protectionAt(firstCity.tileIndex);
       if (protection !== undefined) {
         if (firstCity.actorSeat === null) throw new Error(`燃烧到期缺少施火者：${name}`);
         return {
@@ -248,6 +260,14 @@ function actionSummary(
             ? firstCity.change
             : noticeSummary(lead, board).title;
     const capitalLoss = firstCity.cash.find((payment) => payment.kind === "capitalLoss");
+    const borrowed = notices
+      .map(({ outcome }) => outcome)
+      .find((outcome) => outcome?.kind === "borrow");
+    const collection = borrowed && (
+      <span className="block">
+        <SkillOutcome {...borrowed} />
+      </span>
+    );
     if (count === 1 && capitalLoss) {
       return {
         seat: board.seats[capitalLoss.seat],
@@ -255,6 +275,7 @@ function actionSummary(
         secondary: (
           <>
             {cityActor === undefined ? title : `${cityActor.guohao} · ${title}`}
+            {collection}
             {cityRewards(cities, board)}
           </>
         ),
@@ -274,16 +295,26 @@ function actionSummary(
       title: count > 1 ? `${cause} · ${count} 城受击` : title,
       secondary: (
         <>
-          {cities.map((city) => (
-            <span key={city.id} className="block whitespace-pre-line">
-              {!sharedActor &&
-                city.actorSeat !== null &&
-                `${board.seats[city.actorSeat].guohao} · `}
-              <span className="whitespace-nowrap">{board.cities[city.tileIndex].tile.name}</span>
-              {cityOutcome(city, board)}
-              {count > 1 && city.damageLoss && ` · ${city.damageLoss}`}
-            </span>
-          ))}
+          {cities.map((city) => {
+            const protection = protectionAt(city.tileIndex)?.outcome;
+            return (
+              <span key={city.id} className="block whitespace-pre-line">
+                {!sharedActor &&
+                  city.actorSeat !== null &&
+                  `${board.seats[city.actorSeat].guohao}${protection && city.origin === "burning" ? "施火" : ""} · `}
+                {protection?.kind === "protection" ? (
+                  <SkillOutcome {...protection} />
+                ) : (
+                  <span className="whitespace-nowrap">
+                    {board.cities[city.tileIndex].tile.name}
+                  </span>
+                )}
+                {cityOutcome(city, board)}
+                {count > 1 && city.damageLoss && ` · ${city.damageLoss}`}
+              </span>
+            );
+          })}
+          {collection}
           {!payment && cityRewards(cities, board)}
         </>
       ),
@@ -301,7 +332,11 @@ function actionSummary(
   }
   if (!lead && source.kind === "jinnang") return { seat: actor, title: `打出「${source.cardId}」` };
   if (lead === undefined) throw new Error(`播报行动 ${action.id} 缺少公开回执`);
-  const detail = [lead.prevented, action.targets && `目标 · ${action.targets}`]
+  const dismantled = notices.find(({ outcome }) => outcome?.kind === "dismantle")?.outcome;
+  const detail = [
+    lead.prevented,
+    dismantled ? dismantled.text : action.targets && `目标 · ${action.targets}`,
+  ]
     .filter(Boolean)
     .join(" · ");
   return {
@@ -474,7 +509,7 @@ export function RecentBroadcastPanel({
                             row.seq <= progress.seq,
                         ),
                       }
-                    : visibleStrikeAction(action, strike);
+                    : visibleStrikeAction(action, strike, progress?.seq);
                 // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
                 if (
                   visible !== action &&

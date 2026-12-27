@@ -23,13 +23,14 @@ interface PreviewCard {
 interface RackPreview {
   card: PreviewCard | null;
   charging: boolean;
+  selectedElsewhere: number;
 }
-const IDLE: RackPreview = { card: null, charging: false };
+const IDLE = { card: null, charging: false };
 export type RackPreviewStore = StoreApi<RackPreview>;
 
 /** 每架独立，抬牌、说明和操作订阅同一个指下牌位，草选仍由松手交付。 */
 export function createRackPreview(): RackPreviewStore {
-  return createStore<RackPreview>(() => IDLE);
+  return createStore<RackPreview>(() => ({ ...IDLE, selectedElsewhere: 0 }));
 }
 
 interface RackContact {
@@ -90,7 +91,7 @@ export function useHandRackGesture(
     setTouching(false);
     contact.detach();
     stopGlow(contact);
-    preview.setState(IDLE, true);
+    preview.setState(IDLE);
   }, [preview]);
 
   useLayoutEffect(() => cancel, [layoutKey, cancel]);
@@ -147,7 +148,7 @@ export function useHandRackGesture(
       if (Math.max(dx, dy) < DIRECTION_THRESHOLD) return;
       stopGlow(contact);
       contact.axis = dy > dx ? "vertical" : "horizontal";
-      if (contact.axis === "vertical") preview.setState(IDLE, true);
+      if (contact.axis === "vertical") preview.setState(IDLE);
       else if (preview.getState().charging) preview.setState({ charging: false });
     }
     if (contact.axis === "vertical" || contact.row === null) return;

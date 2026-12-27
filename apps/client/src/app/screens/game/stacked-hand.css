@@ -215,6 +215,15 @@
   transform: translateY(calc(-1 * var(--card-lift)));
 }
 
+/* 制衡多选保留原金边，指下牌只叠一层微光，不再增加位移。 */
+.stacked-hand-card[data-exchange-preview] {
+  z-index: 3;
+}
+
+.stacked-hand-card[data-exchange-preview]::after {
+  opacity: 0.55;
+}
+
 .stacked-hand-card:focus-visible:not([data-raised]) {
   z-index: 1;
 }

@@ -225,6 +225,29 @@ export function visibleWarReport(
 /** 折叠时保留整项回执。摘要和已打开的明细随实际命中、归账揭晓。 */
 export function visibleStrikeAction(
   action: BroadcastAction,
+  playback: StrikePlayback,
+  progressSeq?: number,
+): BroadcastAction {
+  const visible = strikeAtFrame(action, playback);
+  if (visible === action && (progressSeq === undefined || progressSeq >= action.lastSeq))
+    return action;
+  // 空城计先于扣防入账，草船借箭又晚于命中。摘要和明细共用各自的揭晓时点。
+  const receipts = visible.receipts.filter((row) => {
+    if (row.kind !== "notice") return true;
+    const { outcome } = row;
+    if (outcome?.kind === "protection")
+      return visible.receipts.some(
+        (city) => city.kind === "city" && city.tileIndex === outcome.tileIndex,
+      );
+    if (outcome?.kind !== "borrow" || progressSeq === undefined) return true;
+    if (row.seq === undefined) throw new Error("草船借箭缺少收牌序号");
+    return row.seq <= progressSeq;
+  });
+  return receipts.length === visible.receipts.length ? visible : { ...visible, receipts };
+}
+
+function strikeAtFrame(
+  action: BroadcastAction,
   { pending, frame }: StrikePlayback,
 ): BroadcastAction {
   // 保留交割前已公开的变卖与升级，收付和后续技能摘要等卖家的铜钱抵达。
