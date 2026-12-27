@@ -12,11 +12,12 @@ import { isSingleCjk, MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "../engine/constants
 import { decisionSeatOf } from "../engine/decision-seat";
 import { isLogWarning } from "../engine/model";
 import { pendingReactionSeats } from "../engine/reaction-window";
+import { SnapshotConfigMismatch } from "../engine/snapshot";
 // 国号重名前缀算法(E7/#19)下沉 core:大厅客户端用同一纯函数做重名预告,开局定稿同源
 import { resolveGuohaoClash } from "../engine/guohao";
 import type { LoadedMap } from "../engine/board-loader";
 import type { RoomPersistence } from "./room-persistence";
-import { createEngine, engineFromRecord, skillDecisionKey } from "./room-record";
+import { createEngine, engineFromRecord, roomEngineConfig, skillDecisionKey } from "./room-record";
 import type { HostConfig, PersistedSeat, RoomRecord } from "./room-record";
 import {
   autopilotDecisionOf,
@@ -317,12 +318,14 @@ export class RoomRegistry {
     for (const id of this.persistence.listIds()) {
       const rec = this.persistence.load(id);
       if (!rec) continue;
-      // 旧版本快照(字段集已过时)不可恢复 → 跳过该房间,与持久化层「损坏文件跳过」同口径:
-      // 启动 resilience 归这里,不靠快照 write 兜底(零兜底红线)
       let room: RoomSession;
       try {
         room = this.hydrate(rec, mapProvider);
       } catch (err) {
+        if (err instanceof SnapshotConfigMismatch) {
+          console.warn(`[room] 跳过房间 ${id} 并保留存档`, err.message);
+          continue;
+        }
         console.warn(`[room] 跳过不可恢复的房间 ${id}:`, err instanceof Error ? err.message : err);
         this.persistence.remove(id);
         continue;
@@ -559,24 +562,13 @@ export class RoomRegistry {
     const engine = createEngine(
       {
         seats: seatsCfg,
-        seed: room.hostConfig.seed,
-        // 房主未定制 target 时按地图顶层解析(与 room-record 恢复路径同语义);
-        // 起手现金产品面无旋钮,恒随地图顶层(ADR-0041 引擎无缺省)
-        targetNetWorth: room.hostConfig.target ?? map.targetNetWorth,
-        startingCash: map.startingCash,
-        // 起手珍宝(件/人)同上,恒随地图顶层(#1100)。
-        startingTreasures: map.startingTreasures,
-        mapId: room.mapId!,
-        // 反应窗时长接线(#284):registry env 覆盖注入引擎,开窗写入 view.windowMs
-        // 随快照下发——客户端横幅投影与权威侧定时器同读一份,两端同长自动成立。
-        reactionWindowMs:
-          this.reactionWindowMsOverride > 0 ? this.reactionWindowMsOverride : undefined,
+        ...roomEngineConfig(room.mapId, map, room.hostConfig, this.reactionWindowMsOverride),
       },
       true,
       map,
     );
     room.engine = engine;
-    this.observe(room, { ev: "start", mapId: room.mapId! });
+    this.observe(room, { ev: "start", mapId: room.mapId });
     // 开局房间行(ADR-0014):座位构成随开局写入对局日志(大厅期的加入以此汇总呈现)
     this.logRoom(
       room,

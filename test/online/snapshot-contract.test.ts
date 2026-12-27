@@ -145,6 +145,20 @@ describe("权威快照契约", () => {
     expect(produced).toEqual(manifest);
   });
 
+  it.each(["targetNetWorth", "startingCash"] as const)(
+    "快照的 %s 与开局配置不符时，恢复前拒绝写入",
+    (field) => {
+      const source = makeEngine(7);
+      finishSetup(source);
+      const saved = source.snapshot();
+      saved[field]++;
+      const target = makeEngine(1);
+      const before = target.snapshot();
+      expect(() => target.restoreFromSnapshot(saved)).toThrow(field);
+      expect(target.snapshot()).toEqual(before);
+    },
+  );
+
   it.each(["锦囊手牌", "锦囊牌库"])("恢复前拒绝%s张数与牌列不符的存档", (pile) => {
     const e = makeEngine(7);
     finishSetup(e);

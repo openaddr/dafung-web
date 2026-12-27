@@ -2,8 +2,7 @@
 // 全仓唯一实现(此前 room-persistence.ts 的死拷贝与 room.ts 的本地等价在此收口)。
 // 零 node 依赖、零 fs，单机房间可直接使用；
 // 地图经 mapProvider 注入、骰子由 config.seed 经 core createDice 构造,无任何默认图/全局兜底:
-// 快照存在而缺 mapId 或加载器 = 记录损坏,当场抛(恢复期由 RoomRegistry.restoreAll
-// 的「跳过不可恢复房间」接住并告警移除)。房间编排与宿主持久化适配器同源消费本模块。
+// 快照存在而缺 mapId 或加载器时直接报错，批量恢复由 RoomRegistry.restoreAll 处理。
 import { GameEngine } from "../engine/authority";
 import type { EngineConfig, SeatConfig } from "../engine/authority";
 import type { LoadedMap } from "../engine/board-loader";
@@ -56,6 +55,24 @@ export function skillDecisionKey(
   return undefined;
 }
 
+/** 新局和读档共用地图与房主设置（ADR-0041）。座位由开局或恢复流程分别提供。 */
+export function roomEngineConfig(
+  mapId: string,
+  map: LoadedMap,
+  { seed, target }: HostConfig,
+  reactionWindowMs?: number,
+): Omit<EngineConfig, "seats"> {
+  return {
+    mapId,
+    seed,
+    targetNetWorth: target === undefined ? map.targetNetWorth : target,
+    startingCash: map.startingCash,
+    startingTreasures: map.startingTreasures,
+    reactionWindowMs:
+      reactionWindowMs !== undefined && reactionWindowMs > 0 ? reactionWindowMs : undefined,
+  };
+}
+
 /** 全新引擎(引擎构造三行;调用点恒显式传图,无默认图分支)。 */
 export function createEngine(
   config: EngineConfig,
@@ -88,17 +105,7 @@ export function engineFromRecord(
   const engine = createEngine(
     {
       seats: dummySeats(rec.seatCount),
-      ...rec.hostConfig,
-      mapId: rec.mapId,
-      // hostConfig.target 是产品面字段名,引擎侧叫 targetNetWorth——显式映射(startGame 同款);
-      // 房主未定制时回退地图顶层目标,自定义地图恢复不再静默回 30000。
-      // 起手现金产品面无旋钮,恒随地图顶层(与 startGame 同语义,ADR-0041 引擎无缺省)。
-      targetNetWorth: rec.hostConfig.target ?? map.targetNetWorth,
-      startingCash: map.startingCash,
-      // 起手珍宝(件/人)同上,恒随地图顶层(#1100)。
-      startingTreasures: map.startingTreasures,
-      // #284:反应窗时长覆盖随恢复透传(缺省走 core 常量表)
-      ...(reactionWindowMs != null && reactionWindowMs > 0 ? { reactionWindowMs } : {}),
+      ...roomEngineConfig(rec.mapId, map, rec.hostConfig, reactionWindowMs),
     },
     false,
     map,

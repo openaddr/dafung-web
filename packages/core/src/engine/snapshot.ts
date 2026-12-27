@@ -182,6 +182,9 @@ function scalar<K extends keyof DirectFields>(key: K) {
   };
 }
 
+/** 开局时确定的只读参数。快照记录原值，恢复前核对，不回写引擎。 */
+const OPENING_CONFIG_FIELDS = ["targetNetWorth", "startingCash"] as const;
+
 /** 序列化单点清单(唯一):条目序 = 快照键序(serialize 产出序)。各条目 write 相互独立、
  *  均不读骰不互读,restore 按序循环应用即正确(无跨键次序依赖)。 */
 export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
@@ -233,18 +236,11 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
   },
   scalar("pendingExtraTurn"),
   scalar("activeIndex"),
-  {
-    // readonly:构造时定(前置:恢复引擎的 config 与快照匹配),不随快照覆盖
-    key: "targetNetWorth",
-    read: (e) => e.targetNetWorth,
+  ...OPENING_CONFIG_FIELDS.map((key) => ({
+    key,
+    read: (e: GameEngine) => e[key],
     write: () => {},
-  },
-  {
-    // readonly:同 targetNetWorth
-    key: "startingCash",
-    read: (e) => e.startingCash,
-    write: () => {},
-  },
+  })),
   scalar("isOver"),
   {
     // winner:快照存 id,恢复时从座位表反查玩家
@@ -620,8 +616,17 @@ export function serializeGame(e: GameEngine): GameSnapshot {
   return out as GameSnapshot;
 }
 
+/** 开局配置可能随地图更新。原存档仍能在匹配的配置下恢复。 */
+export class SnapshotConfigMismatch extends Error {}
+
 /** 按快照字段清单恢复引擎，各字段独立写入。 */
 export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
+  for (const field of OPENING_CONFIG_FIELDS) {
+    if (s[field] !== e[field])
+      throw new SnapshotConfigMismatch(
+        `快照 ${field} 与开局配置不符（存档 ${s[field]}，当前 ${e[field]}）`,
+      );
+  }
   if (s.jinnangDeckCount !== s.jinnangDeck.length) throw new Error("快照锦囊牌库张数与牌列不符");
   s.players.forEach(({ jinnangHand, jinnangHandCount }, seat) => {
     if (jinnangHandCount !== jinnangHand.length)

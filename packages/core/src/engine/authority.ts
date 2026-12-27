@@ -766,9 +766,7 @@ export class GameEngine {
   }
 
   // ──────────────────────────── 跨进程重建(CLI 持久化 / 联机快照恢复) ────────────────────────────
-  // 用 serialized snapshot 重建引擎状态。前提:构造时 seats/target/startingCash 已匹配快照;
-  // 本方法只覆盖可变状态。哪些字段参与序列化、各自怎么读写的单点清单见 snapshot.ts 的
-  // SNAPSHOT_FIELDS(serialize 与 restore 共享成对表)。
+  // 以相同座位配置重建。先核对目标身价与起手现金，再按 SNAPSHOT_FIELDS 恢复可变状态。
   restoreFromSnapshot(s: GameSnapshot): void {
     restoreGameSnapshot(this, s);
   }
