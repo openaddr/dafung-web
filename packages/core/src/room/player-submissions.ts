@@ -11,7 +11,7 @@ import {
   type PlayerSubmissionRejection,
   type PlayerSubmissionResult,
 } from "../protocol/wire";
-import { activeSkillSubmissionError } from "./active-skill-decisions";
+import { planActiveSkill } from "../engine/active-skill-command";
 import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
 import { isLandDecisionCommand, landDecisionOf } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
@@ -200,8 +200,8 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
     return { reasonCode: "wrongSeat", reason: "本席当前无权出牌" };
   if (decisionPoint !== seatDecisionPointOf(room, seat)) return STALE_DECISION;
   if (cmd.type === "useSkill") {
-    const reason = activeSkillSubmissionError(e, cmd);
-    return reason === null ? null : { reasonCode: "invalidCandidate", reason };
+    const plan = planActiveSkill(e, cmd);
+    return plan.kind === "reject" ? { reasonCode: "invalidCandidate", reason: plan.reason } : null;
   }
   const pending = e.pendingJinnang;
   if (cmd.cardId === null) {

@@ -1,13 +1,11 @@
 import { expect, it } from "bun:test";
-import type { GameCommand } from "@dafung/core/engine/authority";
+import type { ActiveSkillCommand } from "@dafung/core/engine/active-skill-command";
 import { skillOptionId } from "@dafung/core/engine/choices";
 import { grantProperty, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
-
-type ActiveSkillCommand = Extract<GameCommand, { type: "useSkill" }>;
 
 const fire = { type: "useSkill", skillId: "huogong" } as const;
 const fireOption = skillOptionId(fire.skillId);
@@ -136,14 +134,20 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
-    resumedSocket.sendRaw(
-      skillSubmission(room, 0, targetPoint, "无效火攻", { ...fire, targets: [99] }),
-    );
-    expect(await actor.readUntil(isReply, "无效火攻目标拒绝")).toMatchObject({
-      type: "submissionResult",
-      outcome: "rejected",
-      reasonCode: "invalidCandidate",
-    });
+    const invalid: [string, ActiveSkillCommand][] = [
+      ["无效火攻目标", { ...fire, targets: [99] }],
+      ["作罢附带目标", { ...confirm, cancel: true }],
+      ["目标段改换技能", { ...confirm, skillId: "jixing" }],
+    ];
+    for (const [submissionId, cmd] of invalid) {
+      resumedSocket.sendRaw(skillSubmission(room, 0, targetPoint, submissionId, cmd));
+      expect(await actor.readUntil(isReply, submissionId)).toMatchObject({
+        type: "submissionResult",
+        submissionId,
+        outcome: "rejected",
+        reasonCode: "invalidCandidate",
+      });
+    }
     resumedSocket.sendRaw(JSON.stringify({ type: "cmd", cmd: confirm, requestId: 33 }));
     expect(await actor.readUntil(isReply, "旧主动技入口拒绝")).toEqual({
       type: "error",
