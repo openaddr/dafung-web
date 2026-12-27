@@ -1,6 +1,7 @@
 import type { GameEngine } from "./authority";
-import { cityPriceShare, type CityDamageEntry, type CityReward } from "./city-damage";
+import type { CityDamageEntry, CityReward } from "./city-damage";
 import type { PropertyHolding } from "./model";
+import { moneyShare, roundedMoneyPercent } from "./money";
 
 const CONQUEST_REWARD_PERCENT = 5;
 const CONQUEST_POOL_PERCENT = 10;
@@ -74,11 +75,12 @@ export function planCityConquest(
   if (attackerSeat !== null) {
     rewards.push({
       seat: attackerSeat,
-      amount: cityPriceShare(property, CONQUEST_REWARD_PERCENT),
+      amount: roundedMoneyPercent(property.purchasePrice, CONQUEST_REWARD_PERCENT),
       kind: "last-hit",
     });
   }
-  rewards.push(...splitConquestPool(cityPriceShare(property, CONQUEST_POOL_PERCENT), eligible));
+  const pool = roundedMoneyPercent(property.purchasePrice, CONQUEST_POOL_PERCENT);
+  rewards.push(...splitConquestPool(pool, eligible));
   rewards.sort(compareSeats);
   return {
     toSeat: winner.seat,
@@ -90,9 +92,9 @@ export function planCityConquest(
 function splitConquestPool(pool: number, eligible: CityDamageEntry[]): ConquestReward[] {
   const totalDamage = eligible.reduce((total, entry) => total + entry.damage, 0);
   const shares = eligible.map(({ seat, damage }) => {
-    const numerator = pool * damage;
-    const amount = Math.round(numerator / totalDamage);
-    return { seat, amount, rounding: amount * totalDamage - numerator };
+    const share = moneyShare(pool, damage, totalDamage);
+    const amount = Math.round(share);
+    return { seat, amount, rounding: amount - share };
   });
   const difference = pool - shares.reduce((total, share) => total + share.amount, 0);
   if (difference > 0) {

@@ -3,6 +3,7 @@ import { tileIndexOfProperty } from "./board";
 import { awardCityReward } from "./city-damage";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import type { PropertyDef } from "./economy";
+import { roundedMoneyPercent } from "./money";
 
 /** 从 1 级起，分别折算地图购入价和基础补给。 */
 const CITY_INCOME_BY_LEVEL = [
@@ -18,22 +19,15 @@ function cityIncomeRatesOf(level: number) {
   return rates;
 }
 
-/** 先乘整数百分比以保留半点取整。中间乘积接近上限时，先换算比例。 */
-function roundedIncomeShare(amount: number, percent: number): number {
-  const share =
-    amount < Number.MAX_VALUE / percent ? (amount * percent) / 100 : amount * (percent / 100);
-  return Math.round(share);
-}
-
 export function cityIncomeOf(property: PropertyDef, level: number): number {
-  return roundedIncomeShare(property.purchasePrice, cityIncomeRatesOf(level).incomePercent);
+  return roundedMoneyPercent(property.purchasePrice, cityIncomeRatesOf(level).incomePercent);
 }
 
 export function capitalSupplyAmountOf(
   property: Pick<PropertyDef, "resupply">,
   level: number,
 ): number {
-  return roundedIncomeShare(property.resupply, cityIncomeRatesOf(level).supplyPercent);
+  return roundedMoneyPercent(property.resupply, cityIncomeRatesOf(level).supplyPercent);
 }
 
 interface CityIncome {

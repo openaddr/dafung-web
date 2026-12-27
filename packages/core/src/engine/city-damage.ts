@@ -1,5 +1,4 @@
 import type { GameEngine } from "./authority";
-import type { PropertyDef } from "./economy";
 import { emitGameEvent, type PropertyShieldChangedBody } from "./game-events";
 import { cashAfterGain, formatMoney } from "./money";
 import type { PropertyHolding } from "./model";
@@ -21,10 +20,6 @@ export interface CityRewardReceipt {
   /** 本笔实收后、派发得银时机前的现金。 */
   cashAfter: number;
   propertyId: string;
-}
-
-export function cityPriceShare(def: PropertyDef, percent: number): number {
-  return Math.round((def.purchasePrice * percent) / 100);
 }
 
 export interface CityDamageEntry {
