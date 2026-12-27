@@ -70,12 +70,6 @@ const CITY_MEND_RANGE = 2;
 const REINFORCE_DEFENSE = 3;
 export const PINDIAN_BONUS_CARD = "略胜一筹";
 
-/** 各窗允许的锦囊效果，供引擎应答校验和座位选牌共用。 */
-export const REACTION_EXPECT: Record<ReactionView["kind"], JinnangEffect["kind"]> = {
-  jinnang: "counter",
-  march: "ambush",
-  pindian: "pindianBonus",
-};
 const PINDIAN_BONUS = 1;
 
 /** 在库锦囊，按 copies 展开。 */
@@ -238,11 +232,28 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
 ];
 
-/** 纯反应牌判定(#281 单源):reaction 域 = 只在响应窗打出,不经出牌阶段(反识破链环
- *  的公开宣布在 reaction-window 链环窗,#571 ADR-0060,不经出牌通道)。
- *  choices(出牌阶段灰置「唯反应」)、bot(反应决策)与引擎挂点共用此判定。 */
+/** 反应锦囊只在响应窗打出，不经出牌阶段。 */
 export function isReactionCard(def: JinnangCardDef): boolean {
   return def.targetDomain === "reaction";
+}
+
+const REACTION_EFFECTS = {
+  jinnang: "counter",
+  march: "ambush",
+  pindian: "pindianBonus",
+} as const satisfies Record<ReactionView["kind"], JinnangEffect["kind"]>;
+
+/** 开窗、按席选牌和应答复验共用牌效判断。座位资格和牌位由各自的调用方核对。 */
+export function matchesReactionWindow(cardId: string, kind: ReactionView["kind"]): boolean {
+  const card = jinnangCardOf(cardId);
+  return isReactionCard(card) && card.effect.kind === REACTION_EFFECTS[kind];
+}
+
+/** 电脑估算与实际结算读取同一张牌的加点值。 */
+export function pindianBonusOf(cardId: string): number {
+  const { effect } = jinnangCardOf(cardId);
+  if (effect.kind !== REACTION_EFFECTS.pindian) throw new Error(`拼点用牌效果不符：${cardId}`);
+  return effect.amount;
 }
 
 /** 起手发牌张数:进 Playing 前座位序各发。 */
