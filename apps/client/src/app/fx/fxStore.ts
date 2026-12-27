@@ -26,7 +26,7 @@ import type {
   MarchArrival,
   MarchReadout,
   MarchTrail,
-  PassiveSkillCue,
+  SeatSkillCue,
   PeekRevealed,
   PresentationEvent,
   SeatChange,
@@ -109,8 +109,14 @@ function withoutExplorationSeal({ treasureExploration, seals }: FxState) {
 /** 棋边动作和席位提示只用亮牌当时的时刻与倍率。换签、重挂不重发。 */
 function pawnBeat(cue: PublicCardsCue) {
   const { table, aim } = cue;
-  if (table.kind !== "jinnang" || table.targets.kind !== "seat" || !aim) return;
+  if (table.kind !== "jinnang" || !aim) return;
   const kind = pawnEffect(cue)?.kind;
+  if (kind === "skillSwap" || kind === "extraTurn" || kind === "marchBonus") {
+    const lead =
+      table.rootSeq === null && kind !== "skillSwap" ? CITY_STRIKE.source(aim.nearby) : 0;
+    return { kind, at: performance.now() + lead, duration: cardMotionMs() };
+  }
+  if (table.targets.kind !== "seat") return;
   if (kind !== "stealTreasure" && kind !== "skipDraw" && kind !== "peek") return;
   const lead =
     table.rootSeq === null && kind !== "peek"
@@ -136,10 +142,10 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
 }
 
 /** 同席只有一行技名。保留正在展示的回执和本席随后到账的技能。 */
-interface PassiveSkillFx extends PassiveSkillCue {
+type SeatSkillFx = SeatSkillCue & {
   id: number;
-  pending: readonly PassiveSkillCue[];
-}
+  pending: readonly SeatSkillCue[];
+};
 
 /** 金钱飞行归账(#764):进账从来源棋子格飞一枚铜钱至收账者席位格。一条记录 =
  *  一枚在途铜钱(present 侧已按「同席位同帧合并总差额」收敛,sink 只收合并后的)。
@@ -246,8 +252,8 @@ interface FxState extends TimedQueues {
   levelChanges: ReadonlyMap<number, number>;
   /** 到期拍短暂显示实际扣防，按城池格记录。 */
   burningPulses: ReadonlyMap<number, { id: number; actualDamage: number }>;
-  passiveSkills: ReadonlyMap<number, PassiveSkillFx>;
-  showPassiveSkill(cue: PassiveSkillCue): void;
+  seatSkills: ReadonlyMap<number, SeatSkillFx>;
+  showSeatSkill(cue: SeatSkillCue): void;
   bankruptcyExit: {
     event: BankruptcyExitEvent;
     fallMs: number;
@@ -401,7 +407,7 @@ function emptyFx() {
     burningPulses: new Map(),
     ownFlashes: [],
     pulses: [],
-    passiveSkills: new Map(),
+    seatSkills: new Map(),
     inkBlots: [],
     coinBursts: [],
     cashFlies: [],
@@ -783,28 +789,28 @@ export const useFxStore = create<FxState>()(
         set({ treasureExploration: null, pendingExplorations: [] });
     },
 
-    showPassiveSkill(cue) {
+    showSeatSkill(cue) {
       const { seat } = cue;
-      const display = (fx: PassiveSkillFx) =>
-        set((s) => ({ passiveSkills: new Map(s.passiveSkills).set(seat, fx) }));
-      const current = get().passiveSkills.get(seat);
+      const display = (fx: SeatSkillFx) =>
+        set((s) => ({ seatSkills: new Map(s.seatSkills).set(seat, fx) }));
+      const current = get().seatSkills.get(seat);
       if (current) {
         display({ ...current, pending: [...current.pending, cue] });
         return;
       }
       // 只在本席交替技名，其他席的反馈、归账和操作都不用等。
-      function show(active: PassiveSkillCue, pending: readonly PassiveSkillCue[]) {
+      function show(active: SeatSkillCue, pending: readonly SeatSkillCue[]) {
         const id = nextId++;
         display({ ...active, id, pending });
         expireAfter(() => {
-          const { passiveSkills } = get();
-          const shown = passiveSkills.get(seat);
+          const { seatSkills } = get();
+          const shown = seatSkills.get(seat);
           if (shown?.id !== id) return;
           const [next, ...rest] = shown.pending;
           if (next) return show(next, rest);
-          const remaining = new Map(passiveSkills);
+          const remaining = new Map(seatSkills);
           remaining.delete(seat);
-          set({ passiveSkills: remaining });
+          set({ seatSkills: remaining });
         }, CITY_STRIKE.feedbackMs);
       }
       show(cue, []);

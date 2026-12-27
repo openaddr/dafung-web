@@ -228,6 +228,7 @@ function useCardPosition(table: PublicCardTable | PublicExploration) {
 function ExplorationNotice({ table }: { table: PublicExploration }) {
   const { slot, position, relocated } = useCardPosition(table);
   const cue = useFxStore((state) => state.treasureExploration);
+  const result = useFxStore((state) => state.explorationStep === "result");
   const reducedMotion = usePrefersReducedMotion();
   const active =
     !reducedMotion &&
@@ -240,7 +241,7 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
     if (!active || cue.outcome.kind !== "gained") return;
     const face = slot.current!.querySelector(".match-treasure-card");
     const rail = seatRail();
-    const duration = FX.treasureExplorationMs;
+    const duration = FX.treasureExplorationMs - 2 * FX.sealSlamMs;
     // 手动滚动只改在途落点。离开可见范围就收牌，滚回时不重播。
     const place = () => {
       const next = cardFlight(face, cue.seat, duration, rail);
@@ -269,6 +270,7 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
         createPortal(
           <div
             className="exploration-flight"
+            data-arriving={result || undefined}
             data-testid={TESTIDS.treasureFlight(cue.seat)}
             aria-hidden
             style={flight}

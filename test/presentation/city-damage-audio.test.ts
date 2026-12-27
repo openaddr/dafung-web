@@ -498,7 +498,7 @@ it("富甲天下直接对齐城况时，旁观席仍能看见处变不惊的实�
   const sink = createMemorySink();
   await present(events, sink, { strikeSignal: AbortSignal.abort() });
   expect(replica.snapshot.players[1].cash).toBe(10010);
-  expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
+  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
     skillId: "chubianbujing",
     cash: 10,
   });

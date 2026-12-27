@@ -37,6 +37,32 @@ export function explorationSummary(
   };
 }
 
+/** 七级珍宝最多七眼。只有实际补上的那一眼变为青玉，原骰已经足够时不再添格。 */
+function TreasureGauge({ level, die, points }: { level: number; die: number; points: number }) {
+  return (
+    <div className="treasure-gauge" aria-hidden>
+      {Array.from({ length: level }, (_, i) => (
+        <i key={i} data-fill={i < die ? "die" : i < points ? "bonus" : undefined} />
+      ))}
+    </div>
+  );
+}
+
+function EmptyCasket() {
+  return (
+    <svg className="treasure-casket" viewBox="0 0 64 68" aria-hidden>
+      <g fill="var(--color-bg-deep)" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.5">
+        <path d="M12 28 8 13 16 6H48L56 13 52 28Z" />
+        <path d="M15 25 12 14 18 10H46L52 14 49 25Z" strokeOpacity=".55" />
+        <path d="M12 28H52L61 41 58 58H6L3 41Z" />
+        <path d="M7 41 14 32H50L57 41ZM3 41H61M6 46H58M12 42 14 58M52 42 50 58" />
+        <path d="M27 42H37V50L32 54 27 50Z" fill="var(--color-gold-wash)" />
+        <path d="M32 44V49M28 18 32 14 36 18 32 22Z" />
+      </g>
+    </svg>
+  );
+}
+
 export function TreasureExploration({
   event,
 }: {
@@ -48,13 +74,24 @@ export function TreasureExploration({
   );
   const banner = event.kind === "treasure";
   const seal = playerSealPaint(event.colorIndex);
+  const resolved = outcome.kind === "gained" || outcome.kind === "missed";
+  const stage = outcome.kind === "waiting" ? "waiting" : step;
   return (
     <div
       className="treasure-exploration"
       role={banner ? "status" : undefined}
       data-outcome={outcome.kind}
+      data-stage={banner ? stage : undefined}
+      data-breakthrough={
+        (banner &&
+          stage === "result" &&
+          outcome.kind === "gained" &&
+          outcome.die < outcome.treasure.level) ||
+        undefined
+      }
       data-testid={banner ? TESTIDS.treasureExploration : undefined}
     >
+      {banner && outcome.kind === "empty" && <EmptyCasket />}
       {outcome.kind !== "empty" && <TreasureCardFace treasure={outcome.treasure} />}
       <div className="treasure-exploration-reading tabular-nums">
         <div className="treasure-exploration-heading">
@@ -78,20 +115,29 @@ export function TreasureExploration({
                   {SIGN_FACES[outcome.die - 1]}
                 </span>
               )}
-              原骰 {outcome.die} 点
+              原骰 <span className="treasure-die">{outcome.die}</span> 点
               {outcome.kind === "waiting" && (
                 <span>{explorationGap(outcome.treasure.level, outcome.die)}</span>
               )}
             </p>
           )}
         </div>
+        {banner && outcome.kind !== "empty" && (
+          <TreasureGauge
+            level={outcome.treasure.level}
+            die={outcome.die}
+            points={
+              resolved && step !== "die" ? pindianValue(outcome.die, outcome.bonus) : outcome.die
+            }
+          />
+        )}
         {outcome.kind === "empty" && <p>珍宝牌堆已空</p>}
-        {(outcome.kind === "gained" || outcome.kind === "missed") && (
+        {resolved && (
           <>
             {outcome.bonus !== undefined && (
               <p aria-hidden={step === "die"}>
-                {PINDIAN_BONUS_CARD} +{outcome.bonus} → {pindianValue(outcome.die, outcome.bonus)}{" "}
-                点
+                {PINDIAN_BONUS_CARD} <span className="treasure-bonus">+{outcome.bonus}</span> →{" "}
+                {pindianValue(outcome.die, outcome.bonus)} 点
               </p>
             )}
             <div className="treasure-exploration-verdict">
@@ -103,6 +149,18 @@ export function TreasureExploration({
                 className={outcome.kind === "gained" ? "text-gold-bright" : "text-paper-dim"}
               >
                 {outcome.kind === "gained" ? "获得珍宝" : "未得 · 放回牌堆底"}
+                {banner && outcome.kind === "gained" && step === "result" && (
+                  <svg viewBox="0 0 48 16" className="treasure-knot" aria-hidden>
+                    <path
+                      d="M1 8H11L17 2 23 8 17 14 11 8 17 5 31 11 37 8 31 2 25 8 31 14 37 8H47"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      pathLength="1"
+                    />
+                    <path d="M20 8 24 3 28 8 24 13Z" fill="currentColor" />
+                  </svg>
+                )}
               </p>
             </div>
           </>

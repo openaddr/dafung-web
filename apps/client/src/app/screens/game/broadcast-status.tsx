@@ -4,7 +4,11 @@ import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { useFxStore } from "@app/fx/fxStore";
 import type { ArrivalContext } from "@app/fx/presentation";
-import { visibleStrikeAction, type BroadcastGroup } from "@app/fx/recent-broadcast";
+import {
+  visibleBroadcast,
+  visibleStrikeAction,
+  type BroadcastGroup,
+} from "@app/fx/recent-broadcast";
 import type { SeatView } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
 import { landReceipt } from "./LandDecisionPanel";
@@ -82,6 +86,11 @@ export function useBroadcastStatus(
   const choosingSkills =
     snapshot.turnPhase === "AwaitingRoundSkillDraft" && visibleRound === snapshot.round;
   const visibleTurn = choosingSkills ? null : presenting ? progress.turn : snapshot.turnNumber;
+  // 左翼随正在播放的实际回合交接，不从出牌或下一批快照预告额外回合。
+  const turnGroup = visibleBroadcast(groups, progress).find(
+    (group) => group.kind === "turn" && group.turn === visibleTurn,
+  );
+  const marchOrder = snapshot.phase === "Playing" ? pendingMarchOrder(turnGroup, snapshot) : null;
   const exiting = useFxStore((s) => s.bankruptcyExit?.event.playerId);
 
   // 与最近回合列表共用同一个挂载条件，其他页面没有事件文字插槽。
@@ -142,10 +151,6 @@ export function useBroadcastStatus(
         marchStage === "inspection" ||
         showingStop);
     const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
-    const marchOrder =
-      !liveMarch && snapshot.phase === "Playing"
-        ? pendingMarchOrder(groups, progress, snapshot)
-        : null;
     const marchPanel = (
       <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} refusedBy={refusedBy} />
     );
@@ -190,11 +195,11 @@ export function useBroadcastStatus(
           testId={TESTIDS.publicReactionStatus}
         />
       );
-    if (marchOrder !== null)
+    if (!liveMarch && marchOrder !== null)
       return (
         <BroadcastStatus
           seat={snapshot.players[snapshot.activeIndex]}
-          title={rolling ? `自动掷骰行军… · ${marchOrder}` : marchOrder}
+          title={rolling ? `自动掷骰行军… · ${marchOrder.text}` : marchOrder.text}
         />
       );
     if (landResult)
@@ -254,6 +259,8 @@ export function useBroadcastStatus(
   return {
     visibleRound,
     visibleTurn,
+    marchOrder,
+    extraTurn: turnGroup?.extra && snapshot.phase === "Playing" ? turnGroup : null,
     presentingProgress: presenting ? progress : null,
     broadcastHeader,
   };

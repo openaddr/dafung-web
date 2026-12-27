@@ -9,7 +9,9 @@
   width: min(208px, 100cqw);
   height: auto;
   padding: 4px 6px;
-  background: var(--color-panel);
+  background:
+    radial-gradient(ellipse at 10% 50%, var(--color-match-wood-surface), transparent 64%),
+    var(--color-panel);
   border: 1px solid var(--color-gold-deep);
   border-radius: 5px;
   color: var(--color-paper);
@@ -65,7 +67,7 @@
 .match-panel:has(.reaction-response) .match-panel-cards .exploration-slot {
   --match-card-width: min(
     var(--face-width),
-    calc(100cqw - var(--touch-dialog-control) - 128px),
+    calc(100cqw - var(--touch-dialog-control) - 106px),
     calc((var(--public-card-panel-height) - 4px) * (var(--match-card-aspect)))
   );
   display: grid;
@@ -78,6 +80,14 @@
 
 .match-panel-cards .treasure-exploration {
   gap: 4px;
+}
+
+.match-panel-cards [data-outcome="waiting"] .treasure-exploration-roll {
+  flex-wrap: wrap;
+}
+
+.match-panel-cards [data-outcome="waiting"] .treasure-exploration-roll > span:last-child {
+  flex-basis: 100%;
 }
 
 .match-panel-cards .treasure-exploration-sign {
@@ -114,6 +124,113 @@
   font: 16px/1 var(--font-brush);
 }
 
+/* 门槛来自实牌等级。青玉眼和加点同拍；首骰已经过线则只读加点。 */
+.exploration-slot .treasure-exploration-reading {
+  --jade: var(--color-pawn-picked-ring);
+  flex: 1;
+}
+
+.exploration-slot .treasure-exploration-heading {
+  justify-content: space-between;
+  column-gap: 2px;
+}
+
+.exploration-slot .treasure-exploration-roll {
+  gap: 2px;
+}
+
+.exploration-slot .treasure-die {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 3px;
+  color: var(--color-bg-deep);
+  background: linear-gradient(135deg, var(--color-paper), var(--color-gold-bright));
+}
+
+.treasure-gauge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 13px;
+  margin-inline: 2px;
+}
+
+.treasure-gauge::before,
+.treasure-gauge::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--color-gold-deep));
+}
+
+.treasure-gauge::after {
+  transform: scaleX(-1);
+}
+
+.treasure-gauge i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--color-gold-wash);
+  background: var(--color-bg-deep);
+  rotate: 45deg;
+}
+
+.treasure-gauge i[data-fill] {
+  border-color: var(--color-gold-bright);
+  background: linear-gradient(135deg, var(--color-paper), var(--color-gold-deep) 70%);
+}
+
+.treasure-gauge i[data-fill="bonus"] {
+  border-color: var(--color-paper);
+  background: var(--color-pawn-picked-edge);
+  box-shadow:
+    0 0 4px var(--jade),
+    inset 0 0 0 1px var(--jade);
+}
+
+.exploration-slot .treasure-bonus {
+  display: inline-block;
+  color: var(--jade);
+}
+
+.treasure-casket {
+  width: calc(var(--match-card-width) - 6px);
+  color: var(--color-gold-wash);
+}
+
+.exploration-slot [data-stage="result"][data-outcome="gained"] {
+  .match-treasure-card {
+    outline: 1px solid var(--color-gold-bright);
+    outline-offset: 1px;
+    box-shadow: 0 0 10px var(--color-gold-deep);
+  }
+
+  .treasure-exploration-verdict > p:last-child {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    font: 16px/1 var(--font-brush);
+    letter-spacing: 0.1em;
+  }
+
+  &[data-breakthrough] .treasure-exploration-verdict > p:last-child {
+    color: var(--jade);
+  }
+}
+
+.exploration-slot [data-stage="result"][data-outcome="missed"] .match-card-frame-art {
+  opacity: 0.7;
+}
+
+.treasure-knot {
+  width: 42px;
+  height: 14px;
+  min-width: 0;
+  margin-inline-start: 4px;
+}
+
 .exploration-flight {
   position: fixed;
   z-index: 8;
@@ -121,13 +238,65 @@
   opacity: 0;
 }
 
+.exploration-flight .match-treasure-card {
+  box-shadow:
+    0 0 0 2px var(--color-gold-bright),
+    0 0 10px var(--color-gold);
+}
+
 :where(html:not([data-reduced-motion])) {
   .exploration-slot[data-reveal] {
     animation: exploration-reveal var(--ease-out);
+
+    .treasure-gauge [data-fill="bonus"],
+    p[aria-hidden="false"] > .treasure-bonus {
+      animation: exploration-set-stone var(--dur-med) var(--ease-out-back);
+    }
+
+    [data-stage="result"][data-outcome="gained"] .match-card-frame-art::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        110deg,
+        transparent 22%,
+        var(--color-gold-bright) 45%,
+        var(--color-paper) 53%,
+        transparent 68%
+      );
+      animation: exploration-sheen var(--dur-slow) var(--ease-out) both;
+    }
+
+    .treasure-knot path:first-child {
+      stroke-dasharray: 1;
+      animation: exploration-weave var(--dur-slow) var(--ease-out);
+    }
+
+    [data-breakthrough] .treasure-exploration-verdict > p:last-child {
+      transform-origin: left center;
+      animation: exploration-set-stone var(--dur-med) var(--ease-out-back);
+    }
+
+    [data-stage="result"][data-outcome="missed"] .match-card-frame-art {
+      animation: exploration-bury var(--dur-med) var(--ease-out);
+    }
   }
 
-  .exploration-flight {
-    animation: exploration-gain var(--ease-in) both;
+  .exploration-flight[data-arriving] {
+    animation: exploration-gain linear both;
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: 125px;
+      height: 125px;
+      border: 6px double var(--color-gold-bright);
+      border-radius: 50%;
+      translate: -50% -50%;
+      animation: exploration-receive linear both;
+      animation-duration: inherit;
+    }
   }
 }
 
@@ -143,18 +312,93 @@
   }
 }
 
-@keyframes exploration-gain {
-  0%,
-  55% {
-    opacity: 0;
+@keyframes exploration-set-stone {
+  from {
+    transform: translateY(-4px) scale(1.35);
   }
-  56% {
-    opacity: 1;
+  to {
     transform: none;
+  }
+}
+
+@keyframes exploration-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-95%);
+  }
+  44% {
+    opacity: 0.7;
   }
   100% {
     opacity: 0;
-    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.35);
+    transform: translateX(95%);
+  }
+}
+
+@keyframes exploration-weave {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes exploration-bury {
+  from {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+  to {
+    transform: none;
+    opacity: 0.7;
+  }
+}
+
+/* 位移和缩放共用一段缓动。中点只抬落差与转角，不把行程切成两次启停。 */
+@keyframes exploration-gain {
+  0%,
+  26% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+    transform: none;
+    translate: 0;
+    rotate: 0deg;
+    animation-timing-function: var(--ease-sine);
+  }
+  58% {
+    translate: 0 14px;
+    rotate: -8deg;
+    animation-timing-function: var(--ease-sine);
+  }
+  86%,
+  100% {
+    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.26);
+    translate: 0;
+    rotate: 0deg;
+  }
+  93% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes exploration-receive {
+  0%,
+  84% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
   }
 }
 

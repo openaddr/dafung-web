@@ -51,6 +51,7 @@ export function SkillSwapScroll({
     else if (heldId !== null) selectHeld(heldId);
   };
 
+  const pair = oldSkillId !== null && newSkillId !== null ? `${oldSkillId}:${newSkillId}` : null;
   return (
     <BannerShell
       title="随机应变"
@@ -61,6 +62,12 @@ export function SkillSwapScroll({
         <div className="skill-swap-headings">
           <h3>已有技能</h3>
           <h3>新技能</h3>
+          {pair && (
+            <svg className="skill-swap-heading-arrow" key={pair} viewBox="0 0 32 20" aria-hidden>
+              <path d="M1 10 8 3 15 10 8 17Z" fill="var(--color-gold-bright)" />
+              <path d="M13 8H21L17 1 31 10 17 19 21 12H13Z" fill="var(--color-pawn-picked-ring)" />
+            </svg>
+          )}
         </div>
       }
       footer={
@@ -68,7 +75,7 @@ export function SkillSwapScroll({
           <span className="skill-swap-preview" role="status">
             {oldSkillId !== null && newSkillId !== null && (
               <>
-                {skillById(oldSkillId).name} → <span>{skillById(newSkillId).name}</span>
+                {skillById(oldSkillId).name} → <span key={pair}>{skillById(newSkillId).name}</span>
               </>
             )}
           </span>
@@ -88,7 +95,7 @@ export function SkillSwapScroll({
         </div>
       }
     >
-      <div className="skill-swap-comparison">
+      <div className="skill-swap-comparison" data-paired={pair !== null || undefined}>
         <section aria-label="已有技能">
           <SkillCandidateCards
             cards={heldSkills.map((held) => heldSkillCardState(held, round))}

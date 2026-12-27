@@ -1711,6 +1711,18 @@ it("城防升级逐次重播、他城互不干扰且换局清空", () => {
 
 // ─────────────── 技能演出直译(#850:UI二轮19)───────────────
 describe("技能演出", () => {
+  it("只有实际换技才在换入席回显新技，普通习得不占席位副行", async () => {
+    const e = makeEngine(3);
+    finishSetup(e);
+    const seat = e.activeIndex;
+    e.gainSkill(seat, "zhijin");
+    e.replaceSkill(seat, "zhijin", "huogong");
+    const cues = extractBatchEvents(e, e.gameEvents).filter((cue) => cue.kind === "skillReplaced");
+    expect(cues).toEqual([{ kind: "skillReplaced", seat, skillId: "huogong" }]);
+    await present(cues, createMemorySink());
+    expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject(cues[0]);
+  });
+
   it("火攻确认后才公开技能牌，合批行军不改变出技时的来源和目标", () => {
     const e = makeEngine(3);
     finishSetup(e);
@@ -1770,9 +1782,9 @@ describe("技能演出", () => {
         return { skill, levy };
       };
       const first = wave();
-      expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
+      expect(useFxStore.getState().seatSkills.get(1)).toBeUndefined();
       useFxStore.getState().removeCashFly(first.skill.id)!.onArrival!();
-      expect(useFxStore.getState().passiveSkills.get(1)).toMatchObject({
+      expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
         skillId: "chubianbujing",
         cash: 10,
       });
@@ -1786,7 +1798,7 @@ describe("技能演出", () => {
       resetFxOrchestration();
       second.skill.onArrival!();
       second.levy.onArrival!();
-      expect(useFxStore.getState().passiveSkills.get(1)).toBeUndefined();
+      expect(useFxStore.getState().seatSkills.get(1)).toBeUndefined();
       expect(sounds).toEqual(["cashTransfer"]);
     } finally {
       clock.uninstall();
@@ -1817,7 +1829,7 @@ describe("技能演出", () => {
     const opening = step({ type: "rollAndMove" });
     const sink = createMemorySink();
     await present(opening, sink);
-    expect(useFxStore.getState().passiveSkills.get(mover)).toMatchObject({
+    expect(useFxStore.getState().seatSkills.get(mover)).toMatchObject({
       skillId: "jixing",
       steps: 1,
     });
@@ -1889,7 +1901,7 @@ describe("技能演出", () => {
     const out = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
     const sink = createMemorySink();
     await present(out, sink);
-    expect(useFxStore.getState().passiveSkills.get(seat)).toMatchObject({
+    expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "jixing",
       steps: 1,
     });

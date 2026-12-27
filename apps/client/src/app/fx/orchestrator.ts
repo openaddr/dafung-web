@@ -61,7 +61,7 @@ export function dismissInFlightPresentation(snap?: {
     pulses: [],
     ownFlashes: [],
     burningPulses: new Map(),
-    passiveSkills: new Map(),
+    seatSkills: new Map(),
     inkBlots: [],
     coinBursts: [],
     coinRains: [],
@@ -214,7 +214,7 @@ export async function present(
       ev.sound !== "pay" &&
       ev.sound.skill
     ) {
-      useFxStore.getState().showPassiveSkill(ev.sound.skill);
+      useFxStore.getState().showSeatSkill(ev.sound.skill);
       continue;
     }
     const strikeCurrent = () => canPlay() && !strikeSignal.aborted;
@@ -675,8 +675,9 @@ export async function present(
         else sink.stampSeal(ev);
         break;
       }
+      case "skillReplaced":
       case "passiveSkill":
-        useFxStore.getState().showPassiveSkill(ev);
+        useFxStore.getState().showSeatSkill(ev);
         break;
       case "landPulse":
         // 技能施展时，在提取阶段定格的位置显示金圈。

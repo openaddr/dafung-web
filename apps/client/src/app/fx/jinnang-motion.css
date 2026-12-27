@@ -12,7 +12,14 @@
     animation-name: card-arrive;
   }
   /* 只移动整件，避开小尺寸下两层缩放同时栅格化造成的糊边。 */
-  :is([data-card-motion="stealTreasure"], [data-card-motion="skipDraw"], [data-card-motion="peek"])
+  :is(
+      [data-card-motion="stealTreasure"],
+      [data-card-motion="skipDraw"],
+      [data-card-motion="peek"],
+      [data-card-motion="extraTurn"],
+      [data-card-motion="skillSwap"],
+      [data-card-motion="marchBonus"]
+    )
     .fx-card-motion {
     animation-name: pawn-art;
   }
@@ -55,6 +62,9 @@
   }
   .fx-extra-turn {
     animation-name: seal-return;
+  }
+  .fx-imperial-seal {
+    animation-name: imperial-stamp;
   }
   .fx-speed-order {
     animation-name: order-dash;
@@ -288,20 +298,48 @@
 
 @keyframes skill-fan {
   from {
-    translate: 0 0;
+    translate: 0 15px;
   }
-  42%,
+  36% {
+    translate: 54px -6px;
+    rotate: 18deg;
+  }
+  50%,
+  82% {
+    translate: 46px 0;
+    rotate: 12deg;
+  }
   to {
-    translate: 42px 0;
-    rotate: 13deg;
+    translate: 56px -18px;
+    rotate: 15deg;
+  }
+}
+
+@keyframes imperial-stamp {
+  from {
+    translate: 0 -58px;
+  }
+  27% {
+    translate: 0 7px;
+  }
+  41%,
+  to {
+    translate: 0 0;
   }
 }
 
 @keyframes seal-return {
   from {
-    rotate: -235deg;
+    rotate: -225deg;
+    opacity: 0;
   }
-  68%,
+  28% {
+    opacity: 1;
+  }
+  65% {
+    rotate: 12deg;
+  }
+  78%,
   to {
     rotate: 0deg;
   }
@@ -309,16 +347,20 @@
 
 @keyframes order-dash {
   from {
-    translate: -65px 0;
+    translate: -15px 0;
+    scale: 0.55 1;
   }
-  30% {
-    translate: -2px 0;
+  26% {
+    translate: 10px 0;
+    scale: 1 1;
   }
-  68% {
-    translate: 12px 0;
+  41%,
+  72% {
+    translate: 0 0;
   }
   to {
-    translate: 65px 0;
+    translate: 21px 0;
+    scale: 1 0.55;
   }
 }
 

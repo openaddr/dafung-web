@@ -599,6 +599,14 @@ export function extractBatchEvents(
         events_.push({ kind: "handDraw", seat, count: ev.count, self: seat === selfSeat });
         break;
       }
+      case "skillGained":
+        if (ev.replacedSkillId !== null)
+          events_.push({
+            kind: "skillReplaced",
+            seat: eventSeat(state.players, ev),
+            skillId: ev.skillId,
+          });
+        break;
       case "jinnangInflicted":
         events_.push({ kind: "drawStatus", seat: ev.targetSeat, skipNextDraw: true });
         break;

@@ -536,20 +536,14 @@ function GameScreenLive({
     opening === null
       ? { city: waitingCity, visitor, landing, settlingTrade }
       : null;
-  const { visibleRound, visibleTurn, presentingProgress, broadcastHeader } = useBroadcastStatus(
-    seatView,
-    board,
-    seats,
-    groups,
-    publicCards,
-    {
+  const { visibleRound, visibleTurn, presentingProgress, broadcastHeader, marchOrder, extraTurn } =
+    useBroadcastStatus(seatView, board, seats, groups, publicCards, {
       online,
       peeking,
       hasDraft: Boolean(turnAction?.primaryAction),
       victoryPrelude: victoryPrelude !== null,
       waitingTrade,
-    },
-  );
+    });
 
   // 同步选择技能时回合仍停在上轮末席。只标本席尚有选择的决策点，
   // 等待其他席时没有唯一行动席。行军者仍由行军会话独立标明。
@@ -606,6 +600,8 @@ function GameScreenLive({
           warlords={seats.railPlayers}
           selfSeat={selfSeat}
           activeSeat={actingSeat}
+          extraTurn={extraTurn}
+          marchOrder={marchOrder && { ...marchOrder, seat: snapshot.activeIndex }}
           winner={snapshot.isOver && !winnerPending ? snapshot.winner : null}
           locatedSeat={locatedSeat}
           onLocateSeat={locateSeat}
