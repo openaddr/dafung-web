@@ -1,7 +1,12 @@
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { describe, it, expect } from "bun:test";
-import type { EnginePhase, TurnPhase } from "@dafung/core/engine/authority";
+import {
+  ENGINE_PHASES,
+  TURN_PHASES,
+  type EnginePhase,
+  type TurnPhase,
+} from "@dafung/core/engine/authority";
 import type { ReactionView } from "@dafung/core/engine/reaction-window";
 import { loadMap, type LoadedMap, type MapData } from "@dafung/core/engine/board-loader";
 import { GameController } from "@app/controllers/controller";
@@ -68,18 +73,6 @@ class PolicyProbe extends GameController {
   }
 }
 
-const TURN_PHASES: TurnPhase[] = [
-  "Roll",
-  "AwaitingDecision",
-  "AwaitingJinnang",
-  "AwaitingTreasureOwner",
-  "AwaitingBankruptcySettle",
-  "AwaitingReaction",
-  "Land",
-  "EndTurn",
-  "GameOver",
-];
-
 /** 策略公式读数所需的引擎面(相位/决策方/挂起反应窗/座位表);其余字段公式不读。
  *  座位表缺省带 id(#611:演出锁生产读数走 players[mySeat].id → 行军会话口)。 */
 function fakeSnapshot(o: {
@@ -128,25 +121,20 @@ function marchView(ownerSeat: number): ReactionView {
 }
 
 describe("控制器交互策略公式(#433 canAct 单源)", () => {
-  it("相位判定:Playing × turnPhase 全集 × 锁全关 × 我的(人类)决策——除 AwaitingReaction 例外分支外恒可操作", () => {
-    for (const turnPhase of TURN_PHASES) {
-      const probe = new PolicyProbe(fakeSnapshot({ turnPhase }), { mySeat: 0 });
-      expect(probe.interactive).toBe(turnPhase !== "AwaitingReaction");
-    }
-  });
-
-  it("相位判定:非 Playing(Setup/GameOver)恒不可操作——决策方轮到本端也不放行", () => {
-    for (const phase of ["Setup", "GameOver"] as const) {
-      const probe = new PolicyProbe(fakeSnapshot({ phase, decisionOwner: 0 }), {
-        mySeat: 0,
-        fxPlaying: true,
-      });
+  it("开局尚未收到选都授权或对局已结束时，决策席不能操作", () => {
+    for (const phase of ENGINE_PHASES.filter((t) => t !== "Playing")) {
+      const probe = new PolicyProbe(fakeSnapshot({ phase, decisionOwner: 0 }), { mySeat: 0 });
       expect(probe.interactive).toBe(false);
     }
   });
 
-  it("三把锁:主分支 pending×托管×本座位演出 全 8 组合 × 非 AwaitingReaction 的 turnPhase 全集——任一上锁即关(#611:演出锁读数=本座位未落定)", () => {
-    for (const turnPhase of TURN_PHASES.filter((t) => t !== "AwaitingReaction")) {
+  it("逐相位核对决策席的操作权，响应窗与轮首选技另需本席授权", () => {
+    for (const turnPhase of TURN_PHASES) {
+      if (turnPhase === "AwaitingReaction" || turnPhase === "AwaitingRoundSkillDraft") {
+        const probe = new PolicyProbe(fakeSnapshot({ turnPhase }), { mySeat: 0 });
+        expect(probe.interactive).toBe(false);
+        continue;
+      }
       for (const pending of [false, true]) {
         for (const autoPilot of [false, true]) {
           for (const fxPlaying of [false, true]) {

@@ -79,6 +79,29 @@ export const COMMAND_WARNING_REASONS = {
 
 export type CommandWarningCode = keyof typeof COMMAND_WARNING_REASONS;
 
+/** 战报只收录玩法事件，保留其在完整对局日志中的行号。 */
+export const GAMEPLAY_LOG_CATEGORIES = [
+  "roll",
+  "buy",
+  "upgrade",
+  "trade",
+  "supply",
+  "halt",
+  "setup",
+  "skill",
+  "system",
+  "victory",
+] as const;
+
+export const LOG_CATEGORIES = [
+  "header",
+  ...GAMEPLAY_LOG_CATEGORIES,
+  "final",
+  "cmd",
+  "room",
+  "broadcast",
+] as const;
+
 /** 对局日志条目。字段格式、写入点和用途见 docs/reference/对局日志.md。 */
 export interface LogEvent {
   ts: number; // 时间(epoch ms,引擎侧 Date.now())
@@ -87,22 +110,7 @@ export interface LogEvent {
   player: string | null; // 玩家国号(无主行为为 null)
   brief: string; // 人类可读简报(中文)
   detail: string; // 机读审计行(英文键值;cmd/room/header/final 为 JSON)
-  category:
-    | "header"
-    | "broadcast"
-    | "system"
-    | "roll"
-    | "buy"
-    | "upgrade"
-    | "trade"
-    | "supply"
-    | "halt"
-    | "setup"
-    | "skill"
-    | "victory"
-    | "final"
-    | "cmd"
-    | "room";
+  category: (typeof LOG_CATEGORIES)[number];
   amount?: number; // 仅现金收付(+收入 / -支出);非现金资产估价走 detail value=(#617)
   /** 整桌共同可见的行动事实，不重复登记现金。 */
   broadcast?: BroadcastRecord[];
