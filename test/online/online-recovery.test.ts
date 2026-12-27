@@ -51,6 +51,12 @@ let serveRoom: typeof server.serveRoom;
 let originalIndexedDb: PropertyDescriptor | undefined;
 const archive = new IDBFactory();
 
+function socketFactory(url: string) {
+  const socket = new FakeSocket(url);
+  sockets.push(socket);
+  return socket;
+}
+
 beforeEach(() => {
   useGameStore.getState().reset();
   useNetStore.getState().reset();
@@ -60,11 +66,7 @@ beforeEach(() => {
   originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: archive });
   controller = new OnlineController(MAP, "guanzhong", {
-    socketFactory: (url) => {
-      const socket = new FakeSocket(url);
-      sockets.push(socket);
-      return socket;
-    },
+    socketFactory,
     maxAttempts: 0,
     random: () => 0.5,
     timer: {
@@ -153,7 +155,9 @@ function finishOpening(engine: GameEngine, ...unowned: string[]) {
   }
 }
 
-function deliverEvents(socket: FakeSocket, engine: GameEngine) {
+/** 每次指定接收本批事件的连接。断线期间只推进引擎，重连时由摘要校准。 */
+function submitAndDeliver(socket: FakeSocket, engine: GameEngine, command: GameCommand) {
+  expect(engine.submitCommand(command)).toBeUndefined();
   const { room, online } = recoveryRoom(engine);
   const { decisionPoint, autopilot } = controller.seatView;
   const { events } = assembleDownlinkShot(room, online, controller.seat, engine.gameEvents, false, {
@@ -180,19 +184,7 @@ function deferred<T>() {
 }
 
 function replacementController(mapSource?: MapSource): OnlineController {
-  return new OnlineController(
-    MAP,
-    "guanzhong",
-    {
-      maxAttempts: 0,
-      socketFactory: (url) => {
-        const socket = new FakeSocket(url);
-        sockets.push(socket);
-        return socket;
-      },
-    },
-    mapSource,
-  );
+  return new OnlineController(MAP, "guanzhong", { maxAttempts: 0, socketFactory }, mapSource);
 }
 
 describe("OnlineController 原座恢复", () => {
@@ -209,10 +201,7 @@ describe("OnlineController 原座恢复", () => {
     socket.open();
     hydrate(socket, engine);
     for (const targets of [undefined, [0]]) {
-      expect(
-        engine.submitCommand({ type: "useJinnang", cardId: "军情密探", targets }),
-      ).toBeUndefined();
-      deliverEvents(socket, engine);
+      submitAndDeliver(socket, engine, { type: "useJinnang", cardId: "军情密探", targets });
     }
     expect(useNetStore.getState().lastEvents).toContainEqual(
       expect.objectContaining({ kind: "peekApplied", hand: ["冲车"] }),
@@ -245,23 +234,23 @@ describe("OnlineController 原座恢复", () => {
     socket.open();
     hydrate(socket, engine);
 
-    function submit(command: GameCommand) {
-      expect(engine.submitCommand(command)).toBeUndefined();
-      deliverEvents(socket, engine);
-    }
     const actions = () =>
       controller.broadcasts
         .getState()[0]
         ?.actions.filter(({ source }) => source.kind === "jinnang");
     const announce = () => {
-      submit({ type: "useJinnang", cardId: "火烧连营" });
-      submit({ type: "useJinnang", cardId: "火烧连营", targets: [source.index] });
+      submitAndDeliver(socket, engine, { type: "useJinnang", cardId: "火烧连营" });
+      submitAndDeliver(socket, engine, {
+        type: "useJinnang",
+        cardId: "火烧连营",
+        targets: [source.index],
+      });
     };
     announce();
     const root = actions()?.[0];
     expect(root?.source).toEqual({ kind: "jinnang", seat: 0, cardId: "火烧连营" });
     const counter = { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" } as const;
-    if (!missed) submit(counter);
+    if (!missed) submitAndDeliver(socket, engine, counter);
     expect(actions()?.map(({ id }) => id)).toEqual([root?.id]);
 
     socket.disconnect();
@@ -271,7 +260,12 @@ describe("OnlineController 原座恢复", () => {
     socket.open();
     hydrate(socket, engine);
     expect(actions()?.map(({ id }) => id)).toEqual([root?.id]);
-    submit({ type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
+    submitAndDeliver(socket, engine, {
+      type: "respondReaction",
+      seat: 0,
+      use: true,
+      cardId: "识破诡计",
+    });
     const restored = actions()?.[0];
     expect(restored?.id).toBe(root?.id);
     const [attacker, defender] = engine.players;
@@ -326,8 +320,7 @@ describe("OnlineController 原座恢复", () => {
         .find((group) => group.kind === "turn" && group.turn === turn)
         ?.actions.filter(({ source }) => source.kind === "march");
 
-    expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
-    deliverEvents(socket, engine);
+    submitAndDeliver(socket, engine, { type: "rollAndMove" });
     const first = controller.seatSnapshot!.pendingReaction;
     expect(first?.view).toMatchObject({
       kind: "march",
@@ -365,8 +358,7 @@ describe("OnlineController 原座恢复", () => {
       ),
     ).toBe(true);
 
-    expect(engine.submitCommand({ type: "respondReaction", seat: 2, use: false })).toBeUndefined();
-    deliverEvents(recovered, engine);
+    submitAndDeliver(recovered, engine, { type: "respondReaction", seat: 2, use: false });
     expect(controller.seatSnapshot!.players[0].jinnangHandCount).toBe(handCount);
     expect(marches()).toMatchObject([
       {
@@ -404,10 +396,6 @@ describe("OnlineController 原座恢复", () => {
       let socket = sockets[0]!;
       socket.open();
       hydrate(socket, engine);
-      function submit(command: GameCommand) {
-        expect(engine.submitCommand(command)).toBeUndefined();
-        deliverEvents(socket, engine);
-      }
       const turn = engine.turnNumber;
       const trades = () =>
         controller.broadcasts
@@ -415,9 +403,12 @@ describe("OnlineController 原座恢复", () => {
           .find((group) => group.kind === "turn" && group.turn === turn)
           ?.actions.filter(({ source }) => source.kind === "trade");
 
-      submit({ type: "rollAndMove" });
+      submitAndDeliver(socket, engine, { type: "rollAndMove" });
       expect(controller.seatSnapshot?.turnPhase).toBe("AwaitingTreasureOwner");
-      submit({ type: "resolveTreasureOwner", action: { type: "fair", treasureId: treasure.id } });
+      submitAndDeliver(socket, engine, {
+        type: "resolveTreasureOwner",
+        action: { type: "fair", treasureId: treasure.id },
+      });
       expect(trades()).toHaveLength(1);
       const upgrade = trades()?.[0];
       expect(upgrade?.receipts).toMatchObject([
@@ -434,7 +425,7 @@ describe("OnlineController 原座恢复", () => {
       hydrate(socket, engine);
       expect(controller.seatSnapshot?.turnPhase).toBe("AwaitingBankruptcySettle");
       expect(controller.seatView.decisionPoint).toBeNull();
-      submit({
+      submitAndDeliver(socket, engine, {
         type: "confirmBankruptcySettle",
         assets: [{ kind: "property", id: sale.propertyId }],
       });
@@ -474,20 +465,16 @@ describe("OnlineController 原座恢复", () => {
     socket.open();
     hydrate(socket, engine);
 
-    function submit(command: GameCommand) {
-      expect(engine.submitCommand(command)).toBeUndefined();
-      deliverEvents(socket, engine);
-    }
     function endTurn() {
       armPhase(engine, { turnPhase: "AwaitingDecision" });
-      submit({ type: "endDecision" });
+      submitAndDeliver(socket, engine, { type: "endDecision" });
     }
     const groups = () =>
       controller.broadcasts.getState().map(({ kind, round, turn }) => [kind, round, turn]);
     armPhase(engine, { turnPhase: "AwaitingJinnang" });
-    submit({ type: "useJinnang", cardId: "横征暴敛" });
+    submitAndDeliver(socket, engine, { type: "useJinnang", cardId: "横征暴敛" });
     endTurn();
-    submit({ type: "useJinnang", cardId: extra });
+    submitAndDeliver(socket, engine, { type: "useJinnang", cardId: extra });
     endTurn();
     expect(engine).toMatchObject({ activeIndex: lastSeat, round: 1, turnNumber: 3 });
     expect(groups()).toEqual([
@@ -510,7 +497,7 @@ describe("OnlineController 原座恢复", () => {
       ["turn", 1, 1],
       ["opening", 1, 0],
     ]);
-    answerRoundSkillDraft(engine, submit);
+    answerRoundSkillDraft(engine, (command) => submitAndDeliver(socket, engine, command));
     expect(engine.turnNumber).toBe(4);
     expect(groups()).toEqual([
       ["turn", 2, 4],
@@ -581,11 +568,7 @@ describe("OnlineController 原座恢复", () => {
       MAP,
       "guanzhong",
       {
-        socketFactory: (url) => {
-          const socket = new FakeSocket(url);
-          sockets.push(socket);
-          return socket;
-        },
+        socketFactory,
         maxAttempts: 1,
         random: () => 0.5,
         timer: {
@@ -1111,8 +1094,7 @@ describe("OnlineController 原座恢复", () => {
     const accepted = latest();
     const logOffset = engine.log.length;
     if (accepted.submission.cmd.type !== "respondReaction") throw new Error("缺少反应应答提交");
-    engine.submitCommand(accepted.submission.cmd);
-    deliverEvents(socket, engine);
+    submitAndDeliver(socket, engine, accepted.submission.cmd);
     expect(controller.seatView.snapshot.pendingReaction).toBeNull();
     expect(controller.seatSnapshot!.players[1].jinnangHand).toEqual([]);
     expect(outcomes()).toHaveLength(1);
