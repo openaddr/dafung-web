@@ -1,6 +1,6 @@
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { recordingSeat } from "./recording-seat";
-import { submitCapitalForSetup } from "./room-capitals";
+import { startThreeSeatRoom } from "./room-capitals";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import { linkSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,24 +51,7 @@ async function playingRoom(options?: Parameters<typeof registryFor>[1]) {
   directories.push(dir);
   const persistence = new FileRoomPersistence(dir);
   const registry = registryFor(persistence, options);
-  const { room, token } = registry.createRoom({
-    seatCount: 3,
-    botIdx: new Set(),
-    hostConfig: { seed: 1 },
-  });
-  const { roomId } = room;
-  registry.joinSeat(roomId);
-  registry.joinSeat(roomId);
-  registry.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
-  await registry.startGame(roomId, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      registry,
-      roomId,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const { room, roomId, engine } = await startThreeSeatRoom(registry);
   giveJinnang(engine, 0, ["兵粮寸断", "兵粮寸断"]);
   giveJinnang(engine, 1, []);
   giveJinnang(engine, 2, []);

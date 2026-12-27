@@ -7,7 +7,7 @@
 // 「把测试跑起来」),DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);
 // 其余用例常驻默认池。
 import { submitAutopilot } from "./room-autopilot";
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals, submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,11 +49,7 @@ async function playingRoom(reg: RoomRegistry): Promise<string> {
   reg.joinSeat(roomId);
   reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
   await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  const e = () => reg.get(roomId)!.engine!;
-  for (let i = 0; i < 20 && e().phase === "Setup"; i++) {
-    await submitCapitalForSetup(reg, roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
-  }
-  expect(e().phase).toBe("Playing");
+  await finishRoomCapitals(reg, roomId);
   return roomId;
 }
 

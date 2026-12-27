@@ -24,7 +24,7 @@ import { unownedRoute } from "../city-route";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals } from "./room-capitals";
 import { startSeededRoomServer } from "./production-server";
 
 const WAIT_MS = 4_000;
@@ -43,14 +43,7 @@ async function seedRoom(persistence: FileRoomPersistence) {
   const tokens = [token, registry.joinSeat(roomId, "吴").token];
   registry.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
   await registry.startGame(roomId, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      registry,
-      roomId,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const engine = await finishRoomCapitals(registry, roomId);
   // 续局行军五步，第三步经过己城，停在无珍宝的对手城池后换席摸牌。
   const [start, , , passed, , end] = unownedRoute(engine, 6);
   placePlayer(engine, 0, start.index);

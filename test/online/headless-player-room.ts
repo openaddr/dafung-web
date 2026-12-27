@@ -1,4 +1,4 @@
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals } from "./room-capitals";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,14 +70,7 @@ export async function openHeadlessTestRoom<Scenario = void>(
   const tokens = [token, registry.joinSeat(id, "吴").token, registry.joinSeat(id, "魏").token];
   registry.setMap(id, "guanzhong", token, new Set(["guanzhong"]));
   await registry.startGame(id, token, undefined, () => MAP);
-  const engine = room.engine!;
-  while (engine.phase === "Setup")
-    await submitCapitalForSetup(
-      registry,
-      id,
-      engine.currentSetupPlayerIndex,
-      engine.offeredCapitals[0],
-    );
+  const engine = await finishRoomCapitals(registry, id);
   giveJinnang(engine, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
   giveJinnang(engine, 1, guestHand);
   giveJinnang(engine, 2, []);
