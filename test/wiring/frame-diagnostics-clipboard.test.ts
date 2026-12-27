@@ -1,6 +1,5 @@
-import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, aroundEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { IDBFactory } from "fake-indexeddb";
 import { copyDiagnosticSummary, exportDiagnostics } from "@app/diagExport";
 import { archiveGameLog } from "@app/gameLogArchive";
 import { GameEngine } from "@dafung/core/engine/authority";
@@ -10,6 +9,9 @@ import { armPhase, giveJinnang, grantProperty, setCash } from "@dafung/core/engi
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 import { seatSummary } from "./seat-summary";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 const file = "content://diagnostics/old-game.json";
 const writeNative = mock((cmd: string, payload?: unknown) => {
@@ -31,13 +33,9 @@ async function saveBundle(gameId: string) {
   expect(saved).toEqual({ path: file, bytes: Buffer.byteLength(content) });
   return JSON.parse(content);
 }
-const indexedDb = new IDBFactory();
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 beforeAll(() => {
   ensureHappyDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   Object.defineProperty(globalThis, "isTauri", { configurable: true, value: true });
   mockIPC(writeNative);
 });
@@ -45,13 +43,6 @@ beforeAll(() => {
 afterAll(async () => {
   clearMocks();
   Reflect.deleteProperty(globalThis, "isTauri");
-  await new Promise<void>((resolve, reject) => {
-    const deletion = indexedDb.deleteDatabase("dafung-logs");
-    deletion.onsuccess = () => resolve();
-    deletion.onerror = () => reject(deletion.error);
-  });
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
 });
 

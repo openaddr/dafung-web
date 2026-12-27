@@ -1,7 +1,17 @@
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { reactionFrame, seatSummary } from "./seat-summary";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  aroundEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  spyOn,
+} from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { skillCardArt } from "@app/components/card/skill-card-art";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
@@ -37,7 +47,6 @@ import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import type { Window as HappyDomWindow } from "happy-dom";
-import { IDBFactory } from "fake-indexeddb";
 import { act, useLayoutEffect, useState } from "react";
 import pkg from "../../package.json";
 import { MAP } from "../../scripts/engine-helpers";
@@ -51,6 +60,9 @@ import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-regist
 import { installControlledClock } from "./controlled-clock";
 import { androidBack } from "./android-back";
 import { BoundarySocket } from "./boundary-socket";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 // 这里只引用模块类型，实际加载推迟到测试 DOM 就绪后。
 type GameScreenModule = typeof import("@app/screens/game/GameScreen");
@@ -76,7 +88,6 @@ const NativeWebSocket = WebSocket; // happy-dom 注册前保留 Bun 的真实传
 const screen = matchScreenHost();
 let online: { room: TestRoom; previousServer: string } | null = null;
 let clock: ReturnType<typeof installControlledClock> | null = null;
-let originalIndexedDb: PropertyDescriptor | undefined;
 
 function startGame(
   plant: (e: GameEngine) => void,
@@ -2110,8 +2121,6 @@ async function presentCommandFx(engine: GameEngine): Promise<void> {
 
 beforeAll(async () => {
   ensureGameDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   // 根相对资源需要有效基址。happy-dom 仍关闭图片下载。
   (window as unknown as HappyDomWindow).happyDOM.setURL("https://dafung.test");
   // 安装 document 后再加载 Base UI 消费链、controller 图
@@ -2210,8 +2219,6 @@ afterAll(async () => {
   // 排干 React 调度器余拍:release 后再触发会在无 window 环境抛
   // 「window is not defined」——window 还在时让完这一拍再拆 happy-dom。
   await new Promise((r) => setTimeout(r, 0));
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
 });
 

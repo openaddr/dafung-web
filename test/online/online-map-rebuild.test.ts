@@ -3,12 +3,14 @@ import { openFirstSeat, openingLobby, openingSnapshot } from "./online-seat-sock
 // 换图竞速回归(#415):开局摘要可能早于取图完成。等对应地图就绪后再用它的目录恢复，
 // 后续事件按照原顺序折叠。更新换图指令到达时，过期取图作废。
 // 注入可控图源，清单与地图不访问网络。
-import { afterEach, describe, it, expect } from "bun:test";
+import { afterEach, aroundEach, describe, it, expect } from "bun:test";
+import { withIndexedDb } from "../infra/indexed-db";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { beginMarch, isMarching } from "@app/fx/useMarch";
 import { getControllerContext, setController } from "@app/controllers/registry";
+import { loadArchivedGame } from "@app/gameLogArchive";
 import { setSnapPin } from "@app/fx/catchup";
 import { useNetStore } from "@app/store/netStore";
 import mapCatalog from "../../packages/core/maps/index.json" with { type: "json" };
@@ -59,6 +61,8 @@ function zhongyuanRoom(): GameEngine {
 }
 
 describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
+  aroundEach(withIndexedDb);
+
   afterEach(() => {
     setController(null);
     setSnapPin(false);
@@ -97,13 +101,19 @@ describe("OnlineController.rebuildForMap · 落地竞速(#415)", () => {
     expect(getControllerContext()?.catalog).toBe(c.mapContext.catalog);
   });
 
-  it("首条摘要自带新地图时，即使未收到大厅选图也能入局", async () => {
+  it("首条摘要自带新地图时，即使未收到大厅选图也能入局并按新地图归档", async () => {
     const { c, socket, loads } = await changingMap();
-    socket.receive(openingSnapshot(zhongyuanRoom()));
+    const opening = openingSnapshot(zhongyuanRoom());
+    socket.receive(opening);
     loads[0]();
     await drain();
     expect(c.sessionReady).toBe(true);
     expect(c.mapContext.board.tiles).toEqual(ZHONGYUAN.board.tiles);
+    expect(await loadArchivedGame(opening.gameId)).toMatchObject({
+      mode: "online",
+      mapId: "zhongyuan",
+      logCount: opening.log.length,
+    });
   });
 
   it("更新换图在途:过期取图落地丢弃,不回退旧图", async () => {

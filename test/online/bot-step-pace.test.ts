@@ -4,7 +4,8 @@
 //      不再同步跑完——构造返回时仍轮到下一位 bot);
 //   ② 配速 = 0:无配速定时器,bot 选都在构造同步段跑完(既有用例预算语义)。
 // 助手按文件自持(缝约定):RecordingClock 只记 setTimeout 延迟,不点火。
-import { describe, expect, it } from "bun:test";
+import { aroundEach, describe, expect, it } from "bun:test";
+import { withIndexedDb } from "../infra/indexed-db";
 import type { WorkerClock } from "@app/net/worker-clock";
 import { LocalController } from "../../apps/client/src/app/controllers/local";
 import { MAP } from "../../scripts/engine-helpers";
@@ -44,6 +45,8 @@ function makeController(clock: RecordingClock, botStepMs: number): LocalControll
 }
 
 describe("bot 步进配速接线(#730,ADR-0061)", () => {
+  aroundEach(withIndexedDb);
+
   it("配速 >0:bot 落子后驱动链按同值延迟向时钟要步进定时器,选都不再同步跑完", () => {
     const clock = new RecordingClock();
     const c = makeController(clock, 600);

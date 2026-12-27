@@ -1,9 +1,11 @@
 // 开局批早于首份座位摘要时，局面仍未发布。首份摘要到达后，事件批才推进座位副本。
-import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { afterEach, aroundEach, beforeEach, describe, it, expect } from "bun:test";
+import { withIndexedDb } from "../infra/indexed-db";
 import { GameEngine } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap, type LoadedMap, type MapData } from "@dafung/core/engine/board-loader";
 import type { OnlineController } from "@app/controllers/online";
+import { loadArchivedGame } from "@app/gameLogArchive";
 import { useGameStore } from "@app/store/gameStore";
 import { seatEventBatch } from "../wiring/seat-summary";
 import {
@@ -42,6 +44,8 @@ function startAuthority(): GameEngine {
 }
 
 describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
+  aroundEach(withIndexedDb);
+
   let controller: OnlineController;
 
   let socket: FakeSocket;
@@ -55,7 +59,7 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
     useNetStore.getState().reset();
   });
 
-  it("开局批先到时保持大厅空态，首份摘要发布实际三席", () => {
+  it("开局批先到时保持大厅空态，首份摘要发布实际三席并归档本席日志", async () => {
     expect(controller.seatSnapshot).toBeNull();
 
     const authority = startAuthority();
@@ -71,6 +75,9 @@ describe("OnlineController 首帧事件批时序门(#423 项2)", () => {
     expect(controller.seatSnapshot?.players[2].capitalIndex).toBe(
       authority.players[2].capitalIndex,
     );
+    expect(await loadArchivedGame(authority.gameId)).toMatchObject({
+      log: { lines: controller.seatSnapshot!.log },
+    });
   });
 
   it("水合后的 events 批照常折叠(门只开在水合前)", () => {

@@ -1,15 +1,14 @@
-import { expect, it } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import { aroundEach, expect, it } from "bun:test";
+import { withIndexedDb } from "../infra/indexed-db";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import { LocalController } from "@app/controllers/local";
-import { waitForGameArchive } from "@app/gameLogArchive";
 import { createWorkerClock } from "@app/net/worker-clock";
 import { useGameStore } from "@app/store/gameStore";
 import { MAP } from "../../scripts/engine-helpers";
 
+aroundEach(withIndexedDb);
+
 it("单机座位意图的受理回执先于选都结果，非法草选不提交", async () => {
-  const originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   const clock = createWorkerClock();
   clock.pause();
   const controller = new LocalController(
@@ -70,8 +69,5 @@ it("单机座位意图的受理回执先于选都结果，非法草选不提交"
   } finally {
     controller.destroy();
     useGameStore.getState().reset();
-    await waitForGameArchive(gameId);
-    if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-    else Reflect.deleteProperty(globalThis, "indexedDB");
   }
 });

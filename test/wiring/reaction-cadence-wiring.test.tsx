@@ -1,5 +1,13 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, spyOn } from "bun:test";
-import { IDBFactory } from "fake-indexeddb";
+import {
+  afterAll,
+  afterEach,
+  aroundEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  spyOn,
+} from "bun:test";
 import { act } from "react";
 import { setAudio } from "@app/fx/audio";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -12,15 +20,15 @@ import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-regist
 import { click, matchScreenHost, q, SEATS, seedPlayingEngine } from "./match-screen";
 import { recordAudio } from "./record-audio";
 import { reactionFrame, seatSummary } from "./seat-summary";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 const screen = matchScreenHost();
 let clock: ReturnType<typeof installControlledClock>;
 
-let originalIndexedDb: PropertyDescriptor | undefined;
 beforeAll(() => {
   ensureGameDom();
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
 });
 beforeEach(() => {
   screen.resetStores();
@@ -34,8 +42,6 @@ afterEach(() => {
 });
 afterAll(async () => {
   await Bun.sleep(0);
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
   await releaseHappyDom();
 });
 

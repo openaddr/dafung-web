@@ -1,6 +1,6 @@
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
-import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { MediaAudioPlayer, setAudio, subscribeAudioPlayback, type SoundEvent } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
@@ -39,7 +39,7 @@ import {
   setDefense,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { IDBObjectStore } from "fake-indexeddb";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -48,9 +48,11 @@ import { grantIncomeCity, unownedRoute } from "../city-route";
 import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { withIndexedDb } from "../infra/indexed-db";
+
+aroundEach(withIndexedDb);
 
 const map = loadMap(rawMap);
-const indexedDb = new IDBFactory();
 
 type WiringController = import("@app/controllers/controller").GameController & {
   resync(reconnect?: boolean): void;
@@ -61,7 +63,6 @@ let createController: (engine: GameEngine) => WiringController;
 let getController: typeof import("@app/controllers/registry").getController;
 let setController: typeof import("@app/controllers/registry").setController;
 let GameScreen: typeof import("@app/screens/game/GameScreen").GameScreen;
-let originalIndexedDb: PropertyDescriptor | undefined;
 let dom: HappyDomWindow["happyDOM"];
 let root: Root | undefined;
 let mountedGameId: string;
@@ -83,8 +84,6 @@ beforeAll(async () => {
     get: () => 390,
     configurable: true,
   });
-  originalIndexedDb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
-  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: indexedDb });
   ({ GameScreen } = await import("@app/screens/game/GameScreen"));
   ({ getController, setController } = await import("@app/controllers/registry"));
   const { GameController } = await import("@app/controllers/controller");
@@ -143,23 +142,10 @@ afterEach(async () => {
   useNetStore.getState().reset();
   resetFxOrchestration();
   clock.restore();
-  await waitForGameArchive(mountedGameId);
   await Bun.sleep(0);
 });
 
-afterAll(async () => {
-  for (const { name } of await indexedDb.databases()) {
-    if (name === undefined) throw new Error("测试归档库无名称");
-    await new Promise<void>((resolve, reject) => {
-      const remove = indexedDb.deleteDatabase(name);
-      remove.onsuccess = () => resolve();
-      remove.onerror = () => reject(remove.error);
-    });
-  }
-  if (originalIndexedDb) Object.defineProperty(globalThis, "indexedDB", originalIndexedDb);
-  else Reflect.deleteProperty(globalThis, "indexedDB");
-  await releaseHappyDom();
-});
+afterAll(releaseHappyDom);
 
 function makeSetupEngine(guohaos: string[], seed = 1416): GameEngine {
   const engine = new GameEngine(map.board, map.catalog, createDice(seed), {
