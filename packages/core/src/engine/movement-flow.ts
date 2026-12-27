@@ -5,7 +5,7 @@ import { computeChoices } from "./choices";
 import { capitalSupplyAmountOf } from "./city-income";
 import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
-import { findHolding } from "./player";
+import { requireHolding } from "./player";
 import { matchesReactionWindow } from "./jinnang";
 import { consumeReactionCard, openReactionWindow, type MarchDecision } from "./reaction-window";
 import { cashAfterGain, formatMoney } from "./money";
@@ -223,7 +223,7 @@ function settlePassedCity(
 function restoreBreachedCapitalOnArrival(g: GameEngine, mover: Player): void {
   if (mover.position !== mover.capitalIndex) return;
   const tile = g.board.at(mover.capitalIndex);
-  const holding = findHolding(mover, tile.propertyId)!;
+  const holding = requireHolding(mover, tile.propertyId);
   if (
     holding.defense > 0 ||
     requireMovePath(g, "restoreBreachedCapitalOnArrival").traversed.length === 0
@@ -310,7 +310,7 @@ export function upgradeProperty(g: GameEngine): void {
   const def = pendingLandDef(g);
   const r = upgrade(g.activePlayer, def);
   if (r.status === "Ok") {
-    const holding = findHolding(g.activePlayer, def.id)!;
+    const holding = requireHolding(g.activePlayer, def.id);
     g.logEvent(
       "upgrade",
       g.activePlayer.guohao,
@@ -358,33 +358,8 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
     throw new Error(`城池格 ${tile.propertyId} 无 catalog 定义`);
   }
   const owner = g.findOwner(def.id);
-  if (owner == null) {
-    // 无主城买不起时仅剩「不取」，自动执行并记入战报（ADR-0013）。
-    // pendingLand 承载购地抉择，落格结果随权威进度同步并用于诊断。
-    g.pendingLand = { kind: "PropertyAvailable", propertyId: def.id };
-    g.lastLandOutcome = { kind: "PropertyAvailable", property: def };
-    if (enterDecisionPhase(g)) {
-      g.logEvent(
-        "buy",
-        mover.guohao,
-        `${mover.guohao} 至 ${tile.name},可购(${formatMoney(def.purchasePrice)})`,
-        `available player=${mover.id} prop=${def.id} price=${def.purchasePrice}`,
-      );
-    }
-    return;
-  }
-  if (owner === mover) {
-    // 到达己城可免费升级。满级时自动结束回合（ADR-0013）。
-    g.pendingLand = { kind: "OwnProperty", propertyId: def.id };
-    g.lastLandOutcome = { kind: "OwnProperty", property: def, owner };
-    if (enterDecisionPhase(g)) {
-      g.logEvent(
-        "upgrade",
-        mover.guohao,
-        `${mover.guohao}到达自己的城池「${tile.name}」，可免费升一级`,
-        `own player=${mover.id} prop=${def.id}`,
-      );
-    }
+  if (owner === null || owner === mover) {
+    resolveLandDecision(g, tile, def, owner === null ? "PropertyAvailable" : "OwnProperty");
     return;
   }
   g.dispatchMoment("LandedOnProperty", {
@@ -396,7 +371,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   // 他人到达城池不升级:仅当城主对该访客的珍宝交涉选择公道买卖且成交时才 +1 级
   // (见 resolveTreasureOwner 的 fair 分支;坐地起价/不交易均不升级)。
   const breachedCapital =
-    tile.index === owner.capitalIndex && findHolding(owner, def.id)!.defense === 0;
+    tile.index === owner.capitalIndex && requireHolding(owner, def.id).defense === 0;
   if (owner.treasures.length > 0 && !breachedCapital) {
     g.treasureVisitor = { def, ownerIdx: g.players.indexOf(owner) };
     g.turnPhase = "AwaitingTreasureOwner";
@@ -423,58 +398,68 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   }
 }
 
-/** 按 pendingLand 计算选项。只剩跳过时记录原因、发送 propertyRejected 并结束回合。 */
-function enterDecisionPhase(g: GameEngine): boolean {
+/** 购地和升级共用落格流程。只剩跳过时报告原因并自动结束回合（ADR-0013）。 */
+function resolveLandDecision(
+  g: GameEngine,
+  tile: TileDef,
+  def: PropertyDef,
+  kind: PendingLandKind,
+): void {
+  const p = g.activePlayer;
+  const buying = kind === "PropertyAvailable";
+  g.pendingLand = { kind, propertyId: def.id };
   const options = computeChoices(g, "AwaitingDecision");
-  const hasRealChoice = options.some((o) => o.available && o.id !== "skip");
-  if (hasRealChoice) {
+  if (options.some((o) => o.available && o.id !== "skip")) {
+    g.lastLandOutcome = buying ? { kind, property: def } : { kind, property: def, owner: p };
     g.turnPhase = "AwaitingDecision";
     emitLandingResolved(g, "AwaitingDecision");
-    return true;
+    if (buying) {
+      g.logEvent(
+        "buy",
+        p.guohao,
+        `${p.guohao} 至 ${tile.name},可购(${formatMoney(def.purchasePrice)})`,
+        `available player=${p.id} prop=${def.id} price=${def.purchasePrice}`,
+      );
+    } else {
+      g.logEvent(
+        "upgrade",
+        p.guohao,
+        `${p.guohao}到达自己的城池「${tile.name}」，可免费升一级`,
+        `own player=${p.id} prop=${def.id}`,
+      );
+    }
+    return;
   }
-  const p = g.activePlayer;
-  const tile = g.board.at(p.position);
-  const def = g.pendingLand != null ? pendingLandDef(g) : null;
+
   g.lastLandOutcome = { kind: "Noop" };
-  if (def != null && options.some((o) => o.id === "buy")) {
-    // 银两不足，自动不取无主城。
-    emitGameEvent(g, g.players.indexOf(p), {
-      kind: "propertyRejected",
-      propertyId: def.id,
-      reason: "insufficient-cash",
-    });
+  emitGameEvent(g, g.activeIndex, {
+    kind: "propertyRejected",
+    propertyId: def.id,
+    reason: buying ? "insufficient-cash" : "maxed",
+  });
+  if (buying) {
     g.logEvent(
       "buy",
       p.guohao,
       `${p.guohao} 至 ${tile.name},银两不足,不可购`,
       `skipAvailable player=${p.id} prop=${def.id} price=${def.purchasePrice} cash=${p.cash}`,
     );
-  } else if (def != null) {
-    // 城池已满级，自动结束回合。
-    emitGameEvent(g, g.players.indexOf(p), {
-      kind: "propertyRejected",
-      propertyId: def.id,
-      reason: "maxed",
-    });
+  } else {
     g.logEvent(
       "upgrade",
       p.guohao,
       `${p.guohao} 到达自己的城池「${tile.name}」，城池已满级`,
       `skipMaxed player=${p.id} prop=${def.id} cash=${p.cash}`,
     );
-  } else {
-    g.logEvent("system", p.guohao, `${p.guohao} 放弃本次城池操作`, `skip player=${p.id}`);
   }
-  // 自动拒绝终端(买不起/城满级):交易链收口结束回合(探宝已在落格先行 #825)
   g.endTurn();
-  return false;
 }
 
 /** 查询已建都城当前等级与该级补给金额。 */
 export function capitalSupplyOf(g: GameEngine, player: Player): { supply: number; level: number } {
   const tile = g.board.at(player.capitalIndex);
   const def = g.catalog.get(tile.propertyId)!;
-  const h = findHolding(player, def.id)!; // 建都即持有且都城不可失
+  const h = requireHolding(player, def.id);
   return { supply: capitalSupplyAmountOf(def, h.level), level: h.level };
 }
 

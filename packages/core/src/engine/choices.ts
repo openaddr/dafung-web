@@ -8,7 +8,7 @@ import { bankruptcySaleOptions, type BankruptcySaleOption } from "./bankruptcy";
 import { tileIndexOfProperty, type Board, type TileDef } from "./board";
 import type { ActiveSkillDef } from "./skills";
 import { isActiveSkill, skillById, skillCooldownLeft } from "./skills";
-import { findHolding } from "./player";
+import { requireHolding } from "./player";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import { skillSwapUnavailable } from "./skill-swap";
 import { fullDefenseOf } from "./defense";
@@ -57,37 +57,30 @@ export interface ChoiceOption {
 
 /** 按权威落格载荷生成购地或城防升级选项。跳过始终可用。 */
 function decisionChoices(e: GameEngine): ChoiceOption[] {
-  const pending = e.pendingLand;
+  const def = e.pendingLandDef();
   const p = e.activePlayer;
-  if (pending?.kind === "PropertyAvailable") {
-    const def = e.pendingLandDef();
+  if (e.pendingLand!.kind === "PropertyAvailable") {
     const affordable = p.cash >= def.purchasePrice;
     return [
       {
         id: "buy",
-        label: `购地`,
+        label: "购地",
         available: affordable,
-        reason: !affordable ? "银两不足" : undefined,
+        reason: affordable ? undefined : "银两不足",
       },
       { id: "skip", label: "不取", available: true },
     ];
   }
-  if (pending?.kind === "OwnProperty") {
-    const def = e.pendingLandDef();
-    const holding = findHolding(p, def.id);
-    const available = holding !== null && canUpgrade(holding);
-    return [
-      {
-        id: "upgrade",
-        label: "城防升级",
-        available,
-        reason: available ? undefined : "已满级",
-      },
-      { id: "skip", label: "放弃", available: true },
-    ];
-  }
-  // 非决策性 pendingLand(理论上到不了):仅剩默认行为
-  return [{ id: "skip", label: "放弃", available: true }];
+  const available = canUpgrade(requireHolding(p, def.id));
+  return [
+    {
+      id: "upgrade",
+      label: "城防升级",
+      available,
+      reason: available ? undefined : "已满级",
+    },
+    { id: "skip", label: "放弃", available: true },
+  ];
 }
 
 /** 清算仅有整批出售并清偿与认破产;重大不可逆事件不自动执行。 */
