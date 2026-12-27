@@ -11,7 +11,7 @@ import { INITIAL_CITY_LEVEL } from "./constants";
 import { skillSwapUnavailable } from "./skill-swap";
 import { fullDefenseOf } from "./defense";
 import type { Player, PropertyHolding } from "./model";
-import { heldSkillOf } from "./held-skills";
+import { heldSkillOf, type HeldSkill } from "./held-skills";
 import {
   FIRE_WALL_RANGE,
   jinnangCardOf,
@@ -148,9 +148,8 @@ export function otherLivingSeats(e: GameEngine, userSeat: number): number[] {
   return e.players.flatMap((p, seat) => (seat !== userSeat && !p.isBankrupt ? [seat] : []));
 }
 
-/** 城目标段选项 id 拼接单源(#1388 T2):`c${tileIndex}`——候选选项 id、resolveSkill
- *  目标段复验、UI 提交(targetTileIndex)三处同一形状,唯此一处拼(与 skillOptionId 同纪律)。 */
-export function cityTargetOptionId(tileIndex: number): string {
+/** 锦囊和主动技共用城池选项编号。提交和复验直接使用 targetTileIndex。 */
+function cityTargetOptionId(tileIndex: number): string {
   return `c${tileIndex}`;
 }
 
@@ -371,12 +370,12 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
   if (pendingSkill) {
     const skill = activeSkillOf(p, pendingSkill.skillId);
     if (skill === null) return [{ id: "cancel", label: "作罢", available: true }];
-    const block = activeSkillBlock(p, e.round, skill);
+    const { reason } = activeSkillCooldown(e.round, heldSkillOf(p, skill.id), skill);
     const targets: ChoiceOption[] = skillCityTargets(e, userSeat, skill).map((city) => ({
       id: cityTargetOptionId(city.tileIndex),
       label: city.name,
-      available: block === undefined,
-      reason: block,
+      available: reason === undefined,
+      reason,
       targetPropertyId: city.propertyId,
       targetOwnerSeat: city.ownerSeat,
       targetDistance: city.distance,
@@ -442,15 +441,9 @@ export function activeSkillOf(
   return isActiveSkill(skill) ? skill : null;
 }
 
-function activeSkillBlock(
-  player: Player,
-  round: number,
-  skill: ActiveSkillDef,
-): string | undefined {
-  const held = heldSkillOf(player, skill.id);
+function activeSkillCooldown(round: number, held: HeldSkill, skill: ActiveSkillDef) {
   const left = skillCooldownLeft(round, held.lastFiredRound, skill.cooldown);
-  if (left > 0) return `冷却中(还差 ${left} 轮)`;
-  return undefined;
+  return { left, reason: left > 0 ? `冷却中(还差 ${left} 轮)` : undefined };
 }
 
 /** 当前玩家的每项主动技分别核对冷却与合法目标。 */
@@ -460,7 +453,8 @@ function activeSkillChoices(e: GameEngine): ChoiceOption[] {
   for (const held of p.heldSkills) {
     const skill = skillById(held.skillId);
     if (!isActiveSkill(skill)) continue;
-    let reason = activeSkillBlock(p, e.round, skill);
+    const cooldown = activeSkillCooldown(e.round, held, skill);
+    let reason = cooldown.reason;
     if (reason === undefined && skillCityTargets(e, e.activeIndex, skill).length === 0)
       reason = "射程内无可烧之城";
     out.push({
@@ -470,7 +464,7 @@ function activeSkillChoices(e: GameEngine): ChoiceOption[] {
       reason,
       skillId: skill.id,
       skillText: skill.desc,
-      skillCooldownLeft: skillCooldownLeft(e.round, held.lastFiredRound, skill.cooldown),
+      skillCooldownLeft: cooldown.left,
     });
   }
   return out;

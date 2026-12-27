@@ -1,24 +1,21 @@
 // 锦囊摸牌、出牌和主动技结算。需要应答的锦囊由 reaction-window.ts 续接。
 import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
+import { planActiveSkill } from "./active-skill-command";
 import { CITY_DAMAGE_SEVERITY, formatCityDamageLoss, type CityDamageImpact } from "./city-damage";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import {
-  activeSkillOf,
-  cityTargetOptionId,
   computeChoices,
   fireWallArea,
   fireWallSplashTiles,
   hasUsableJinnang,
   otherLivingSeats,
-  skillOptionId,
 } from "./choices";
 import {
   diceShuffle,
   JINNANG_TARGET_SELECTIONS,
   JINNANG_TURN_DRAW,
   jinnangCardOf,
-  SINGLE_TARGET,
 } from "./jinnang";
 import { formatMoney } from "./money";
 import { heldSkillOf } from "./held-skills";
@@ -369,62 +366,23 @@ export function resolveSkill(
   cancel?: boolean,
 ): void {
   if (!g.assertPhase("AwaitingJinnang", "resolveSkill")) return;
-  const p = g.activePlayer;
-  if (g.pendingJinnang) {
-    g.warnCommand("targetStepMismatch", `锦囊目标段内收到技能命令:${skillId}`);
-    return;
-  }
-  const pending = g.pendingSkill;
-  if (pending !== null) {
-    if (skillId !== pending.skillId || (cancel && targets !== undefined)) {
-      g.warnCommand("targetStepMismatch", `技能目标段命令与载荷不符:${skillId}`);
-      return;
-    }
-    if (cancel) {
-      g.pendingSkill = null;
-      g.logEvent(
-        "system",
-        p.guohao,
-        `${p.guohao} 作罢【${skillById(skillId).name}】`,
-        `skillCancel player=${p.id} skill=${skillId}`,
-      );
-      settleJinnangExit(g);
-      return;
-    }
-    const skill = activeSkillOf(p, skillId);
-    if (skill === null || targets?.length !== SINGLE_TARGET.max) {
-      g.warnCommand("targetStepMismatch", `技能目标段命令与载荷不符:${skillId}`);
-      return;
-    }
-    const [target] = targets;
-    const wantId = cityTargetOptionId(target);
-    if (!g.choicesFor().some((option) => option.id === wantId && option.available)) {
-      g.warnCommand("targetUnavailable", `目标不可用:${target}`);
-      return;
-    }
-    g.pendingSkill = null;
-    fireActiveSkill(g, skill, target);
-  } else {
-    if (cancel || targets !== undefined) {
-      g.warnCommand("targetStepMismatch", "当前没有技能目标步骤");
-      return;
-    }
-    const skill = activeSkillOf(p, skillId);
-    if (skill === null) {
-      g.warnCommand("activeSkillUnavailable", `${p.guohao} 未持有主动技:${skillId}`);
-      return;
-    }
-    const option = g.choicesFor().find((o) => o.id === skillOptionId(skillId));
-    if (option === undefined) throw new Error(`出牌阶段缺少已持有的主动技 ${skillId}`);
-    if (!option.available) {
-      g.warnCommand(
-        "activeSkillUnavailable",
-        `${p.guohao} 主动技【${skill.name}】不可用:${option.reason}`,
-      );
-      return;
-    }
+  const plan = planActiveSkill(g, { skillId, targets, cancel });
+  if (plan.kind === "reject") return g.warnCommand(plan.code, plan.detail);
+  if (plan.kind === "select") {
     g.pendingSkill = { skillId };
     return;
+  }
+  g.pendingSkill = null;
+  if (plan.kind === "cancel") {
+    const p = g.activePlayer;
+    g.logEvent(
+      "system",
+      p.guohao,
+      `${p.guohao} 作罢【${skillById(skillId).name}】`,
+      `skillCancel player=${p.id} skill=${skillId}`,
+    );
+  } else {
+    fireActiveSkill(g, plan.skill, plan.tileIndex);
   }
   settleJinnangExit(g);
 }

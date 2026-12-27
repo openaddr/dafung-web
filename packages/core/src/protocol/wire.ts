@@ -8,7 +8,7 @@ import type { LogEvent } from "../engine/model";
 import type { SkillSwapAnswer } from "../engine/skill-swap";
 import type { SkillSwapDecision } from "../room/skill-swap-decisions";
 import type { CapitalOption } from "../engine/setup-flow";
-import type { ActiveSkillCommand } from "../room/active-skill-decisions";
+import type { ActiveSkillCommand } from "../engine/active-skill-command";
 import type { BankruptcyDecision, BankruptcyDecisionCommand } from "../room/bankruptcy-decisions";
 import {
   isLandDecisionCommand,
