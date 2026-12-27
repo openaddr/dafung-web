@@ -22,6 +22,7 @@ import type {
   CapitalSupply,
   CashFlyEvent,
   DuelSignsEvent,
+  LevyPayment,
   MarchArrival,
   MarchReadout,
   MarchTrail,
@@ -43,7 +44,7 @@ import {
   type StrikeResult,
   type StrikeFrame,
 } from "./city-strike";
-import { confirmedFireWall, directLevy, type PublicCardsCue } from "./public-cards";
+import { confirmedFireWall, directLevy, pawnEffect, type PublicCardsCue } from "./public-cards";
 import { settlementSignal, settlePayments } from "./settlement-reading";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -105,9 +106,30 @@ function withoutExplorationSeal({ treasureExploration, seals }: FxState) {
   return id === undefined ? seals : seals.filter((seal) => seal.id !== id);
 }
 
+/** 棋边动作和席位提示只用亮牌当时的时刻与倍率。换签、重挂不重发。 */
+function pawnBeat(cue: PublicCardsCue) {
+  const { table, aim } = cue;
+  if (table.kind !== "jinnang" || table.targets.kind !== "seat" || !aim) return;
+  const kind = pawnEffect(cue)?.kind;
+  if (kind !== "stealTreasure" && kind !== "skipDraw" && kind !== "peek") return;
+  const lead =
+    table.rootSeq === null && kind !== "peek"
+      ? CITY_STRIKE.source(aim.nearby) + CITY_STRIKE.card(aim.nearby)
+      : 0;
+  return {
+    kind,
+    source: table.root.seat,
+    target: table.targets.ids[0],
+    at: performance.now() + lead,
+    // 返程借用一拍飞牌时间，不延长操作等待。
+    duration: cardMotionMs() + (kind === "stealTreasure" ? CITY_STRIKE.card(aim.nearby) : 0),
+  };
+}
+
 export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
   id: number;
   aligned: boolean;
+  pawnBeat?: ReturnType<typeof pawnBeat>;
   enterMs: number;
   leaving: boolean;
   exitMs: number;
@@ -129,6 +151,8 @@ export interface CashFlyFx {
   /** 归账总额(恒 >0:出账方向不飞,#764 出账反向后置)。 */
   amount: number;
   from: CashFlyEvent["from"];
+  /** 仅随实际起飞的汇总款公开付款人。 */
+  levy?: LevyPayment;
   /** 音效随铜钱存活，动画抵达后才执行。 */
   onArrival?: () => void;
 }
@@ -258,6 +282,7 @@ interface FxState extends TimedQueues {
     amount: number,
     from: CashFlyEvent["from"],
     onArrival?: () => void,
+    levy?: LevyPayment,
   ): void;
   /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
@@ -587,7 +612,12 @@ export const useFxStore = create<FxState>()(
     freezeBoardMotion() {
       const { publicCards, marchArrival, marchReadout, seals } = get();
       set({
-        publicCards: publicCards && { ...publicCards, enter: null, aligned: true },
+        publicCards: publicCards && {
+          ...publicCards,
+          enter: null,
+          aligned: true,
+          pawnBeat: undefined,
+        },
         seals: seals.map((seal) => ({ ...seal, aligned: true })),
         coinRains: [],
         pulses: [],
@@ -617,6 +647,7 @@ export const useFxStore = create<FxState>()(
         table,
         enter: aligned ? null : enter,
         aligned,
+        pawnBeat: aligned ? undefined : pawnBeat(cue),
         enterMs,
         leaving: false,
         exitMs,
@@ -789,9 +820,11 @@ export const useFxStore = create<FxState>()(
     pushOwnFlash: (tileIndex, colorIndex) =>
       spawnTimed(set, "ownFlashes", { tileIndex, colorIndex }, FX.ownFlashMs),
 
-    spawnCashFly(playerId, amount, from, onArrival) {
+    spawnCashFly(playerId, amount, from, onArrival, levy) {
       const id = nextId++;
-      set((s) => ({ cashFlies: [...s.cashFlies, { id, playerId, amount, from, onArrival }] }));
+      set((s) => ({
+        cashFlies: [...s.cashFlies, { id, playerId, amount, from, onArrival, levy }],
+      }));
       // 无超时自清:存活期 = CSS 飞行全程,animationend 拍走 removeCashFly
       //(时长单源 FX.cashFlyMs,内联注入动画——超时账本是第二事实源,不设)。
     },

@@ -595,7 +595,11 @@ function GameScreenLive({
         active={!preparing && !connDown && (opening !== null || snapshot.phase === "Playing")}
       />
       {/* 窗口已经接管操作。露出沙盘的这一拍内，连点不能落到下方的新手牌。 */}
-      <div className="game-layout" inert={connectionBlocked || cardDialogMotion !== null}>
+      <div
+        className="game-layout"
+        data-card-draft={turnAction?.primaryAction != null || undefined}
+        inert={connectionBlocked || cardDialogMotion !== null}
+      >
         <SeatRail
           round={roundInHeading ? null : visibleRound}
           onRoundInHeadingChange={setRoundInHeading}

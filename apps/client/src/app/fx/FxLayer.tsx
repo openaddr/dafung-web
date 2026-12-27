@@ -35,7 +35,7 @@ import { CityStrikeMark } from "./CityStrikeMark";
 import { CityStrikeApproach } from "./CityStrikeMotion";
 import { FireWall } from "./FireWall";
 import { AmbushMotion, PawnCardMotion } from "./JinnangMotion";
-import { queuedPublicCards, visiblePublicCards } from "./public-cards";
+import { pawnEffect, queuedPublicCards, visiblePublicCards } from "./public-cards";
 import { useFxStore, type CashFlyFx, type SealFx, type PublicCardsFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
 import { BankruptcyExit } from "./BankruptcyExit";
@@ -325,7 +325,7 @@ function JinnangLine({
   entering = false,
 }: {
   line: ReturnType<typeof jinnangRoute>;
-  mode: "preview" | "pending" | "strike" | "trace" | "transient" | "withdraw";
+  mode: "preview" | "pending" | "strike" | "trace" | "transient" | "withdraw" | "collect";
   growMs: number;
   waitMs?: number;
   entering?: boolean;
@@ -441,6 +441,13 @@ function CardDirection({
 }) {
   const { centers } = layout;
   const stage = frame?.stage;
+  const effect = current && pawnEffect(current)?.kind;
+  // 同一张牌的宣布与汇总款共用冻结指向。排队中的下一笔不能提前点亮付款人。
+  const levy = useFxStore(({ cashFlies }) =>
+    effect === "levyAll" ? cashFlies.find((fly) => fly.levy?.aim === aim)?.levy : undefined,
+  );
+  if (effect === "levyAll" && !levy && current?.enter !== "root") return null;
+  if (effect === "stealTreasure" && current?.enter !== "root") return null;
   if (
     stage === "voided" ||
     current?.table.stage === "voided" ||
@@ -490,18 +497,25 @@ function CardDirection({
         stage={starting ? "source" : mode}
       />
       {aim.lines.map((anchors, index) => {
+        if (
+          levy &&
+          current?.table.kind === "jinnang" &&
+          current.table.targets.kind === "seat" &&
+          !levy.payers.has(current.table.targets.ids[index])
+        )
+          return null;
         const radius =
           aim.seatRadii === null ? CITY_RING_RADIUS : aim.seatRadii[index] + RING_STROKE;
         return (
           <Fragment key={index}>
             <JinnangLine
               line={jinnangRoute(layout, anchors, aim.radius, radius)}
-              mode={starting ? "pending" : mode}
-              growMs={CITY_STRIKE.line(aim.nearby) - spreadMs}
+              mode={levy ? "collect" : starting ? "pending" : mode}
+              growMs={levy ? FX.cashFlyMs : CITY_STRIKE.line(aim.nearby) - spreadMs}
               waitMs={waitMs}
               entering={!frame && current?.enter === "root"}
             />
-            {(starting || (!fireWall && (aim.seatRadii !== null || frame === null))) && (
+            {!levy && (starting || (!fireWall && (aim.seatRadii !== null || frame === null))) && (
               <AimRing
                 {...anchorPosition(centers, anchors.to)}
                 radius={radius}

@@ -281,6 +281,75 @@
   height: 11px;
 }
 
+/* 保留真实余额、件数和断粮斜杠，只在当次动作里点亮对应图标。 */
+:where(html:not([data-reduced-motion])) .game-layout .seat {
+  .ai[data-scheme-cue] {
+    border-radius: 3px;
+    animation: seat-take var(--card-beat) linear var(--card-delay);
+  }
+  .ai[data-scheme-cue="lose"] {
+    animation-name: seat-lose;
+  }
+  .ai[data-scheme-cue="cut"] {
+    animation-name: seat-cut;
+  }
+  .cash[data-scheme-cue="pay"] {
+    border-radius: 3px;
+    animation-name: seat-pay;
+    animation-timing-function: var(--ease-out);
+  }
+}
+@keyframes seat-lose {
+  0%,
+  52% {
+    color: inherit;
+    background: transparent;
+    box-shadow: none;
+    scale: 1;
+  }
+  18% {
+    scale: 0.88;
+    color: var(--color-paper);
+    background: var(--color-bg-deep);
+    box-shadow: 0 0 0 2px var(--color-danger);
+  }
+}
+@keyframes seat-take {
+  0%,
+  64% {
+    color: inherit;
+    background: transparent;
+    box-shadow: none;
+    scale: 1;
+  }
+  83% {
+    scale: 1.1;
+    color: var(--color-paper);
+    background: var(--color-pawn-picked-edge);
+    box-shadow: 0 0 0 2px var(--color-pawn-picked-ring);
+  }
+}
+@keyframes seat-cut {
+  0%,
+  29% {
+    box-shadow: none;
+  }
+  45%,
+  63% {
+    color: var(--color-paper);
+    box-shadow: 0 0 0 2px var(--color-danger);
+    background: var(--color-bg-deep);
+  }
+}
+@keyframes seat-pay {
+  24%,
+  53% {
+    color: var(--color-gold-bright);
+    box-shadow: inset 0 -2px var(--color-gold);
+    background: color-mix(in srgb, var(--color-gold) 18%, transparent);
+  }
+}
+
 @container (width < 86px) {
   .game-layout .seat .ai {
     gap: 0;

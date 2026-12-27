@@ -18,7 +18,7 @@ import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { RecentBroadcast, visibleWarReport } from "@app/fx/recent-broadcast";
 import { setSnapPin } from "@app/fx/catchup";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
-import { useFxStore } from "@app/fx/fxStore";
+import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf, type SeatChange } from "@app/fx/presentation";
 import { publicCardsForSnapshot, visiblePublicCards } from "@app/fx/public-cards";
@@ -481,7 +481,7 @@ it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废",
   const clock = withGlobal(globalThis).install({
     toFake: ["setTimeout", "clearTimeout", "performance"],
   });
-  const frames: unknown[] = [];
+  const frames: PublicCardsFx[] = [];
   const unsubscribe = useFxStore.subscribe(
     (state) => state.publicCards,
     (frame) => {
@@ -500,6 +500,7 @@ it("同批由 bot 打出的识破在根牌旁亮相，随后显示整张作废",
       },
       { enter: null, table: { root: { seat: 0 }, responses: [{ seat: 1 }], stage: "failed" } },
     ]);
+    expect(frames.some((frame) => frame.pawnBeat !== undefined)).toBe(false);
   } finally {
     unsubscribe();
     clock.uninstall();

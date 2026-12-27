@@ -44,6 +44,12 @@ export interface SkillPublicCard {
 
 export type PublicCardTable = JinnangPublicCards | InspectionPublicCards | SkillPublicCard;
 
+export function pawnEffect({ table, aim }: Pick<PublicCardsCue, "table" | "aim">) {
+  if (!aim || table.kind !== "jinnang" || (table.stage !== "played" && table.stage !== "restored"))
+    return null;
+  return jinnangCardOf(table.root.cardId).effect;
+}
+
 export function directLevy(table: PublicCardTable): boolean {
   return (
     table.kind === "jinnang" &&

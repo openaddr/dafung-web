@@ -154,6 +154,7 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
         kind: "peekRevealed",
         viewerSeat: 0,
         guohao: controller.seatView.snapshot.players[1].guohao,
+        colorIndex: controller.seatView.snapshot.players[1].colorIndex,
         cardId: "军情密探",
         hand: [],
       }),

@@ -1,6 +1,6 @@
 // 组件收口：席位按钮复用 Base UI Button。目标段和沙盘传入同一意图。
 // 左翼按座次展示国号、银两、城池数、锦囊张数和珍宝件数。
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
@@ -10,6 +10,8 @@ import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
 import { pendingStrikeCash, strikeCashDelta, visibleCityCount } from "@app/fx/city-strike";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
+import { useMotionBeat } from "@app/fx/use-motion-beat";
+import { FX } from "@app/fx/timings";
 import { useSeatCash } from "@app/fx/seat-cash";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
@@ -137,6 +139,20 @@ const SeatCell = memo(function SeatCell({
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
   );
   const reduced = usePrefersReducedMotion();
+  const beat = useFxStore(({ publicCards }) => {
+    const cue = publicCards?.pawnBeat;
+    if (cue?.kind === "stealTreasure" && (cue.target === seat || cue.source === seat)) return cue;
+    if (cue?.kind === "skipDraw" && cue.target === seat && skipNextDraw) return cue;
+    return undefined;
+  });
+  const timing = useMotionBeat(beat);
+  const emphasis =
+    timing &&
+    ({
+      "--card-beat": `${timing.duration}ms`,
+      "--card-delay": `${timing.delay}ms`,
+    } as CSSProperties);
+  const paying = useFxStore(({ cashFlies }) => cashFlies.some((fly) => fly.levy?.payers.has(seat)));
   const receipt = useFxStore(({ strike: { frame } }) =>
     income ? income.amount : strikeCashDelta(frame, seat, cash, reduced),
   );
@@ -226,7 +242,11 @@ const SeatCell = memo(function SeatCell({
           )}
         </span>
         {/* 飞钱对齐本行高度，余额可独立滚动。 */}
-        <span className="cash">
+        <span
+          className="cash"
+          data-scheme-cue={paying ? "pay" : undefined}
+          style={paying ? { animationDuration: `${FX.cashFlyMs}ms` } : undefined}
+        >
           <span data-testid={TESTIDS.seatCash(seat)}>{cash}</span>
         </span>
         <div className="seat-counts">
@@ -248,6 +268,8 @@ const SeatCell = memo(function SeatCell({
           </span>
           <span
             className="ai"
+            data-scheme-cue={beat?.kind === "skipDraw" ? "cut" : undefined}
+            style={beat?.kind === "skipDraw" ? emphasis : undefined}
             data-testid={TESTIDS.seatAttr(seat, "hand")}
             aria-label={`锦囊手牌 ${handCount}`}
           >
@@ -272,6 +294,11 @@ const SeatCell = memo(function SeatCell({
           </span>
           <span
             className="ai"
+            key={beat?.kind === "stealTreasure" ? beat.at : "treasure"}
+            data-scheme-cue={
+              beat?.kind === "stealTreasure" ? (beat.target === seat ? "lose" : "gain") : undefined
+            }
+            style={beat?.kind === "stealTreasure" ? emphasis : undefined}
             data-testid={TESTIDS.seatAttr(seat, "treasure")}
             aria-label={`珍宝 ${treasureCount}`}
           >

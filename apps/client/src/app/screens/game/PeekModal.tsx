@@ -8,9 +8,8 @@ import { ScrollArea } from "@app/components/ui/scroll-area";
 import { useFxStore, type PeekFx } from "@app/fx/fxStore";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
+import { MatchSeal } from "./MatchHeading";
 import { TESTIDS } from "./testids";
-
-// 同一份演出重挂时也只响一次，关闭后记录随演出回收。
 
 function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
   const [reading, setReading] = useState<number | null>(null);
@@ -60,7 +59,7 @@ function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
           <header className="peek-heading">
             <DialogTitle className="peek-title">{jinnangCardOf(peek.cardId).id}</DialogTitle>
             <p>
-              {peek.guohao}的 {peek.hand.length} 张锦囊
+              <MatchSeal player={peek} />的 {peek.hand.length} 张锦囊
             </p>
           </header>
           <RoundClose testid={TESTIDS.modalClose} />
