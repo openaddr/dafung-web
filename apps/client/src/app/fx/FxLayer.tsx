@@ -333,7 +333,7 @@ function JinnangLine({
   const { box, angle, d } = jinnangStroke(line);
   const pathLength =
     mode === "pending" || mode === "preview" || mode === "withdraw" ? undefined : 1;
-  return (
+  const stroke = (
     <FxViewport
       className={`fx-jline fx-jline-${mode}${entering ? " fx-jline-enter" : ""}`}
       box={box}
@@ -372,6 +372,35 @@ function JinnangLine({
         />
       </g>
     </FxViewport>
+  );
+  if (mode !== "withdraw") return stroke;
+  // 原计收线时朱笔只截一次，笔锋留在原来的箭尖。沿用指示线的棋面与城匾裁切。
+  return (
+    <>
+      {stroke}
+      <FxViewport box={pointCircleBox(line.to.x, line.to.y, 152)}>
+        <g clipPath="url(#fx-line-clip)">
+          <g transform={`translate(${line.to.x} ${line.to.y}) rotate(${angle - 20})`}>
+            <g className="fx-counter-cut" style={{ animationDuration: `${growMs}ms` }}>
+              <path
+                d="M-107 94L-71 21L-85 26L-44 -27L14 -102L-8 -36L23 -54L-26 13L-14 12Z"
+                fill="var(--color-danger)"
+                stroke="var(--color-bg-deep)"
+                strokeWidth={9}
+                strokeLinejoin="round"
+              />
+              <path d="M-91 71L-55 6L-63 7L-11 -59L-43 2L-36 1Z" fill="var(--color-paper)" />
+              <path
+                d="M-79 -23L-133 -50L-100 -47Z M-14 23L53 32L25 45Z"
+                fill="var(--color-card-gold)"
+                stroke="var(--color-bg-deep)"
+                strokeWidth={5}
+              />
+            </g>
+          </g>
+        </g>
+      </FxViewport>
+    </>
   );
 }
 

@@ -1,0 +1,160 @@
+/* 每次应答只随手中的这一张牌进叠。判定前只见金边，原计仍然压暗。 */
+.public-card-table[data-chain] [data-root] {
+  --seal-start: calc(var(--match-card-width) * var(--stack-pitch));
+  --seal-slot: calc(var(--match-card-width) * var(--stamp-space));
+}
+.public-card-table[data-pending] .public-card-face:last-child > .match-card-frame {
+  box-shadow: 0 0 0 1px var(--color-card-gold);
+}
+
+.public-card-table[data-stage="restored"] [data-root] .match-card-frame {
+  box-shadow:
+    0 0 0 1px var(--color-gold),
+    0 0 9px var(--color-gold-wash);
+}
+
+/* 每条识破链都给首张牌留了印位。印和落笔只占这条窄带，避免压住两张牌的题名。 */
+.public-card-table[data-stage="voided"] [data-root]::after {
+  position: absolute;
+  inset: 0 auto 0 var(--seal-start);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: var(--seal-slot);
+  height: calc(var(--seal-slot) * 1.17);
+  border: 1px solid var(--color-paper);
+  border-radius: 3px 2px 4px 2px;
+  box-shadow:
+    0 0 0 1px var(--color-bg-deep),
+    inset 0 0 0 1px var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 63%, var(--color-bg-deep));
+  color: var(--color-paper);
+  content: "废";
+  rotate: -6deg;
+  font: calc(var(--seal-slot) * 0.87) / 1 var(--font-brush);
+  pointer-events: none;
+}
+
+:where(html:not([data-reduced-motion])) .public-card-table[data-chain]:not([data-aligned]) {
+  .public-card-face:not([data-root]) > .public-card-flight {
+    animation-name: public-counter-land;
+  }
+  &[data-stage="voided"] [data-root]::after {
+    animation: counter-seal calc(var(--verdict-ms) * 1ms) linear both;
+  }
+  &[data-stage="voided"] [data-root]::before,
+  &[data-stage="restored"] [data-root]::before {
+    position: absolute;
+    z-index: 1;
+    inset: 0 auto 0 var(--seal-start);
+    width: var(--seal-slot);
+    margin: auto;
+    pointer-events: none;
+    content: "";
+  }
+  &[data-stage="voided"] [data-root]::before {
+    height: 100%;
+    background: var(--color-danger);
+    clip-path: polygon(
+      12% 14%,
+      34% 23%,
+      42% 33%,
+      53% 11%,
+      63% 2%,
+      65% 27%,
+      92% 19%,
+      67% 39%,
+      55% 64%,
+      78% 88%,
+      51% 78%,
+      31% 97%,
+      36% 77%,
+      3% 89%,
+      30% 59%,
+      18% 48%,
+      31% 38%
+    );
+    animation: counter-ink calc(var(--verdict-ms) * 1ms) linear both;
+  }
+  &[data-stage="restored"] [data-root]::before {
+    height: 94%;
+    border-radius: 2px;
+    background: linear-gradient(
+      to top,
+      transparent,
+      var(--color-card-gold) 44%,
+      var(--color-paper) 61%,
+      transparent 74%
+    );
+    animation: counter-clear var(--dur-reveal) var(--ease-out) both;
+  }
+}
+
+@keyframes public-counter-land {
+  from {
+    opacity: 0.48;
+    transform: translate(var(--public-card-from-x), var(--public-card-from-y)) scale(0.48)
+      rotate(-10deg);
+  }
+  67% {
+    opacity: 1;
+    transform: translateX(-8%) scale(1.03) rotate(3deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes counter-seal {
+  from {
+    scale: 1.45;
+    rotate: -19deg;
+    opacity: 0;
+  }
+  39% {
+    scale: 1.12;
+    opacity: 1;
+  }
+  55% {
+    scale: 0.86;
+    rotate: -4deg;
+  }
+  to {
+    scale: 1;
+    rotate: -6deg;
+    opacity: 1;
+  }
+}
+
+@keyframes counter-ink {
+  from,
+  39% {
+    opacity: 0;
+    scale: 0.6 0.3;
+  }
+  59% {
+    opacity: 1;
+    scale: 1 0.79;
+  }
+  to {
+    opacity: 0;
+    scale: 1;
+  }
+}
+
+@keyframes counter-clear {
+  from {
+    opacity: 0;
+    transform: translateY(38%) scaleY(0.3);
+  }
+  22% {
+    opacity: 1;
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: translateY(-34%) scaleY(0.54);
+  }
+}

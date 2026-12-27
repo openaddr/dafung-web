@@ -22,28 +22,6 @@
 }
 
 :where(html:not([data-reduced-motion])) {
-  .fx-city-ram,
-  .fx-ram-wheel {
-    animation: city-ram var(--ram-beat) var(--ease-in) both;
-  }
-  .fx-ram-wheel {
-    animation-name: city-wheel;
-  }
-  .fx-city-ram[data-impact] {
-    animation: city-kick var(--ram-beat) linear both;
-  }
-  .fx-city-ram[data-impact] .fx-ram-wheel {
-    animation-direction: reverse;
-  }
-  .fx-city-ram[data-impact] .fx-ram-beam {
-    animation: city-log var(--ram-beat) linear both;
-  }
-  .fx-impact-flash {
-    animation: city-flash linear both;
-  }
-  .fx-city-gate {
-    animation: city-force var(--ease-out) both;
-  }
   .fx-city-plaque [data-city-defense-bar][data-rescale] rect[style] {
     animation-name: city-shield-retreat;
   }
@@ -55,74 +33,6 @@
     stroke: var(--color-pawn-picked-edge);
     stroke-width: 0.9;
     animation: city-sparks var(--city-improve) var(--ease-out) both;
-  }
-}
-
-@keyframes city-wheel {
-  from {
-    rotate: var(--ram-spin);
-  }
-  to {
-    rotate: 0deg;
-  }
-}
-
-@keyframes city-ram {
-  from {
-    translate: var(--ram-distance) 0;
-  }
-  to {
-    translate: 0 0;
-  }
-}
-
-@keyframes city-kick {
-  from {
-    translate: 0 0;
-  }
-  35% {
-    translate: 0 -6px;
-    opacity: 1;
-  }
-  to {
-    translate: var(--ram-distance) 0;
-    opacity: 0;
-  }
-}
-
-@keyframes city-log {
-  24% {
-    translate: -24px 0;
-  }
-  66% {
-    translate: 0 0;
-  }
-}
-
-@keyframes city-flash {
-  from {
-    scale: 0.28;
-  }
-  32% {
-    scale: 0.94;
-    opacity: 1;
-  }
-  to {
-    scale: 1.1;
-    opacity: 0;
-  }
-}
-
-@keyframes city-force {
-  0% {
-    translate: 0 0;
-  }
-  42% {
-    translate: var(--recoil);
-  }
-  to {
-    translate: 0 0;
-    opacity: 0;
   }
 }
 

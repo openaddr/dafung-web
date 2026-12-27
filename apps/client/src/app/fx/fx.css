@@ -225,11 +225,15 @@
 :is(.fx-jline-pending, .fx-jline-withdraw) :is(.fx-svg-jline-feather, .fx-svg-jline-anchor) {
   visibility: hidden;
 }
+.fx-counter-cut,
 .fx-jline-withdraw,
 .fx-strike-ring[data-stage="voided"] {
   visibility: hidden;
 }
 :where(html:not([data-reduced-motion])) {
+  .fx-counter-cut {
+    animation: fx-counter-cut linear both;
+  }
   .fx-jline-withdraw {
     animation: fx-aim-withdraw var(--fx-line-ms) var(--ease-in) both;
   }
@@ -239,6 +243,28 @@
     transform-box: fill-box;
     transform-origin: center;
     animation: fx-aim-withdraw var(--ease-out) both;
+  }
+}
+@keyframes fx-counter-cut {
+  from {
+    visibility: visible;
+    translate: 17px -28px;
+    scale: 0.42;
+    opacity: 0;
+  }
+  32% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 1;
+  }
+  61% {
+    opacity: 1;
+  }
+  to {
+    visibility: hidden;
+    translate: -11px 15px;
+    scale: 0.9;
+    opacity: 0;
   }
 }
 @keyframes fx-aim-withdraw {

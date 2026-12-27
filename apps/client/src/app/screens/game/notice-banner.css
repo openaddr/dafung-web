@@ -461,16 +461,6 @@
   filter: saturate(0.45) brightness(0.62);
 }
 
-.public-card-table[data-stage="restored"] [data-root] .match-card-frame {
-  box-shadow:
-    0 0 0 1px var(--color-gold),
-    0 0 9px var(--color-gold-wash);
-}
-
-.public-card-table[data-stage="restored"]:not([data-aligned]) [data-root] .match-card-frame {
-  animation: public-card-restore var(--dur-reveal) var(--ease-out);
-}
-
 .public-card-table[data-leaving="true"]:not([data-aligned]) {
   animation: public-card-exit var(--ease-in) both;
 }
@@ -503,14 +493,6 @@
   }
 }
 
-@keyframes public-card-restore {
-  from {
-    box-shadow:
-      0 0 0 2px var(--color-gold),
-      0 0 18px var(--color-gold);
-  }
-}
-
 @keyframes public-card-exit {
   to {
     opacity: 0;
@@ -519,8 +501,7 @@
 }
 
 :where(html[data-reduced-motion]) {
-  .public-card-table[data-leaving="true"],
-  .public-card-table[data-stage="restored"] [data-root] .match-card-frame {
+  .public-card-table[data-leaving="true"] {
     animation: none;
   }
 }
@@ -553,7 +534,7 @@
   box-shadow: 0 0 12px var(--color-gold);
 }
 
-.public-card-table:is([data-stage="voided"], [data-stage="failed"]) [data-root]::after {
+.public-card-table[data-stage="failed"] [data-root]::after {
   position: absolute;
   inset: 0 auto 0 calc(var(--match-card-width) * (var(--stack-pitch) + 0.02));
   display: grid;
@@ -566,17 +547,13 @@
   rotate: -10deg;
   color: var(--color-danger);
   background: var(--color-bg-deep);
-  content: "废";
+  content: "空";
   text-align: center;
   font: calc(var(--match-card-width) * 0.285) / 1 var(--font-brush);
 }
 
-.public-card-table[data-stage="failed"] [data-root]::after {
-  content: "空";
-}
-
 :where(html:not([data-reduced-motion]))
-  .public-card-table:is([data-stage="voided"], [data-stage="failed"]):not([data-aligned])
+  .public-card-table[data-stage="failed"]:not([data-aligned])
   [data-root]::after {
   animation: fx-seal-slam calc(var(--verdict-ms) * 1ms) var(--ease-out) both;
 }
