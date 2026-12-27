@@ -129,7 +129,6 @@
   visibility: hidden;
   padding-inline: 4px;
   background: var(--color-panel);
-  color: var(--color-paper);
   font: 12px/16px var(--font-wenkai);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -162,7 +161,7 @@
   );
 }
 
-.game-layout .seat.bankrupt {
+.game-layout .seat.bankrupt .seat-readout {
   filter: grayscale(1);
 }
 
@@ -384,11 +383,10 @@
   pointer-events: none;
 }
 
-.game-layout .seat-income {
-  color: var(--color-money);
-}
-.game-layout .seat-income[data-loss] {
-  color: var(--color-danger);
+/* 浅金底只在收支字形下衬墨，避免短席的整行底色遮住选中内框。 */
+.game-layout .seat:is(.candidate, .picked) :is(.seat-income, .game-cash-float) {
+  -webkit-text-stroke: 2px var(--color-panel);
+  paint-order: stroke fill;
 }
 
 /* 被动技和实收共用副行。窄格四字技名带增量可分两行，保留上方完整余额。 */

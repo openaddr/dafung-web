@@ -18,7 +18,7 @@ import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
 import { observeSeatEdgeReceipts } from "./seat-edge-receipts";
-import { useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
+import { cashChangeClass, useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
@@ -319,14 +319,18 @@ const SeatCell = memo(function SeatCell({
       {receiptEdge &&
         delta !== undefined &&
         createPortal(
-          <span data-testid={TESTIDS.seatEdgeReceipt(seat)} data-seat={seat}>
+          <span
+            data-testid={TESTIDS.seatEdgeReceipt(seat)}
+            data-seat={seat}
+            className={cashChangeClass(delta)}
+          >
             <span>{p.guohao}</span>
             {formatCashChange(delta)}
           </span>,
           receiptEdge,
         )}
       {staticReceipt ? (
-        <span role="status" className="seat-income" data-loss={receipt < 0 || undefined}>
+        <span role="status" className={"seat-income " + cashChangeClass(receipt)}>
           <span className="sr-only">
             {p.guohao}
             {receiptLabel}
