@@ -97,7 +97,7 @@ function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFram
     receipt.style.inset = `${top - geometry.bounds.top}px auto auto ${left - geometry.bounds.left}px`;
     return null;
   }
-  const panel = board.closest(".game-layout")?.querySelector(".match-panel-cards");
+  const panel = board.closest(".game-layout")?.querySelector(".match-panel-receipts");
   if (!panel) throw new Error("城况回执缺少右栏状态区");
   return panel;
 }

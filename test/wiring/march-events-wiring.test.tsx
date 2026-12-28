@@ -1,5 +1,5 @@
 // 行军、拦检和行动交接都经生产单机房间、JSON 帧与座位控制器。
-import { afterAll, afterEach, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, aroundEach, beforeAll, expect, it } from "bun:test";
 import { setAudio } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
@@ -457,35 +457,18 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
   click(TESTIDS.pileBroadcast);
   click(TESTIDS.jinnangToggle);
   setSnapPin(false);
-  // 沙盘上下沿都排不下整张牌，亮牌需要借用右栏。
-  const getRect = HTMLElement.prototype.getBoundingClientRect;
-  using _measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      if (this.matches(".public-card-slot")) return new DOMRect(0, 0, 60, 80);
-      return getRect.call(this);
-    },
-  );
-  const dockedCard = () => rail.querySelector(".public-card-table")?.getAttribute("aria-label");
+  const boardCard = () =>
+    host.querySelector(".board-area .public-card-table")?.getAttribute("aria-label");
   for (const count of [1, 2]) {
     click(TESTIDS.jinnangCard("急行令"));
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(liveBroadcast(rail)?.textContent).toBeUndefined();
-    expect(dockedCard()).toContain("急行令");
-    // WebView 首帧迟到，落线计时已过。牌面仍应获得一次绘制和读牌时间。
-    await time.advance(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs, {
-      stalled: true,
-    });
-    expect(dockedCard()).toContain("急行令");
-    await act(nextFrame);
-    await time.advance(PUBLIC_CARDS.readMs - 1);
-    expect(dockedCard()).toContain("急行令");
-    await time.advance(1);
-    expect(dockedCard()).toBeUndefined();
+    expect(boardCard()).toContain("急行令");
+    await time.frames(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
     click(TESTIDS.pileTreasures);
-    expect(dockedCard()).toBeUndefined();
+    expect(boardCard()).toContain("急行令");
     click(TESTIDS.pileBroadcast);
-    expect(dockedCard()).toContain("急行令");
     expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
     click(TESTIDS.jinnangToggle);
   }
@@ -1014,7 +997,7 @@ it("切到锦囊收到新行动后，回播报保留上一席行军的位置并�
   expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
 });
 
-it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或补印", async () => {
+it("选寻宝时上席落位，草选下一张牌时保留本次判词且不补飞或补印", async () => {
   const { controller, rail, time, landing, roll } = await startSixStepTurn();
   const cityToVisit = map.board.at(landing.index + 1);
   await roll([
@@ -1034,6 +1017,7 @@ it("上席行军期间寻宝并草选下一张牌，行军结束后不补飞或�
   expect(liveBroadcast(rail)?.textContent).toBeUndefined();
   expect(useFxStore.getState().marchReadout?.stage).toBe("moving");
   click(TESTIDS.jinnangCard("寻宝"));
+  expect(useFxStore.getState().marchReadout).toBeNull();
   click(TESTIDS.actionbarPlay);
   await time.settle();
   const notice = () =>

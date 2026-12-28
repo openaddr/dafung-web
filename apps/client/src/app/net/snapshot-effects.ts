@@ -30,7 +30,12 @@ import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { createEngineSink } from "@app/fx/sinks";
 import { anchorMarches, createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { abandonAllMarches, abandonMarch, hasMarchTurn, isMarching } from "@app/fx/useMarch";
-import { dismissInFlightPresentation, finishPresentation, present } from "@app/fx/orchestrator";
+import {
+  dismissInFlightPresentation,
+  finishPresentation,
+  present,
+  type BoardPlayback,
+} from "@app/fx/orchestrator";
 import { holdReadout, setCatchupScale } from "@app/fx/timings";
 import { isSnapPinned, LagCalibrator } from "@app/fx/catchup";
 import { useNetStore } from "@app/store/netStore";
@@ -59,6 +64,7 @@ interface QueuedChunk {
   readonly events: PresentationEvent[];
   /** 仅交接尚未播放的回执，不能重新揭晓已过期的探宝。 */
   nextEvent: number;
+  readonly boardPlayback: BoardPlayback;
   readonly publicCards: readonly PublicCardsCue[];
   /** 每个实际回合只有一次行军。查阅旧补给不影响同席额外回合的行军。 */
   readonly alignedMarchTurns: Set<number>;
@@ -141,6 +147,25 @@ export class SnapshotEffects {
     }
   }
 
+  /** 本席开始选牌。按实际回合截断沙盘演出，不能只撤下当前一张，或清空含新回合的整批。 */
+  finishPreviousTurn(turn: number): void {
+    // 首回合没有上一手。建都和起手摸牌也在首次 turnStarted 之前，按开局流程交接。
+    if (turn === 1) return;
+    for (const chunk of this.queued) {
+      const start = chunk.turn < turn ? chunk.events.length : chunk.lastTurnStart;
+      if (start <= chunk.boardPlayback.start) continue;
+      chunk.boardPlayback.start = start;
+      chunk.boardPlayback.stop.abort();
+      chunk.boardPlayback.stop = new AbortController();
+      this.publicCardsTiming.readUntil = 0;
+    }
+    // 出牌阶段尚未掷骰，在途的都是先前回合。只交还棋子，补给和交易仍等铜钱抵达。
+    const fx = useFxStore.getState();
+    for (const id of fx.marching) abandonMarch(id, turn - 1);
+    if (fx.publicCards && fx.publicCards.turn < turn) this.publicCardsTiming.readUntil = 0;
+    fx.finishBoardBefore(turn);
+  }
+
   /** 新窗无需等旧链演完。只交还已收到终判的原计和它自己的实扣。 */
   private finishCounters(): void {
     const fx = useFxStore.getState();
@@ -172,7 +197,11 @@ export class SnapshotEffects {
     // 正在等上一张识破判词的探宝已过队列游标，但还没亮牌。连同已到位的连探一起交还。
     let pending = fx.pendingExplorations.at(-1)?.event;
     for (const chunk of this.queued) {
-      for (let i = chunk.nextEvent; i < chunk.events.length; i++) {
+      for (
+        let i = Math.max(chunk.nextEvent, chunk.boardPlayback.start);
+        i < chunk.events.length;
+        i++
+      ) {
         const event = chunk.events[i];
         if (event.kind === "publicCards") pending = undefined;
         if (event.kind !== "treasureExploration" || this.alignedExplorations.has(event)) continue;
@@ -230,7 +259,7 @@ export class SnapshotEffects {
     const { marchReadout, marchArrival } = useFxStore.getState();
     let latest = marchReadout ?? (marchArrival?.stage === "arrived" ? marchArrival : null);
     for (const chunk of this.queued) {
-      for (const event of chunk.events) {
+      for (const event of chunk.events.slice(chunk.boardPlayback.start)) {
         if (event.kind === "marchReadout") latest = event.readout;
         if (
           event.kind === "diceRolled" ||
@@ -342,7 +371,8 @@ export class SnapshotEffects {
     // 保留已提取的坐标与归账身份。为操作提前交还的行军和城况不能再挂回队列。
     const retained = queue.flatMap((chunk) => {
       if (chunk.turn !== turn) return [];
-      return chunk.events.slice(chunk.lastTurnStart).filter((event) => {
+      const start = Math.max(chunk.lastTurnStart, chunk.boardPlayback.start);
+      return chunk.events.slice(start).filter((event) => {
         // 平局后已用新响应窗亮过下一轮原骰，不重播上一轮。
         if (event.kind === "duelSigns" && event.contest === null) return false;
         if (event.kind === "tokenMoved" || event.kind === "diceRolled")
@@ -506,6 +536,7 @@ export class SnapshotEffects {
       enqueuedAt: nowMs(),
       events: presentation,
       nextEvent: 0,
+      boardPlayback: { start: 0, stop: new AbortController() },
       alignedMarchTurns: new Set(),
       strikeSignal,
       impact: pendingHit(presentation.at(-1)),
@@ -624,6 +655,7 @@ export class SnapshotEffects {
     await present(chunk.events, this.fxSink, {
       isCurrent: () => this.queued.has(chunk),
       queuedCapitals: true,
+      boardPlayback: chunk.boardPlayback,
       supplyBeforeDuel: chunk.duelWindowTurn,
       priorStrike: settlement,
       onEvent: (index) => {
@@ -663,7 +695,7 @@ export class SnapshotEffects {
     let fireTurn = fx.strike.frame?.strike.fireSource?.turn;
     let upgrade = false;
     for (const chunk of backlog) {
-      for (const event of chunk.events) {
+      for (const event of chunk.events.slice(chunk.boardPlayback.start)) {
         if (event.kind === "publicCards") {
           cards = event;
           if (event.enter === "root") {

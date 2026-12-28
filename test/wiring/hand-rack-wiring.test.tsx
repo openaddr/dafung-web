@@ -110,66 +110,6 @@ it("火烧连营可点末字撤选、滑到冲车换选，松手事件迟到也�
   }
 });
 
-it("上张公开牌退场时，按住和接续草选共用占位，取消后交还空间", async () => {
-  const { HandRack } = await import("@app/screens/game/HandRack");
-  const host = document.createElement("div");
-  host.className = "match-panel";
-  document.body.append(host);
-  const root = createRoot(host);
-  const preview = createRackPreview();
-  const option = { id: "急行令", handIndex: 0, label: "急行令", available: true };
-  let picked = false;
-  const render = (shown: boolean) =>
-    act(() =>
-      root.render(
-        <>
-          <div className="match-panel-cards">
-            {shown && (
-              <div className="public-card-row">
-                <div className="public-card-table" />
-              </div>
-            )}
-          </div>
-          <HandRack
-            hand={[option.id]}
-            preview={preview}
-            detailKey={null}
-            onInspect={() => {}}
-            playWindow={{
-              options: [option],
-              targeting: false,
-              canSelect: true,
-              selected: picked ? option : null,
-              selectedHandIndex: picked ? 0 : null,
-              onSelect: (card) => {
-                picked = card !== null;
-                render(false);
-              },
-            }}
-          />
-        </>,
-      ),
-    );
-  try {
-    render(true);
-    const panel = host.querySelector(".match-panel-cards")!;
-    const card = host.querySelector(`[data-testid="${TESTIDS.jinnangCard(option.id)}"]`)!;
-    point(card, "pointerdown");
-    render(false);
-    expect(panel.hasAttribute("data-rack-reserved")).toBe(true);
-    point(card, "pointerup");
-    expect(picked).toBe(true);
-    expect(panel.hasAttribute("data-rack-reserved")).toBe(true);
-    point(card, "pointerdown");
-    point(card, "pointerup");
-    expect(picked).toBe(false);
-    expect(panel.hasAttribute("data-rack-reserved")).toBe(false);
-  } finally {
-    act(() => root.unmount());
-    host.remove();
-  }
-});
-
 it("第二组冲车扣除后，暂收应答和作废都留在第二组，再选用扣牌后的牌位", async () => {
   const { HandRack } = await import("@app/screens/game/HandRack");
   const host = document.createElement("div");

@@ -30,7 +30,7 @@ import {
   cityLevelReading,
 } from "@app/fx/city-settlement";
 import { CityStrikeReceipt } from "./CityStrikeReceipt";
-import { CITY_STRIKE, FX, holdReadout, nextFrame, PUBLIC_CARDS } from "@app/fx/timings";
+import { CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import {
   confirmedFireWall,
   publicExploration,
@@ -47,7 +47,13 @@ import { TESTIDS } from "./testids";
 import { TreasureExploration } from "./TreasureExploration";
 
 /** 公开出牌从国号飞入，探宝成功沿相同锚点反向交给得宝席。 */
-function cardFlight(target: Element | null, seat: number, duration: number, rail = seatRail()) {
+function cardFlight(
+  target: Element | null,
+  seat: number,
+  duration: number,
+  rail = seatRail(),
+  scale = 1,
+) {
   const seatCash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
   const origin = seatCash?.closest(".seat")?.querySelector(".pseal");
   if (origin == null || target === null) throw new Error(`亮牌缺少席位 ${seat} 或牌面锚点`);
@@ -57,9 +63,9 @@ function cardFlight(target: Element | null, seat: number, duration: number, rail
   return {
     left: to.x,
     top: to.y,
-    "--match-card-width": `${to.width}px`,
-    "--public-card-from-x": `${from.x + from.width / 2 - to.x - to.width / 2}px`,
-    "--public-card-from-y": `${from.y + from.height / 2 - to.y - to.height / 2}px`,
+    "--match-card-width": `${to.width / scale}px`,
+    "--public-card-from-x": `${(from.x + from.width / 2 - to.x - to.width / 2) / scale}px`,
+    "--public-card-from-y": `${(from.y + from.height / 2 - to.y - to.height / 2) / scale}px`,
     animationDuration: `${duration}ms`,
   } as CSSProperties;
 }
@@ -68,25 +74,31 @@ function PublicCardFace({
   card,
   root,
   reply,
+  scale,
   player,
   enterMs,
 }: {
   card: PublicCard | SkillPublicCard["root"];
   root: boolean;
   reply: boolean;
+  scale: number;
   player: GameSnapshot["players"][number];
   enterMs: number | null;
 }) {
   const target = useRef<HTMLDivElement>(null);
   const seal = playerSealPaint(player.colorIndex);
   // 当前环可先于串行播放器到达。每张牌只在首次入叠时起飞，恢复的静牌不会补飞。
-  const [duration] = useState(enterMs);
+  const [{ duration, flightScale }] = useState({
+    duration: enterMs,
+    flightScale: reply ? scale : 1,
+  });
   const [flight, setFlight] = useState<CSSProperties | null>(null);
   const overlay = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (duration === null) return;
-    setFlight(cardFlight(target.current, card.seat, duration));
-  }, [duration, card.seat]);
+    if (duration === null || flightScale === 0) return;
+    // 识破在叠牌内入位，位移同样经过外层缩放。原牌在全屏飞行层，用屏幕坐标。
+    setFlight(cardFlight(target.current, card.seat, duration, seatRail(), flightScale));
+  }, [duration, card.seat, flightScale]);
   useLayoutEffect(() => {
     if (flight === null) return;
     if (enterMs === null) {
@@ -143,44 +155,19 @@ function PublicCardFace({
   );
 }
 
-function stackPosition(board: Element, slot: Element, table: PublicCardTable | PublicExploration) {
-  // 叠牌始终保留沙盘外框。探宝在右翼会缩窄、限高，换向时先回原容器实测。
-  if (table.kind === "treasure" && !board.contains(slot)) return null;
-  const geometry = readBoardOccupancy(board, slot);
-  const spot = publicCardPlacement(table, slot.getBoundingClientRect(), geometry);
-  // 跨栏时 Portal 会重新挂载，记住已入叠的牌与已显示的判词，避免重播。
-  const stack = slot.querySelector<HTMLElement>(".public-card-table");
-  const shown = stack === null ? 0 : stack.childElementCount;
-  const restored = stack?.dataset.stage === "restored";
-  if (spot)
-    return {
-      edge: spot.edge,
-      style: { left: spot.left, top: spot.top },
-      panel: null,
-      shown,
-      restored,
-    };
-  const panel = board.closest(".game-layout")?.querySelector(".match-panel-cards");
-  if (!panel) throw new Error("亮牌缺少右栏状态区");
-  return { edge: "panel", style: {}, panel, shown, restored };
-}
-
 function useCardPosition(table: PublicCardTable | PublicExploration) {
   const slot = useRef<HTMLDivElement>(null);
   const [announcement] = useState(table);
-  const [{ position, relocated }, setPlacement] = useState<{
-    position: ReturnType<typeof stackPosition>;
-    relocated: boolean;
-  }>({ position: null, relocated: false });
+  const [position, setPosition] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
   const targets = useRef(new Set<Element>());
   const place = useCallback(
     (board: Element) => {
-      const next = stackPosition(board, slot.current!, announcement);
-      setPlacement((last) => ({
-        position: next,
-        relocated:
-          last.relocated || (last.position !== null && last.position.panel !== next?.panel),
-      }));
+      const node = slot.current!;
+      // 重新选位要用牌叠的原尺寸，不能在上次的缩放结果上继续缩小。
+      const { width, height } = node.getBoundingClientRect();
+      const scale = Number(node.style.getPropertyValue("scale"));
+      const size = scale > 0 ? { width: width / scale, height: height / scale } : { width, height };
+      setPosition(publicCardPlacement(announcement, size, readBoardOccupancy(board, node)));
     },
     [announcement],
   );
@@ -207,7 +194,6 @@ function useCardPosition(table: PublicCardTable | PublicExploration) {
     };
   }, [place]);
   useLayoutEffect(() => {
-    if (position?.panel) return;
     const node = slot.current!;
     const board = node.closest(".board-area")!;
     if (!position) {
@@ -222,20 +208,17 @@ function useCardPosition(table: PublicCardTable | PublicExploration) {
     const occupied = opened.map((choice) => choice.getBoundingClientRect());
     if (boardClearance(node.getBoundingClientRect(), occupied) < 0) place(board);
   });
-  return { slot, position, relocated };
+  const style = position && { left: position.left, top: position.top, scale: position.scale };
+  return { slot, position, style };
 }
 
 function ExplorationNotice({ table }: { table: PublicExploration }) {
-  const { slot, position, relocated } = useCardPosition(table);
+  const { slot, position, style } = useCardPosition(table);
   const cue = useFxStore((state) => state.treasureExploration);
   const result = useFxStore((state) => state.explorationStep === "result");
   const reducedMotion = usePrefersReducedMotion();
   const active =
-    !reducedMotion &&
-    !relocated &&
-    position !== null &&
-    cue?.outcome === table.outcome &&
-    !cue.aligned;
+    !reducedMotion && position !== null && cue?.outcome === table.outcome && !cue.aligned;
   const [flight, setFlight] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     if (!active || cue.outcome.kind !== "gained") return;
@@ -252,14 +235,14 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
     place();
     return () => rail.removeEventListener("scroll", place);
   }, [active, cue, slot]);
-  const notice = (
+  return (
     <div
       className="public-card-slot exploration-slot"
       ref={slot}
       data-edge={position?.edge}
       data-reveal={active || undefined}
       style={{
-        ...position?.style,
+        ...style,
         animationDuration: active ? `${FX.treasureExplorationMs}ms` : undefined,
       }}
     >
@@ -281,7 +264,6 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
         )}
     </div>
   );
-  return position?.panel ? createPortal(notice, position.panel) : notice;
 }
 
 function PublicCardsNotice({
@@ -296,35 +278,7 @@ function PublicCardsNotice({
   snapshot: GameSnapshot;
 }) {
   const reducedMotion = usePrefersReducedMotion();
-  const { slot, position: placement } = useCardPosition(table);
-  // 席位牌落线后可在沙盘静留。借用右翼的旧牌只在播报保留，空框仍供换向时量位。
-  const settledSeatCard =
-    placement !== null &&
-    table.stage === "played" &&
-    frame?.enter === null &&
-    frame.aim !== undefined &&
-    !frame.strike;
-  // 每次独立出牌按 frame.id 挂载。借位的牌先完整画出再计读牌时间，切回播报不重播。
-  const [firstRead, setFirstRead] = useState(table.stage === "played" && !broadcastVisible);
-  const borrowed = settledSeatCard && placement.panel !== null && !broadcastVisible;
-  const reading = borrowed && firstRead && !frame.aligned && !reducedMotion;
-  useLayoutEffect(() => {
-    if (!firstRead || !settledSeatCard) return;
-    if (!reading) {
-      setFirstRead(false);
-      return;
-    }
-    const timer = new AbortController();
-    const { signal } = timer;
-    async function readFace() {
-      await nextFrame(signal);
-      await holdReadout(PUBLIC_CARDS.readMs, signal);
-      if (!signal.aborted) setFirstRead(false);
-    }
-    void readFace();
-    return () => timer.abort();
-  }, [firstRead, settledSeatCard, reading]);
-  const position = borrowed && !reading ? null : placement;
+  const { slot, position, style: placement } = useCardPosition(table);
   const queued = useFxStore(
     (state) =>
       queuedPublicCards(state.pendingPublicCards, snapshot.gameId, table, frame) !== undefined,
@@ -339,20 +293,8 @@ function PublicCardsNotice({
           : [table.response];
   const count = cards.length;
   const layout = publicCardStack(table, count);
-  const panel = position?.panel;
-  useLayoutEffect(() => {
-    if (!panel) return;
-    // 叠牌和城况回执在不同挂载点。预留整链定牌宽，回执只让出已经公开的部分。
-    const wing = panel.parentElement!;
-    wing.style.setProperty("--public-reserved", String(layout.width));
-    wing.style.setProperty("--public-visible", String(layout.visibleWidth));
-    return () => {
-      wing.style.removeProperty("--public-reserved");
-      wing.style.removeProperty("--public-visible");
-    };
-  }, [panel, layout.width, layout.visibleWidth]);
   const style: CSSProperties & Record<`--${string}`, number> = {
-    ...position?.style,
+    ...placement,
     "--stack-width": layout.width,
     "--stack-pitch": layout.pitch,
     "--verdict-ms": FX.sealSlamMs,
@@ -380,14 +322,14 @@ function PublicCardsNotice({
       frame?.enter === "root" && frame.strike !== undefined && strike.frame?.stage !== "card",
   );
   const enterMs =
-    reducedMotion || landed || (position !== null && count <= position.shown)
+    reducedMotion || landed
       ? null
       : queued
         ? PUBLIC_CARDS.enterMs
         : frame !== null && frame.enter !== null && !frame.leaving
           ? frame.enterMs
           : null;
-  const stack = (
+  return (
     <div className="public-card-slot" style={style} ref={slot} data-edge={position?.edge}>
       {position !== null && (
         <div
@@ -404,7 +346,7 @@ function PublicCardsNotice({
           }
           data-stage={table.stage}
           data-chain={(table.kind === "jinnang" && table.rootSeq !== null) || undefined}
-          data-aligned={frame?.aligned || position.restored || undefined}
+          data-aligned={frame?.aligned || undefined}
           data-pending={
             (table.kind === "jinnang" &&
               table.responses.length > 0 &&
@@ -421,6 +363,7 @@ function PublicCardsNotice({
               player={snapshot.players[card.seat]}
               root={table.kind === "jinnang" && index === 0}
               reply={index > 0}
+              scale={position.scale}
               enterMs={index === count - 1 ? enterMs : null}
             />
           ))}
@@ -442,14 +385,6 @@ function PublicCardsNotice({
         </div>
       )}
     </div>
-  );
-  if (!panel) return stack;
-  // 外层只占右翼实际牌高。内层保留整叠在沙盘的尺寸，换向时仍可直接量取。
-  return createPortal(
-    <div className="public-card-row" data-stacked={count > 1 || undefined}>
-      {stack}
-    </div>,
-    panel,
   );
 }
 

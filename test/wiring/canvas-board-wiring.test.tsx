@@ -184,8 +184,6 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
   layout.className = "game-layout";
   const host = layout.appendChild(document.createElement("div"));
   host.className = "board-area";
-  const panel = layout.appendChild(document.createElement("div"));
-  panel.className = "match-panel-cards";
   const root = createRoot(host);
   const locate = (locatedSeat: number) =>
     act(() =>
@@ -248,8 +246,8 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
     });
     locate(2);
     resize.notify();
-    expect(host.contains(slot)).toBe(false);
-    const waitingStack = panel.querySelector('[role="img"][aria-description="等待响应"]');
+    expect(host.contains(slot)).toBe(true);
+    const waitingStack = slot.querySelector('[role="img"][aria-description="等待响应"]');
     expect(waitingStack?.getAttribute("aria-label")).toBe(
       "魏打出冲车，东吴打出识破诡计，魏打出识破诡计，东吴打出识破诡计，魏打出识破诡计，东吴打出识破诡计",
     );
@@ -259,7 +257,7 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
   }
 });
 
-it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才从右翼移回", async () => {
+it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面", async () => {
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   const { NoticeBanner } = await import("@app/screens/game/NoticeBanner");
@@ -287,8 +285,6 @@ it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才�
   layout.className = "game-layout";
   const host = layout.appendChild(document.createElement("div"));
   host.className = "board-area";
-  const panel = layout.appendChild(document.createElement("div"));
-  panel.className = "match-panel-cards";
   const root = createRoot(host);
   const notice = `[data-testid="${TESTIDS.treasureExploration}"]`;
   try {
@@ -300,8 +296,7 @@ it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才�
       function (this: HTMLElement) {
         if (this === host) return new DOMRect(0, 0, width, 320);
         if (this.matches(".bv-pawn")) return new DOMRect(180, 257, 40, 40);
-        if (this.matches(".public-card-slot"))
-          return panel.contains(this) ? new DOMRect(0, 0, 162, 48) : new DOMRect(0, 0, 208, 90);
+        if (this.matches(".public-card-slot")) return new DOMRect(0, 0, 208, 90);
         return getRect.call(this);
       },
     );
@@ -325,16 +320,17 @@ it("寻宝拼点换向时按沙盘牌面避开探宝城和棋子，放得下才�
         </>,
       ),
     );
-    expect(panel.querySelector(notice)).not.toBeNull();
-    // 左侧空隙能放下应答时的窄牌，回盘恢复原宽后却会盖住 32px 的城格。
+    const shown = host.querySelector(notice);
+    expect(shown).not.toBeNull();
+    expect(shown!.closest(".public-card-slot")!.getAttribute("data-edge")).toBe("inside");
     width = 340;
     setSvgSize(width, 320);
     resize.notify();
-    expect(panel.querySelector(notice)).not.toBeNull();
+    expect(host.querySelector(notice)).toBe(shown);
     width = 495;
     setSvgSize(width, 320);
     resize.notify();
-    expect(host.querySelector(notice)).not.toBeNull();
+    expect(host.querySelector(notice)).toBe(shown);
   } finally {
     act(() => root.unmount());
     layout.remove();

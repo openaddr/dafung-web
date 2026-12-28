@@ -183,10 +183,28 @@ export abstract class GameController {
     return this.outbox.decisionReceiptAt(point);
   }
 
+  /** 仅普通出牌架接管沙盘，响应窗和旁观查牌不打断演出。 */
+  beginCardSelection(): void {
+    if (this.replica?.decision.decisionOptions?.kind === "playJinnang")
+      this.fx.finishPreviousTurn(this.replica.snapshot.turnNumber);
+  }
+
   dispatchIntent(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     if (this.seatSnapshot === null) return { status: "unavailable", reason: "尚未收到座位局面" };
     const result = this.interaction.act(intent, observedPoint);
-    if (result.status === "draft") this.alignForInput();
+    if (result.status === "draft") {
+      const selecting =
+        intent.type === "selectCard" ||
+        intent.type === "selectSkill" ||
+        intent.type === "selectStratagem";
+      if (selecting) this.beginCardSelection();
+      this.alignForInput();
+      if (selecting) {
+        // 续牌时只撤去已对齐的城损回执，保留其他待归账的收支。
+        const { strike } = useFxStore.getState();
+        if (strike.frame?.aligned) useFxStore.setState({ strike: { ...strike, frame: null } });
+      }
+    }
     if (result.status !== "submitted") useGameStore.setState({ seatView: this.seatView });
     return result;
   }

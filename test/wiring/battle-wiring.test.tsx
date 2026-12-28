@@ -2084,3 +2084,75 @@ describe("出牌窗交互链", () => {
     expect(snap().players[0].jinnangHand).not.toContain("军情密探");
   });
 });
+
+it.each(["按下手牌", "直接选牌"])(
+  "本席%s时立即收起上席投石，排队的旧亮牌不再补播",
+  async (action) => {
+    const engine = seedPlayingEngine(
+      ["宁", "青", "吴", "魏", "燕", "凉"].map((guohao) => ({
+        guohao,
+        name: guohao,
+        isBot: false,
+      })),
+    );
+    for (const op of [
+      ...engine.players.map((_, seat): PlantOp => ({
+        kind: "giveJinnang",
+        seat,
+        cards: seat === 5 ? ["投石", "急行令"] : seat === 0 ? ["冲车"] : [],
+      })),
+      { kind: "setJinnangPiles", deck: ["临阵磨枪", "半路杀出"], discard: [] },
+      { kind: "placePlayer", seat: 5, position: 10 },
+      { kind: "setCash", seat: 5, cash: 500 },
+      { kind: "pinDice", channel: "march", values: [1] },
+      { kind: "armPhase", turnPhase: "AwaitingJinnang", activeIndex: 5, round: 4, turnNumber: 20 },
+    ] satisfies PlantOp[])
+      applyPlant(engine, op);
+    const { controller, el, snap } = mountBattle(engine);
+    const stone = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+    const shot = { ...stone, targets: [engine.players[1].capitalIndex] };
+    const next = { type: "useJinnang", cardId: "急行令", handIndex: 0 } as const;
+    const roll = { type: "rollAndMove" } as const;
+    await act(async () => {
+      // 同时覆盖跨回合合批，以及在播、待播各占一批。
+      if (action === "按下手牌") controller.play(stone, shot, next, roll);
+      else {
+        controller.play(stone, shot);
+        controller.play(next, roll);
+      }
+    });
+    expect(snap()).toMatchObject({ turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    await clock.frames(200);
+    const shown = () => el.querySelector(".public-card-table")?.getAttribute("aria-label");
+    expect(shown()).toBe("凉打出投石");
+    const card = q(el, TESTIDS.jinnangCard("冲车"))!;
+    const touch = { bubbles: true, pointerType: "touch", pointerId: 5, isPrimary: true };
+    if (action === "按下手牌") {
+      using _hit = spyOn(document, "elementFromPoint").mockReturnValue(card);
+      act(() => {
+        card.dispatchEvent(new PointerEvent("pointerdown", touch));
+      });
+    } else click(card);
+    expect(shown()).toBeUndefined();
+    expect(useFxStore.getState().strike.frame).toBeNull();
+    if (action === "按下手牌")
+      act(() => {
+        card.dispatchEvent(new PointerEvent("pointerup", touch));
+      });
+    expect(controller.seatView.jinnang?.selectedHandIndex).toBe(0);
+    const replayed: string[] = [];
+    const stop = useFxStore.subscribe(
+      (state) => state.publicCards,
+      (card) => {
+        if (card?.table.kind === "jinnang") replayed.push(card.table.root.cardId);
+      },
+    );
+    try {
+      await clock.frames(400);
+      expect(replayed).toEqual([]);
+      expect(useFxStore.getState().pendingPublicCards).toHaveLength(0);
+    } finally {
+      stop();
+    }
+  },
+);

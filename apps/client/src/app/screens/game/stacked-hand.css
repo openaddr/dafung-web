@@ -148,13 +148,11 @@
     bottom: 7px;
   }
 
-  .match-panel:not(:has(.match-panel-cards .public-card-table))
-    .handzone
-    .hand-group-position[data-pair]:has(.hand-group-direction) {
+  .match-panel .handzone .hand-group-position[data-pair]:has(.hand-group-direction) {
     gap: 22px;
   }
 
-  .match-panel:not(:has(.match-panel-cards .public-card-table)) .handzone .hand-group-direction {
+  .match-panel .handzone .hand-group-direction {
     display: flex;
   }
 

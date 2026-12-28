@@ -179,20 +179,7 @@ function GameScreenLive({
       ? decisionPoint
       : (scrollDecision?.decisionPoint ?? null);
   const act = useCallback<SeatAction>(
-    (intent) => {
-      const result = controller.dispatchIntent(intent, decisionPoint);
-      if (
-        result.status === "draft" &&
-        (intent.type === "selectCard" ||
-          intent.type === "selectStratagem" ||
-          intent.type === "selectSkill")
-      ) {
-        // 控制器已对齐上次城损，只撤去其回执，保留其他待归账的收支。
-        const { strike } = useFxStore.getState();
-        if (strike.frame?.aligned) useFxStore.setState({ strike: { ...strike, frame: null } });
-      }
-      return result;
-    },
+    (intent) => controller.dispatchIntent(intent, decisionPoint),
     [controller, decisionPoint],
   );
   const jinnang = useJinnangPlay(seatView, board, seats.decisionBoard, tokenBoard, act);
@@ -781,7 +768,7 @@ function GameScreenLive({
           }
           context={
             <>
-              <div className="match-panel-cards" />
+              <div className="match-panel-receipts" />
               {broadcastVisible ? (
                 broadcastHeader()
               ) : peekPlayer !== null ? (

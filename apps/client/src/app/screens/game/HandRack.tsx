@@ -481,20 +481,6 @@ export const HandRack = memo(function HandRack({
     activate,
     flip,
   );
-  // 只在按下或草选跨过旧牌退场时保留它借用的行。识破链随下一次行动交接，不占新窗的空间。
-  const keepRow =
-    reaction === undefined &&
-    !suspended &&
-    (gesture.touching || selectedHandIndex != null || exchangeSelection !== undefined);
-  useLayoutEffect(() => {
-    if (!keepRow) return;
-    const panel = cardListRef.current?.closest(".match-panel")?.querySelector(".match-panel-cards");
-    if (!panel || !panel.querySelector(".public-card-row .public-card-table:not([data-chain])"))
-      return;
-    panel.setAttribute("data-rack-reserved", "");
-    return () => panel.removeAttribute("data-rack-reserved");
-  }, [keepRow, cardListRef]);
-
   // 只有预览、草选或可用性变化的按钮需要更新。事件始终读取最近一次提交的牌序和授权。
   const readCard = (index: number) => activate(index, "read");
   const read = useRef(readCard);
@@ -513,7 +499,7 @@ export const HandRack = memo(function HandRack({
         <div
           key={rackKey}
           ref={cardListRef}
-          {...(targeting ? {} : gesture.events)}
+          {...(targeting ? {} : gesture)}
           data-testid={TESTIDS.jinnangHand}
           className="stacked-hand-cards"
           data-split={rows.length === 2 || undefined}
