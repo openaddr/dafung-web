@@ -14,7 +14,8 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { grantIncomeCity } from "../city-route";
 import { prepareContestDuel } from "../contest-duel";
 import { takeTreasures } from "../treasure-deck";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 it("仅剩银两时自动发奖，末席归座重发原操作只到账一次并在同轮达标", async () => {
   const room = await openHeadlessTestRoom([], (g) => {

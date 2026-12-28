@@ -17,12 +17,11 @@ import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/se
 import {
   connectMemoryPlayer,
   createReceiptLoss,
-  eventFrame,
-  isReceipt,
   openHeadlessTestRoom,
   selectCardForCity,
 } from "./headless-player-room";
 import { finishRoomCapitals } from "./room-capitals";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 const hand = ["冲车", "急行令", "冲车"];
 

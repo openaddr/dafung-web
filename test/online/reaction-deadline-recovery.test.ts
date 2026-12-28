@@ -13,6 +13,7 @@ import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { OnlineClient } from "../../scripts/online-client";
 import { startThreeSeatRoom } from "./room-capitals";
+import { eventFrame, receiptFor } from "./seat-frames";
 
 const WINDOW_MS = 60_000;
 const WAIT_MS = 2_000;
@@ -49,8 +50,7 @@ function decisionPointOf(view: { decisionPoint: string | null }): string {
 function submit(peer: OnlineClient, intent: PlayerSubmission): Promise<SubmissionResultMsg> {
   peer.sendRaw(submissionMsg(intent));
   return peer.waitFor<SubmissionResultMsg>(
-    (message) =>
-      message.type === "submissionResult" && message.submissionId === intent.submissionId,
+    receiptFor(intent.submissionId),
     intent.submissionId,
     WAIT_MS,
   );
@@ -104,12 +104,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         }),
       ).toMatchObject({ outcome: "accepted" });
       const opened = (peer: OnlineClient) =>
-        peer.waitFor<EventBatchMsg>(
-          (message) =>
-            message.type === "events" && message.events.some((e) => e.kind === "reactionOpened"),
-          "横征暴敛开窗",
-          WAIT_MS,
-        );
+        peer.waitFor<EventBatchMsg>(eventFrame("reactionOpened"), "横征暴敛开窗", WAIT_MS);
       const firstWindow = await opened(first.peer);
       const secondWindow = await opened(second.peer);
       if (firstWindow.reactionTiming === undefined) throw new Error("开窗缺少计时");
@@ -143,8 +138,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       expect(receipt).not.toHaveProperty("logOffset");
       expect(await publicDebug()).toEqual(beforeAnswer);
       const answered = await first.peer.waitFor<EventBatchMsg>(
-        (message) =>
-          message.type === "events" && message.events.some((e) => e.kind === "reactionAnswered"),
+        eventFrame("reactionAnswered"),
         "先答席收到自己的应答",
         WAIT_MS,
       );

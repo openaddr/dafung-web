@@ -10,7 +10,8 @@ import {
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 it("联机从间隔、预告到生效逐席恢复，收尾重发只补给一次并隐藏下一场", async () => {
   const rewards = [

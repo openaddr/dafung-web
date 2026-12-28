@@ -17,7 +17,8 @@ import { finishSetup, makeEngine } from "../guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixture";
 import { recentReceipts } from "../broadcast-receipts";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 function dealPiles(game: GameEngine, discard: string[]) {
   setJinnangPiles(game, remainingJinnang(game, discard), discard);

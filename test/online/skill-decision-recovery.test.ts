@@ -17,7 +17,8 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import type { OnlineClient } from "../../scripts/online-client";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
-import { openHeadlessTestRoom, type TestRoom, eventFrame, isReceipt } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 const roundStarted = eventFrame("roundStarted");
 
@@ -452,12 +453,7 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
         await room.connect(actor);
         expect(actor.view.decisionPoint).toBe(point);
         await room.advance(1);
-        await peer.readUntil(
-          (frame) =>
-            frame.type === "events" && frame.events.some((event) => event.kind === "skillGained"),
-          "换技到期托管",
-          1000,
-        );
+        await peer.readUntil(eventFrame("skillGained"), "换技到期托管", 1000);
         expectedSkill = candidates[0].id;
       } else {
         if (answer === "本人换技") {

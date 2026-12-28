@@ -1,12 +1,11 @@
 import { expect, it } from "bun:test";
 import { armPhase, setBot } from "@dafung/core/engine/planter";
-import { submissionMsg, type EventBatchMsg, type ServerMsg } from "@dafung/core/protocol/wire";
+import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
-const receipt = (message: ServerMsg) => message.type === "submissionResult";
-const roundStarted = (message: ServerMsg): message is EventBatchMsg =>
-  message.type === "events" && message.events.some((event) => event.kind === "roundStarted");
+const roundStarted = eventFrame("roundStarted");
 
 async function playDraft(firstSeat: number) {
   const room = await openHeadlessTestRoom([], (game) => {
@@ -56,19 +55,19 @@ async function playDraft(firstSeat: number) {
         }),
       );
     send("越席", last.seat, shared);
-    expect(await first.readUntil(receipt, "越席回执")).toMatchObject({
+    expect(await first.readUntil(isReceipt, "越席回执")).toMatchObject({
       outcome: "rejected",
       reasonCode: "wrongSeat",
     });
     send("另席候选", firstSeat, privateIds[last.seat]);
-    expect(await first.readUntil(receipt, "非本席候选回执")).toMatchObject({
+    expect(await first.readUntil(isReceipt, "非本席候选回执")).toMatchObject({
       outcome: "rejected",
       reasonCode: "invalidCandidate",
     });
 
     expect(first.act({ type: "selectRoundSkill", skillId: shared })).toEqual({ status: "draft" });
     expect(first.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    expect(await first.readUntil(receipt, "先答回执")).toMatchObject({ outcome: "accepted" });
+    expect(await first.readUntil(isReceipt, "先答回执")).toMatchObject({ outcome: "accepted" });
     if (first.view.roundSkillDraft?.confirmedSkillId !== shared)
       await first.readUntil(
         (message) => message.type === "events" && message.decisionPoint === null,
@@ -80,7 +79,7 @@ async function playDraft(firstSeat: number) {
     expect(peers[2].view.roundSkillDraft).toBeNull();
     expect(first.view.snapshot.players.map((p) => p.heldSkills.length)).toEqual([3, 3, 5]);
     send("重用过期点", firstSeat, shared);
-    expect(await first.readUntil(receipt, "已作答回执")).toMatchObject({
+    expect(await first.readUntil(isReceipt, "已作答回执")).toMatchObject({
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
@@ -154,7 +153,7 @@ it("真人与电脑同窗时，电脑先完成自己的选择，余下真人可�
         ),
       ).toEqual({ status: "draft" });
       expect(peer.act({ type: "confirm" }, decisionPoint)).toEqual({ status: "submitted" });
-      expect(await peer.readUntil(receipt, "选技回执")).toMatchObject({ outcome: "accepted" });
+      expect(await peer.readUntil(isReceipt, "选技回执")).toMatchObject({ outcome: "accepted" });
     }
     const published = await peers[0].readUntil(roundStarted, "真人和电脑同时习得");
     expect(published.events.filter((e) => e.kind === "skillGained").map((e) => e.seat)).toEqual([

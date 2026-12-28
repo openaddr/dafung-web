@@ -22,7 +22,8 @@ import {
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 type TreasureVisit = {
@@ -84,14 +85,7 @@ async function withTreasureVisit(
     });
     await room.advance(AUTO_ROLL_DELAY_MS + 2);
     const landings = await Promise.all(
-      players.map((player) =>
-        player.readUntil(
-          (message): message is EventBatchMsg =>
-            message.type === "events" &&
-            message.events.some((event) => event.kind === "landingResolved"),
-          "落格交涉",
-        ),
-      ),
+      players.map((player) => player.readUntil(eventFrame("landingResolved"), "落格交涉")),
     );
     await check({ room, players, sockets, landings, city: room.scenario! });
   } finally {
@@ -373,11 +367,7 @@ it("县城正常开放珍宝交易，同一笔成交重发只交割一次", asyn
       expect(await returningSocket.waitFor(isReceipt, "重发原成交回执", 5000)).toEqual(receipt);
       await room.advance(1);
       for (const player of players) {
-        const settled = await player.readUntil(
-          (message): message is EventBatchMsg =>
-            message.type === "events" && message.events.some(({ kind }) => kind === "turnStarted"),
-          "成交后换席",
-        );
+        const settled = await player.readUntil(eventFrame("turnStarted"), "成交后换席");
         expect(settled.events.filter(({ kind }) => kind === "treasureTraded")).toEqual([
           expect.objectContaining({
             buyerSeat: 1,

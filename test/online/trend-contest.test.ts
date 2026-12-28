@@ -21,13 +21,9 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { prepareContestDuel } from "../contest-duel";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
-import {
-  connectMemoryPlayer,
-  eventFrame,
-  isReceipt,
-  openHeadlessTestRoom,
-} from "./headless-player-room";
+import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖草选，丢回执重发只领一次", async () => {
   const room = await openHeadlessTestRoom([], (g) => {

@@ -19,12 +19,11 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { broadcastReceipts } from "../broadcast-receipts";
 import {
   connectMemoryPlayer,
-  eventFrame,
-  isReceipt,
   openHeadlessTestRoom,
   selectCardForCity,
 } from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 const hanzhong = tileIndexOfProperty(MAP.board, "prop-hanzhong");
 const wujun = tileIndexOfProperty(MAP.board, "prop-wujun");

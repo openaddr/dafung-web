@@ -1,12 +1,9 @@
 import { afterEach, expect, it } from "bun:test";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
-import {
-  submissionMsg,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
 const openRooms: Awaited<ReturnType<typeof openHeadlessTestRoom>>[] = [];
 afterEach(async () => {
@@ -25,9 +22,6 @@ async function seatPlayers(guestHand: string[] = []) {
   return { room, shu, wu, shuWire, wuWire };
 }
 
-const receipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
-
 function expectPrivateStep(shu: HeadlessPlayer, wu: HeadlessPlayer) {
   expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["兵粮寸断", "火烧连营", "兵粮寸断"]);
   expect(wu.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 3 });
@@ -44,19 +38,15 @@ async function waitForStep(
   next: "hand" | "target" | "reaction",
 ) {
   expect(shu.act(intent)).toEqual({ status: "submitted" });
+  const targetStep = eventFrame("jinnangTargetStepChanged");
   let accepted = false;
   let stepChanged = false;
   await shu.readUntil((message) => {
-    if (receipt(message)) {
+    if (isReceipt(message)) {
       expect(message.outcome).toBe("accepted");
       accepted = true;
     }
-    if (
-      message.type === "events" &&
-      message.events.some((event) => event.kind === "jinnangTargetStepChanged")
-    ) {
-      stepChanged = true;
-    }
+    if (targetStep(message)) stepChanged = true;
     const view = shu.view;
     return (
       accepted &&
@@ -123,7 +113,7 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
   });
   async function expectRejected(frame: string, reason: string) {
     wire.sendRaw(frame);
-    const rejected = await shu.readUntil(receipt, "原座拒绝回执");
+    const rejected = await shu.readUntil(isReceipt, "原座拒绝回执");
     expect(rejected).toMatchObject({
       outcome: "rejected",
       reason: expect.stringContaining(reason),
@@ -144,14 +134,14 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
   const saved = await lostReceipt;
   expect(saved.outcome).toBe("accepted");
   await Promise.all([wire.waitClosed(2000), wuWire.waitClosed(2000)]);
-  expect(wire.frames.some((m) => receipt(m) && m.submissionId === saved.submissionId)).toBe(false);
+  expect(wire.frames.some(receiptFor(saved.submissionId))).toBe(false);
   room.restart();
   const restored = await room.socket(0);
   await shu.connect(restored);
   await wu.connect(await room.socket(1));
-  expect(await shu.readUntil(receipt, "原提交重发回执")).toEqual(saved);
+  expect(await shu.readUntil(isReceipt, "原提交重发回执")).toEqual(saved);
   restored.sendRaw(illegal);
-  expect(await shu.readUntil(receipt, "原拒绝重发回执")).toEqual(rejected);
+  expect(await shu.readUntil(isReceipt, "原拒绝重发回执")).toEqual(rejected);
   expect(shu.view.snapshot.players[0].jinnangHand).toEqual(["兵粮寸断", "火烧连营"]);
   expect(wu.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
   for (const player of [shu, wu]) {
@@ -162,7 +152,7 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
     );
     expect(player.view.snapshot.pendingJinnang).toBeNull();
   }
-  expect(wuWire.frames.some(receipt)).toBe(false);
+  expect(wuWire.frames.some(isReceipt)).toBe(false);
 });
 
 it("保存失败后，无界面玩家从原座摘要重发并取回回执", async () => {
@@ -172,7 +162,7 @@ it("保存失败后，无界面玩家从原座摘要重发并取回回执", asyn
   expect(shu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
 
-  await expect(shu.readUntil(receipt, "出牌回执", 500)).rejects.toThrow("磁盘已满");
+  await expect(shu.readUntil(isReceipt, "出牌回执", 500)).rejects.toThrow("磁盘已满");
   expect(shu.connectionFailure).toBe("磁盘已满");
   expect(shuWire.isOpen).toBe(false);
   expect(shu.view.decisionPoint).toBe(point);
@@ -180,7 +170,7 @@ it("保存失败后，无界面玩家从原座摘要重发并取回回执", asyn
   const next = await room.socket(0);
   await shu.connect(next);
   expect(shu.connectionFailure).toBeNull();
-  expect(await shu.readUntil(receipt, "重发回执")).toMatchObject({
+  expect(await shu.readUntil(isReceipt, "重发回执")).toMatchObject({
     requestId: 1,
     outcome: "accepted",
   });
@@ -225,9 +215,7 @@ it.each(["截止前手答", "到期代答"] as const)(
       expect(wu.view.reaction?.canConfirm).toBe(true);
       await room.advance(1);
     }
-    const sawAnswer = (message: ServerMsg) =>
-      message.type === "events" &&
-      message.events.some((event) => event.kind === "reactionAnswered");
+    const sawAnswer = eventFrame("reactionAnswered");
     const [fromShu, fromWu] = await Promise.all([
       shu.readUntil(sawAnswer, "蜀收到应答结算"),
       wu.readUntil(sawAnswer, "吴收到应答结算"),

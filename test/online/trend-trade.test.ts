@@ -23,11 +23,10 @@ import { takeTreasures } from "../treasure-deck";
 import {
   connectMemoryPlayer,
   createReceiptLoss,
-  eventFrame,
-  isReceipt,
   openHeadlessTestRoom,
 } from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 function prepareSales(g: GameEngine) {
   // 两次来访和卖家下个回合在同一轮，避免把守城收益计入货款。

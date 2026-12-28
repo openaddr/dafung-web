@@ -9,15 +9,12 @@ import {
   placePlayer,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import {
-  submissionMsg,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom, type TestRoom, eventFrame, isReceipt } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
 const openRooms: TestRoom[] = [];
 afterEach(async () => {
@@ -91,8 +88,6 @@ it("多人识破只扣选中的一张，反识破恢复收支，奇谋百出只�
       handIndex: 2,
     },
   } as const;
-  const receiptFor = (id: string) => (message: ServerMsg) =>
-    message.type === "submissionResult" && message.submissionId === id;
   weiWire.sendRaw(
     submissionMsg({
       ...submission,
@@ -111,7 +106,7 @@ it("多人识破只扣选中的一张，反识破恢复收支，奇谋百出只�
   expect(wei.view.decisionPoint).toBe(submission.decisionPoint);
   const firstPlay = submissionMsg(submission);
   weiWire.sendRaw(firstPlay);
-  const firstReceipt = await weiWire.waitFor(
+  const firstReceipt = await weiWire.waitFor<SubmissionResultMsg>(
     receiptFor(submission.submissionId),
     "魏的首次回执",
     5000,
@@ -347,7 +342,7 @@ it.each([
   let accepted = false;
   await shu.readUntil(
     (message) => {
-      if (message.type === "submissionResult") {
+      if (isReceipt(message)) {
         expect(message).toMatchObject({ outcome: "accepted" });
         accepted = true;
       }
