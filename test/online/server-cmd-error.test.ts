@@ -14,13 +14,7 @@ import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { armPhase, giveJinnang, grantProperty, setDefense } from "@dafung/core/engine/planter";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
-import {
-  submissionMsg,
-  type GameLogMsg,
-  type PlayerSubmission,
-  type SnapshotMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg, type PlayerSubmission, type SnapshotMsg } from "@dafung/core/protocol/wire";
 import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
@@ -162,7 +156,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     expect(created.ok).toBe(true);
     const ws = await OnlineClient.connect(lobby.wsUrl({ roomId, seatToken: token }, 0));
     const timeoutMs = 2_000;
-    const receipt = (label: string) => ws.waitFor<SubmissionResultMsg>(isReceipt, label, timeoutMs);
+    const receipt = (label: string) => ws.waitFor(isReceipt, label, timeoutMs);
 
     try {
       expect((await ws.next(timeoutMs)).type).toBe("lobby");
@@ -398,11 +392,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       };
       async function privateStep(submissionId: string, fields: { cancel?: boolean } = {}) {
         actor.sendRaw(encode(submissionId, { ...card, ...fields }));
-        const reply = await actor.waitFor<SubmissionResultMsg>(
-          receiptFor(submissionId),
-          "出牌步骤回执",
-          2000,
-        );
+        const reply = await actor.waitFor(receiptFor(submissionId), "出牌步骤回执", 2000);
         expect(reply.outcome).toBe("accepted");
         expect(reply).not.toHaveProperty("logOffset");
         const frame = await actor.waitFor(
@@ -410,7 +400,6 @@ describeSlow("server WS 命令回报与对局日志", () => {
           "出牌步骤下行",
           2000,
         );
-        if (frame.type !== "events") throw new Error("缺少出牌步骤事件批");
         point = frame.decisionPoint;
       }
       await privateStep("选牌");
@@ -445,7 +434,6 @@ describeSlow("server WS 命令回报与对局日志", () => {
         "旁席收到已公开的牌和目标",
         2000,
       );
-      if (announcement.type !== "events") throw new Error("缺少出牌公告批");
       expect(announcement.events).toContainEqual(
         expect.objectContaining({
           kind: "jinnangAnnounced",
@@ -529,7 +517,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       return peer;
     };
     const waitLog = (peer: OnlineClient, desc: string) =>
-      peer.waitFor<GameLogMsg>((m) => m.type === "gameLog", desc, 2000);
+      peer.waitFor((m) => m.type === "gameLog", desc, 2000);
 
     try {
       const host = await connect(0, hostToken);

@@ -21,9 +21,11 @@ function closedWhileWaiting(desc: string, { code, reason }: CloseInfo): Error {
   return new Error(`连接已关闭,等待落空(${desc};close code=${code}, reason=${reason})`);
 }
 
+type FramePredicate = (message: ServerMsg) => boolean;
+
 /** 等待者登记:谓词 + resolve/reject + 超时句柄(超时当场抛,绝不裸等)。 */
 interface Waiter {
-  pred: (m: ServerMsg) => boolean;
+  pred: FramePredicate;
   desc: string;
   resolve: (m: ServerMsg) => void;
   reject: (err: Error) => void;
@@ -171,16 +173,18 @@ export class OnlineClient {
 
   /** 等首个匹配谓词的下行帧(缓冲 FIFO 扫描,命中取出;不命中帧保留;等待者先到
    *  先得)。超时当场抛,错误信息带等待描述与缓冲帧型清单——失败可诊断。 */
-  async waitFor<T extends ServerMsg = ServerMsg>(
-    pred: (m: ServerMsg) => boolean,
+  waitFor<T extends ServerMsg>(
+    pred: (m: ServerMsg) => m is T,
     desc: string,
     timeoutMs: number,
-  ): Promise<T> {
+  ): Promise<T>;
+  waitFor(pred: FramePredicate, desc: string, timeoutMs: number): Promise<ServerMsg>;
+  async waitFor(pred: FramePredicate, desc: string, timeoutMs: number): Promise<ServerMsg> {
     const hit = this.buffer.findIndex(pred);
-    if (hit >= 0) return this.buffer.splice(hit, 1)[0]! as T;
+    if (hit >= 0) return this.buffer.splice(hit, 1)[0]!;
     if (this.replaced) throw new Error(SEAT_REPLACED);
     if (this.closedInfo !== null) throw closedWhileWaiting(desc, this.closedInfo);
-    return await new Promise<T>((resolve, reject) => {
+    return await new Promise<ServerMsg>((resolve, reject) => {
       const timer = setTimeout(() => {
         const i = this.waiters.findIndex((w) => w.timer === timer);
         if (i >= 0) this.waiters.splice(i, 1);
@@ -190,13 +194,7 @@ export class OnlineClient {
           ),
         );
       }, timeoutMs);
-      this.waiters.push({
-        pred,
-        desc,
-        resolve: (m) => resolve(m as T),
-        reject,
-        timer,
-      });
+      this.waiters.push({ pred, desc, resolve, reject, timer });
     });
   }
 
@@ -206,8 +204,8 @@ export class OnlineClient {
     desc: string,
     timeoutMs: number,
   ): Promise<SnapshotMsg> {
-    return this.waitFor<SnapshotMsg>(
-      (m) => m.type === "snapshot" && (pred == null || pred(m)),
+    return this.waitFor(
+      (m): m is SnapshotMsg => m.type === "snapshot" && (pred == null || pred(m)),
       desc,
       timeoutMs,
     );
@@ -215,7 +213,7 @@ export class OnlineClient {
 
   /** 等一份 events 事件批下行(#390 唯一对局状态通路)。 */
   waitEventBatch(desc: string, timeoutMs: number): Promise<EventBatchMsg> {
-    return this.waitFor<EventBatchMsg>((m) => m.type === "events", desc, timeoutMs);
+    return this.waitFor((m) => m.type === "events", desc, timeoutMs);
   }
 
   // ──────────────────────────── 上行(经 wire.ts 编码单源)────────────────────────────
