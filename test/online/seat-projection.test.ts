@@ -1,4 +1,4 @@
-import { finishRoomCapitals } from "./room-capitals";
+import { startProjectionRoom } from "./projection-room";
 import { describe, it, expect } from "bun:test";
 import {
   assembleDownlinkShot,
@@ -8,10 +8,7 @@ import {
   seatProgressOf,
   projectSeatSummary,
 } from "@dafung/core/room/seat-projection";
-import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
-import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
-import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { makeThreeSeatGame } from "../guanzhong-opening";
 import {
   dispatchInbound,
@@ -148,35 +145,13 @@ describe("redactEvents · 逐 kind 隐私档位(#381)", () => {
 
 // ──────────────────────────── ② 摘要/校准投影复活路径 ────────────────────────────
 
-const VALID_MAP_IDS = new Set(["guanzhong"]);
-const testMapProvider = (_id: string): LoadedMap => MAP;
-
-/** 开一局已进 Playing 的双人类房(seat0=host / seat1=guest;发牌在 finishSetup)。 */
-async function roomAtPlaying() {
-  const reg = new RoomRegistry(new MemoryRoomPersistence());
-  const created = reg.createRoom({
-    seatCount: 2,
-    botIdx: new Set(),
-    hostConfig: { seed: 42 },
-  });
-  const roomId = created.room.roomId;
-  reg.joinSeat(roomId);
-  reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
-  await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  const e = await finishRoomCapitals(reg, roomId);
-  // 房主再摸两张，核对手牌内容和公开张数的座位投影。
-  e.drawJinnang(0, 2);
-  return { reg, roomId, token: created.token };
-}
-
 describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
   it("guest 摘要:无 host 手牌内容、有 count;牌库只给数量;god-view 对照仍全量", async () => {
-    const { reg, roomId } = await roomAtPlaying();
-    const room = reg.get(roomId)!;
+    const { room, engine } = await startProjectionRoom();
     const online = new Set([0, 1]);
     const guestSummary = clientView(room, online, 1) as Record<string, any>;
     const hostSummary = clientView(room, online, 0) as Record<string, any>;
-    const god = room.engine!.snapshot();
+    const god = engine.snapshot();
     // 两个座位都看不到对方手牌，完整引擎快照仍保留各席手牌。
     expect(guestSummary.players[0].jinnangHand).toEqual([]);
     expect(hostSummary.players[1].jinnangHand).toEqual([]);
@@ -196,9 +171,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
   });
 
   it("同名持技与换技从房间事件同步到两席，重连摘要给出同一份公开结果", async () => {
-    const { reg, roomId, token } = await roomAtPlaying();
-    const room = reg.get(roomId)!;
-    const engine = room.engine!;
+    const { reg, room, roomId, token, engine } = await startProjectionRoom();
     const seats = new Set([0, 1]);
     try {
       const replicas = [...seats].map(
@@ -275,9 +248,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
   });
 
   it("座位提交返回公开的权威拒绝理由并保留局面与日志", async () => {
-    const { reg, roomId, token } = await roomAtPlaying();
-    const room = reg.get(roomId)!;
-    const game = room.engine!;
+    const { reg, room, roomId, token, engine: game } = await startProjectionRoom();
 
     async function expectSubmissionRejection(
       cmd: PlayerSubmission["cmd"],
@@ -423,9 +394,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
 
 /** 三席副本引擎(同 event-fold.test 口径;三席为造 AOE 双询问窗:user 与被询问者分离)。 */
 it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
-  const { reg, roomId, token } = await roomAtPlaying();
-  const room = reg.get(roomId)!;
-  const authority = room.engine!;
+  const { reg, room, roomId, token, engine: authority } = await startProjectionRoom();
   try {
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
@@ -475,12 +444,11 @@ it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
 });
 
 it("开局事件只给本席起手牌面，起手珍宝和手牌张数公开", async () => {
-  const { reg, roomId, token } = await roomAtPlaying();
-  const room = reg.get(roomId)!;
+  const { reg, room, roomId, token, engine } = await startProjectionRoom();
   try {
     for (const seat of [0, 1]) {
       const frame: EventBatchMsg = JSON.parse(
-        assembleDownlinkShot(room, new Set([0, 1]), seat, room.engine!.gameEvents, false).events!,
+        assembleDownlinkShot(room, new Set([0, 1]), seat, engine.gameEvents, false).events!,
       );
       const opened = frame.events.find((event) => event.kind === "gameStarted");
       if (opened === undefined) throw new Error("缺少开局事件");
@@ -489,9 +457,7 @@ it("开局事件只给本席起手牌面，起手珍宝和手牌张数公开", a
       );
       expect(opened.openingAssets[1 - seat]).not.toHaveProperty("jinnangHand");
       expect(opened.openingAssets[1 - seat].jinnangHandCount).toBeGreaterThan(0);
-      expect(opened.openingAssets[1 - seat].treasures).toEqual(
-        room.engine!.players[1 - seat].treasures,
-      );
+      expect(opened.openingAssets[1 - seat].treasures).toEqual(engine.players[1 - seat].treasures);
     }
   } finally {
     reg.dismissRoom(roomId, token);

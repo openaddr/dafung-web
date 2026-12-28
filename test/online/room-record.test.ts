@@ -8,7 +8,7 @@ import type { RoomRecord } from "@dafung/core/room/room-record";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
-import { submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals } from "./room-capitals";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 
 const mapProvider = (_id: string): LoadedMap => MAP;
@@ -33,11 +33,7 @@ async function recordWithSnapshot(): Promise<RoomRecord> {
   const roomId = created.room.roomId;
   reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
   await reg.startGame(roomId, created.token, undefined, mapProvider);
-  const e = () => reg.get(roomId)!.engine!;
-  for (let i = 0; i < 20 && e().phase === "Setup"; i++) {
-    await submitCapitalForSetup(reg, roomId, e().currentSetupPlayerIndex, e().offeredCapitals[0]!);
-  }
-  expect(e().phase).toBe("Playing");
+  await finishRoomCapitals(reg, roomId);
   return persistence.load(roomId)!;
 }
 

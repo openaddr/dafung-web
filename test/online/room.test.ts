@@ -3,7 +3,7 @@ import { recordingSeat } from "./recording-seat";
 import { TREASURES } from "@dafung/core/engine/treasures";
 // 用内存持久化直接验证房间占座、掉线、解散与托管。
 import { submitAutopilot } from "./room-autopilot";
-import { finishRoomCapitals, submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals, startTwoSeatRoom, submitCapitalForSetup } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { RoomRegistry, RoomError } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
@@ -77,24 +77,12 @@ async function startRoom(
   });
   const roomId = created.room.roomId;
   const hostToken = created.token;
-  const guestTokens: string[] = [];
   for (let i = 1; i < seats; i++) {
-    if (!botIdx.has(i)) guestTokens.push(reg.joinSeat(roomId).token);
+    if (!botIdx.has(i)) reg.joinSeat(roomId);
   }
   reg.setMap(roomId, opts.mapId ?? "guanzhong", hostToken, VALID_MAP_IDS);
   await reg.startGame(roomId, hostToken, undefined, testMapProvider);
-  return { reg, roomId, hostToken, guestTokens };
-}
-
-/** 真人逐个 pickCapital(offered[0])直到进 Playing;余下 bot 座位由 pickCapital 内部
- *  driveBots 自动接棒。 */
-async function pickAllHumanCapitals(reg: RoomRegistry, roomId: string): Promise<void> {
-  const e = reg.get(roomId)!.engine!;
-  for (let i = 0; i < 20 && e.phase === "Setup"; i++) {
-    const cur = e.currentSetupPlayerIndex;
-    if (cur < 0) break;
-    await submitCapitalForSetup(reg, roomId, cur, e.offeredCapitals[0]);
-  }
+  return { reg, roomId, hostToken };
 }
 
 /** 开局 + 全员选都完成(= 旧行为「开局即 Playing」的等价终态)。 */
@@ -102,7 +90,7 @@ async function setupStartedRoom(
   opts: { seats?: number; bot?: number[]; seed?: number; mapId?: string } = {},
 ) {
   const r = await startRoom(opts);
-  await pickAllHumanCapitals(r.reg, r.roomId);
+  await finishRoomCapitals(r.reg, r.roomId);
   return r;
 }
 
@@ -110,26 +98,7 @@ async function setupStartedRoom(
  *  手动泵,零真实等待,节拍/可撤销语义可精确断言)。 */
 async function playingRoomWithClock(clock: RoomClock) {
   const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
-  return { reg, ...(await playingRoom(reg)) };
-}
-
-/** 在既有 registry 上建房开局到 Playing(选都泵送;代打用例族共用,返回双座 token)。 */
-async function playingRoom(
-  reg: RoomRegistry,
-): Promise<{ roomId: string; token: string; guestToken: string }> {
-  // target 16,000(ADR-0034 后生产图达标局中位 ~290 轮):压低达标线让「跑到终局」族
-  // 回到旧局长量级,60s 预算内收敛;收敛/一致性断言与目标绝对值无关
-  const created = reg.createRoom({
-    seatCount: 2,
-    botIdx: new Set(),
-    hostConfig: { seed: 42, target: 16000 },
-  });
-  const roomId = created.room.roomId;
-  const guestToken = reg.joinSeat(roomId).token;
-  reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
-  await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  await finishRoomCapitals(reg, roomId);
-  return { roomId, token: created.token, guestToken };
+  return { reg, ...(await startTwoSeatRoom(reg)) };
 }
 
 describe("RoomRegistry · 房间生命周期", () => {
@@ -251,8 +220,7 @@ describe("RoomRegistry · 房间生命周期", () => {
 
   it("真人逐个 pickCapital:全员选完 → phase Playing", async () => {
     const { reg, roomId } = await startRoom();
-    const e = reg.get(roomId)!.engine!;
-    await pickAllHumanCapitals(reg, roomId);
+    const e = await finishRoomCapitals(reg, roomId);
     expect(e.phase).toBe("Playing");
     expect(e.players.every((p) => p.capitalIndex >= 0)).toBe(true);
   });
@@ -409,11 +377,10 @@ describe("RoomRegistry · 联机国号预设与重名前缀(autos 28)", () => {
 
 describe("RoomRegistry · ADR-0002 掉线 / host 移交", () => {
   it("host 掉线 → 身份移交在场最久(最低索引)真人", async () => {
-    const { reg, roomId, guestTokens } = await setupStartedRoom({ seats: 3, bot: [2] });
+    const { reg, roomId } = await setupStartedRoom({ seats: 3, bot: [2] });
     // seat0=host human, seat1=human(已 join), seat2=bot。seat0 掉线,seat1 仍在线
     await reg.markSeatOffline(roomId, 0, new Set([1]));
     expect(reg.get(roomId)!.hostSeat).toBe(1);
-    void guestTokens;
   });
 
   it("唯一在线真人掉线(无人可移交)→ host 保持", async () => {
@@ -554,8 +521,7 @@ describe("RoomRegistry · 行军自动化(#188)", () => {
     });
     reg.setMap(created.room.roomId, "guanzhong", created.token, VALID_MAP_IDS);
     await reg.startGame(created.room.roomId, created.token, undefined, testMapProvider);
-    await pickAllHumanCapitals(reg, created.room.roomId);
-    const e = reg.get(created.room.roomId)!.engine!;
+    const e = await finishRoomCapitals(reg, created.room.roomId);
     // 本房间的 rollAndMove cmd 行只可能来自自动起摇(选都行是 pickCapital 的;
     // botAct 直调不经 submitCommand)。开局锦囊相位保持人工(#188 红线):测试侧以
     // 玩家身份「今不用」放行,落 Roll 后计时器武装,≤1s 自动起摇。
@@ -655,10 +621,9 @@ describe("RoomRegistry · 观测事件(RoomObserver,可观测性基建)", () => 
   });
 
   it("无观察者 → 一切行为不变(空操作)", async () => {
-    const { reg, roomId, hostToken } = await setupStartedRoom({ seats: 2, bot: [1] });
+    const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [1] });
     await reg.applyCommand(roomId, { type: "rollAndMove" }); // 不抛错即通过
     expect(reg.get(roomId)!.engine!.phase).toBe("Playing");
-    void hostToken;
   });
 });
 
@@ -667,8 +632,7 @@ describe("RoomRegistry · 自助托管", () => {
     "托管单节拍不瞬通(#580):fire-and-forget 单拍只进一步,泵送才续链,guard 续链跑到终局",
     async () => {
       const clock = new ManualRoomClock();
-      const { reg, roomId } = await playingRoomWithClock(clock);
-      const e = reg.get(roomId)!.engine!;
+      const { reg, roomId, engine: e } = await playingRoomWithClock(clock);
       await submitAutopilot(reg, roomId, 0, true);
       await submitAutopilot(reg, roomId, 1, true);
       // 零泵送:fire-and-forget 链至多同步走第一拍即挂时钟等下一拍(零延迟实现在此
@@ -688,8 +652,7 @@ describe("RoomRegistry · 自助托管", () => {
     "托管可撤销(#580):收回后泵到时钟排空即停在真人决策点,重开续跑终局",
     async () => {
       const clock = new ManualRoomClock();
-      const { reg, roomId } = await playingRoomWithClock(clock);
-      const e = reg.get(roomId)!.engine!;
+      const { reg, roomId, engine: e } = await playingRoomWithClock(clock);
       await submitAutopilot(reg, roomId, 0, true);
       await submitAutopilot(reg, roomId, 1, true);
       for (let i = 0; i < 5; i++) {
@@ -907,7 +870,6 @@ describe("RoomRegistry · 提交者座位校验", () => {
 
   it("无身份或越界座位提交收到 wrongSeat", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
-    await pickAllHumanCapitals(reg, roomId);
     for (const seat of [-1, 9]) {
       expect(
         await reg.submitFromSeat(roomId, seat, {
@@ -923,7 +885,6 @@ describe("RoomRegistry · 提交者座位校验", () => {
 
   it("非受询席不能替答或自行加入反应窗", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
-    await pickAllHumanCapitals(reg, roomId);
     const { e, victimSeat } = await openCounterWindow(reg, roomId);
     const outsider = 1 - victimSeat;
     const decisionPoint = seatDecisionPointOf(reg.get(roomId)!, victimSeat)!;
@@ -958,7 +919,6 @@ describe("RoomRegistry · 提交者座位校验", () => {
 
   it("反应窗:被询问座位本人应答放行(不用 → 照常结算)", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
-    await pickAllHumanCapitals(reg, roomId);
     const { e, victimSeat } = await openCounterWindow(reg, roomId);
     const decisionPoint = seatDecisionPointOf(reg.get(roomId)!, victimSeat)!;
     const result = await reg.submitFromSeat(roomId, victimSeat, {
@@ -975,7 +935,6 @@ describe("RoomRegistry · 提交者座位校验", () => {
 
   it("空窗应答收到原反应窗已结束的回执", async () => {
     const { reg, roomId } = await setupStartedRoom({ seats: 2, bot: [] });
-    await pickAllHumanCapitals(reg, roomId);
     const e = reg.get(roomId)!.engine!;
     expect(e.pendingReaction).toBeNull();
     expect(
@@ -1160,7 +1119,7 @@ describe("座位摘要的锦囊暗牌投影", () => {
   });
 
   it("clientView 将权威快照投影给接收席位，开局前返回大厅", async () => {
-    const { reg, roomId, hostToken } = await roomWithHands();
+    const { reg, roomId } = await roomWithHands();
     const room = reg.get(roomId)!;
     const online = new Set([0]);
     const view0 = clientView(room, online, 0) as Record<string, unknown>;
@@ -1174,7 +1133,6 @@ describe("座位摘要的锦囊暗牌投影", () => {
     // lobby 态:未开局房间照旧
     const created = reg.createRoom({ seatCount: 2, botIdx: new Set([1]), hostConfig: {} });
     expect(clientView(created.room, new Set([0]), 0).type).toBe("lobby");
-    void hostToken;
   });
 });
 
@@ -1215,8 +1173,7 @@ describe("窥探投影(ADR-0016 · #575 即时窥探)", () => {
 
 describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略", () => {
   it("托管接手出牌阶段时按策略打出横征暴敛", async () => {
-    const { reg, roomId } = await playingRoomWithClock(new ManualRoomClock());
-    const e = reg.get(roomId)!.engine!;
+    const { reg, roomId, engine: e } = await playingRoomWithClock(new ManualRoomClock());
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(e, 0, ["横征暴敛"]);
     giveJinnang(e, 1, []);
@@ -1229,9 +1186,7 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
 
   it("代驾座位按策略应答反应窗:识破自保划算才拆,策略答案透传 respondReaction(cmd 行锚)", async () => {
     const clock = new ManualRoomClock();
-    const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
-    const { roomId } = await playingRoom(reg);
-    const e = reg.get(roomId)!.engine!;
+    const { reg, roomId, engine: e } = await playingRoomWithClock(clock);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveTreasure(e, 1, [TREASURES.find(({ id }) => id === "seal")!]);
     giveJinnang(e, 0, ["窃玉偷香"]);
@@ -1265,13 +1220,12 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
       // 整局实骑 ~50s 量级:#789 数值平衡后该种子局时长贴近 bun 默认 60s 预算,冷跑偶发超时——
       // 预算放宽到 120s(非慢化,只给满载首跑留余量)。
       const clock = new ManualRoomClock();
-      const reg = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, { clock });
-      const { roomId, token, guestToken } = await playingRoom(reg);
+      const { reg, roomId, tokens, engine: e } = await playingRoomWithClock(clock);
 
       // 首连下发摘要，之后在校准节点随事件批下发快照。
       const feeds = [
-        { seat: 0, token, msgs: [] as ServerMsg[] },
-        { seat: 1, token: guestToken, msgs: [] as ServerMsg[] },
+        { seat: 0, token: tokens[0], msgs: [] as ServerMsg[] },
+        { seat: 1, token: tokens[1], msgs: [] as ServerMsg[] },
       ];
       const connections = new SeatConnections(reg);
       for (const f of feeds) {
@@ -1294,7 +1248,6 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
 
       // 手泵骑到终局(零墙钟;预算与既有泵送终局用例同款),随后排空在途 flush 残拍
       // (flush 定时器是真 setTimeout(0),循环出口处末批可能尚未下行)
-      const e = reg.get(roomId)!.engine!;
       for (let i = 0; i < 20_000 && !e.isOver; i++) {
         clock.fireAll();
         await macroTick();

@@ -4,7 +4,7 @@ import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
-import { MAP } from "../../scripts/engine-helpers";
+import { startHumanRoomAtCapitals } from "./room-capitals";
 
 function endpoint(seat: number) {
   const { host, client } = createMemorySocketPair(seat);
@@ -144,18 +144,20 @@ it("自动重连排空大厅更新时房间已解散，尚未归座的端点关�
   expect(late.frames).toEqual([]);
 });
 
-it("旧端收到替换通知就强制校准并解散，新端已从首帧接续到战报尾段", async () => {
+async function openCapitalRoom() {
   const rooms = new RoomRegistry(new MemoryRoomPersistence());
   const seats = new SeatConnections(rooms);
-  const { room, token } = rooms.createRoom({
-    seatCount: 2,
-    botIdx: new Set(),
-    hostConfig: { seed: 1 },
-  });
-  const { roomId } = room;
-  rooms.joinSeat(roomId);
-  rooms.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
-  await rooms.startGame(roomId, token, undefined, () => MAP);
+  const started = await startHumanRoomAtCapitals(rooms, 2, { seed: 1 });
+  return { seats, ...started };
+}
+
+it("旧端收到替换通知就强制校准并解散，新端已从首帧接续到战报尾段", async () => {
+  const {
+    room,
+    roomId,
+    seats,
+    tokens: [token],
+  } = await openCapitalRoom();
   const old = endpoint(0);
   seats.connect(roomId, 0, token, old.host);
   old.client.onMessage((raw) => {
@@ -173,17 +175,7 @@ it("旧端收到替换通知就强制校准并解散，新端已从首帧接续�
 });
 
 it("换连接发生在选都落盘和回执之间，仅新连接重发可取回原结果", async () => {
-  const rooms = new RoomRegistry(new MemoryRoomPersistence());
-  const seats = new SeatConnections(rooms);
-  const { room, token } = rooms.createRoom({
-    seatCount: 2,
-    botIdx: new Set(),
-    hostConfig: { seed: 1 },
-  });
-  const { roomId } = room;
-  const tokens = [token, rooms.joinSeat(roomId).token];
-  rooms.setMap(roomId, "guanzhong", token, new Set(["guanzhong"]));
-  await rooms.startGame(roomId, token, undefined, () => MAP);
+  const { room, roomId, seats, tokens } = await openCapitalRoom();
   const seat = room.engine!.currentSetupPlayerIndex;
   const first = endpoint(seat);
   const old = seats.connect(roomId, seat, tokens[seat], first.host);
@@ -210,6 +202,6 @@ it("换连接发生在选都落盘和回执之间，仅新连接重发可取回�
     requestId: 2,
     outcome: "accepted",
   });
-  seats.dismissRoom(roomId, token);
+  seats.dismissRoom(roomId, tokens[0]);
   expect(next.frames.slice(-2).map((frame) => frame.type)).toEqual(["gameLog", "dismissed"]);
 });
