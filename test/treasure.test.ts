@@ -9,6 +9,7 @@ import {
 } from "@dafung/core/engine/treasures";
 import { treasureDecisionOf } from "@dafung/core/room/treasure-decisions";
 import {
+  armFirstTrend,
   armPhase,
   armVisitor,
   giveTreasure,
@@ -17,6 +18,7 @@ import {
   placePlayer,
   setCash,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { makeEngine, finishSetup, passJinnang } from "./guanzhong-opening";
 
@@ -211,11 +213,16 @@ describe("托管清算 JSON 恢复(#1441)", () => {
       giveTreasure(e, buyerSeat, [{ id: "liquidation-fund", name: "旧藏", level: 1, desc: "" }]);
       setCash(e, buyerSeat, scenario.cash);
       armVisitor(e, propertyId, sellerSeat);
-      armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
+      armPhase(e, { turnPhase: "AwaitingTreasureOwner", round: 8 });
+      armFirstTrend(e, "百业兴旺");
+      setJinnangPiles(e, [], ["布防"]);
       e.resolveTreasureOwner({ type: "fair", treasureId: offered.id });
       expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
 
       const snapshot = JSON.parse(JSON.stringify(e.snapshot()));
+      const incomplete = structuredClone(snapshot);
+      delete incomplete.escrowTreasure.mode;
+      expect(() => makeEngine(2).restoreFromSnapshot(incomplete)).toThrow(/交易方式/);
       const restored = makeEngine(2);
       restored.restoreFromSnapshot(snapshot);
       expect(restored.pendingDebt!.creditor).toBe(restored.players[sellerSeat]);
@@ -226,6 +233,15 @@ describe("托管清算 JSON 恢复(#1441)", () => {
 
       expect(restored.players[buyerSeat].cash).toBe(scenario.finalCash);
       expect(restored.players[sellerSeat].cash - sellerCash).toBe(scenario.sellerGain);
+      expect(restored.players[sellerSeat].properties).toContainEqual(
+        expect.objectContaining({ propertyId, level: 2 }),
+      );
+      const bonus = restored.gameEvents.filter(
+        (event) => event.kind === "jinnangDrawn" && event.origin === "trend-trade",
+      );
+      expect(bonus).toMatchObject(
+        scenario.bankrupt ? [] : [{ seat: sellerSeat, count: 1, cardIds: ["布防"] }],
+      );
       expect(restored.players[buyerSeat].isBankrupt).toBe(scenario.bankrupt);
       expect(restored.players[buyerSeat].treasures.map((t) => t.id)).toEqual(
         scenario.buyerTreasures,

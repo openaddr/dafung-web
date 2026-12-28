@@ -20,6 +20,7 @@ import {
   type TreasureVisit,
   type TreasureOwnerAction,
   type TreasureOwnerCommand,
+  type TreasureSaleMode,
 } from "./treasure-trade";
 import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
@@ -248,9 +249,10 @@ export class GameEngine {
   readonly reactionWindowMsOverride: number;
   treasureVisitor: TreasureVisit | null = null;
   pendingDebt: { amount: number; creditor: Player | null } | null = null; // 破产清算:待清偿债务(凑够自救,凑不够破产)
-  // 珍宝交涉交割托管:成交后买家付清价款前,珍宝暂存于此(序列化友好纯数据;买家不可变卖托管物抵债)。
+  // 珍宝交涉获受理后保留当笔交易方式与珍宝，待买家付清才交割。
   escrowTreasure: {
     treasure: TreasureDef;
+    mode: TreasureSaleMode;
     buyerIdx: number;
     sellerIdx: number;
     price: number;

@@ -61,6 +61,7 @@
 /* 三项读数上方有余高时让城楼独占一行。升级表与有主城快查保留横排。 */
 @container match-panel (height >= 290px) {
   .city-decision-portrait:has(+ :is(.land-decision-numbers, .city-quick-start)) {
+    --income-row: 0px;
     flex-direction: column;
     gap: 0;
     text-align: center;
@@ -72,9 +73,13 @@
   }
 
   .city-decision-portrait:has(+ :is(.land-decision-numbers, .city-quick-start)) > svg {
-    inline-size: min(64cqi, 100cqb - 198px, 168px);
+    inline-size: min(64cqi, 100cqb - 198px - var(--income-row), 168px);
     max-inline-size: none;
     translate: 0;
+  }
+
+  .city-decision-portrait:has(+ .land-decision-numbers .land-decision-income) {
+    --income-row: 25px;
   }
 
   .city-decision-portrait:has(+ .land-decision-numbers) > div {
@@ -112,6 +117,16 @@
 
 :is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) > div + div {
   border-inline-start: 1px solid var(--hairline);
+}
+
+/* 购城有即时奖励时，三栏对照城价、奖励与余银。轮末收益另起一行。 */
+.land-decision-numbers > .land-decision-income {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.5em;
+  border-inline-start: none;
 }
 
 :is(.city-quick-start, .land-decision-numbers, .capital-pick-costs) dd {

@@ -99,8 +99,8 @@ export function finishTreasureExploration(
 }
 
 /** 城主抉择:公道买卖(指导价,玩家间付银)/ 坐地起价(加价出售,玩家间付银)/ 跳过。
- *  公道买卖且成交 → 城池 +1 级(他人到达城池本身不升级,升级只挂在公道买卖上)。
- *  两种交易都是 visitor → owner 玩家间付银(无银行注入);成交后珍宝先进交割托管区(escrowTreasure),
+ *  公道买卖获受理 → 城池 +1 级(满级封顶)。两种方式都由访客向城主付银。
+ *  获受理后珍宝先进交割托管区(escrowTreasure),
  *  买家付清价款才交货。托管中的珍宝不可变卖抵债，买家破产时该珍宝回到牌堆。 */
 export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction): void {
   if (!g.assertPhase("AwaitingTreasureOwner", "ResolveTreasureOwner")) return;
@@ -127,8 +127,7 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
 
   const treasure = owner.treasures.splice(tIdx, 1)[0];
 
-  // 公道买卖且交易达成 → 城池 +1 级(满级封顶)。升级是对城主选择公道的奖励:
-  // 交易达成时记录城防升级。买家破产后仍保留此次升级。
+  // 选公道即升级。即使买家破产未成交，也保留此次升级。
   const beforeUpgrade = action.type === "fair" ? tryUpgradeHolding(holding) : null;
   if (beforeUpgrade !== null) {
     g.logEvent(
@@ -149,6 +148,7 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
   // 买家最终破产时，托管珍宝回到牌堆。
   const escrow = {
     treasure,
+    mode: action.type,
     buyerIdx: g.players.indexOf(mover),
     sellerIdx: ownerIdx,
     price,
@@ -168,7 +168,7 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
     amount: price,
   };
   // 直付双向记账(#617):卖家 +price,买家 -price;清算挂起的交割或退宝由清算域记账。
-  logTreasureProceeds(g, escrow, { kind: "direct", action: action.type });
+  logTreasureProceeds(g, escrow, { kind: "direct" });
   g.logEvent(
     "trade",
     mover.guohao,

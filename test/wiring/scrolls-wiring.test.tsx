@@ -821,7 +821,7 @@ it("首按锦囊和连切四签只认当前触点，迟到的兼容点击不切�
   await settle();
 });
 
-it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉择后经单机房间扣款进驻", async () => {
+it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉择后扣款进驻并领取开疆拓土", async () => {
   using back = androidBack();
   localStorage.setItem(E2E_DEBUG_BRIDGE_KEY, "1");
   try {
@@ -854,6 +854,10 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(other.jinnangHand).toEqual([]);
     expect(other.jinnangHandCount).toBeGreaterThan(0);
     expect(q(el, TESTIDS.seatAttr(1, "hand"))?.textContent).toBe(String(other.jinnangHandCount));
+    act(() => {
+      controller.plantForDebug({ kind: "armPhase", round: 8, turnNumber: 15 });
+      controller.plantForDebug({ kind: "armFirstTrend", name: "开疆拓土" });
+    });
     const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
     const viewport = sidebar.querySelector<HTMLElement>("[data-peek-scroll]")!;
     click(q(sidebar, TESTIDS.pileTreasures)!);
@@ -900,8 +904,10 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
       });
     });
     const decision = q(sidebar, TESTIDS.landDecision) as HTMLElement;
-    expect(decision.textContent).toContain(formatMoney(1500));
-    expect(decision.textContent).toContain(formatMoney(snapshot.players[0].cash - 1500));
+    const purchaseBalance = snapshot.players[0].cash - 1000;
+    expect(decision.textContent).toContain("城价1500 两");
+    expect(decision.textContent).toContain("开疆拓土+500 两");
+    expect(decision.textContent).toContain(`购后余银${formatMoney(purchaseBalance)}`);
     expect(decision.textContent).toContain(formatMoney(75));
     expect(snapshot.players[0].properties).not.toContainEqual(
       expect.objectContaining({ propertyId: landing.propertyId }),
@@ -932,7 +938,8 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     expect(buy.disabled && skip.disabled).toBe(true);
     await settle();
     const settled = controller.seatView.snapshot;
-    expect(settled.players[0].cash).toBe(snapshot.players[0].cash - 1500);
+    expect(settled.players[0].cash).toBe(purchaseBalance);
+    expect(q(el, TESTIDS.worldTrend)?.getAttribute("aria-label")).toContain("本席已领 500 两");
     expect(settled.players[0].jinnangHand).toEqual(snapshot.players[0].jinnangHand);
     expect(settled.players[0].properties).toContainEqual(
       expect.objectContaining({ propertyId: landing.propertyId, level: 1, defense: 40 }),
@@ -946,7 +953,9 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     const receipt = sidebar.querySelector('[aria-label="事件播报"]');
     expect(receipt?.textContent).toContain(`购得${landing.name}`);
     expect(receipt?.textContent).toContain(`余银 ${formatMoney(settled.players[0].cash)}`);
-    expect(broadcastTrigger(viewport, `购得${landing.name}`).textContent).toContain("−1500 两");
+    const purchase = broadcastTrigger(viewport, `购得${landing.name}`);
+    expect(purchase.textContent).toContain("−1500 两");
+    expect(purchase.textContent).toContain("开疆拓土 +500 两");
   } finally {
     localStorage.removeItem(E2E_DEBUG_BRIDGE_KEY);
   }
@@ -1963,7 +1972,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
   });
 
-  it("访客清算期间仅升级，城主恢复后仍待付款，付清才交割一次", async () => {
+  it("百业兴旺清算期间仅升级，恢复后付清才在同笔成交中列出货款和补牌", async () => {
     const engine = seedEngine();
     const propertyId = "prop-hanzhong";
     for (const op of [
@@ -1971,7 +1980,8 @@ describe("右栏珍宝交易", () => {
       { kind: "giveTreasure", seat: 0, treasures: [HU_BING] },
       { kind: "giveTreasure", seat: 1, treasures: [STRAW_HAT] },
       { kind: "setCash", seat: 1, cash: 40 },
-      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll", round: 8, turnNumber: 29 },
+      { kind: "armFirstTrend", name: "百业兴旺" },
       { kind: "placePlayer", seat: 1, position: engine.tileIndexOfProperty(propertyId) - 1 },
       { kind: "pinDice", channel: "march", values: [1] },
     ] satisfies PlantOp[])
@@ -1984,6 +1994,7 @@ describe("右栏珍宝交易", () => {
     await settle();
     expect(snap().turnPhase).toBe("AwaitingBankruptcySettle");
     expect(snap().players[0].cash).toBe(seller.cash);
+    expect(snap().players[0].jinnangHand).toEqual(seller.jinnangHand);
     expect(snap().players[0].properties.find((p) => p.propertyId === propertyId)?.level).toBe(3);
     expect(snap().players[1].treasures).toEqual(visitor.treasures);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
@@ -2016,28 +2027,41 @@ describe("右栏珍宝交易", () => {
     const receipt = docQ(TESTIDS.citySettlement)!.textContent;
     expect(receipt).toContain(`${visitor.guohao} −100 两`);
     expect(receipt.match(/魏 \+100 两/g)).toHaveLength(1);
+    expect(receipt).toMatch(/魏.*百业兴旺.*2 张锦囊/);
   });
 
-  it("满级城公道买卖不预览升级，成交后维持满级", async () => {
-    const handles = startGame();
+  it.each([1, 0])("百业兴旺满级城公道成交，余 %i 张时按报价补牌一次", async (count) => {
+    const handles = startGame([
+      { kind: "armPhase", round: 8 },
+      { kind: "armFirstTrend", name: "百业兴旺" },
+      { kind: "setJinnangPiles", deck: count === 1 ? ["投石"] : [], discard: [] },
+    ]);
     const propertyId = plantTrade(handles, "max");
     const { engine, snap } = handles;
     const maxLevel = engine.catalog.get(propertyId)!.maxLevel;
 
+    const hand = snap().players[0].jinnangHandCount;
+    const logLenBefore = engine.log.length;
     click(docQ(TESTIDS.treasureTradeItem(SMALL_HU.id))!);
-    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    const fair = docQ(TESTIDS.treasureTradeMode("fair"))!;
+    expect(fair.textContent).toContain(count === 1 ? "成交摸 1 张" : "锦囊已空");
+    expect(docQ(TESTIDS.treasureTradeMode("premium"))!.textContent).not.toMatch(/摸|锦囊已空/);
+    click(fair);
     const quote = docQ(TESTIDS.treasureTrade)!.querySelector("output")!;
     expect(quote.textContent).toContain("已满级");
     expect(quote.textContent).not.toContain("→");
 
-    const logLenBefore = engine.log.length;
+    expect(snap().players[0].jinnangHandCount).toBe(hand);
     click(docQ(TESTIDS.treasureTradeConfirm)!);
     await settle();
-    const cmdLine = engine.log.slice(logLenBefore).find((line) => line.category === "cmd");
-    expect(JSON.parse(cmdLine!.detail)).toEqual({
-      type: "resolveTreasureOwner",
-      action: { type: "fair", treasureId: SMALL_HU.id },
-    });
+    const commands = engine.log
+      .slice(logLenBefore)
+      .filter((line) => line.category === "cmd")
+      .map((line) => JSON.parse(line.detail));
+    expect(commands).toEqual([
+      { type: "resolveTreasureOwner", action: { type: "fair", treasureId: SMALL_HU.id } },
+    ]);
+    expect(snap().players[0].jinnangHandCount).toBe(hand + count);
     expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)!.level).toBe(
       maxLevel,
     );

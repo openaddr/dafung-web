@@ -225,7 +225,7 @@ export function setCityBurning(
 /** 调用侧根据结果派发城损时机。打空都城仍为 absorbed。 */
 export type CityDamageOutcome =
   | { kind: "demolished"; propertyId: string; tileIndex: number }
-  | { kind: "lost"; propertyId: string; tileIndex: number }
+  | { kind: "lost"; propertyId: string; tileIndex: number; toSeat: number | null }
   | { kind: "absorbed"; propertyId: string; tileIndex: number };
 
 export interface CityDamageSettlement {
@@ -508,9 +508,11 @@ function settleCityDamage(
   const capital =
     impact === "capitalBreached" ? planCapitalConquest(g, ownerSeat, h, tileIndex) : null;
   if (capital !== null) rewards.push(...capital.rewards);
-  const kind = lost ? "lost" : demolished ? "demolished" : "absorbed";
   return {
-    outcome: { kind, propertyId, tileIndex },
+    outcome:
+      conquest === null
+        ? { kind: demolished ? "demolished" : "absorbed", propertyId, tileIndex }
+        : { kind: "lost", propertyId, tileIndex, toSeat: conquest.toSeat },
     shieldLoss,
     defenseLoss,
     impact,

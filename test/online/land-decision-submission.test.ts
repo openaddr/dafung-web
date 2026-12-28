@@ -1,6 +1,8 @@
 import { expect, it } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import {
+  armFirstTrend,
+  armPhase,
   grantProperty,
   pinDice,
   placePlayer,
@@ -42,6 +44,8 @@ function prepareMarches(engine: GameEngine, cash: number, level: number) {
   placePlayer(engine, 1, generalFrom.index);
   placePlayer(engine, 2, nextFrom.index);
   setJinnangPiles(engine, [], []);
+  armPhase(engine, { round: 8 });
+  armFirstTrend(engine, "开疆拓土");
   pinDice(engine, "march", [1, 2, 3]);
   return { buyerFrom, buy, generalFrom, passed, own, nextFrom, first, second, skip };
 }
@@ -105,7 +109,7 @@ async function observeNextTurn(
   }
 }
 
-it("无界面玩家经真实房间购入县城、城防升级和放弃，重发原购买只扣一次", async () => {
+it("开疆拓土买县城后跨轮归座重发只付一次、只领一次，城防升级和放弃均不领", async () => {
   const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 6500, 1));
   const { buyerFrom, buy, generalFrom, passed, own, nextFrom, first, second, skip } =
     room.scenario!;
@@ -119,6 +123,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     expect(buyer.view.decisionOptions).toEqual({
       kind: "landDecision",
       landing: { kind: "PropertyAvailable", propertyId: buy.propertyId, tileIndex: buy.index },
+      expansionCash: 500,
       options: [
         { command: "buyProperty", label: "购地", available: true, cost: 1500 },
         { command: "endDecision", label: "不取", available: true, cost: 0 },
@@ -159,8 +164,10 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     expect(bought.outcome).toBe("accepted");
     await observeNextTurn(room, players, 2, 1);
     for (const player of players) {
-      // 买地恰逢轮末，扣 1500 后收回一轮 75 两。
-      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 5075 });
+      // 末席付清 1500 后领一次 500 两，再领守城收益 75 两。
+      expect(player.view.snapshot.players[0]).toMatchObject({ position: buy.index, cash: 5575 });
+      expect(player.view.snapshot.round).toBe(9);
+      expect(player.view.snapshot.trend!.expansion![0].rewardedCity).toBe(buy.propertyId);
       expect(player.view.snapshot.players[0].properties).toContainEqual(
         expect.objectContaining({ propertyId: buy.propertyId, level: 1, defense: 40 }),
       );
@@ -177,12 +184,13 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
-    expect(buyer.view.snapshot.players[0].cash).toBe(5075);
+    expect(buyer.view.snapshot.players[0].cash).toBe(5575);
 
     await march(room, players, general, generalFrom.index, [passed.index, own.index]);
     expect(general.view.decisionOptions).toEqual({
       kind: "landDecision",
       landing: { kind: "OwnProperty", propertyId: own.propertyId, tileIndex: own.index },
+      expansionCash: 0,
       options: [
         { command: "upgradeProperty", label: "城防升级", available: true, cost: 0 },
         { command: "endDecision", label: "放弃", available: true, cost: 0 },
@@ -214,6 +222,11 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
     expect(await next.readUntil(isReceipt, "不取回执")).toMatchObject({ outcome: "accepted" });
     await observeNextTurn(room, players, 4, 0);
     for (const player of players) {
+      expect(player.view.snapshot.trend!.expansion!.map((s) => s.rewardedCity)).toEqual([
+        buy.propertyId,
+        null,
+        null,
+      ]);
       expect(player.view.snapshot.players[2]).toMatchObject({
         position: skip.index,
         cash: nextCash,
@@ -228,7 +241,7 @@ it("无界面玩家经真实房间购入县城、城防升级和放弃，重发�
   }
 });
 
-it("银两不足自动不取，己城满级自动结束，均直接换席", async () => {
+it("开疆拓土奖励不能抵城价，银两不足自动不取，己城满级自动结束，均直接换席", async () => {
   const room = await openHeadlessTestRoom([], (engine) => prepareMarches(engine, 1499, 4));
   const { buyerFrom, buy, generalFrom, passed, own } = room.scenario!;
   const buyer = new HeadlessPlayer(room.id, 0);

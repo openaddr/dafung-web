@@ -1090,6 +1090,43 @@ it("选牌先比较可攻击城，冲车仅含驿道两格内敌城，切页和�
   expect(attackPreviews(el)).toEqual([]);
 });
 
+it("兵荒马乱在临淄选冲车，取消后重选洛阳，四格预览与确认实扣一致", async () => {
+  const luoyang = MAP.board.at(8);
+  const { el, snap } = startGame((e) => {
+    armPhase(e, { round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armFirstTrend(e, "兵荒马乱");
+    placePlayer(e, 0, 4); // 临淄。函谷关是五格外的敌都，辽东是相邻的零防敌都。
+    grantProperty(e, 1, luoyang.propertyId, 1);
+    setDefense(e, 3, e.board.at(e.players[3].capitalIndex).propertyId, 0);
+    giveJinnang(e, 1, []);
+    giveJinnang(e, 0, ["临阵磨枪", "冲车", "急行令"]);
+    e.submitCommand({ type: "useJinnang", cardId: "临阵磨枪" });
+  });
+  click(q(el, TESTIDS.jinnangToggle)!);
+  function choose() {
+    click(q(el, TESTIDS.jinnangCard("冲车"))!);
+    expect(q(el, TESTIDS.selectedJinnangText)!.textContent).toContain("4 格");
+    expect(attackPreviews(el)).toEqual([luoyang.index]);
+    click(q(el, TESTIDS.actionbarPlay)!);
+    expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(1);
+    const target = () => el.querySelector(TESTIDS.cityTarget(luoyang.index))!;
+    click(target());
+    expect(target().getAttribute("aria-description")).toContain("预计变化 40→30");
+  }
+  choose();
+  click(q(el, TESTIDS.actionbarCancel)!);
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual(["冲车", "急行令"]);
+  expect(snap().attackJinnangPlayed).toBe(0);
+  choose();
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await settle();
+  expect(snap().players[1].properties).toContainEqual(
+    expect.objectContaining({ propertyId: luoyang.propertyId, defense: 30 }),
+  );
+  expect(snap().attackJinnangPlayed).toBe(1);
+});
+
 it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", async () => {
   const seats = Array.from({ length: 8 }, (_, i): SeatConfig => ({
     name: `座 ${i + 1}`,

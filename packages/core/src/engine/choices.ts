@@ -1,6 +1,8 @@
 // 购地、城防升级、珍宝交易、清算和出牌的选项集（ADR-0013）。
 // movement-flow 在落格时检查除跳过外是否还有可用选项，破产清算由欠款玩家确认。
 import { availableStratagem } from "./trend-stratagem";
+import { jinnangText, ramRange } from "./trend-range";
+import type { PublicTrend, WorldTrend } from "./world-trend";
 import type { GameEngine, TurnPhase } from "./authority";
 import { canUpgrade } from "./economy";
 import { treasureOwnerChoices } from "./treasure-trade";
@@ -215,7 +217,7 @@ interface CityTargetBoard {
 
 /** 有主城池的可选条件随牌效而定，出牌阶段与电脑共享候选。 */
 export function ownedJinnangCityTargets(
-  e: CityTargetBoard,
+  e: CityTargetBoard & { readonly trend: WorldTrend | PublicTrend | null },
   userSeat: number,
   effect: JinnangEffect,
 ): OwnedJinnangCityTarget[] {
@@ -227,7 +229,12 @@ export function ownedJinnangCityTargets(
   )
     throw new Error(`ownedJinnangCityTargets:锦囊效果 ${effect.kind} 缺少选城规则`);
   const isAttack = effect.kind === "cityDamage";
-  const maxDistance = isAttack || effect.kind === "cityDefenseRecovery" ? effect.maxDistance : null;
+  const maxDistance =
+    isAttack && effect.range === "ram"
+      ? ramRange(e.trend)
+      : effect.kind === "cityDefenseRecovery"
+        ? effect.maxDistance
+        : null;
   const from = e.players[userSeat].position;
   const targets: OwnedJinnangCityTarget[] = [];
   for (const [ownerSeat, owner] of e.players.entries()) {
@@ -396,7 +403,7 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
       label: def.id,
       available: reason === undefined,
       reason,
-      cardText: def.text,
+      cardText: jinnangText(def, e.trend),
       cardTags: def.tags,
       ...(def.effect.kind === "levyAll"
         ? { levy: { affectedSeats: otherLivingSeats(e, userSeat), maxPerSeat: def.effect.amount } }

@@ -55,13 +55,16 @@ export function landReceipt(
       if (!purchase) return null;
       const name = board.cities[tileIndex].tile.name;
       const seat = board.seats[holding.seat];
+      const reward = row.cash.find((payment) => payment.kind === "expansion");
+      const balance =
+        reward === undefined ? purchase.cashBefore - purchase.price : reward.cashAfter;
       return (
         <BroadcastStatus
           seat={seat}
           title={`购得${name} · ${holding.level} 级`}
           figure={`−${formatMoney(purchase.price)}`}
           figureColor="text-danger"
-          secondary={`防御 ${holding.defense} · 余银 ${formatMoney(purchase.cashBefore - purchase.price)}`}
+          secondary={`${reward === undefined ? `防御 ${holding.defense}` : `开疆拓土 +${formatMoney(reward.amount)}`} · 余银 ${formatMoney(balance)}`}
         />
       );
     }
@@ -90,7 +93,7 @@ export function LandDecisionPanel(props: LandDecisionPanelProps) {
 
 function LandDecisionContent({
   point,
-  decision: { landing, options },
+  decision: { landing, options, expansionCash },
   seatBoard,
   actor,
   interactive,
@@ -144,7 +147,12 @@ function LandDecisionContent({
           </div>
         </header>
         {buying ? (
-          <AffordRow cash={cash} cost={apply.cost} income={city.income} />
+          <AffordRow
+            cash={cash}
+            cost={apply.cost}
+            expansionCash={expansionCash}
+            income={city.income}
+          />
         ) : (
           upgradeOwner !== null &&
           apply.available && <UpgradeComparison city={city} owner={upgradeOwner} />

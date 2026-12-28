@@ -35,7 +35,7 @@ export type JinnangEffect =
   | { kind: "levyAll"; amount: number } // 横征暴敛:全体其他玩家各付(上限=现金,不清算)
   | { kind: "stealTreasure" } // 窃玉偷香:随机夺目标一张珍宝
   | { kind: "fireWall"; damage: number } // 火烧连营按驿道顺序逐城结算
-  | { kind: "cityDamage"; damage: number; maxDistance: number | null }
+  | { kind: "cityDamage"; damage: number; range: "ram" | "global" }
   | { kind: "cityDefenseRecovery"; amount: number; maxDistance: number | null }
   | { kind: "cityDamageBonus"; amount: number }
   | { kind: "fortify"; amount: number }
@@ -46,7 +46,7 @@ export type JinnangEffect =
   | { kind: "marchBonus"; steps: number }
   | { kind: "peek" }; // 军情密探即时窥探目标手牌，仅窥方可见。
 
-interface JinnangCardDef {
+export interface JinnangCardDef {
   id: string; // 中文,自带因果
   tags: JinnangTag[];
   targetDomain: JinnangTargetDomain;
@@ -62,7 +62,7 @@ export const FIRE_WALL_RANGE = 2;
 const fireWallSteps = Array.from({ length: FIRE_WALL_RANGE }, (_, i) => i + 1).join("、");
 const STONE_SHOT_DAMAGE = 3;
 const RAM_DAMAGE = 9;
-const RAM_RANGE = 2;
+export const BASE_RAM_RANGE = 2;
 const MARCH_ORDER_STEPS = 1;
 const SHARPEN_SPEAR_BONUS = 1;
 const CITY_SHIELD_POINTS = 6;
@@ -72,6 +72,10 @@ const REINFORCE_DEFENSE = 3;
 export const PINDIAN_BONUS_CARD = "略胜一筹";
 
 const PINDIAN_BONUS = 1;
+
+export function ramText(range: number): string {
+  return `指定驿道 ${range} 格内一座仍有防御值的敌城，造成 ${RAM_DAMAGE} 点伤害。`;
+}
 
 /** 在库锦囊，按 copies 展开。 */
 export const JINNANG_CARDS: JinnangCardDef[] = [
@@ -153,15 +157,15 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     tags: ["攻"],
     targetDomain: "one-city",
     text: `指定一座其他玩家的城池，对其造成 ${STONE_SHOT_DAMAGE} 点伤害。`,
-    effect: { kind: "cityDamage", damage: STONE_SHOT_DAMAGE, maxDistance: null },
+    effect: { kind: "cityDamage", damage: STONE_SHOT_DAMAGE, range: "global" },
   },
   {
     id: "冲车",
     copies: 16,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: `指定 ${RAM_RANGE} 格以内一座其他玩家的城池，对其造成 ${RAM_DAMAGE} 点伤害。`,
-    effect: { kind: "cityDamage", damage: RAM_DAMAGE, maxDistance: RAM_RANGE },
+    text: ramText(BASE_RAM_RANGE),
+    effect: { kind: "cityDamage", damage: RAM_DAMAGE, range: "ram" },
   },
   {
     id: "急行令",

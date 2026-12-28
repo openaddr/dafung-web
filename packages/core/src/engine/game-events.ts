@@ -16,7 +16,7 @@
 import type { GameEngine, GameCommand, VictoryReason } from "./authority";
 import type { BankruptcyAsset } from "./bankruptcy";
 import type { ContestPrizeReceipt } from "./contest-prize";
-import type { PublicTrend } from "./world-trend";
+import type { PublicTrend, TrendName } from "./world-trend";
 import { cancelTrendContest, recordTrendEvent, type TrendContest } from "./trend-contest";
 import { recordBroadcast } from "./broadcast-record";
 import type { JinnangTargetChange } from "./jinnang-execution";
@@ -381,10 +381,15 @@ export type SkillActivatedBody = {
   | { skillKind: "fireBlast"; targetPropertyId: string; targetTileIndex: number }
   | ({ skillKind: "exchange" } & ExchangeDiscard)
 );
-/** 摸牌、领奖或制衡时实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
+export const TREND_DRAW_NAME = {
+  "trend-rest": "休养生息",
+  "trend-trade": "百业兴旺",
+} as const satisfies Record<string, TrendName>;
+
+/** 摸牌、领奖、活动补牌或制衡时实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
 export interface JinnangDrawnBody {
   kind: "jinnangDrawn";
-  origin?: "contest-prize";
+  origin?: "contest-prize" | keyof typeof TREND_DRAW_NAME;
   count: number;
   cardIds?: string[];
 }

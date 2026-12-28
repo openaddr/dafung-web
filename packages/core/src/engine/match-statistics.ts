@@ -191,7 +191,7 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
       seatStatistics(game, seat).city.repaired += event.delta;
       break;
     case "jinnangDrawn":
-      if (event.origin !== "contest-prize") seatStatistics(game, seat).cards.drawn += event.count;
+      if (event.origin === undefined) seatStatistics(game, seat).cards.drawn += event.count;
       break;
     case "jinnangAnnounced":
       if (event.reaction !== true) seatStatistics(game, seat).cards.played += 1;

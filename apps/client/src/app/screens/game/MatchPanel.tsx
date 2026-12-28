@@ -2,7 +2,7 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type { SeatView } from "@app/store/gameStore";
-import { WORLD_TRENDS } from "@dafung/core/engine/world-trend";
+import { expansionOf, restAttackersOf, WORLD_TRENDS } from "@dafung/core/engine/world-trend";
 import type { ResourceTab } from "./PileButtons";
 import { TESTIDS } from "./testids";
 import { TrendStandings } from "./TrendStandings";
@@ -45,6 +45,19 @@ function TrendNotice({ view }: { view: TrendView }) {
   const definition = WORLD_TRENDS[name];
   let effect: string = definition.effect;
   let description: string = definition.description;
+  const attackers = restAttackersOf(trend);
+  if (attackers !== null) {
+    const bankrupt = players[view.seat].isBankrupt;
+    const attacked = attackers.includes(view.seat);
+    const status = bankrupt ? "本席已破产" : attacked ? "本席已进攻" : "本席未进攻";
+    effect = `${status} · ${bankrupt || attacked ? "本轮无补给" : definition.effect}`;
+    description = `${effect}。${definition.description}`;
+  }
+  const expansion = expansionOf(trend);
+  if (expansion !== null && expansion[view.seat].rewardedCity !== null) {
+    effect = `本席已领 ${WORLD_TRENDS.开疆拓土.cash} 两`;
+    description = `${effect}。${definition.description}`;
+  }
   if (trend.stratagem !== undefined) {
     const { cardId, usedSeats } = trend.stratagem;
     const play = view.jinnang?.pendingJinnang ?? view.jinnang?.selectedOption;

@@ -346,7 +346,7 @@ export function armPhase(e: GameEngine, patch: ArmPhasePatch): void {
 
 /** 指定单项测试的首场，跳过抽取，仍由权威在轮首公布。 */
 export function armFirstTrend(e: GameEngine, name: TrendName): void {
-  e.trend = firstTrend(name, e.round);
+  e.trend = firstTrend(name, e.round, e.players);
 }
 
 /** 只替换尚未公布的下一场排期，保留上一场的终榜与领奖回执，照常在轮首揭晓。 */
@@ -382,7 +382,7 @@ export function armStratagem(e: GameEngine, cardId: Stratagem["cardId"]): void {
     phase: "active",
     startRound: e.round,
     endRound: e.round,
-    remaining: firstTrend("东风已至", 9).remaining.filter((name) => name !== "锦囊妙计"),
+    remaining: firstTrend("东风已至", 9, e.players).remaining.filter((name) => name !== "锦囊妙计"),
     stratagem: { cardId, usedSeats: [] },
   };
 }

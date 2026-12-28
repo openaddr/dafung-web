@@ -7,6 +7,7 @@ import { beginTurnJinnang } from "./jinnang-execution";
 import { grantRoundSkills, openRoundSkillDraft, roundSkillAnswerError } from "./round-skill-draft";
 import { declareVictory } from "./victory";
 import { finishTrendContest } from "./trend-contest";
+import { settleTrendRest } from "./trend-rest";
 import { closeRoundTrend, openRoundTrend } from "./world-trend";
 
 export function endTurn(g: GameEngine): void {
@@ -42,6 +43,7 @@ export function endTurn(g: GameEngine): void {
   const incomes = planCityIncome(g).filter(({ amount }) => amount > 0);
   for (const [index, city] of incomes.entries())
     awardCityIncome(g, city, index === incomes.length - 1);
+  settleTrendRest(g);
   const leaders = finishTrendContest(g);
   closeRoundTrend(g);
   if (leaders.length > 0) continueContestDuel(g, leaders);

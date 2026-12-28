@@ -2,8 +2,11 @@ import { expect, it } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { applyCityDamage } from "@dafung/core/engine/defense";
+import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import {
   armBankrupt,
+  armFirstTrend,
+  armLanding,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -42,8 +45,10 @@ function burnCity(e: GameEngine, seat: number): void {
   e.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [TILE] });
 }
 
-it("都城攻陷扣 101 两的一半按扣盾扣防分银，回城后重算贡献", () => {
+it("开疆拓土中都城攻陷只扣 101 两的一半按扣盾扣防分银，回城后重算贡献", () => {
   const e = makeCapitalEngine();
+  armPhase(e, { round: 8 });
+  armFirstTrend(e, "开疆拓土");
   const owner = 2;
   const { capitalIndex } = e.players[owner];
   const { propertyId } = e.board.at(capitalIndex);
@@ -156,6 +161,84 @@ it.each([
       (event) => event.kind === "cashChanged" && event.reason === "capital-conquest-loss",
     ),
   ).toBe(false);
+});
+
+it("开疆拓土中魏打出最后一击，蜀接城获奖，分池照常且收尾才判胜", () => {
+  const bonus: TriggerSkill = {
+    id: "expansion-bonus",
+    name: "得银测试技",
+    desc: "每次得银后获得 2 两",
+    when: "CashGained",
+    stage: "after",
+    effect: "gainCash",
+    params: { amount: 2 },
+  };
+  SKILLS.push(bonus);
+  try {
+    const e = makeEngine();
+    grantProperty(e, 2, CITY, 1);
+    setDefense(e, 2, CITY, 5);
+    armPhase(e, { phase: "Playing", round: 8 });
+    armFirstTrend(e, "开疆拓土");
+    playCityCard(e, 1, "投石", TILE);
+    expect(e.players[1].cash).toBe(10015);
+    // 蜀的分池与活动奖励各触发一次得银，最后一笔触发后恰好达标。
+    setCash(e, 1, e.targetNetWorth - 642);
+    e.gainSkill(1, bonus.id);
+    playCityCard(e, 0, "投石", TILE);
+    expect(e.findOwner(CITY)).toBe(e.players[1]);
+    expect(e.gameEvents.filter((event) => event.kind === "cashChanged")).toMatchObject([
+      { seat: 0, reason: "city-damage", delta: 10 },
+      { seat: 0, reason: "city-conquest", delta: 115 },
+      { seat: 0, reason: "city-conquest-pool", delta: 92 },
+      { seat: 1, reason: "city-conquest-pool", delta: 138 },
+      { seat: 1, reason: "skill", delta: 2 },
+      { seat: 1, reason: "trend-expansion", delta: 500 },
+      { seat: 1, reason: "skill", delta: 2 },
+    ]);
+    expect(e.players[1].cash).toBe(e.targetNetWorth);
+    expect(e.winner).toBeNull();
+    armPhase(e, { turnPhase: "AwaitingDecision" });
+    expect(e.submitCommand({ type: "endDecision" })).toBeUndefined();
+    expect(e.winner).toBe(e.players[1]);
+  } finally {
+    SKILLS.splice(SKILLS.indexOf(bonus), 1);
+  }
+});
+
+it("预告轮买入后夺回旧城不领奖，同一座城可让不同玩家获奖，领过后再接手不重发", () => {
+  const e = makeEngine();
+  armPhase(e, { phase: "Playing", round: 7, activeIndex: 4, turnPhase: "AwaitingDecision" });
+  armFirstTrend(e, "开疆拓土");
+  armLanding(e, { kind: "PropertyAvailable", propertyId: CITY });
+  expect(e.submitCommand({ type: "buyProperty" })).toBeUndefined();
+  expect(e.players[4].cash).toBe(7815); // 仅付城价 2300，轮末领守城收益 115。
+  expect(e.trend).toMatchObject({ phase: "active", startRound: 8, endRound: 9 });
+
+  const take = (from: number, to: number) => {
+    setDefense(e, from, CITY, 1);
+    const before = e.players[from].cash;
+    playCityCard(e, to, "投石", TILE);
+    expect(e.players[from].cash).toBe(before);
+    expect(e.findOwner(CITY)).toBe(e.players[to]);
+    return e.gameEvents
+      .filter((event) => event.kind === "cashChanged" && event.reason === "trend-expansion")
+      .map((event) => event.seat);
+  };
+  expect(take(4, 1)).toEqual([1]);
+  expect(take(1, 0)).toEqual([0]);
+  expect(take(0, 4)).toEqual([]);
+  armPhase(e, { turnPhase: "AwaitingDecision" });
+  expect(e.submitCommand({ type: "endDecision" })).toBeUndefined();
+  expect(e.round).toBe(9);
+  expect(take(4, 1)).toEqual([]);
+  armPhase(e, { activeIndex: 4, turnPhase: "AwaitingDecision" });
+  armLanding(e, { kind: "PropertyAvailable", propertyId: "prop-hanzhong" });
+  expect(e.submitCommand({ type: "buyProperty" })).toBeUndefined();
+  expect(e.players[4].properties).toHaveLength(1);
+  expect(e.gameEvents).toContainEqual(
+    expect.objectContaining({ kind: "cashChanged", reason: "trend-expansion", seat: 4 }),
+  );
 });
 
 it("火攻打空后先达到同伤害者接城，最后一击独得攻陷奖励，事件批同步归属和分银", () => {

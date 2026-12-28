@@ -1,6 +1,7 @@
 import type { GameCommand, GameEngine } from "../engine/authority";
 import type { ChoiceOption } from "../engine/choices";
 import type { PendingLand } from "../engine/movement-flow";
+import { expansionRewardOf } from "../engine/trend-expansion";
 
 const LAND_COMMANDS = {
   buy: "buyProperty",
@@ -25,6 +26,8 @@ export type LandDecisionOption = {
 export interface LandDecision {
   kind: "landDecision";
   landing: PendingLand & { tileIndex: number };
+  /** 买下后才发放，不能抵扣选项的全价。 */
+  expansionCash: number;
   options: readonly LandDecisionOption[];
 }
 
@@ -65,6 +68,10 @@ export function landDecisionOf(
 ): LandDecision {
   const pending = requirePendingLand(engine);
   const property = engine.pendingLandDef();
+  const reward =
+    pending.kind === "PropertyAvailable"
+      ? expansionRewardOf(engine.trend, engine.activeIndex, property.id)
+      : null;
   const options = choices.map((option): LandDecisionOption => {
     const command = commandOf(option);
     const base = {
@@ -78,6 +85,7 @@ export function landDecisionOf(
   return {
     kind: "landDecision",
     landing: { ...pending, tileIndex: engine.tileIndexOfProperty(property.id) },
+    expansionCash: reward === null ? 0 : reward.amount,
     options,
   };
 }
