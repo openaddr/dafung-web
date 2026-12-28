@@ -9,9 +9,8 @@ import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { TREASURE_PRICE } from "@dafung/core/engine/treasures";
 import type { TreasureDef } from "@dafung/core/engine/treasures";
-import { testEngine } from "@dafung/core/engine/testing";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-import { giveTreasure } from "@dafung/core/engine/planter";
+import { armPhase, armVisitor, giveTreasure } from "@dafung/core/engine/planter";
 import { finishSetup } from "./guanzhong-opening";
 import { MAP } from "./../scripts/engine-helpers";
 
@@ -71,8 +70,8 @@ function forceVisit(e: GameEngine, defId: string, ownerIdx: number) {
       defense: 40,
     });
   }
-  e.treasureVisitor = { def: e.catalog.get(defId)!, ownerIdx };
-  testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
+  armVisitor(e, defId, ownerIdx);
+  armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
 }
 
 const rowOf = (e: GameEngine, prefix: string, need: string, from = 0) =>

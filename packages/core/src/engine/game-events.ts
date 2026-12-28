@@ -23,6 +23,7 @@ import type { JinnangTargetChange } from "./jinnang-execution";
 import type { ExchangeDiscard } from "./jinnang-exchange";
 import type { SiegeJinnang } from "./borrow-arrows";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
+import type { TreasureVisit } from "./treasure-trade";
 import type { GameMoment, MomentCtx } from "./timing";
 import type { FireWallRange, ReactionCardSpend, ReactionView } from "./reaction-window";
 import type { PindianRoll } from "./pindian";
@@ -137,7 +138,7 @@ export interface LandingResolvedBody {
   kind: "landingResolved";
   turnPhase: "AwaitingDecision" | "AwaitingTreasureOwner";
   pendingLand: PendingLand | null;
-  treasureVisitor: { propertyId: string; ownerIdx: number } | null;
+  treasureVisitor: TreasureVisit | null;
   outcome: LandOutcomeSnapshot & { ownerSeat: number | null };
 }
 /** 都城驻跸(经过己都城必停;补给金额随后以 cashChanged reason="supply" 跟进)。

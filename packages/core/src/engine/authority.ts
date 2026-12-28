@@ -15,7 +15,12 @@ import type { Dice, DiceRoll } from "./dice";
 import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
 import type { PropertyDef } from "./economy";
 import type { TreasureDef } from "./treasures";
-import type { TreasureOwnerAction, TreasureOwnerCommand } from "./treasure-trade";
+import {
+  requireTreasureVisit,
+  type TreasureVisit,
+  type TreasureOwnerAction,
+  type TreasureOwnerCommand,
+} from "./treasure-trade";
 import type { LandOutcome, PendingLand } from "./movement-flow";
 import type { GameMoment, MomentCtx } from "./timing";
 import { dispatchMoment } from "./moment-stages";
@@ -241,7 +246,7 @@ export class GameEngine {
   /** 反应窗时长覆盖(#284):EngineConfig.reactionWindowMs(联机权威侧 env 注入);
    *  0 = 无覆盖,开窗时按窗种类查 REACTION_WINDOW_MS 常量表。 */
   readonly reactionWindowMsOverride: number;
-  treasureVisitor: { def: PropertyDef; ownerIdx: number } | null = null; // 公道买卖/坐地起价:当前城主视角
+  treasureVisitor: TreasureVisit | null = null;
   pendingDebt: { amount: number; creditor: Player | null } | null = null; // 破产清算:待清偿债务(凑够自救,凑不够破产)
   // 珍宝交涉交割托管:成交后买家付清价款前,珍宝暂存于此(序列化友好纯数据;买家不可变卖托管物抵债)。
   escrowTreasure: {
@@ -363,7 +368,7 @@ export class GameEngine {
   get decisionOwner(): number {
     if (this.turnPhase === "AwaitingContestPrize") return contestWinner(this);
     return this.turnPhase === "AwaitingTreasureOwner"
-      ? (this.treasureVisitor?.ownerIdx ?? this.activeIndex)
+      ? requireTreasureVisit(this.treasureVisitor, this.players.length).ownerIdx
       : this.activeIndex;
   }
   /** 按当前相位计算选项集，未在 PHASE_CHOICES 登记的相位返回空数组。 */

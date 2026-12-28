@@ -1,5 +1,26 @@
 import type { GameEngine } from "./authority";
 
+/** 交涉只记录交易城编号和城主座位。报价与交割再按编号读取城池定义。 */
+export interface TreasureVisit {
+  propertyId: string;
+  ownerIdx: number;
+}
+
+export function copyTreasureVisit(visit: TreasureVisit | null): TreasureVisit | null {
+  return visit === null ? null : { propertyId: visit.propertyId, ownerIdx: visit.ownerIdx };
+}
+
+export function requireTreasureVisit(
+  visit: TreasureVisit | null,
+  seatCount: number,
+): TreasureVisit {
+  if (visit === null) throw new Error("珍宝交涉缺少城主记录");
+  const { ownerIdx } = visit;
+  if (!Number.isSafeInteger(ownerIdx) || ownerIdx < 0 || ownerIdx >= seatCount)
+    throw new Error(`珍宝交涉的城主座位无效：${ownerIdx}`);
+  return visit;
+}
+
 /** 两种出售方式都需要指定珍宝。不交易直接提交。 */
 const SALE_LABELS = { fair: "公道买卖", premium: "坐地起价" } as const;
 export const TREASURE_TRADE_LABELS = Object.freeze({ skip: "不交易", ...SALE_LABELS });
@@ -25,8 +46,18 @@ export function treasureOwnerChoices() {
   ];
 }
 
-/** 报价、提交校验和交割各自按当前局面读取交易城和城主。 */
+export function tradeCityOf(engine: GameEngine, propertyId: string) {
+  const def = engine.catalog.get(propertyId);
+  if (def === null) throw new Error(`珍宝交涉的城池 ${propertyId} 不在目录中`);
+  return def;
+}
+
+/** 报价和交割各自按当前局面读取交易城和城主。 */
 export function currentTreasureTrade(engine: GameEngine) {
-  const { def, ownerIdx } = engine.treasureVisitor!;
+  const { propertyId, ownerIdx } = requireTreasureVisit(
+    engine.treasureVisitor,
+    engine.players.length,
+  );
+  const def = tradeCityOf(engine, propertyId);
   return { def, ownerIdx, owner: engine.players[ownerIdx] };
 }

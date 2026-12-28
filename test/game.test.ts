@@ -274,19 +274,28 @@ describe("decisionOwner(决策归属统一查询)", () => {
     const mover = e.activePlayer;
     const owner = e.players.find((p) => p !== mover)!;
     const ownerIdx = e.players.indexOf(owner);
-    const def = e.catalog.get("prop-changan")!;
-    e.treasureVisitor = { def, ownerIdx };
-    testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
+    const propertyId = e.board.at(owner.capitalIndex).propertyId;
+    armVisitor(e, propertyId, ownerIdx);
+    armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
     expect(e.decisionOwner).toBe(ownerIdx);
     expect(e.decisionOwner).not.toBe(e.activeIndex);
   });
 
-  it("AwaitingTreasureOwner 且 treasureVisitor 缺失 → 兜底 activeIndex(不崩)", () => {
+  it("等待城主时丢失交涉记录，不能将抉择交给访客", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    e.treasureVisitor = null;
-    testEngine(e).forceTurnPhase("AwaitingTreasureOwner");
-    expect(e.decisionOwner).toBe(e.activeIndex);
+    armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
+    expect(() => e.decisionOwner).toThrow("珍宝交涉缺少城主记录");
+  });
+
+  it("恢复珍宝交涉时拒绝不存在的城主座位", () => {
+    const e = makeEngine(1);
+    finishSetup(e);
+    const propertyId = e.board.at(e.players[0].capitalIndex).propertyId;
+    const snapshot = e.snapshot();
+    snapshot.turnPhase = "AwaitingTreasureOwner";
+    snapshot.treasureVisitor = { propertyId, ownerIdx: e.players.length };
+    expect(() => e.restoreFromSnapshot(snapshot)).toThrow("珍宝交涉的城主座位无效");
   });
 });
 

@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { TurnPhase } from "@dafung/core/engine/authority";
-import { placePlayer } from "@dafung/core/engine/planter";
+import { armPhase, armVisitor, placePlayer } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { prepareBotGame as prepared } from "./guanzhong-opening";
 import { MAP } from "./../scripts/engine-helpers";
@@ -48,8 +48,8 @@ describe("endTurn 收口边界事务性(#649)", () => {
     e.gainSkill(0, skillId);
     const def = MAP.properties[0];
     placePlayer(e, e.activeIndex, e.tileIndexOfProperty(def.id));
-    e.treasureVisitor = { def, ownerIdx: e.activeIndex };
-    e.turnPhase = "AwaitingTreasureOwner";
+    armVisitor(e, def.id, e.activeIndex);
+    armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
     expect(() => e.resolveTreasureOwner({ type: "skip" })).toThrow(/未知效果/);
     expect(e.treasureVisitor).toBeNull(); // 载荷已清(域收口范式原样发生)
     expect(phaseOf(e)).toBe("EndTurn"); // 相位已离场:任一 Awaiting* 均不滞留

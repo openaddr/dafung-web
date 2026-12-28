@@ -5,7 +5,6 @@ import { checkpointDicePins } from "../engine/dice";
 import { isLogWarning, publicLogWarningReason } from "../engine/model";
 import { reactionAnswerError } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
-import { currentTreasureTrade } from "../engine/treasure-trade";
 import type { GameSnapshot } from "../engine/snapshot";
 import {
   type PlayerSubmission,
@@ -167,8 +166,7 @@ function submissionError(room: RoomSession, submission: EngineSubmission): Submi
     if (error !== null) return error;
     const { action } = cmd;
     if (action.type === "skip") return null;
-    const { owner } = currentTreasureTrade(e!);
-    return owner.treasures.some(({ id }) => id === action.treasureId)
+    return e!.players[seat].treasures.some(({ id }) => id === action.treasureId)
       ? null
       : { reasonCode: "invalidCandidate", reason: "本次交易没有这件珍宝" };
   }

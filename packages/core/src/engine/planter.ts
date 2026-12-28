@@ -17,6 +17,7 @@ import { finalizeMatchStatistics } from "./match-statistics";
 import { LOG_CATEGORIES } from "./model";
 import type { ReactionPayload, ReactionView } from "./reaction-window";
 import type { TreasureDef } from "./treasures";
+import { tradeCityOf } from "./treasure-trade";
 import { firstTrend, WORLD_TRENDS, type TrendName } from "./world-trend";
 import type { Stratagem } from "./trend-stratagem";
 
@@ -489,13 +490,11 @@ export function armLanding(e: GameEngine, landing: ArmLandingOp["landing"]): voi
 
 /** 【判词(armVisitor 一处,#1303)】交涉挂起载荷=裸写形:珍宝交涉窗由落到有珍宝的他人城
  *  结算产生(挂点散在落格结算中段),「凭空挂交涉」无公共流程——直写是唯一通路。
- *  字段与引擎挂点产物同构:def 按目录现查(目录外当场炸),ownerIdx=城主座位号
- *  (引擎存座位号同形,op 过网可序列化)。越界座位当场炸。 */
+ *  与真实落格一样只存城池编号和城主座位，先检查目录和座位范围。 */
 export function armVisitor(e: GameEngine, propertyId: string, ownerSeat: number): void {
   assertSeat("armVisitor", e, ownerSeat);
-  const def = e.catalog.get(propertyId);
-  if (def == null) throw new Error(`armVisitor:目录外地块 ${propertyId}`);
-  e.treasureVisitor = { def, ownerIdx: ownerSeat };
+  tradeCityOf(e, propertyId);
+  e.treasureVisitor = { propertyId, ownerIdx: ownerSeat };
 }
 
 /** 改变测试座位的电脑标记，用于控制开窗时是否即席代答（ADR-0017）。 */

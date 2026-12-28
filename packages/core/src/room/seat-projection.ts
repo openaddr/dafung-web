@@ -33,7 +33,7 @@ import { publicJinnangFact, publicMarchArrival } from "../engine/broadcast-recor
 import { EVENT_TIERS, type EventKind } from "../engine/event-tiers";
 import { publicLandOutcomeOf } from "../engine/movement-flow";
 import { createTreasureDeck } from "../engine/treasures";
-import { isTreasureSaleMode } from "../engine/treasure-trade";
+import { copyTreasureVisit, isTreasureSaleMode } from "../engine/treasure-trade";
 import { bankruptcyDecisionOf } from "./bankruptcy-decisions";
 import { landDecisionOf } from "./land-decisions";
 import { seatDecisionPointOf } from "./player-submissions";
@@ -273,10 +273,7 @@ export function seatProgressOf(e: GameEngine): SeatProgress {
             creditor: pendingDebt.creditor?.id ?? null,
             reservedTreasureId: e.escrowTreasure === null ? null : e.escrowTreasure.treasure.id,
           },
-    treasureVisitor:
-      treasureVisitor === null
-        ? null
-        : { propertyId: treasureVisitor.def.id, ownerIdx: treasureVisitor.ownerIdx },
+    treasureVisitor: copyTreasureVisit(treasureVisitor),
     lastLandOutcome: lastLandOutcome === null ? null : publicLandOutcomeOf(lastLandOutcome),
   };
 }

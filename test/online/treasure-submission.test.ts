@@ -109,6 +109,12 @@ async function verifyOwnerAccess({
 }: TreasureVisit): Promise<void> {
   const [owner, visitor] = players;
   const [ownerSocket, visitorSocket] = sockets;
+  const visit = { propertyId: city.propertyId, ownerIdx: owner.seat };
+  for (const batch of landings) {
+    const landing = batch.events.find((event) => event.kind === "landingResolved")!;
+    expect(landing.treasureVisitor).toEqual(visit);
+    expect(batch.progress.treasureVisitor).toEqual(visit);
+  }
   expect(landings[0].decisionPoint).toEqual(expect.any(String));
   const { choices } = landings[0].decisionDetails;
   expect(choices.map(({ id }) => id)).toEqual(["fair", "premium", "decline"]);

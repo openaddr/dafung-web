@@ -8,6 +8,7 @@ import type { MatchStatistics } from "../engine/match-statistics";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { LogEvent } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
+import type { TreasureVisit } from "../engine/treasure-trade";
 import type { PublicPlayerRecord } from "../engine/player-record";
 import type { ReactionAnswer, ReactionView } from "../engine/reaction-window";
 import type { PublicTrend } from "../engine/world-trend";
@@ -59,7 +60,7 @@ export interface SeatProgress {
     /** 已公开离开卖家的托管物。普通欠款没有交易标的。 */
     reservedTreasureId: string | null;
   } | null;
-  treasureVisitor: { propertyId: string; ownerIdx: number } | null;
+  treasureVisitor: TreasureVisit | null;
   lastLandOutcome: LandOutcomeSnapshot | null;
 }
 
