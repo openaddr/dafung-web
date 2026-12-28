@@ -1,5 +1,6 @@
-// 锦囊目录与牌库构建。牌面和效果共用数值。
+// 锦囊目录与牌库。牌面和效果共用数值。
 import type { ReactionView } from "./reaction-window";
+import type { GameSnapshot } from "./snapshot";
 import { SKILL_CANDIDATE_LIMIT } from "./constants";
 
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
@@ -306,4 +307,11 @@ export function diceShuffle<T>(arr: T[], dice: { nextFloat(): number }): T[] {
 /** 开局洗牌:目录展平副本骰序打乱,抽牌从牌堆顶(pop)出。 */
 export function buildJinnangDeck(dice: { nextFloat(): number }): string[] {
   return diceShuffle([...JINNANG_DECK_LIST], dice);
+}
+
+export type JinnangPiles = Pick<GameSnapshot, "jinnangDeck" | "jinnangDiscard">;
+
+/** 牌库耗尽后可洗回弃牌，预览可摸总数时不提前洗牌。 */
+export function drawableJinnangCount({ jinnangDeck, jinnangDiscard }: JinnangPiles): number {
+  return jinnangDeck.length + jinnangDiscard.length;
 }
