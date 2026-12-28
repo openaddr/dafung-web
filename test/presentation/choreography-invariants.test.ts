@@ -15,7 +15,6 @@ import type { GameEngine } from "@dafung/core/engine/authority";
 import type { GameCommand } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang, pinDice, placePlayer, setCash } from "@dafung/core/engine/planter";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
-import { testEngine } from "@dafung/core/engine/testing";
 import { anchorMarches, extractBatchEvents } from "../../apps/client/src/app/fx/event-extract";
 import { present, resetFxOrchestration } from "../../apps/client/src/app/fx/orchestrator";
 import { createMemorySink } from "../../apps/client/src/app/fx/sinks";
@@ -117,8 +116,8 @@ function frozenMarchScene(seed = 7): {
   const mover = e.players[1];
   const startTile = (mover.capitalIndex + 3) % e.board.count; // 避开己都城:4 格无截断
   const path = e.board.computePath(startTile, 4, mover.capitalIndex);
-  testEngine(e).place(0, path.landIndex); // 批终占用:座 0 恰在 mover 落格(同格双人)
-  testEngine(e).place(1, path.landIndex);
+  placePlayer(e, 0, path.landIndex); // 批终占用:座 0 恰在 mover 落格(同格双人)
+  placePlayer(e, 1, path.landIndex);
   const events = extractBatchEvents(
     e,
     [{ kind: "marchArrived", seat: 1, round: 1, turn: 1, tileIndex: path.landIndex, path }],
@@ -215,8 +214,8 @@ describe("不变量①提取即定格(ADR-0029 #608)", () => {
     // 引擎继续推进+篡改:两子改泊他格且再度同格——若 keyframes 内藏活引用或播放期
     // 现算槽位/路径,此处的占用/位置改写必然泄入播放坐标
     const far = (e.players[0].position + 9) % e.board.count;
-    testEngine(e).place(0, far);
-    testEngine(e).place(1, far);
+    placePlayer(e, 0, far);
+    placePlayer(e, 1, far);
     const sink = createMemorySink();
     anchorMarches(events, sink); // play() 拍的锚定:与 marchToken 同 keyframes
     await present(events, sink);

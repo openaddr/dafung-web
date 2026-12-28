@@ -1,5 +1,4 @@
 import { expect, it } from "bun:test";
-import type { GameEngine } from "@dafung/core/engine/authority";
 import {
   armFirstTrend,
   armLanding,
@@ -16,11 +15,7 @@ import {
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { finishSetupWithoutJinnang, makeThreeSeatGame } from "./guanzhong-opening";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-
-function finishTurn(g: GameEngine) {
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  g.submitCommand({ type: "endDecision" });
-}
+import { finishTurn } from "./turn-end";
 
 it("富甲天下不计预告轮补给，购城、两次交易和两轮守城后净减 270 两，全桌无人可领奖", () => {
   const g = makeThreeSeatGame();

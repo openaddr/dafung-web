@@ -11,11 +11,7 @@ import {
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { finishSetupWithoutJinnang, makeThreeSeatGame } from "./guanzhong-opening";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-
-function finishTurn(g: GameEngine) {
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  expect(g.submitCommand({ type: "endDecision" })).toBeUndefined();
-}
+import { finishTurn } from "./turn-end";
 
 function play(g: GameEngine, cardId: string, target?: number) {
   const command = { type: "useJinnang", cardId } as const;

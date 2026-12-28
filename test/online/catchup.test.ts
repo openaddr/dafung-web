@@ -5,7 +5,7 @@ import { setAudio } from "@app/fx/audio";
 import { recordAudio } from "../wiring/record-audio";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { testEngine } from "@dafung/core/engine/testing";
+import { placePlayer } from "@dafung/core/engine/planter";
 import { LAG, setCatchupScale } from "../../apps/client/src/app/fx/timings";
 import { catchupCounters, LagCalibrator } from "../../apps/client/src/app/fx/catchup";
 import { SnapshotEffects } from "../../apps/client/src/app/net/snapshot-effects";
@@ -123,7 +123,7 @@ function presentableBatch(
   const events: GameEvent[] = [];
   if (withMarch) {
     const path = e.board.computePath(e.players[seat].position, 2, e.players[seat].capitalIndex);
-    testEngine(e).place(seat, path.landIndex);
+    placePlayer(e, seat, path.landIndex);
     events.push({ kind: "marchArrived", seat, round: 1, turn: 1, tileIndex: path.landIndex, path });
   }
   events.push({ kind: "cashChanged", seat, round: 1, turn: 1, delta, reason: "skill" });

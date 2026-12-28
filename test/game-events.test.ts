@@ -1,68 +1,46 @@
-import { answerRoundSkillDraft } from "./round-skill-answers";
 // 逐次核对事件批的顺序和字段。直接驱动转移时用 beginGameEventBatch 显式开批。
 // 事件定义见 packages/core/src/engine/game-events.ts。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
+import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
 import { createDice } from "@dafung/core/engine/dice";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import {
+  armPhase,
   giveJinnang,
+  giveTreasure,
   grantProperty,
   pinDice,
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
+import { answerRoundSkillDraft } from "./round-skill-answers";
+import { finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
 import { armJinnang } from "./jinnang-hand";
-import { testEngine } from "@dafung/core/engine/testing";
+import { freeProperty, landActiveAt, placeForUnownedLanding } from "./city-route";
+import { finishTurn } from "./turn-end";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
-import type { TurnPhase } from "@dafung/core/engine/authority";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { MAP } from "../scripts/engine-helpers";
 
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1, seats?: SeatConfig[], map = MAP) {
-  const cfg: EngineConfig = {
-    seats: seats ?? [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
+function makeEngine(
+  seed: number,
+  seats: SeatConfig[] = [
+    { name: "A", isBot: false, guohao: "魏" },
+    { name: "B", isBot: false, guohao: "蜀" },
+  ],
+  map = MAP,
+) {
+  return new GameEngine(map.board, map.catalog, createDice(seed), {
+    seats,
     targetNetWorth: map.targetNetWorth,
     startingCash: 10000,
     startingTreasures: 0,
-  };
-  return new GameEngine(map.board, map.catalog, createDice(seed), cfg);
+  });
 }
-
-/** 相位读取(经函数调用,解开 TS 对 e.turnPhase 的赋值收窄——引擎在别处推进相位)。 */
-const phaseOf = (e: GameEngine): TurnPhase => e.turnPhase;
 
 /** 事件 kind 序列速读。 */
 const kinds = (events: GameEvent[]) => events.map((ev) => ev.kind);
-
-/** 驱动选都到完成并清手牌(锦囊相位 inert,与 game.test.ts 同款垫子);
- *  返回逐编排步折叠出的事件全史(每步读一步的批)。 */
-function finishSetup(e: GameEngine): GameEvent[] {
-  e.beginCapitalSelection();
-  const history: GameEvent[] = [];
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) {
-    const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
-    if (e.players[idx].isBot) {
-      if (!e.aiSetupStep()) break;
-    } else {
-      const capIdx = e.firstAvailableCapitalIndex();
-      if (capIdx < 0) break;
-      e.pickCapital(idx, capIdx);
-    }
-    history.push(...e.snapshot().events); // 每个编排步一批,折叠成全史
-  }
-  e.players.forEach((_, seat) => giveJinnang(e, seat, []));
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return history;
-}
 
 describe("事件流(#375):开局与批语义", () => {
   it("开局全史包含选都、开局、首回合与摸牌", () => {
@@ -70,7 +48,11 @@ describe("事件流(#375):开局与批语义", () => {
       { name: "A", isBot: true, guohao: "魏" },
       { name: "B", isBot: true, guohao: "蜀" },
     ]);
-    const events = finishSetup(e);
+    e.beginCapitalSelection();
+    const events = e.players.flatMap(() => {
+      expect(e.aiSetupStep()).toBe(true);
+      return e.snapshot().events;
+    });
     expect(kinds(events).slice(0, 6)).toEqual([
       "capitalSelected",
       "capitalSelected",
@@ -101,8 +83,7 @@ describe("事件流(#375):开局与批语义", () => {
     finishSetup(e);
     beginGameEventBatch(e);
     expect(e.snapshot().events).toEqual([]); // 开批即空
-    e.turnPhase = "AwaitingDecision";
-    e.endDecision();
+    e.endTurn();
     const first = e.snapshot().events;
     expect(kinds(first).slice(0, 3)).toEqual(["turnEnded", "turnStarted", "jinnangDrawn"]);
     expect(e.snapshot().events).toEqual(first); // 非破坏性:同一转移的快照幂等
@@ -120,11 +101,11 @@ describe("事件流(#375):开局与批语义", () => {
   it("submitCommand 入口开批:上一命令的批被弃,本批只含本次命令的产出", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    e.turnPhase = "AwaitingDecision";
+    landActiveAt(e, freeProperty(e).tile.index);
     e.submitCommand({ type: "endDecision" }); // 编排入口:自动开批
     const first = e.snapshot().events;
     expect(kinds(first).slice(0, 2)).toEqual(["turnEnded", "turnStarted"]);
-    e.turnPhase = "AwaitingDecision";
+    landActiveAt(e, freeProperty(e).tile.index);
     e.submitCommand({ type: "endDecision" }); // 新命令 = 新批,上一批弃(本座末位:连带轮次收尾)
     expect(kinds(e.snapshot().events)).toEqual([
       "turnEnded",
@@ -138,40 +119,26 @@ describe("事件流(#375):掷骰行军与购地", () => {
   it("rollAndMove 产出行军到达与最终落格决策(落无主城进决策,回合未收尾)", () => {
     const e = makeEngine(11);
     finishSetup(e);
-    const t = testEngine(e);
     const mover = e.activePlayer;
     const seat = e.players.indexOf(mover);
-    // 预言骰面:同种子探针骰不消耗引擎 rng(mulberry32 状态续掷语义)
-    const die = createDice(e.dice.getRngState()).roll().die;
-    // 找一个摆位:掷 die 后落无主城、途中不驻跸
-    const target = MAP.board.tiles.find((tile) => {
-      const path = MAP.board.computePath(tile.index, die, mover.capitalIndex);
-      if (path.passedCapital) return false;
-      const land = MAP.board.at(path.landIndex);
-      return e.findOwner(land.propertyId) == null;
-    });
-    expect(target).toBeDefined(); // 关中必有无主城可达(数据不变量)
-    t.place(seat, target!.index);
+    const { die } = placeForUnownedLanding(e);
     beginGameEventBatch(e);
     e.rollAndMove();
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual(["diceRolled", "marchArrived", "landingResolved"]);
     expect(events[0]).toMatchObject({ kind: "diceRolled", seat, die });
     expect(events[1]).toMatchObject({ kind: "marchArrived", seat, tileIndex: mover.position });
-    expect(phaseOf(e)).toBe("AwaitingDecision"); // 购地决策挂起,回合未收尾
+    expect(e.turnPhase).toBe("AwaitingDecision"); // 购地决策挂起,回合未收尾
   });
 
   it("buyProperty 产出 [propertyBought, turnEnded, turnStarted],金额与对象齐全", () => {
     const e = makeEngine(11);
     finishSetup(e);
-    const t = testEngine(e);
     const buyer = e.activePlayer;
-    const tile = MAP.board.tiles.find((x) => e.findOwner(x.propertyId) == null)!;
-    buyer.cash = e.catalog.get(tile.propertyId)!.purchasePrice + 100; // 买得起且低于目标身价(不触发终局)
-    t.landActiveAt(tile.index);
-    expect(phaseOf(e)).toBe("AwaitingDecision");
-    const propertyId = e.pendingLand!.propertyId;
-    const price = e.catalog.get(propertyId)!.purchasePrice;
+    const { tile, def } = freeProperty(e);
+    setCash(e, e.activeIndex, def.purchasePrice + 100);
+    landActiveAt(e, tile.index);
+    expect(e.turnPhase).toBe("AwaitingDecision");
     beginGameEventBatch(e);
     e.buyProperty();
     const events = e.snapshot().events;
@@ -179,8 +146,8 @@ describe("事件流(#375):掷骰行军与购地", () => {
     expect(events[0]).toMatchObject({
       kind: "propertyBought",
       seat: e.players.indexOf(buyer),
-      propertyId,
-      price,
+      propertyId: def.id,
+      price: def.purchasePrice,
     });
   });
 });
@@ -262,7 +229,7 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
     giveJinnang(e, otherSeat, ["识破诡计"]);
     beginGameEventBatch(e);
     e.resolveJinnang("横征暴敛"); // AOE:开识破窗等应答
-    expect(phaseOf(e)).toBe("AwaitingReaction");
+    expect(e.turnPhase).toBe("AwaitingReaction");
     e.respondReaction(otherSeat, true, "识破诡计");
     const events = e.snapshot().events;
     // #571 反识破链:识破打出也公开宣布——链环 jinnangAnnounced(识破诡计)插在
@@ -308,7 +275,7 @@ describe("事件流(#375):锦囊出牌与反应窗", () => {
       cardId: "横征暴敛",
       result: { kind: "whole", userSeat, verdict: "voided" },
     });
-    expect(phaseOf(e)).toBe("Roll");
+    expect(e.turnPhase).toBe("Roll");
   });
 });
 
@@ -316,9 +283,7 @@ describe("事件流(#375):回合推进与轮次", () => {
   it("普通回合收尾产出 [turnEnded, turnStarted]", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    e.turnPhase = "AwaitingDecision"; // 设置可结束落地抉择的相位
-    beginGameEventBatch(e);
-    e.endDecision();
+    finishTurn(e);
     expect(kinds(e.snapshot().events).slice(0, 3)).toEqual([
       "turnEnded",
       "turnStarted",
@@ -329,18 +294,9 @@ describe("事件流(#375):回合推进与轮次", () => {
   it("轮末后开选技，全部确认的命令批首次派发轮首和回合开始", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    e.turnPhase = "AwaitingDecision";
-    e.submitCommand({ type: "endDecision" }); // 首个座位收尾 → 轮到下家(入口自动开批)
-    const first = e.snapshot().events;
-    expect(kinds(first).slice(0, 2)).toEqual(["turnEnded", "turnStarted"]);
+    finishTurn(e);
     const before = e.round;
-    e.turnPhase = "AwaitingDecision";
-    e.submitCommand({ type: "endDecision" }); // 末座收尾 → 回到轮次锚点(新命令弃上一批)
-    expect(kinds(e.snapshot().events)).toEqual([
-      "turnEnded",
-      "roundEnded",
-      "roundSkillDraftOpened",
-    ]);
+    expect(kinds(finishTurn(e))).toEqual(["turnEnded", "roundEnded", "roundSkillDraftOpened"]);
     const events = answerRoundSkillDraft(e);
     const turns = events.filter(({ kind }) =>
       ["roundStarted", "turnStarted", "jinnangDrawn"].includes(kind),
@@ -351,12 +307,11 @@ describe("事件流(#375):回合推进与轮次", () => {
 });
 
 describe("事件流(#375):破产、珍宝交割", () => {
-  it("无可变卖资产付不起 → playerBankrupt(善后完成点产出)", () => {
+  it("名下无城、无债主时直接扫账，随后宣告破产并结束对局", () => {
     const e = makeEngine(5);
-    finishSetup(e);
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
     const mover = e.activePlayer;
-    mover.cash = 50;
-    mover.properties = []; // 仅都城不可变卖 → 无可变卖资产
+    setCash(e, e.activeIndex, 50);
     beginGameEventBatch(e);
     const r = e.payOrLiquidate(mover, null, 200);
     expect(r).toBe("liquidating");
@@ -375,26 +330,15 @@ describe("事件流(#375):破产、珍宝交割", () => {
   it("公道买卖交割产出 [propertyUpgraded, treasureGained, treasureSold, treasureTraded, turnEnded, turnStarted]", () => {
     const e = makeEngine(5);
     finishSetup(e);
-    const t = testEngine(e);
     const visitor = e.activePlayer; // 访客 = 当前活跃座位
-    const owner = e.players[e.players.indexOf(visitor) === 0 ? 1 : 0]; // 城主 = 对座
-    const tile = MAP.board.tiles.find((x) => x.index !== visitor.capitalIndex)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: tile.propertyId,
-      group: "a",
-      level: 1,
-      maxLevel: 4,
-      defense: 40,
-    });
-    owner.treasures.push({ id: "锦囊袋", name: "锦囊袋", level: 1, desc: "" });
-    t.place(e.players.indexOf(visitor), tile.index);
-    e.turnPhase = "Land";
-    e.resolveLanding();
-    expect(phaseOf(e)).toBe("AwaitingTreasureOwner");
+    const ownerSeat = 1 - e.activeIndex;
+    const { tile } = freeProperty(e);
+    grantProperty(e, ownerSeat, tile.propertyId, 1);
+    giveTreasure(e, ownerSeat, [{ id: "锦囊袋", name: "锦囊袋", level: 1 }]);
+    landActiveAt(e, tile.index);
+    expect(e.turnPhase).toBe("AwaitingTreasureOwner");
     beginGameEventBatch(e);
-    visitor.cash = guidePriceOf(1) + 100; // 付得起且低于目标身价(不触发终局)
+    setCash(e, e.activeIndex, guidePriceOf(1) + 100); // 付得起且低于目标身价(不触发终局)
     e.resolveTreasureOwner({ type: "fair", treasureId: "锦囊袋" });
     const events = e.snapshot().events;
     expect(kinds(events).slice(0, 6)).toEqual([
@@ -413,7 +357,7 @@ describe("事件流(#375):破产、珍宝交割", () => {
     expect(events[3]).toMatchObject({
       kind: "treasureTraded",
       buyerSeat: e.players.indexOf(visitor),
-      sellerSeat: e.players.indexOf(owner),
+      sellerSeat: ownerSeat,
       treasureId: "锦囊袋",
       price: guidePriceOf(1),
     });
