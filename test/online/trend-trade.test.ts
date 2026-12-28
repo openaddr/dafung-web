@@ -14,15 +14,15 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
-import { SeatConnections, type SeatEndpoint } from "@dafung/core/room/seat-connections";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRouteTo } from "../city-route";
 import { takeTreasures } from "../treasure-deck";
 import {
   connectMemoryPlayer,
+  createReceiptLoss,
   eventFrame,
   isReceipt,
   openHeadlessTestRoom,
@@ -187,21 +187,18 @@ it("单机内存双工恢复第二笔交易，交割后只向卖家交付牌面�
   const connections = new SeatConnections(registry);
   const sales = prepareSales(engine);
   const players = sales.seats.map((seat) => new HeadlessPlayer(roomId, seat));
-  const connect = (player: HeadlessPlayer) => connectMemoryPlayer(player, connections, tokens);
+  const buyer = players[2];
+  const { intercept, dropNextReceipt } = createReceiptLoss();
+  const connect = (player: HeadlessPlayer) =>
+    connectMemoryPlayer(player, connections, tokens, player === buyer ? intercept : undefined);
   try {
     await Promise.all(players.map(connect));
     await openDebt(players, sales, (ms) => time.tickAsync(ms));
     connections.shutdown(room);
-    const seats = await Promise.all(players.map(connect));
-    const buyer: SeatEndpoint = seats[2].host;
-    const lost = Promise.withResolvers<SubmissionResultMsg>();
-    const send = buyer.send;
-    buyer.send = (frame, kind, accepted) => {
-      if (kind === "submissionResult") lost.resolve(JSON.parse(frame));
-      else send(frame, kind, accepted);
-    };
+    await Promise.all(players.map(connect));
+    const lost = dropNextReceipt();
     settle(players, sales);
-    const saved = await lost.promise;
+    const saved = await lost;
     expect(saved.outcome).toBe("accepted");
     for (const player of players) {
       const { events } = await player.readUntil(eventFrame("treasureTraded"), "清偿后交割");
@@ -214,7 +211,7 @@ it("单机内存双工恢复第二笔交易，交割后只向卖家交付牌面�
     checkDelivery(players, sales);
     connections.shutdown(room);
     await Promise.all(players.map(connect));
-    expect(await players[2].readUntil(isReceipt, "重发清偿")).toEqual(saved);
+    expect(await buyer.readUntil(isReceipt, "重发清偿")).toEqual(saved);
     checkDelivery(players, sales);
   } finally {
     connections.dismissRoom(roomId, tokens[0]);
