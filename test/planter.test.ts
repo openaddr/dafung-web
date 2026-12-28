@@ -1,11 +1,8 @@
 // 具名种植件与调试桥共用 packages/core/src/engine/planter.ts。
 // 核对前态、派生状态、骰子队列、战报和非法输入。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, EnginePhase, TurnPhase } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import { makeEngine } from "./guanzhong-opening";
+import type { EnginePhase, TurnPhase } from "@dafung/core/engine/authority";
 import {
   applyPlant,
   armBankrupt,
@@ -28,21 +25,6 @@ import {
 } from "@dafung/core/engine/planter";
 import type { ReactionPayload, ReactionView } from "@dafung/core/engine/reaction-window";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 1) {
-  const cfg: EngineConfig = {
-    seats: [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
 
 describe("giveJinnang(塞指定锦囊,裸写形)", () => {
   it("手牌终态=指定牌集(多张与重复牌原样保留),jinnangHandCount 派生一致", () => {

@@ -1,24 +1,11 @@
 // 选都候选单测:候选生成 / pickCapital 校验 / bot 限定候选 / 快照恢复 / 八人局。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
+import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
+import { makeEngine } from "./guanzhong-opening";
 import zhongyuanData from "../packages/core/maps/zhongyuan.json";
 import { loadMap } from "@dafung/core/engine/board-loader";
 
-const GUANZHONG = loadMap(guanzhongData);
 const ZHONGYUAN = loadMap(zhongyuanData);
-
-function makeEngine(seed: number, seats: SeatConfig[], map = GUANZHONG): GameEngine {
-  const cfg: EngineConfig = {
-    seats,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(map.board, map.catalog, createDice(seed), cfg);
-}
 
 function humans(n: number): SeatConfig[] {
   return Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}`, isBot: false }));
@@ -157,7 +144,7 @@ describe("选都三选一:快照与极端地图", () => {
     const e = makeEngine(
       3,
       Array.from({ length: 8 }, (_, i) => ({ name: `B${i}`, isBot: true })),
-      ZHONGYUAN,
+      { map: ZHONGYUAN },
     );
     e.beginCapitalSelection();
     expect(e.offeredCapitals).toHaveLength(3);
@@ -168,7 +155,7 @@ describe("选都三选一:快照与极端地图", () => {
   });
 
   it("中原争霸八席选都，最后一席定都于唯一剩余的城池", () => {
-    const e = makeEngine(3, humans(8), ZHONGYUAN);
+    const e = makeEngine(3, humans(8), { map: ZHONGYUAN });
     e.beginCapitalSelection();
     for (let remaining = 8; remaining > 1; remaining--) {
       expect(e.offeredCapitals).toHaveLength(Math.min(3, remaining));

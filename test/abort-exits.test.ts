@@ -12,10 +12,9 @@ import { submitCapitalForSetup } from "./online/room-capitals";
 import { ManualRoomClock } from "./infra/manual-room-clock";
 import { aroundEach, describe, it, expect, spyOn } from "bun:test";
 import { withIndexedDb } from "./infra/indexed-db";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig, VictoryReason } from "@dafung/core/engine/authority";
+import { makeBotGame } from "./guanzhong-opening";
+import type { GameEngine, VictoryReason } from "@dafung/core/engine/authority";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { createDice } from "@dafung/core/engine/dice";
 import { decisionSeatOf } from "@dafung/core/engine/decision-seat";
 import { serializeGame, restoreGameSnapshot } from "@dafung/core/engine/snapshot";
 import { STALL_ABORT_MS } from "@dafung/core/engine/timings";
@@ -27,11 +26,7 @@ import { LocalController } from "../apps/client/src/app/controllers/local";
 import { resetFxOrchestration } from "../apps/client/src/app/fx/orchestrator";
 import { WORKER_SOURCE } from "../apps/client/src/app/net/worker-clock";
 import type { WorkerClock } from "../apps/client/src/app/net/worker-clock";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { armPhase, armLanding, setCash } from "@dafung/core/engine/planter";
-
-const LOCAL_MAP = loadMap(guanzhongData);
 
 /** 在已打开的购地窗注入驱动故障。 */
 function openPurchase(e: GameEngine): void {
@@ -39,21 +34,6 @@ function openPurchase(e: GameEngine): void {
   const { propertyId } = e.board.tiles.find((tile) => e.findOwner(tile.propertyId) === null)!;
   armLanding(e, { kind: "PropertyAvailable", propertyId });
   setCash(e, 0, 20000);
-}
-
-const SEATS2: SeatConfig[] = [
-  { name: "A", isBot: false, guohao: "魏" },
-  { name: "B", isBot: true },
-];
-
-function makeEngine(seed = 42): GameEngine {
-  const cfg: EngineConfig = {
-    seats: SEATS2,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(LOCAL_MAP.board, LOCAL_MAP.catalog, createDice(seed), cfg);
 }
 
 /** 终局行断言:engine 最后一行日志 = 异常终局面(final,机读含 abortReason)。 */
@@ -83,7 +63,7 @@ function gameOverOf(e: GameEngine): { reason: VictoryReason } | undefined {
 
 describe("GameEngine.abortGame(#642 响亮终局)", () => {
   it("异常终局语义:无胜者 + GameOver 相位 + 终局行 + gameOver 事件(reason=aborted)", () => {
-    const e = makeEngine();
+    const e = makeBotGame();
     e.abortGame("测试作废:注入摘要");
     expect(e.isOver).toBe(true);
     expect(e.winner).toBeNull();
@@ -95,7 +75,7 @@ describe("GameEngine.abortGame(#642 响亮终局)", () => {
   });
 
   it("幂等:已终局再调用直接返回,首因不被次因覆盖、日志/事件零增长", () => {
-    const e = makeEngine();
+    const e = makeBotGame();
     e.abortGame("首因");
     const logLen = e.log.length;
     const evLen = e.gameEvents.length;
@@ -106,10 +86,10 @@ describe("GameEngine.abortGame(#642 响亮终局)", () => {
   });
 
   it("snapshot 水密往返:winner=null / winReason=aborted 经 JSON 序列化重建不变形", () => {
-    const e = makeEngine();
+    const e = makeBotGame();
     e.abortGame("往返测试");
     const snap = serializeGame(e);
-    const restored = makeEngine();
+    const restored = makeBotGame();
     restoreGameSnapshot(restored, JSON.parse(JSON.stringify(snap)) as typeof snap);
     expect(restored.isOver).toBe(true);
     expect(restored.winner).toBeNull();
@@ -260,7 +240,7 @@ describe("出口③ WorkerClock 挂死(#642)", () => {
   it("时钟 fatal → LocalController 对局作废,错误摘要进 abort reason 与对局日志", () => {
     const clock = new FakeWorkerClock();
     const c = new LocalController(
-      LOCAL_MAP,
+      MAP,
       {
         seats: [
           { name: "玩家1", isBot: false, guohao: "魏" },

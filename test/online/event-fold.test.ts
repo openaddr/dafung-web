@@ -2,14 +2,9 @@ import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 import { takeTreasures } from "../treasure-deck";
 import { describe, it, expect, spyOn } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type {
-  EngineConfig,
-  GameCommand,
-  SeatConfig,
-  TurnPhase,
-} from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import { MAP } from "../../scripts/engine-helpers";
+import { makeEngine, finishSetup } from "../guanzhong-opening";
+import type { GameCommand, GameEngine, TurnPhase } from "@dafung/core/engine/authority";
 import { TREASURES, createTreasureDeck } from "@dafung/core/engine/treasures";
 import {
   armPhase,
@@ -27,8 +22,6 @@ import {
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { GameSnapshot } from "@dafung/core/engine/snapshot";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { anchorMarches, extractBatchEvents } from "@app/fx/event-extract";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
@@ -43,24 +36,6 @@ import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { holdingRecordOf } from "@dafung/core/engine/player-record";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixture";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(
-  seed = 7,
-  seats: SeatConfig[] = [
-    { name: "A", isBot: false, guohao: "魏" },
-    { name: "B", isBot: false, guohao: "蜀" },
-  ],
-): GameEngine {
-  const cfg: EngineConfig = {
-    seats,
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
 
 function finishSetupLeavingCitiesUnowned(engine: GameEngine, ...reservedCities: string[]): void {
   engine.beginCapitalSelection();
@@ -320,7 +295,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
   });
 
   it("火烧连营指向无主火源，两座受击城只亮一次城主，整张识破指向原用计者", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["火烧连营"]);
     giveJinnang(authority, 1, ["识破诡计"]);
@@ -382,7 +357,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
   });
 
   it("火烧连营无受击城时照常扣牌并触发处变不惊，直接结算", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     finishSetupLeavingCitiesUnowned(authority);
     const victim = authority.players[1];
     const center = victim.capitalIndex;
@@ -494,7 +469,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
   });
 
   it("电脑即时让过识破后，座位副本继续出牌", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     armPhase(authority, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
     giveJinnang(authority, 0, ["军情密探", "兵粮寸断"]);
     giveJinnang(authority, 1, ["识破诡计"]);
@@ -610,7 +585,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
 
 describe("额外回合与识破的联机命令和事件批", () => {
   it("本轮末席的额外回合可在存档恢复后接续，洗回再出仍先走完原轮", () => {
-    let authority = makeEngine();
+    let authority = makeEngine(7);
     finishSetupLeavingCitiesUnowned(authority);
     const [start, buy] = unownedRoute(
       authority,
@@ -655,7 +630,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
     expect(replica.snapshot).not.toHaveProperty("pendingExtraTurn");
 
     const saved = JSON.parse(JSON.stringify(authority.snapshot()));
-    authority = makeEngine();
+    authority = makeEngine(7);
     authority.restoreFromSnapshot(saved);
     pinDice(authority, "march", [1, 1]);
     submit({ type: "rollAndMove" });
@@ -706,7 +681,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
   });
 
   it("识破后锦囊仍然消耗，可以继续出牌并按原座次推进", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     finishSetupLeavingCitiesUnowned(authority);
     const [start] = unownedRoute(authority, 2);
     const active = authority.activeIndex;
@@ -804,7 +779,7 @@ describe("额外回合与识破的联机命令和事件批", () => {
 
 describe("座位副本从权威事件推进抉择与资产", () => {
   it("落入敌城只收到事件批，交涉选项转给城主", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
     const [start, city] = unownedRoute(authority, 2);
     placePlayer(authority, 0, start.index);
@@ -836,7 +811,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     { roll: 1, arrival: "marchArrived" },
     { roll: 3, arrival: "capitalHalt" },
   ])("都城 $arrival 回城清榜并重开交涉，权威与座位副本同值", ({ roll, arrival }) => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     finishSetupLeavingCitiesUnowned(authority);
     const attacker = authority.activeIndex;
     const owner = 1 - attacker;
@@ -921,7 +896,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
   });
 
   it("2 级都城必停补给达成终局，事件副本和权威存档保留补给结果", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     finishSetupLeavingCitiesUnowned(authority);
     const seat = authority.activeIndex;
     const { capitalIndex } = authority.activePlayer;
@@ -969,13 +944,13 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     });
 
     const saved: GameSnapshot = JSON.parse(JSON.stringify(authority.snapshot()));
-    const restored = makeEngine();
+    const restored = makeEngine(7);
     restored.restoreFromSnapshot(saved);
     expect(restored.snapshot().lastLandOutcome).toEqual(outcome);
   });
 
   it("银行债清偿后轮到下一席，摸两张途中洗回弃牌，其他座位只见张数", () => {
-    const e = makeEngine();
+    const e = makeEngine(7);
     finishSetupLeavingCitiesUnowned(e, "prop-jinyang");
     const debtor = e.activeIndex;
     const nextSeat = 1 - debtor;
@@ -1036,10 +1011,8 @@ describe("座位副本从权威事件推进抉择与资产", () => {
   });
 
   it("兵粮寸断随事件批和快照保存，只跳过目标下一实际回合的摸牌", () => {
-    const e = makeEngine();
-    e.beginCapitalSelection();
-    while (e.phase === "Setup")
-      e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
+    const e = makeEngine(7);
+    finishSetup(e);
     const active = e.activeIndex;
     const target = 1 - active;
     giveJinnang(e, active, ["兵粮寸断"]);
@@ -1055,7 +1028,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
     });
     expect(replica.snapshot.players[target].skipNextDraw).toBe(true);
 
-    const restored = makeEngine();
+    const restored = makeEngine(7);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
     const finishTurn = () => {
       armPhase(restored, { turnPhase: "AwaitingDecision" });
@@ -1098,10 +1071,8 @@ describe("座位副本从权威事件推进抉择与资产", () => {
   });
 
   it("批量清偿出售同款珍宝，事件只移出实际变卖的实例", () => {
-    const e = makeEngine();
-    e.beginCapitalSelection();
-    while (e.phase === "Setup")
-      e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
+    const e = makeEngine(7);
+    finishSetup(e);
     const seat = e.activeIndex;
     const [a, b, kept] = createTreasureDeck().filter((t) => t.name === "小斛");
     giveTreasure(e, seat, [a, b, kept]);
@@ -1122,7 +1093,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
   });
 
   it("交涉直付的事件从卖家移出成交的同款珍宝实例", () => {
-    const e = makeEngine();
+    const e = makeEngine(7);
     finishSetupLeavingCitiesUnowned(e, "prop-jinyang");
     const buyer = e.activeIndex;
     const seller = 1 - buyer;
@@ -1156,7 +1127,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
 
 describe("折叠投影器 · 城池族", () => {
   it("火攻命中零防都城时公开零实扣，双方不交割，发动者能继续出牌", () => {
-    const engine = makeEngine();
+    const engine = makeEngine(7);
     finishSetupLeavingCitiesUnowned(engine);
     const tile = engine.players[1].capitalIndex;
     const { propertyId } = engine.board.at(tile);
@@ -1205,7 +1176,7 @@ describe("折叠投影器 · 城池族", () => {
   });
 
   it("布防只选全图有防御值的己城，非法提交保牌，两张布防叠到 12", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     const own = MAP.board.at(1);
     const enemy = MAP.board.at(2);
     finishSetupLeavingCitiesUnowned(authority, own.propertyId, enemy.propertyId);
@@ -1286,7 +1257,7 @@ describe("折叠投影器 · 城池族", () => {
       award: 15,
     },
   ])("$cardId 从 20 防御和 6 护盾扣除实际损失，按扣防发银", (example) => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     const city = MAP.board.at(1);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     grantProperty(authority, 0, city.propertyId, 3);
@@ -1299,7 +1270,7 @@ describe("折叠投影器 · 城池族", () => {
     authority.submitCommand({ type: "endDecision" });
     expect(authority.activeIndex).toBe(1);
 
-    const restored = makeEngine();
+    const restored = makeEngine(7);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(authority.snapshot())));
     const replica = seatReplicaForTest(restored, 1);
     const cash = replica.snapshot.players[1].cash;
@@ -1486,7 +1457,7 @@ describe("折叠投影器 · 城池族", () => {
   });
 
   it("临阵磨枪叠加影响火烧连营波及的各城，全被护盾吸收仍点燃并记榜", () => {
-    const e = makeEngine();
+    const e = makeEngine(7);
     armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     const own = MAP.board.at(1);
     const other = MAP.board.at(2);
@@ -1538,7 +1509,7 @@ describe("折叠投影器 · 城池族", () => {
   });
 
   it("火烧连营对不同购入价的敌城逐城扣防发银，事件批同步伤害和到账金额", () => {
-    const e = makeEngine();
+    const e = makeEngine(7);
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     const [county, prefecture] = unownedRoute(
       e,
@@ -1696,7 +1667,7 @@ describe("折叠投影器 · 锦囊族", () => {
   });
 
   it("反识破跨批保留根计范围，最终折叠两座受击城和即时奖励", () => {
-    const authority = makeEngine();
+    const authority = makeEngine(7);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(authority, 0, ["火烧连营", "识破诡计"]);
     giveJinnang(authority, 1, ["识破诡计"]);
@@ -1826,10 +1797,8 @@ describe("折叠投影器 · 破产族", () => {
   });
 
   it("破产后都城回到无主、手牌进弃堆，离场诸侯失去持技", () => {
-    const e = makeEngine();
-    e.beginCapitalSelection();
-    while (e.phase === "Setup")
-      e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
+    const e = makeEngine(7);
+    finishSetup(e);
     const debtor = e.activeIndex;
     const creditor = 1 - debtor;
     const { capitalIndex } = e.activePlayer;
@@ -1864,7 +1833,7 @@ describe("折叠投影器 · 破产族", () => {
 });
 
 it("事件引用不存在的座位或反应窗时揭示契约错误，保留原副本", () => {
-  const authority = makeEngine();
+  const authority = makeEngine(7);
   const { snapshot } = seatReplicaForTest(authority, 0);
   expect(() =>
     foldEventBatch(snapshot, [

@@ -12,7 +12,7 @@ import { RoomRegistry } from "@dafung/core/room/room";
 import { MAP } from "../../scripts/engine-helpers";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
-import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
+import { makeThreeSeatGame } from "../guanzhong-opening";
 import {
   dispatchInbound,
   submissionMsg,
@@ -23,7 +23,6 @@ import {
 } from "@dafung/core/protocol/wire";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { sampleEvent as ev, samplePath, publicEventBodies } from "./public-event-samples";
-import { createDice } from "@dafung/core/engine/dice";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import {
   armDebt,
@@ -230,7 +229,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
   });
 
   it("座位摘要与日志尾段隐去暗牌操作及询问身份，保留公开结算和行序", () => {
-    const game = makeEngine();
+    const game = makeThreeSeatGame();
     armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
     giveJinnang(game, 0, ["兵粮寸断", "横征暴敛"]);
     giveJinnang(game, 1, ["识破诡计"]);
@@ -359,7 +358,7 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
   });
 
   it("座位日志仅保留公开命令字段，权威警告原文留在服务器", () => {
-    const game = makeEngine();
+    const game = makeThreeSeatGame();
     game.beginCapitalSelection();
     const offset = game.log.length;
     const seat = game.currentSetupPlayerIndex;
@@ -423,20 +422,6 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
 // ──────────────────────────── ③ 过滤 × 折叠咬合 ────────────────────────────
 
 /** 三席副本引擎(同 event-fold.test 口径;三席为造 AOE 双询问窗:user 与被询问者分离)。 */
-function makeEngine(targetNetWorth = 30000): GameEngine {
-  const seats: SeatConfig[] = [
-    { name: "A", isBot: false, guohao: "魏" },
-    { name: "B", isBot: false, guohao: "蜀" },
-    { name: "C", isBot: false, guohao: "吴" },
-  ];
-  return new GameEngine(MAP.board, MAP.catalog, createDice(7), {
-    seats,
-    targetNetWorth,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
-
 it("副本保留房间送达的选项，当次窥探不留牌面", async () => {
   const { reg, roomId, token } = await roomAtPlaying();
   const room = reg.get(roomId)!;
@@ -514,7 +499,7 @@ it("开局事件只给本席起手牌面，起手珍宝和手牌张数公开", a
 });
 
 it("反应窗跨两次应答与重新水合保持逐席可见性", () => {
-  const engine = makeEngine();
+  const engine = makeThreeSeatGame();
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 2 });
   giveJinnang(engine, 2, ["横征暴敛"]);
   for (const seat of [0, 1]) giveJinnang(engine, seat, ["识破诡计"]);

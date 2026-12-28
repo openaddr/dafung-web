@@ -1,3 +1,5 @@
+import { MAP } from "../scripts/engine-helpers";
+import { finishSetup, makeFactionGame } from "./guanzhong-opening";
 import { finishTurn, finishTurnAndDraft } from "./turn-end";
 import { broadcastReceipts } from "./broadcast-receipts";
 import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
@@ -7,11 +9,9 @@ import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { createMemorySink } from "@app/fx/sinks";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { loadMap } from "@dafung/core/engine/board-loader";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { createDice } from "@dafung/core/engine/dice";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { findHolding } from "@dafung/core/engine/player";
@@ -29,9 +29,9 @@ import {
 } from "@dafung/core/engine/planter";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
-import guanzhong from "../packages/core/maps/guanzhong.json";
 
-const { board, catalog } = loadMap(guanzhong);
+const { board } = MAP;
+const makeEngine = () => makeFactionGame(["魏", "蜀", "吴", "汉"]);
 const CITY = "prop-jinyang";
 const TILE = tileIndexOfProperty(board, CITY);
 const later = board.at(TILE + 1);
@@ -80,15 +80,6 @@ function receive(g: GameEngine, replica: SeatReplica, seat: number): GameEvent[]
 function burnPayments(events: GameEvent[]) {
   const reasons = ["city-damage", "city-conquest", "city-conquest-pool"];
   return events.filter((event) => event.kind === "cashChanged" && reasons.includes(event.reason));
-}
-
-function makeEngine(): GameEngine {
-  return new GameEngine(board, catalog, createDice(7), {
-    seats: ["魏", "蜀", "吴", "汉"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
 }
 
 function submit(g: GameEngine, command: GameCommand): void {
@@ -637,9 +628,7 @@ it("燃烧攻陷都城的扣款和奖励分别派发时机，之后才进入轮�
     },
   );
   const g = makeEngine();
-  g.beginCapitalSelection();
-  while (g.phase === "Setup")
-    g.pickCapital(g.currentSetupPlayerIndex, g.firstAvailableCapitalIndex());
+  finishSetup(g);
   const attacker = g.activeIndex;
   const owner = (attacker + 1) % g.players.length;
   const { capitalIndex } = g.players[owner];
@@ -684,9 +673,7 @@ it("燃烧攻陷都城的扣款和奖励分别派发时机，之后才进入轮�
 
 it("中兵粮寸断后保留锦囊并照常出牌，同轮额外回合再摸两张并重置「攻」次数", () => {
   const g = makeEngine();
-  g.beginCapitalSelection();
-  while (g.phase === "Setup")
-    g.pickCapital(g.currentSetupPlayerIndex, g.firstAvailableCapitalIndex());
+  finishSetup(g);
   const active = g.activeIndex;
   const next = (active + 1) % g.players.length;
   const extraTurnCard = "挟天子以令诸侯";

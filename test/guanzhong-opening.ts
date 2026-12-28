@@ -1,18 +1,24 @@
 import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
+import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { giveJinnang } from "@dafung/core/engine/planter";
 import { autoSetup, MAP } from "../scripts/engine-helpers";
 
-/** 关中图的双人测试局。每次重建引擎和骰源，保留各场景指定的座位与胜利线。 */
+interface OpeningOptions {
+  map?: LoadedMap;
+  targetNetWorth?: number;
+}
+
+/** 默认关中双人局，每次重建引擎和骰源。测试的经济参数独立于地图，可按场景指定。 */
 export function makeEngine(
   seed = 1,
   seats: SeatConfig[] = [
     { name: "A", isBot: false, guohao: "魏" },
     { name: "B", isBot: false, guohao: "蜀" },
   ],
-  targetNetWorth = 30_000,
+  { map = MAP, targetNetWorth = 30_000 }: OpeningOptions = {},
 ): GameEngine {
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), {
+  return new GameEngine(map.board, map.catalog, createDice(seed), {
     seats,
     targetNetWorth,
     startingCash: 10_000,
@@ -21,7 +27,7 @@ export function makeEngine(
 }
 
 export function makePresentationEngine(seed = 1, seats?: SeatConfig[], targetNetWorth = 8_000) {
-  return makeEngine(seed, seats, targetNetWorth);
+  return makeEngine(seed, seats, { targetNetWorth });
 }
 
 export function makeBotGame(
@@ -35,9 +41,10 @@ export function makeBotGame(
 }
 
 /** 真人选首个候选，电脑走实际选都逻辑。保留开局发牌和对应的决策点。 */
-export function finishSetup(game: GameEngine): void {
+export function finishSetup(game: GameEngine): GameEngine {
   game.beginCapitalSelection();
   autoSetup(game);
+  return game;
 }
 
 /** 只让过出牌阶段，保留轮首选技和掷骰给用例自行推进。 */
@@ -58,15 +65,28 @@ export function prepareEmptyHands(seed = 42, seats?: SeatConfig[]) {
   return game;
 }
 
-export function prepareBotGame(seed?: number, seats?: SeatConfig[]) {
-  const game = makeBotGame(seed, seats);
-  finishSetup(game);
-  return passJinnang(game);
+/** 让过首回合的出牌阶段，保留开局手牌。 */
+export function prepareRoll(seed: number) {
+  return passJinnang(finishSetup(makeEngine(seed)));
 }
 
-export function makeThreeSeatGame(names: [string, string, string] = ["A", "B", "C"]) {
+export function prepareBotGame(seed?: number, seats?: SeatConfig[]) {
+  return passJinnang(finishSetup(makeBotGame(seed, seats)));
+}
+
+/** 座位按传入的国号排列，玩家名与国号相同。 */
+export function makeFactionGame(guohaos: string[], options?: OpeningOptions) {
   return makeEngine(
     7,
-    ["魏", "蜀", "吴"].map((guohao, seat) => ({ name: names[seat], guohao, isBot: false })),
+    guohaos.map((guohao) => ({ name: guohao, guohao, isBot: false })),
+    options,
   );
+}
+
+export function makeThreeSeatGame() {
+  return makeEngine(7, [
+    { name: "A", isBot: false, guohao: "魏" },
+    { name: "B", isBot: false, guohao: "蜀" },
+    { name: "C", isBot: false, guohao: "吴" },
+  ]);
 }

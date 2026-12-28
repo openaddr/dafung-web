@@ -109,7 +109,7 @@ describe("回合与胜负", () => {
 
   it("目标身价达标触发胜利", () => {
     // 极低目标:选都后身价远超,第一次 endTurn 即胜
-    const e = makeEngine(1, undefined, 100);
+    const e = makeEngine(1, undefined, { targetNetWorth: 100 });
     finishSetup(e);
     expect(netWorth(e.activePlayer)).toBeGreaterThan(100);
     passJinnang(e).rollAndMove(); // 落格
@@ -120,7 +120,7 @@ describe("回合与胜负", () => {
   });
 
   it("未达标则切换到下一位玩家", () => {
-    const e = makeEngine(2, undefined, 100000); // 高目标,不会达标
+    const e = makeEngine(2, undefined, { targetNetWorth: 100000 }); // 高目标,不会达标
     finishSetup(e);
     setJinnangPiles(e, ["识破诡计"], []);
     const first = e.activePlayer.id;
@@ -201,7 +201,7 @@ describe("诸侯技能", () => {
       name: `P${i + 1}`,
       isBot: false,
     }));
-    const e = makeEngine(42, seats, 100000);
+    const e = makeEngine(42, seats, { targetNetWorth: 100000 });
     finishSetup(e);
     const first = e.draftOrder[0];
     expect(e.roundAnchor).toBe(first);

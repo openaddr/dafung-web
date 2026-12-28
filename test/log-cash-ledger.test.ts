@@ -4,39 +4,27 @@
 // 清算成交、破产成交、清算失败破产扫账五条路径,断言逐玩家 Σamount == 引擎观测的现金
 // 净变动，包含途经轮末时发放的守城收益。另以独立用例构造现金 0 破产成交，锁定实收=0 不挂。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { TREASURE_PRICE } from "@dafung/core/engine/treasures";
 import type { TreasureDef } from "@dafung/core/engine/treasures";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-import { armPhase, armVisitor, giveTreasure } from "@dafung/core/engine/planter";
-import { finishSetup } from "./guanzhong-opening";
-import { MAP } from "./../scripts/engine-helpers";
+import { giveTreasure, grantProperty, setCash, setTreasureDeck } from "@dafung/core/engine/planter";
+import { landActiveAt } from "./city-route";
+import { finishSetupWithoutJinnang, makeThreeSeatGame, passJinnang } from "./guanzhong-opening";
 
 // 吴直付 300 两后还剩 20 两可在破产时清偿，魏买入 600 两的珍宝仍需先变卖旧藏。
-const START_CASH = 320;
-
-function makeEngine(): GameEngine {
-  const seats: SeatConfig[] = [
-    { name: "A", isBot: false, guohao: "魏" },
-    { name: "B", isBot: false, guohao: "蜀" },
-    { name: "C", isBot: false, guohao: "吴" },
-  ];
-  const cfg: EngineConfig = {
-    seats,
-    startingCash: START_CASH,
-    startingTreasures: 0,
-    targetNetWorth: 30000,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(7), cfg);
+function openLedger() {
+  const game = makeThreeSeatGame();
+  finishSetupWithoutJinnang(game);
+  expect(game.phase).toBe("Playing");
+  for (const seat of game.players.keys()) setCash(game, seat, 320);
+  return game;
 }
 
 /** 跨轮时确认各席真实候选，然后让过下家的出牌阶段。 */
-function passJinnang(e: GameEngine): GameEngine {
+function passOpeningChoices(e: GameEngine) {
   if (e.pendingRoundSkillDraft) answerRoundSkillDraft(e);
-  while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return e;
+  passJinnang(e);
 }
 
 const tr = (id: string, level: number): TreasureDef => ({
@@ -47,87 +35,58 @@ const tr = (id: string, level: number): TreasureDef => ({
   desc: "",
 });
 
-/** 置交涉窗口:当前活跃玩家(买家)对 ownerIdx 卖家就 defId 城交涉。
- *  #619 起 resolveTreasureOwner 断言「城主必持城」(交涉只由有主城落城触发)——白盒把
- *  defId 持有关系归位到 ownerIdx(在他手则整体移交、等级随持,无则种植 Lv1),零现金流
- *  不污染对账窗口;本测试的等级敏感断言仅 S3 premium,发生在任何 fair 升级之前。 */
-function forceVisit(e: GameEngine, defId: string, ownerIdx: number) {
-  const owner = e.players[ownerIdx];
-  for (const p of e.players) {
-    if (p === owner) continue;
-    const idx = p.properties.findIndex((h) => h.propertyId === defId);
-    if (idx >= 0) p.properties.splice(idx, 1);
-  }
-  if (!owner.properties.some((h) => h.propertyId === defId)) {
-    const def = e.catalog.get(defId)!;
-    owner.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: defId,
-      group: def.group,
-      level: 1,
-      maxLevel: def.maxLevel,
-      defense: 40,
-    });
-  }
-  armVisitor(e, defId, ownerIdx);
-  armPhase(e, { turnPhase: "AwaitingTreasureOwner" });
-}
-
 const rowOf = (e: GameEngine, prefix: string, need: string, from = 0) =>
   e.log.find((l, i) => i >= from && l.detail.startsWith(prefix) && l.detail.includes(need))!;
 
 describe("对局日志现金对账(#617)", () => {
   it("一段对局:得宝/直付 fair+premium/清算成交/破产成交/清算失败扫账,逐玩家 Σamount == 现金净变动", () => {
-    const e = makeEngine();
-    finishSetup(e);
-    passJinnang(e);
+    const e = openLedger();
     const [wei, shu, wu] = e.players;
     expect(wei.guohao).toBe("魏"); // 座位序锚点,防后续断言张冠李戴
     const mark = e.log.length;
     const cash0 = e.players.map((p) => p.cash);
 
     // S1(魏回):抽得 1 级珍宝并结束回合，得宝只入资产账。
-    e.treasureDeck = [tr("probe-t", 1)];
+    setTreasureDeck(e, [tr("probe-t", 1)]);
     e.drawTreasureAt(wei, "探宝测试");
     e.endTurn();
-    passJinnang(e);
+    passOpeningChoices(e);
     expect(wei.treasures.map((t) => t.id)).toEqual(["probe-t"]);
     const gain = rowOf(e, "treasureGain", "probe-t");
     expect(gain.amount).toBeUndefined(); // 得宝=资产入册,估价不入现金账
     expect(gain.detail.endsWith(`value=${TREASURE_PRICE[1]}`)).toBe(true); // 指导价降为 detail 估价
-    wei.treasures = []; // 拼点所得与后续路径无关,摘除以免沦为 S7 破产判定的可变卖资产
 
-    // S2 蜀向魏公道买卖 t1，直付 100 两。选县城晋阳，使魏在轮末领银后仍需清算。
-    wei.treasures.push(tr("t1", 1));
-    forceVisit(e, "prop-jinyang", 0);
+    // S2 蜀在魏都公道买卖 t1，直付 100 两。
+    giveTreasure(e, 0, [tr("t1", 1)]);
+    landActiveAt(e, wei.capitalIndex);
     e.resolveTreasureOwner({ type: "fair", treasureId: "t1" });
-    passJinnang(e); // → 吴
+    passOpeningChoices(e); // → 吴
     expect(rowOf(e, "treasureFair", "treasure=t1").amount).toBe(100); // 卖家实收 +
     expect(rowOf(e, "treasureFair", "treasure=t1").player).toBe("魏");
     expect(rowOf(e, `treasureBuy buyer=${shu.id}`, "treasure=t1").amount).toBe(-100); // 买家实付 -
     expect(rowOf(e, "escrowDeliver", "treasure=t1").amount).toBeUndefined(); // 资产交割不挂 amount
 
     // S3 吴在一级名城街亭以指导价的三倍购入蜀的 t2，直接支付 300 两。
-    shu.treasures.push(tr("t2", 1));
-    forceVisit(e, "prop-jieting", 1);
+    grantProperty(e, 1, "prop-jieting", 1);
+    giveTreasure(e, 1, [tr("t2", 1)]);
+    landActiveAt(e, e.tileIndexOfProperty("prop-jieting"));
     e.resolveTreasureOwner({ type: "premium", treasureId: "t2" });
-    passJinnang(e); // → 魏
+    passOpeningChoices(e); // → 魏
     expect(rowOf(e, "treasurePremium", "treasure=t2").amount).toBe(300);
     expect(rowOf(e, "treasurePremium", "treasure=t2").player).toBe("蜀");
     expect(rowOf(e, `treasureBuy buyer=${wu.id}`, "treasure=t2").amount).toBe(-300);
 
     // S4(魏回):魏公道买卖购蜀 t5(Lv5,价 600 超过手头现金)→ 变卖旧藏(200)自救清偿——清算成交
-    wei.treasures.push(tr("spare-t", 2));
-    shu.treasures.push(tr("t5", 5));
-    forceVisit(e, "prop-chengdu", 1);
+    giveTreasure(e, 0, [tr("spare-t", 2)]);
+    giveTreasure(e, 1, [...shu.treasures, tr("t5", 5)]);
+    landActiveAt(e, shu.capitalIndex);
     e.resolveTreasureOwner({ type: "fair", treasureId: "t5" });
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     const awaiting = rowOf(e, "awaitingBankruptcy", `player=${wei.id}`);
     expect(awaiting.amount).toBeUndefined(); // 挂起行非现金收付
     e.confirmBankruptcySettle([{ kind: "treasure", id: "spare-t" }]);
     expect(rowOf(e, "bkSellTreasure", "treasure=spare-t").amount).toBe(200);
-    passJinnang(e); // → 蜀
+    passOpeningChoices(e); // → 蜀
     expect(rowOf(e, "bkConfirm", `player=${wei.id}`).amount).toBe(-600); // 清偿=买家现金支出
     const s4Seller = rowOf(e, "treasureFair", "treasure=t5"); // 清算路径补卖家收款行
     expect(s4Seller.amount).toBe(600);
@@ -137,24 +96,22 @@ describe("对局日志现金对账(#617)", () => {
 
     // S5(蜀回):蜀向魏公道买卖买回 t5(Lv5,价 600)——直付 fair(魏作为卖家清空手中珍宝)
     const mark5 = e.log.length;
-    forceVisit(e, "prop-chengdu", 0);
+    landActiveAt(e, wei.capitalIndex);
     e.resolveTreasureOwner({ type: "fair", treasureId: "t5" });
-    passJinnang(e); // → 吴
+    passOpeningChoices(e); // → 吴
     expect(rowOf(e, "treasureFair", "treasure=t5", mark5).amount).toBe(600);
     expect(rowOf(e, `treasureBuy buyer=${shu.id}`, "treasure=t5", mark5).amount).toBe(-600);
 
     // S6(吴回):不交易，结束当轮
-    forceVisit(e, "prop-jinyang", 0);
+    landActiveAt(e, shu.capitalIndex);
     e.resolveTreasureOwner({ type: "skip" });
-    passJinnang(e); // → 魏
-    expect(rowOf(e, "treasureSkip", `owner=${wei.id}`).amount).toBeUndefined();
+    passOpeningChoices(e); // → 魏
+    expect(rowOf(e, "treasureSkip", `owner=${shu.id}`).amount).toBeUndefined();
 
     // S7(魏回):魏无可变卖资产，公道买卖购蜀 t7(Lv7,价 1200)后认破产。
-    // 余现金（含守城收益）全部扫给卖家，托管 t7 回到牌堆。
-    // (无可变卖资产在 #619 前由「holding 恒空」隐含成立;现白盒种植过 晋阳/成都,显式摘除)
-    wei.properties = [];
-    shu.treasures.push(tr("t7", 7));
-    forceVisit(e, "prop-chengdu", 1);
+    // 余现金全部扫给卖家，托管 t7 回到牌堆。
+    giveTreasure(e, 1, [...shu.treasures, tr("t7", 7)]);
+    landActiveAt(e, shu.capitalIndex);
     e.resolveTreasureOwner({ type: "fair", treasureId: "t7" });
     const s7Cash = wei.cash;
     expect(s7Cash).toBeGreaterThan(0);
@@ -172,12 +129,12 @@ describe("对局日志现金对账(#617)", () => {
     expect(wei.cash).toBe(0);
 
     // S8(吴回):持 t2 的吴因购买另一件珍宝认破产，余现金整扫给蜀。
-    forceVisit(e, "prop-jinyang", 2); // 蜀到吴的晋阳，吴选择不交易
+    landActiveAt(e, wu.capitalIndex); // 蜀到吴都，吴选择不交易
     e.resolveTreasureOwner({ type: "skip" });
-    passJinnang(e); // → 吴
+    passOpeningChoices(e); // → 吴
     const mark8 = e.log.length;
     giveTreasure(e, 1, [...shu.treasures, tr("t7-second", 7)]);
-    forceVisit(e, "prop-chengdu", 1);
+    landActiveAt(e, shu.capitalIndex);
     e.resolveTreasureOwner({ type: "fair", treasureId: "t7-second" });
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     const s8Cash = wu.cash;
@@ -227,18 +184,12 @@ describe("对局日志现金对账(#617)", () => {
   });
 
   it("实收=0 不挂:零现金买家认破产归堆,不记虚构的现金收付", () => {
-    const e = makeEngine();
-    finishSetup(e);
-    passJinnang(e);
+    const e = openLedger();
     const buyer = e.activePlayer;
-    const seller = e.players[(e.players.indexOf(buyer) + 1) % e.players.length]!;
-    // 买家清到零现金且无可变卖资产(仅留都城)→ 交涉清算后认破产,余现金 0 扫账
-    buyer.cash = 0;
-    buyer.treasures = [];
-    const capProp = e.board.at(buyer.capitalIndex)?.propertyId;
-    buyer.properties = buyer.properties.filter((h) => h.propertyId === capProp);
-    seller.treasures.push(tr("t7", 7));
-    forceVisit(e, "prop-luoyang", e.players.indexOf(seller)); // 卖家无产地(悬置态),forceVisit 代植
+    const sellerSeat = (e.activeIndex + 1) % e.players.length;
+    setCash(e, e.activeIndex, 0);
+    giveTreasure(e, sellerSeat, [tr("t7", 7)]);
+    landActiveAt(e, e.players[sellerSeat].capitalIndex);
     const mark = e.log.length;
     e.resolveTreasureOwner({ type: "fair", treasureId: "t7" });
     e.declareBankruptcy();

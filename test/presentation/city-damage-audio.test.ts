@@ -35,7 +35,7 @@ import { encodeDownlink } from "@dafung/core/protocol/wire";
 import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { MAP } from "../../scripts/engine-helpers";
 import { broadcastReceipts, recentReceipts } from "../broadcast-receipts";
-import { makeThreeSeatGame } from "../guanzhong-opening";
+import { makeFactionGame } from "../guanzhong-opening";
 import { finishTurn } from "../turn-end";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { recordAudio } from "../wiring/record-audio";
@@ -48,7 +48,7 @@ const jinyangIndex = tileIndexOfProperty(board, JINYANG);
 const neighbor = board.at(jinyangIndex + 1);
 const citySounds = new Set(["cityHit", "cityBreach", "cityConquest"]);
 
-const makeEngine = () => makeThreeSeatGame(["魏", "蜀", "吴"]);
+const makeEngine = () => makeFactionGame(["魏", "蜀", "吴"]);
 
 function cityReceipts(engine: GameEngine) {
   return recentReceipts(engine).filter((row) => row.kind === "city");

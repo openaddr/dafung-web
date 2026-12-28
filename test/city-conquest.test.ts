@@ -1,8 +1,6 @@
 import { expect, it } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import { applyCityDamage } from "@dafung/core/engine/defense";
 import {
   armBankrupt,
@@ -14,31 +12,18 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { finishSetup, makeFactionGame } from "./guanzhong-opening";
+import { MAP } from "../scripts/engine-helpers";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
-const MAP = loadMap(guanzhongData);
 const CITY = "prop-wujun"; // 购入价 2300，两项攻陷奖励各按此计价。
 const TILE = tileIndexOfProperty(MAP.board, CITY);
 
-function makeEngine(): GameEngine {
-  return new GameEngine(MAP.board, MAP.catalog, createDice(7), {
-    seats: ["魏", "蜀", "吴", "汉", "晋"].map((guohao) => ({
-      name: guohao,
-      guohao,
-      isBot: false,
-    })),
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
+const makeEngine = () => makeFactionGame(["魏", "蜀", "吴", "汉", "晋"]);
 
 function makeCapitalEngine(): GameEngine {
   const e = makeEngine();
-  e.beginCapitalSelection();
-  while (e.phase === "Setup")
-    e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
+  finishSetup(e);
   for (const [seat] of e.players.entries()) giveJinnang(e, seat, []);
   return e;
 }

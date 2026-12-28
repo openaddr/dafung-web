@@ -1,7 +1,5 @@
 import { expect, it } from "bun:test";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
 import {
   armPhase,
   giveJinnang,
@@ -9,41 +7,17 @@ import {
   pinDice,
   placePlayer,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
 
+import { makeEngine, prepareRoll } from "./guanzhong-opening";
 import { unownedRoute } from "./city-route";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
-
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(): GameEngine {
-  return new GameEngine(MAP.board, MAP.catalog, createDice(42), {
-    seats: [
-      { name: "A", isBot: false, guohao: "魏" },
-      { name: "B", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30000,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
-
-function prepared(): GameEngine {
-  const e = makeEngine();
-  e.beginCapitalSelection();
-  while (e.phase === "Setup") {
-    e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
-  }
-  if (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-  return e;
-}
 
 function submit(e: GameEngine, command: GameCommand): void {
   e.submitCommand(command);
 }
 
 it("从己城出发，经过两座己城、到达另一座己城均不摸牌，仍可城防升级", () => {
-  const e = prepared();
+  const e = prepareRoll(42);
   const seat = e.activeIndex;
   const mover = e.activePlayer;
   const route = unownedRoute(e, 4);
@@ -72,7 +46,7 @@ it.each([
   { mode: "止步", use: true },
   { mode: "续走", use: false },
 ])("拦检重连后 $mode 按实际路线结算，行军者不摸牌", ({ use }) => {
-  const e = prepared();
+  const e = prepareRoll(42);
   const seat = e.activeIndex;
   const owner = 1 - seat;
   const [start, first, checkpoint, second, nextCheckpoint, destination] = unownedRoute(e, 6);
@@ -93,7 +67,7 @@ it.each([
     jinnangHand: [],
     jinnangHandCount: before.length,
   });
-  const resumed = makeEngine();
+  const resumed = makeEngine(42);
   resumed.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
   const replica = seatReplicaForTest(resumed, owner);
   submit(resumed, {
@@ -115,7 +89,7 @@ it.each([
 });
 
 it("购入无主县城，本次到达和下次到达均不摸牌", () => {
-  const e = prepared();
+  const e = prepareRoll(42);
   const seat = e.activeIndex;
   const mover = e.activePlayer;
   const handSize = mover.jinnangHandCount;
@@ -145,7 +119,7 @@ it.each([
   { mode: "正落", steps: 1, level: 1, supply: 1000 },
   { mode: "必停", steps: 2, level: 3, supply: 1400 },
 ])("己都城 $mode 不摸牌，按城级领银后直接换回合", ({ steps, level, supply }) => {
-  const e = prepared();
+  const e = prepareRoll(42);
   const seat = e.activeIndex;
   const mover = e.activePlayer;
   const capital = mover.capitalIndex;

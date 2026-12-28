@@ -8,40 +8,19 @@ import { createEngineSink, createMemorySink } from "@app/fx/sinks";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { CEREMONY, setCatchupScale } from "@app/fx/timings";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameCommand } from "@dafung/core/engine/authority";
 import { armDebt, giveTreasure, grantProperty, setCash } from "@dafung/core/engine/planter";
+import { finishSetup, makeFactionGame } from "../guanzhong-opening";
 import { seatEventBatch, seatSummary } from "../wiring/seat-summary";
-import mapData from "../../packages/core/maps/guanzhong.json";
 import { installControlledClock } from "../wiring/controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "../wiring/happy-dom-register";
 
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
 
-const map = loadMap(mapData);
-
-function makeEngine(names = ["魏", "蜀"]) {
-  return new GameEngine(map.board, map.catalog, createDice(7), {
-    seats: names.map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth: 30_000,
-    startingCash: 10_000,
-    startingTreasures: 0,
-  });
-}
-
-function finishSetup(engine: GameEngine) {
-  engine.beginCapitalSelection();
-  while (engine.phase === "Setup") {
-    const outcome = engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
-    if (!outcome.ok) throw new Error(`选都失败 ${outcome.reason}`);
-  }
-}
-
 it("真实下行只在批量出售并清偿后响一声账册合拢", async () => {
   resetFxOrchestration();
-  const engine = makeEngine();
+  const engine = makeFactionGame(["魏", "蜀"]);
   finishSetup(engine);
   const seat = engine.activeIndex;
   const city = "prop-youzhou";
@@ -60,7 +39,7 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
     replica.apply(batch);
     const sink = createMemorySink();
     await present(
-      extractBatchEvents({ board: map.board, ...replica.snapshot }, batch.events, positions),
+      extractBatchEvents({ board: engine.board, ...replica.snapshot }, batch.events, positions),
       sink,
     );
     return sink.calls;
@@ -92,7 +71,7 @@ it("真实下行只在批量出售并清偿后响一声账册合拢", async () =
 });
 
 function declareExit() {
-  const engine = makeEngine(["魏", "蜀", "吴"]);
+  const engine = makeFactionGame(["魏", "蜀", "吴"]);
   finishSetup(engine);
   const seat = engine.activeIndex;
   const observer = (seat + 1) % engine.players.length;
@@ -105,7 +84,7 @@ function declareExit() {
   replica.apply(batch);
   expect(replica.snapshot.phase).toBe("Playing");
   expect(replica.snapshot.players[seat].isBankrupt).toBe(true);
-  return extractBatchEvents({ board: map.board, ...replica.snapshot }, batch.events, positions);
+  return extractBatchEvents({ board: engine.board, ...replica.snapshot }, batch.events, positions);
 }
 
 function observeMedia() {

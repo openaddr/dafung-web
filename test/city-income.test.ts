@@ -1,10 +1,11 @@
+import { MAP } from "../scripts/engine-helpers";
+import { finishSetup, makeFactionGame } from "./guanzhong-opening";
 import { answerRoundSkillDraft } from "./round-skill-answers";
 import { RecentBroadcast } from "@app/fx/recent-broadcast";
 import { afterEach, expect, it } from "bun:test";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
+import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
 import { applyCityDamage } from "@dafung/core/engine/defense";
 import {
   armPhase,
@@ -21,7 +22,10 @@ import { readOwnedCities, readSeatBoard } from "@dafung/core/protocol/seat-queri
 import guanzhong from "../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
-const MAP = loadMap(guanzhong);
+function makeEngine(map = MAP) {
+  return makeFactionGame(["魏", "蜀", "吴", "汉"], { map, targetNetWorth: map.targetNetWorth });
+}
+
 const { board, catalog } = MAP;
 const contestedCity = "prop-wujun"; // 吴郡 2300 两，轮末收入 115 两
 const roundBonus: TriggerSkill = {
@@ -49,15 +53,6 @@ afterEach(() => {
     if (index !== -1) SKILLS.splice(index, 1);
   }
 });
-
-function makeEngine({ board, catalog, targetNetWorth } = MAP): GameEngine {
-  return new GameEngine(board, catalog, createDice(7), {
-    seats: ["魏", "蜀", "吴", "汉"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
-}
 
 function submit(e: GameEngine, command: GameCommand): void {
   e.submitCommand(JSON.parse(JSON.stringify(command)));
@@ -209,9 +204,7 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
   const skills = [roundBonus, incomeBonus];
   SKILLS.push(...skills);
   const e = makeEngine();
-  e.beginCapitalSelection();
-  while (e.phase === "Setup")
-    e.pickCapital(e.currentSetupPlayerIndex, e.firstAvailableCapitalIndex());
+  finishSetup(e);
   const anchor = e.roundAnchor;
   const mover = (anchor + 3) % e.players.length;
   const later = (anchor + 1) % e.players.length;
