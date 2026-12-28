@@ -23,9 +23,8 @@ async function playDraft(firstSeat: number) {
     game.submitCommand({ type: "endDecision" });
   });
   try {
-    const sockets = await Promise.all([0, 1, 2].map((seat) => room.socket(seat)));
-    const peers = sockets.map((_, seat) => new HeadlessPlayer(room.id, seat));
-    await Promise.all(peers.map((player, seat) => player.connect(sockets[seat])));
+    const peers = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
+    const sockets = await Promise.all(peers.map(room.connect));
     const [first, last] = [peers[firstSeat], peers[1 - firstSeat]];
     const firstView = first.view;
     const lastPoint = last.view.decisionPoint!;
@@ -85,8 +84,7 @@ async function playDraft(firstSeat: number) {
     });
 
     // 查看重连摘要、公开战报和全部已收原始帧；旁观席连实际选择也不应收到。
-    const rejoined = await room.socket(firstSeat);
-    await first.connect(rejoined);
+    const rejoined = await room.connect(first);
     expect(first.view.roundSkillDraft?.confirmedSkillId).toBe(shared);
     expect(JSON.stringify(rejoined.frames)).not.toContain(privateIds[last.seat]);
     for (const seat of [0, 1])
@@ -143,7 +141,7 @@ it("真人与电脑同窗时，电脑先完成自己的选择，余下真人可�
   });
   try {
     const peers = [0, 1].map((seat) => new HeadlessPlayer(room.id, seat));
-    await Promise.all(peers.map(async (peer) => peer.connect(await room.socket(peer.seat))));
+    await Promise.all(peers.map(room.connect));
     for (const peer of peers) {
       const { decisionPoint, roundSkillDraft } = peer.view;
       expect(

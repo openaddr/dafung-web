@@ -20,6 +20,7 @@ import {
   seatNotices,
 } from "../../scripts/mcp/seat-decision";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import type { OnlineClient } from "../../scripts/online-client";
 import { unownedRouteTo } from "../city-route";
 import { takeTreasures } from "../treasure-deck";
 import { openHeadlessTestRoom } from "./headless-player-room";
@@ -47,7 +48,6 @@ function openBankruptcyRoom(buyerCash: number) {
 }
 
 type TestRoom = Awaited<ReturnType<typeof openBankruptcyRoom>>;
-type TestSocket = Awaited<ReturnType<TestRoom["socket"]>>;
 
 async function withBankruptcyRoom(
   buyerCash: number,
@@ -55,8 +55,8 @@ async function withBankruptcyRoom(
     room: TestRoom,
     debtor: HeadlessPlayer,
     creditor: HeadlessPlayer,
-    debtorSocket: TestSocket,
-    creditorSocket: TestSocket,
+    debtorSocket: OnlineClient,
+    creditorSocket: OnlineClient,
   ) => Promise<void>,
 ): Promise<void> {
   const room = await openBankruptcyRoom(buyerCash);
@@ -64,8 +64,10 @@ async function withBankruptcyRoom(
   const debtor = new HeadlessPlayer(room.id, 0);
   const creditor = new HeadlessPlayer(room.id, 1);
   try {
-    const [debtorSocket, creditorSocket] = await Promise.all([room.socket(0), room.socket(1)]);
-    await Promise.all([debtor.connect(debtorSocket), creditor.connect(creditorSocket)]);
+    const [debtorSocket, creditorSocket] = await Promise.all([
+      room.connect(debtor),
+      room.connect(creditor),
+    ]);
     expect(debtor.act({ type: "pass" })).toEqual({ status: "submitted" });
     expect(await debtor.readUntil(isReceipt, "结束出牌")).toMatchObject({ outcome: "accepted" });
     await room.advance(AUTO_ROLL_DELAY_MS + 2);
@@ -300,8 +302,7 @@ it("满级县城按半价与珍宝整批清偿，非法资产及数量原样拒�
 
     debtor.close();
     await debtorSocket.waitClosed(1000);
-    const recoveredSocket = await room.socket(0);
-    await debtor.connect(recoveredSocket);
+    const recoveredSocket = await room.connect(debtor);
     recoveredSocket.sendRaw(
       submissionMsg({ ...settlement, submissionId: receipt.submissionId }, receipt.requestId),
     );

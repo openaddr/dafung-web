@@ -3,12 +3,12 @@ import { armHeldSkill, giveJinnang } from "@dafung/core/engine/planter";
 import { skillById } from "@dafung/core/engine/skills";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 async function acceptedAt(
   player: HeadlessPlayer,
-  room: Awaited<ReturnType<typeof openHeadlessTestRoom>>,
+  room: TestRoom,
   phase: "AwaitingJinnang" | "AwaitingSkillSwap" | "Roll",
 ) {
   expect(await player.readUntil(isReceipt, "随机应变回执")).toMatchObject({ outcome: "accepted" });
@@ -35,8 +35,7 @@ it.each([
   });
   const mover = new HeadlessPlayer(room.id, 0);
   try {
-    const socket = await room.socket(0);
-    await mover.connect(socket);
+    const socket = await room.connect(mover);
     const option = mover.view.jinnang!.options.find(({ handIndex }) => handIndex === 2)!;
     expect(option.available).toBe(false);
     expect(option.reason).toBe(reason);
@@ -60,7 +59,7 @@ it.each([
     expect(mover.view.snapshot.skillSwapUnavailable).toBe(reason);
     const peer = new HeadlessPlayer(room.id, 1);
     try {
-      await peer.connect(await room.socket(1));
+      await room.connect(peer);
       expect(peer.view.snapshot.skillSwapUnavailable).toBeUndefined();
     } finally {
       peer.close();
@@ -79,10 +78,8 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
   const mover = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    const actorWire = await room.socket(0);
-    const peerWire = await room.socket(1);
-    await mover.connect(actorWire);
-    await peer.connect(peerWire);
+    const actorWire = await room.connect(mover);
+    const peerWire = await room.connect(peer);
     const originalTurn = mover.view.snapshot.turnNumber;
     expect(mover.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
     expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
@@ -178,7 +175,7 @@ it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的�
   });
   const mover = new HeadlessPlayer(room.id, 0);
   try {
-    await mover.connect(await room.socket(0));
+    await room.connect(mover);
     const before = mover.view.snapshot.players[0].heldSkills;
     for (const action of ["keep", "replace"]) {
       expect(mover.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });

@@ -240,10 +240,8 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 2);
   try {
-    let actorWire = await room.socket(0);
-    const peerWire = await room.socket(2);
-    await actor.connect(actorWire);
-    await peer.connect(peerWire);
+    let actorWire = await room.connect(actor);
+    const peerWire = await room.connect(peer);
     const card = { type: "useJinnang", cardId: "军情密探", handIndex: 2 } as const;
     actorWire.sendRaw(
       '{"type":"cmd","cmd":{"type":"useJinnang","cardId":"军情密探","handIndex":2},"requestId":100}',
@@ -274,8 +272,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
       reason: "蜀 · 不能指定自己",
     });
     expect(actor.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
-    actorWire = await room.socket(0);
-    await actor.connect(actorWire);
+    actorWire = await room.connect(actor);
     expect(actor.view.decisionPoint).toBe(point);
     expect(actor.view.jinnang).toMatchObject({
       selectedHandIndex: 2,
@@ -335,8 +332,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
     expect(peer.view.snapshot.pendingJinnang).toBeNull();
     expect(peer.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["军情密探", "兵粮寸断"]);
-    const rejoined = await room.socket(0);
-    await actor.connect(rejoined);
+    const rejoined = await room.connect(actor);
     const summary = rejoined.snapshot;
     if (summary === null) throw new Error("原座重连缺少入座摘要");
     expect(summary).not.toHaveProperty("events");
@@ -449,9 +445,8 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    let wire = await room.socket(0);
-    await actor.connect(wire);
-    await peer.connect(await room.socket(1));
+    let wire = await room.connect(actor);
+    await room.connect(peer);
     await selectCardForTarget(actor, 0);
     const point = actor.view.decisionPoint;
     if (typeof point !== "string") throw new Error("布防缺少决策点");
@@ -495,8 +490,7 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
     expect(peer.view.snapshot.pendingReaction).toBeNull();
 
     room.restart();
-    wire = await room.socket(0);
-    await actor.connect(wire);
+    wire = await room.connect(actor);
     wire.sendSubmission(accepted);
     expect(await actor.readUntil(isReceipt, "布防重复提交回执")).toEqual(receipt);
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual([]);
@@ -529,8 +523,8 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    await actor.connect(await room.socket(0));
-    await peer.connect(await room.socket(1));
+    await room.connect(actor);
+    await room.connect(peer);
     await selectCardForTarget(actor, 0);
     expect(actor.view.jinnang?.targets).toMatchObject({
       domain: "city",
@@ -581,9 +575,8 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    const actorWire = await room.socket(0);
-    await actor.connect(actorWire);
-    await peer.connect(await room.socket(1));
+    const actorWire = await room.connect(actor);
+    await room.connect(peer);
     const cash = peer.view.snapshot.players[0].cash;
     await selectCardForTarget(actor, 0);
     expect(actor.view.jinnang?.targets).toMatchObject({

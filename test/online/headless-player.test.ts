@@ -1,12 +1,12 @@
 import { afterEach, expect, it } from "bun:test";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
 import { loseAcceptedReceipt } from "./receipt-loss";
 import { selectCardForTarget, submitTargetStep } from "./jinnang-target-step";
 import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
-const openRooms: Awaited<ReturnType<typeof openHeadlessTestRoom>>[] = [];
+const openRooms: TestRoom[] = [];
 afterEach(async () => {
   for (const room of openRooms.splice(0)) await room.close();
 });
@@ -16,10 +16,8 @@ async function seatPlayers(guestHand: string[] = []) {
   openRooms.push(room);
   const shu = new HeadlessPlayer(room.id, 0);
   const wu = new HeadlessPlayer(room.id, 1);
-  const shuWire = await room.socket(0);
-  const wuWire = await room.socket(1);
-  await shu.connect(shuWire);
-  await wu.connect(wuWire);
+  const shuWire = await room.connect(shu);
+  const wuWire = await room.connect(wu);
   return { room, shu, wu, shuWire, wuWire };
 }
 
@@ -68,8 +66,7 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
     decisionPoint: oldPoint,
     cmd: { type: "useJinnang", cardId: "兵粮寸断", handIndex: 2, targets: [1] },
   });
-  const wire = await room.socket(0);
-  await shu.connect(wire);
+  const wire = await room.connect(shu);
   expect(shu.view.decisionPoint).toBe(oldPoint);
   expect(shu.view.jinnang).toMatchObject({
     stage: "target",
@@ -115,9 +112,8 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
   });
   expect(wire.frames.some(receiptFor(saved.submissionId))).toBe(false);
   room.restart();
-  const restored = await room.socket(0);
-  await shu.connect(restored);
-  await wu.connect(await room.socket(1));
+  const restored = await room.connect(shu);
+  await room.connect(wu);
   expect(await shu.readUntil(isReceipt, "原提交重发回执")).toEqual(saved);
   restored.sendRaw(illegal);
   expect(await shu.readUntil(isReceipt, "原拒绝重发回执")).toEqual(rejected);
@@ -146,8 +142,7 @@ it("保存失败后，无界面玩家从原座摘要重发并取回回执", asyn
   expect(shuWire.isOpen).toBe(false);
   expect(shu.view.decisionPoint).toBe(point);
 
-  const next = await room.socket(0);
-  await shu.connect(next);
+  await room.connect(shu);
   expect(shu.connectionFailure).toBeNull();
   expect(await shu.readUntil(isReceipt, "重发回执")).toMatchObject({
     requestId: 1,
@@ -183,7 +178,7 @@ it.each(["截止前手答", "到期代答"] as const)(
     const manual = mode === "截止前手答";
     if (manual) expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
     await room.advance(749);
-    await wu.connect(await room.socket(1));
+    await room.connect(wu);
     expect(wu.view.reaction!.deadlineAt! - room.now()).toBe(1);
 
     if (manual) {
