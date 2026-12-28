@@ -21,16 +21,16 @@ import {
   type SnapshotMsg,
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import type { OnlineClient } from "../../scripts/online-client";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
 import { eventFrame, isReceipt } from "./seat-frames";
 
-type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 type TreasureVisit = {
   city: TileDef;
   room: TestRoom;
   players: HeadlessPlayer[];
-  sockets: Awaited<ReturnType<TestRoom["socket"]>>[];
+  sockets: OnlineClient[];
   landings: EventBatchMsg[];
 };
 
@@ -72,13 +72,7 @@ async function withTreasureVisit(
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   const visitor = players[1];
   try {
-    const sockets = await Promise.all(
-      players.map(async (player) => {
-        const socket = await room.socket(player.seat);
-        await player.connect(socket);
-        return socket;
-      }),
-    );
+    const sockets = await Promise.all(players.map(room.connect));
     expect(visitor.act({ type: "pass" })).toEqual({ status: "submitted" });
     expect(await visitor.readUntil(isReceipt, "结束出牌回执")).toMatchObject({
       outcome: "accepted",
@@ -340,8 +334,7 @@ it("县城正常开放珍宝交易，同一笔成交重发只交割一次", asyn
       });
       owner.close();
       await ownerSocket.waitClosed(1000);
-      const returningSocket = await room.socket(owner.seat);
-      await owner.connect(returningSocket);
+      const returningSocket = await room.connect(owner);
       expect(owner.view.treasure).toMatchObject({
         mode: "premium",
         selectedTreasure: { id: "edict-0", premiumPrice: 900 },

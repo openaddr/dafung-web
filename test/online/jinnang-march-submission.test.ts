@@ -22,10 +22,8 @@ it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    const actorWire = await room.socket(0);
-    const peerWire = await room.socket(1);
-    await actor.connect(actorWire);
-    await peer.connect(peerWire);
+    const actorWire = await room.connect(actor);
+    const peerWire = await room.connect(peer);
     const firstPoint = actor.view.decisionPoint!;
     const cash = actor.view.snapshot.players.map((player) => player.cash);
     expect(actor.view.decisionOptions?.kind).toBe("playJinnang");
@@ -128,10 +126,8 @@ it("最后一张可出牌结算后失联，恢复原回执并由房间继续起�
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
   try {
-    const actorWire = await room.socket(0);
-    const peerWire = await room.socket(1);
-    await actor.connect(actorWire);
-    await peer.connect(peerWire);
+    const actorWire = await room.connect(actor);
+    const peerWire = await room.connect(peer);
     const receipt = await loseAcceptedReceipt(
       room,
       [actorWire, peerWire],
@@ -143,8 +139,8 @@ it("最后一张可出牌结算后失联，恢复原回执并由房间继续起�
     );
 
     room.restart();
-    await actor.connect(await room.socket(0));
-    await peer.connect(await room.socket(1));
+    await room.connect(actor);
+    await room.connect(peer);
     expect(await actor.readUntil(isReceipt, "原回执")).toEqual(receipt);
     expect(actor.view.snapshot.turnPhase).toBe("Roll");
     expect(actor.view.decisionPoint).toBeNull();

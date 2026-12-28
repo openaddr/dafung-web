@@ -26,10 +26,8 @@ it("非行动席经认证连接切换托管，其他座位只观察公开变化�
   try {
     const actor = new HeadlessPlayer(room.id, 0);
     const guest = new HeadlessPlayer(room.id, 1);
-    const actorWire = await room.socket(0);
-    await actor.connect(actorWire);
-    const guestWire = await room.socket(1);
-    await guest.connect(guestWire);
+    const actorWire = await room.connect(actor);
+    const guestWire = await room.connect(guest);
     const actorPoint = actor.view.decisionPoint;
     expect(actorPoint).not.toBeNull();
     expect(guest.view.decisionPoint).toBeNull();
@@ -86,8 +84,7 @@ it("切换保存失败不代打，随后回执失联重启后重发只保留一�
   const room = await openHeadlessTestRoom([], (engine) => giveJinnang(engine, 0, ["横征暴敛"]));
   try {
     const player = new HeadlessPlayer(room.id, 0);
-    const first = await room.socket(0);
-    await player.connect(first);
+    await room.connect(player);
     const initial = player.view;
     if (initial.autopilot === undefined) throw new Error("发起席缺少托管权限");
     const [actorCash, firstTargetCash, secondTargetCash] = initial.snapshot.players.map(
@@ -108,16 +105,14 @@ it("切换保存失败不代打，随后回执失联重启后重发只保留一�
     expect(unchanged.log.some((line) => line.detail.includes('"type":"autopilot"'))).toBe(false);
 
     const lostReceipt = room.dropNextReceipt();
-    const retry = await room.socket(0);
-    await player.connect(retry);
+    const retry = await room.connect(player);
     const saved = await lostReceipt;
     expect(saved.outcome).toBe("accepted");
     await retry.waitClosed(WAIT_MS);
     expect(retry.frames.some(isReceipt)).toBe(false);
     room.restart();
 
-    const restored = await room.socket(0);
-    await player.connect(restored);
+    await room.connect(player);
     expect(await player.readUntil(isReceipt, "原提交重发回执", WAIT_MS)).toEqual(saved);
     expect(player.view.autopilotOn).toBe(true);
     expect(player.view.snapshot.players.map((p) => p.cash)).toEqual([
