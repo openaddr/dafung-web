@@ -3,11 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
-import type { GameEvent } from "@dafung/core/engine/game-events";
 import {
   submissionMsg,
   type EventBatchMsg,
-  type ServerMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
@@ -18,6 +16,7 @@ import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { startProductionRoomServer } from "./production-server";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 const opening = { seats: 2, seed: 25_058, target: 3100 };
 const mapId = "guanzhong";
@@ -26,14 +25,6 @@ const timeoutMs = 3_000;
 interface PlayerRoom {
   roomId: string;
   sockets: [OnlineClient, OnlineClient];
-}
-
-const isReceipt = (frame: ServerMsg): frame is SubmissionResultMsg =>
-  frame.type === "submissionResult";
-
-function eventsWith(kind: GameEvent["kind"]) {
-  return (frame: ServerMsg): frame is EventBatchMsg =>
-    frame.type === "events" && frame.events.some((event) => event.kind === kind);
 }
 
 /** 两种传输只需要提供原座连接。每一步的选项、路线和真值经下行读取。 */
@@ -189,7 +180,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   for (const type of ["confirm", "cancel"] as const) {
     expect(actor.act({ type })).toEqual({ status: "submitted" });
     const receipt = await accepted(1, "投石目标段回执");
-    await sockets[1].waitFor(eventsWith("jinnangTargetStepChanged"), "投石目标段", timeoutMs);
+    await sockets[1].waitFor(eventFrame("jinnangTargetStepChanged"), "投石目标段", timeoutMs);
     expect(actor.view.jinnang?.stage).toBe(type === "confirm" ? "target" : "hand");
     expect(actor.view.snapshot.pendingJinnang).toEqual(
       type === "confirm" ? { cardId: "投石", handIndex: 1 } : null,
@@ -241,7 +232,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
 
   const marches = await Promise.all(
     sockets.map((socket) =>
-      socket.waitFor<EventBatchMsg>(eventsWith("landingResolved"), "公开行军", timeoutMs),
+      socket.waitFor<EventBatchMsg>(eventFrame("landingResolved"), "公开行军", timeoutMs),
     ),
   );
   for (const [seat, player] of players.entries()) {
@@ -275,7 +266,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   const bought = await accepted(1, "购城回执");
   for (const [seat, player] of players.entries()) {
     const end = await sockets[seat].waitFor<EventBatchMsg>(
-      eventsWith("gameOver"),
+      eventFrame("gameOver"),
       "公开终局",
       timeoutMs,
     );
@@ -325,7 +316,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     }),
   );
   expect(reports[0]).toEqual(reports[1]);
-  expect(sockets[0].frames.some(eventsWith("jinnangTargetStepChanged"))).toBe(false);
+  expect(sockets[0].frames.some(eventFrame("jinnangTargetStepChanged"))).toBe(false);
   return { trace, reports };
 }
 

@@ -18,7 +18,8 @@ import {
 } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom, type TestRoom, isReceipt } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { isReceipt } from "./seat-frames";
 
 function prepareMarches(engine: GameEngine, cash: number, level: number) {
   // 所有席位已满五技，跨轮时能直接观察地产落格后的交接。

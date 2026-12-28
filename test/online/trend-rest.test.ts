@@ -15,13 +15,9 @@ import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { broadcastReceipts } from "../broadcast-receipts";
-import {
-  connectMemoryPlayer,
-  eventFrame,
-  isReceipt,
-  openHeadlessTestRoom,
-} from "./headless-player-room";
+import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 it("单机末席额外回合也只领一次，轮末补给与下轮正常摸牌分开，逐席只见自己的牌面", async () => {
   const registry = new RoomRegistry(new MemoryRoomPersistence());

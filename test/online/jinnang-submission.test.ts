@@ -7,18 +7,11 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
-import {
-  type EventBatchMsg,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { setSealPair } from "../treasure-deck";
-import { eventFrame, openHeadlessTestRoom } from "./headless-player-room";
-
-const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 it("用右侧净化当投石攻远城，目标段只给本人，双席同步原牌弃置与本轮机会", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
@@ -354,11 +347,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
       outcome: "accepted",
     });
     for (const player of [actor, peer]) {
-      const batch = await player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" && message.events.some((event) => event.kind === "peekApplied"),
-        "窥探生效事件",
-      );
+      const batch = await player.readUntil(eventFrame("peekApplied"), "窥探生效事件");
       expect(batch.events.find((event) => event.kind === "peekApplied")).toMatchObject({
         viewerSeat: 0,
         targetSeat: 1,
@@ -523,12 +512,7 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
     wire.sendSubmission(accepted);
     const receipt = await actor.readUntil(isReceipt, "布防合法目标回执");
     expect(receipt).toMatchObject({ outcome: "accepted" });
-    const batch = await peer.readUntil(
-      (message): message is EventBatchMsg =>
-        message.type === "events" &&
-        message.events.some((event) => event.kind === "propertyShieldChanged"),
-      "布防公开事件",
-    );
+    const batch = await peer.readUntil(eventFrame("propertyShieldChanged"), "布防公开事件");
     expect(batch.events).toContainEqual(
       expect.objectContaining({
         kind: "propertyShieldChanged",
@@ -595,12 +579,7 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
       outcome: "accepted",
     });
     for (const player of [actor, peer]) {
-      const batch = await player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" &&
-          message.events.some((event) => event.kind === "fireWallImpact"),
-        "火烧连营生效事件",
-      );
+      const batch = await player.readUntil(eventFrame("fireWallImpact"), "火烧连营生效事件");
       expect(batch.events.filter((event) => event.kind === "propertyDamaged")).toMatchObject([
         { seat: 0, propertyId: own.propertyId, defense: 9, origin: "fireWall" },
         { seat: 1, propertyId: enemy.propertyId, defense: 10, origin: "fireWall" },
@@ -664,12 +643,7 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
     expect(await actor.readUntil(isReceipt, "冲车出牌回执")).toMatchObject({ outcome: "accepted" });
     for (const player of [actor, peer]) {
-      const announcement = await player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" &&
-          message.events.some((event) => event.kind === "reactionOpened"),
-        "冲车开窗",
-      );
+      const announcement = await player.readUntil(eventFrame("reactionOpened"), "冲车开窗");
       expect(announcement.events.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
         cardId: "冲车",
         seat: 0,
@@ -683,12 +657,7 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
     expect(peer.act({ type: "pass" })).toEqual({ status: "submitted" });
     expect(await peer.readUntil(isReceipt, "冲车应答回执")).toMatchObject({ outcome: "accepted" });
     for (const player of [actor, peer]) {
-      const batch = await player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" &&
-          message.events.some((event) => event.kind === "propertyDamaged"),
-        "冲车城损批次",
-      );
+      const batch = await player.readUntil(eventFrame("propertyDamaged"), "冲车城损批次");
       expect(batch.events.find((event) => event.kind === "propertyDamaged")).toMatchObject({
         seat: 1,
         propertyId: enemy.propertyId,

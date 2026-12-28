@@ -15,7 +15,8 @@ import { submissionMsg, type ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import { unownedRoute } from "../city-route";
-import { eventFrame, isReceipt, openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 const fire = { type: "useSkill", skillId: "huogong" } as const;
 const fireOption = skillOptionId(fire.skillId);
@@ -32,7 +33,7 @@ function skillSubmission(
 }
 
 function isReply(message: ServerMsg) {
-  return message.type === "submissionResult" || message.type === "error";
+  return isReceipt(message) || message.type === "error";
 }
 
 it("制衡在本人牌架逐张草选同名牌，短断可改选，取消退回原手牌", async () => {
@@ -350,11 +351,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
     expect(accepted.outcome).toBe("accepted");
     await room.advance(1);
     for (const player of [actor, peer]) {
-      const result = await player.readUntil(
-        (message) =>
-          message.type === "events" && message.events.some(({ kind }) => kind === "skillActivated"),
-        "火攻结算事件",
-      );
+      const result = await player.readUntil(eventFrame("skillActivated"), "火攻结算事件");
       expect(result).toMatchObject({
         events: expect.arrayContaining([
           expect.objectContaining({

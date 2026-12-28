@@ -13,8 +13,6 @@ import {
   submissionMsg,
   type EventBatchMsg,
   type PlayerSubmission,
-  type ServerMsg,
-  type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
 import {
   projectMcpSeatDecision,
@@ -25,9 +23,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRouteTo } from "../city-route";
 import { takeTreasures } from "../treasure-deck";
 import { openHeadlessTestRoom } from "./headless-player-room";
-
-const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 function openBankruptcyRoom(buyerCash: number) {
   return openHeadlessTestRoom([], (engine) => {
@@ -111,12 +107,7 @@ async function observeContinuedTurn(
   await room.advance(1);
   const batches = await Promise.all(
     players.map((player) =>
-      player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" &&
-          message.events.some((event) => event.kind === "roundSkillDraftOpened"),
-        "清算后收回资产并进入新轮",
-      ),
+      player.readUntil(eventFrame("roundSkillDraftOpened"), "清算后收回资产并进入新轮"),
     ),
   );
   for (const player of players) {

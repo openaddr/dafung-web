@@ -21,6 +21,7 @@ import {
   type SnapshotMsg,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
+import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -57,14 +58,9 @@ async function confirmCapital(peers: OnlineClient[], publicProgress: SnapshotMsg
       : await peer.waitSnapshot(matches, "本席选都摘要", 2000);
   const submission = capitalSubmission(privateView);
   peer.sendSubmission(submission);
-  expect(
-    await peer.waitFor(
-      (message) =>
-        message.type === "submissionResult" && message.submissionId === submission.submissionId,
-      "选都回执",
-      2000,
-    ),
-  ).toMatchObject({ outcome: "accepted" });
+  expect(await peer.waitFor(receiptFor(submission.submissionId), "选都回执", 2000)).toMatchObject({
+    outcome: "accepted",
+  });
 }
 
 async function recoveryFixture(roomsDir: string, logsDir: string, pendingAutoPilot = false) {
@@ -166,12 +162,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
     expect(created.ok).toBe(true);
     const ws = await OnlineClient.connect(lobby.wsUrl({ roomId, seatToken: token }, 0));
     const timeoutMs = 2_000;
-    const receipt = (label: string) =>
-      ws.waitFor<SubmissionResultMsg>(
-        (message) => message.type === "submissionResult",
-        label,
-        timeoutMs,
-      );
+    const receipt = (label: string) => ws.waitFor<SubmissionResultMsg>(isReceipt, label, timeoutMs);
 
     try {
       expect((await ws.next(timeoutMs)).type).toBe("lobby");
@@ -312,12 +303,11 @@ describeSlow("server WS 命令回报与对局日志", () => {
           cmd: { type: "respondReaction", seat: 2, use: false },
         }),
       );
-      expect(
-        await other.waitFor((m) => m.type === "submissionResult", "恢复后的原座回执", 2000),
-      ).toMatchObject({ outcome: "accepted" });
+      expect(await other.waitFor(isReceipt, "恢复后的原座回执", 2000)).toMatchObject({
+        outcome: "accepted",
+      });
       const answered = await peer.waitFor(
-        (msg) =>
-          msg.type === "events" && msg.events.some((event) => event.kind === "reactionAnswered"),
+        eventFrame("reactionAnswered"),
         "托管席收到本次收窗",
         2000,
       );
@@ -409,15 +399,14 @@ describeSlow("server WS 命令回报与对局日志", () => {
       async function privateStep(submissionId: string, fields: { cancel?: boolean } = {}) {
         actor.sendRaw(encode(submissionId, { ...card, ...fields }));
         const reply = await actor.waitFor<SubmissionResultMsg>(
-          (msg) => msg.type === "submissionResult" && msg.submissionId === submissionId,
+          receiptFor(submissionId),
           "出牌步骤回执",
           2000,
         );
         expect(reply.outcome).toBe("accepted");
         expect(reply).not.toHaveProperty("logOffset");
         const frame = await actor.waitFor(
-          (m) =>
-            m.type === "events" && m.events.some((ev) => ev.kind === "jinnangTargetStepChanged"),
+          eventFrame("jinnangTargetStepChanged"),
           "出牌步骤下行",
           2000,
         );
@@ -438,7 +427,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         }),
       );
       const barrier = await observer.waitFor(
-        (msg) => msg.type === "submissionResult" && msg.submissionId === "尚无反应",
+        receiptFor("尚无反应"),
         "旁席确认已收齐先前下行",
         2000,
       );
@@ -452,7 +441,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       proxy.setDropEveryN("toClient", 1);
       actor.sendRaw(finalPlay);
       const announcement = await resumed.waitFor(
-        (m) => m.type === "events" && m.events.some((ev) => ev.kind === "jinnangAnnounced"),
+        eventFrame("jinnangAnnounced"),
         "旁席收到已公开的牌和目标",
         2000,
       );
@@ -499,9 +488,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
         }),
       );
       await receiptLost;
-      expect(
-        actor.frames.some((m) => m.type === "submissionResult" && m.submissionId === "出牌"),
-      ).toBe(false);
+      expect(actor.frames.some(receiptFor("出牌"))).toBe(false);
 
       await server.restart();
       proxy.setDropEveryN("toClient", null);
@@ -511,9 +498,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(afterRestart.players[2].jinnangHand).toEqual(remainingHand);
       expect(afterRestart.jinnangDiscard.filter((cardId) => cardId === "兵粮寸断")).toHaveLength(1);
       recoveredActor.sendRaw(finalPlay);
-      expect(
-        await recoveredActor.waitFor((m) => m.type === "submissionResult", "重发原回执", 2000),
-      ).toMatchObject({
+      expect(await recoveredActor.waitFor(isReceipt, "重发原回执", 2000)).toMatchObject({
         outcome: "accepted",
         submissionId: "出牌",
         logOffset: resumeAnchor.log.length,
@@ -582,13 +567,9 @@ describeSlow("server WS 命令回报与对局日志", () => {
       ) => {
         if (decisionPoint === null) throw new Error("客席缺少出牌授权");
         guest.sendSubmission({ roomId, seat: 1, submissionId, decisionPoint, cmd });
-        expect(
-          await guest.waitFor(
-            (m) => m.type === "submissionResult" && m.submissionId === submissionId,
-            submissionId,
-            2000,
-          ),
-        ).toMatchObject({ outcome: "accepted" });
+        expect(await guest.waitFor(receiptFor(submissionId), submissionId, 2000)).toMatchObject({
+          outcome: "accepted",
+        });
       };
       await submit("横征暴敛", guestAnchor.decisionPoint, {
         type: "useJinnang",
@@ -618,11 +599,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       });
 
       const beforeRoll = guest.frames.length;
-      await guest.waitFor(
-        (m) => m.type === "events" && m.events.some((ev) => ev.kind === "landingResolved"),
-        "普通行军事件",
-        2000,
-      );
+      await guest.waitFor(eventFrame("landingResolved"), "普通行军事件", 2000);
       const roll = await waitLog(guest, "普通行军日志增量");
       expect(guest.frames.slice(beforeRoll).map((m) => m.type)).toEqual(["events", "gameLog"]);
       expect(await waitLog(host, "同局行军日志")).toEqual(roll);
@@ -665,11 +642,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       };
       reconnected.sendSubmission(attempt, 21);
       expect(
-        await reconnected.waitFor(
-          (m) => m.type === "submissionResult" && m.submissionId === attempt.submissionId,
-          "购城期发动技能拒绝",
-          2000,
-        ),
+        await reconnected.waitFor(receiptFor(attempt.submissionId), "购城期发动技能拒绝", 2000),
       ).toEqual({
         type: "submissionResult",
         submissionId: attempt.submissionId,

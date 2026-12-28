@@ -1,19 +1,11 @@
 import { expect, it } from "bun:test";
 import { giveJinnang, grantProperty, pinDice, placePlayer } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import {
-  submissionMsg,
-  type EventBatchMsg,
-  type PlayerSubmission,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg, type PlayerSubmission } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
-
-const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城不摸牌", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
@@ -61,12 +53,7 @@ it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城�
     expect(await actor.readUntil(isReceipt, "出牌回执")).toMatchObject({ outcome: "accepted" });
     await room.advance(1);
     for (const player of [actor, peer]) {
-      const batch = await player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" &&
-          message.events.some((event) => event.kind === "jinnangAnnounced"),
-        "出牌事件",
-      );
+      const batch = await player.readUntil(eventFrame("jinnangAnnounced"), "出牌事件");
       expect(batch.decisionOptions).toEqual(player.view.decisionOptions);
       expect(player.view.snapshot.players.map((seat) => seat.cash)).toEqual([
         cash[0] + 40,
@@ -108,12 +95,7 @@ it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城�
 
     await room.advance(AUTO_ROLL_DELAY_MS);
     for (const player of [actor, peer]) {
-      const batch = await player.readUntil(
-        (message): message is EventBatchMsg =>
-          message.type === "events" &&
-          message.events.some((event) => event.kind === "marchArrived"),
-        "行军到达事件",
-      );
+      const batch = await player.readUntil(eventFrame("marchArrived"), "行军到达事件");
       expect(batch.events).toContainEqual(
         expect.objectContaining({ kind: "diceRolled", seat: 0, die: 3 }),
       );

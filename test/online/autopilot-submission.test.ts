@@ -1,18 +1,16 @@
 import { expect, it } from "bun:test";
 import { giveJinnang } from "@dafung/core/engine/planter";
-import type { ServerMsg, SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { isReceipt } from "./seat-frames";
 
-const receipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
 const WAIT_MS = 2000;
 
 async function waitForAutopilot(player: HeadlessPlayer, on: boolean): Promise<void> {
   let accepted = false;
   await player.readUntil(
     (message) => {
-      if (receipt(message)) {
+      if (isReceipt(message)) {
         expect(message.outcome).toBe("accepted");
         accepted = true;
       }
@@ -53,7 +51,7 @@ it("非行动席经认证连接切换托管，其他座位只观察公开变化�
     expect(guest.view.autopilotOn).toBe(true);
     expect(actor.view.decisionPoint).toBe(actorPoint);
     expect(
-      actorWire.frames.slice(framesBefore).filter((m) => m.type === "events" || receipt(m)),
+      actorWire.frames.slice(framesBefore).filter((m) => m.type === "events" || isReceipt(m)),
     ).toEqual([]);
 
     const staleReclaim = {
@@ -64,12 +62,12 @@ it("非行动席经认证连接切换托管，其他座位只观察公开变化�
       cmd: { type: "setAutoPilot", on: false } as const,
     };
     actorWire.sendSubmission(staleReclaim);
-    expect(await actor.readUntil(receipt, "跨席提交拒绝", WAIT_MS)).toMatchObject({
+    expect(await actor.readUntil(isReceipt, "跨席提交拒绝", WAIT_MS)).toMatchObject({
       outcome: "rejected",
       reasonCode: "wrongSeat",
     });
     guestWire.sendSubmission(staleReclaim);
-    expect(await guest.readUntil(receipt, "迟到收回拒绝", WAIT_MS)).toMatchObject({
+    expect(await guest.readUntil(isReceipt, "迟到收回拒绝", WAIT_MS)).toMatchObject({
       outcome: "rejected",
       reasonCode: "staleDecisionPoint",
     });
@@ -98,7 +96,7 @@ it("切换保存失败不代打，随后回执失联重启后重发只保留一�
 
     room.failNextSave();
     expect(player.act({ type: "setAutoPilot", on: true })).toEqual({ status: "submitted" });
-    await expect(player.readUntil(receipt, "保存失败", WAIT_MS)).rejects.toThrow("磁盘已满");
+    await expect(player.readUntil(isReceipt, "保存失败", WAIT_MS)).rejects.toThrow("磁盘已满");
     const observer = await room.socket(1);
     const unchanged = await observer.waitSnapshot(null, "保存失败后的局面", WAIT_MS);
     expect(unchanged.seats[0].autoPilot).toBe(false);
@@ -115,12 +113,12 @@ it("切换保存失败不代打，随后回执失联重启后重发只保留一�
     const saved = await lostReceipt;
     expect(saved.outcome).toBe("accepted");
     await retry.waitClosed(WAIT_MS);
-    expect(retry.frames.some(receipt)).toBe(false);
+    expect(retry.frames.some(isReceipt)).toBe(false);
     room.restart();
 
     const restored = await room.socket(0);
     await player.connect(restored);
-    expect(await player.readUntil(receipt, "原提交重发回执", WAIT_MS)).toEqual(saved);
+    expect(await player.readUntil(isReceipt, "原提交重发回执", WAIT_MS)).toEqual(saved);
     expect(player.view.autopilotOn).toBe(true);
     expect(player.view.snapshot.players.map((p) => p.cash)).toEqual([
       actorCash + 40,

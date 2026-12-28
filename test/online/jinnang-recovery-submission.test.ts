@@ -3,7 +3,8 @@ import { giveJinnang, grantProperty, placePlayer, setDefense } from "@dafung/cor
 import type { EventBatchMsg, ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom, eventFrame } from "./headless-player-room";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { eventFrame } from "./seat-frames";
 
 it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
   const room = await openHeadlessTestRoom(["识破诡计", "识破诡计"], (engine) => {

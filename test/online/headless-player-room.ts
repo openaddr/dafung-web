@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
-import type { EventBatchMsg, ServerMsg, SubmissionResultMsg } from "@dafung/core/protocol/wire";
+import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { LobbyApi, readSeatEntry } from "@dafung/core/protocol/lobby-api";
 import { version } from "../../package.json";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
@@ -18,6 +18,7 @@ import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 
@@ -58,15 +59,6 @@ export function createReceiptLoss(onDrop?: () => void) {
       });
     },
   };
-}
-
-export function isReceipt(message: ServerMsg): message is SubmissionResultMsg {
-  return message.type === "submissionResult";
-}
-
-export function eventFrame(kind: EventBatchMsg["events"][number]["kind"]) {
-  return (message: ServerMsg): message is EventBatchMsg =>
-    message.type === "events" && message.events.some((event) => event.kind === kind);
 }
 
 /** 选牌回执和选城步骤可能先后到达，两者都收到后才可断线或选城。 */

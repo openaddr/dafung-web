@@ -1,16 +1,10 @@
 import { expect, it } from "bun:test";
 import { armHeldSkill, giveJinnang } from "@dafung/core/engine/planter";
 import { skillById } from "@dafung/core/engine/skills";
-import {
-  submissionMsg,
-  type ServerMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
-
-const isReceipt = (message: ServerMsg): message is SubmissionResultMsg =>
-  message.type === "submissionResult";
+import { eventFrame, isReceipt } from "./seat-frames";
 
 async function acceptedAt(
   player: HeadlessPlayer,
@@ -152,11 +146,7 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
     });
     expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
     await acceptedAt(mover, room, "AwaitingJinnang");
-    await peer.readUntil(
-      (frame) =>
-        frame.type === "events" && frame.events.some((event) => event.kind === "skillGained"),
-      "公开换技",
-    );
+    await peer.readUntil(eventFrame("skillGained"), "公开换技");
     for (const player of [mover, peer]) {
       expect(player.view.snapshot).toMatchObject({
         turnNumber: originalTurn,
