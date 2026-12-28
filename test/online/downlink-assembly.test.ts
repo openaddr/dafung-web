@@ -8,18 +8,14 @@
 //   ④ 节拍形状:空批 events=null;withSnapshot=false snapshot=null(联机非校准
 //      flush 免 O(log) 白序列化);withSnapshot=true 恒有摘要。
 // 发送面接线(消息真实到达客户端)归 test/online/protocol-online.test.ts(ADR-0055)。
-import { finishRoomCapitals } from "./room-capitals";
+import { startProjectionRoom } from "./projection-room";
 import { submitAutopilot } from "./room-autopilot";
 import { describe, it, expect, spyOn } from "bun:test";
 import { RecentBroadcast, readBroadcastHistory } from "@app/fx/recent-broadcast";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
-import { RoomRegistry } from "@dafung/core/room/room";
 import { unownedRoute } from "../city-route";
-import { MAP } from "../../scripts/engine-helpers";
 import { sampleEvent as ev, publicEventBodies } from "./public-event-samples";
-import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
-import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import { EVENT_TIERS, type EventKind } from "@dafung/core/engine/event-tiers";
 import {
@@ -42,27 +38,12 @@ import {
   type ServerMsg,
 } from "@dafung/core/protocol/wire";
 
-const VALID_MAP_IDS = new Set(["guanzhong"]);
-const testMapProvider = (_id: string): LoadedMap => MAP;
-
-/** 开全真人房并完成选都。 */
 async function roomAtPlaying(seatCount = 2) {
-  const reg = new RoomRegistry(new MemoryRoomPersistence());
-  const created = reg.createRoom({
-    seatCount,
-    botIdx: new Set(),
-    hostConfig: { seed: 42 },
-  });
-  const roomId = created.room.roomId;
-  for (let seat = 1; seat < seatCount; seat++) reg.joinSeat(roomId);
-  reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
-  await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  const e = await finishRoomCapitals(reg, roomId);
-  // 房主再摸两张，核对手牌内容和公开张数的座位投影。
-  e.drawJinnang(0, 2);
-  const online = new Set(created.room.seats.map((_, seat) => seat));
+  const started = await startProjectionRoom(seatCount);
+  const { reg, room, roomId } = started;
+  const online = new Set(room.seats.map((_, seat) => seat));
   const summary = (seat: number): SnapshotMsg =>
-    JSON.parse(assembleDownlinkShot(created.room, online, seat, [], true).snapshot);
+    JSON.parse(assembleDownlinkShot(room, online, seat, [], true).snapshot);
   async function submit(seat: number, submissionId: string, cmd: PlayerSubmission["cmd"]) {
     const { decisionPoint } = summary(seat);
     expect(typeof decisionPoint).toBe("string");
@@ -75,7 +56,7 @@ async function roomAtPlaying(seatCount = 2) {
     });
     expect(result.outcome).toBe("accepted");
   }
-  return { reg, roomId, engine: e, token: created.token, summary, submit };
+  return { ...started, summary, submit };
 }
 
 /** 隐私样本批包含一个询问两席的锦囊窗。 */

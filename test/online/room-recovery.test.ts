@@ -7,7 +7,7 @@
 // 「把测试跑起来」),DAFUNG_SLOW=1 才跑(bun run test:slow),默认池 skip(skip 行可见);
 // 其余用例常驻默认池。
 import { submitAutopilot } from "./room-autopilot";
-import { finishRoomCapitals, submitCapitalForSetup } from "./room-capitals";
+import { finishRoomCapitals, startTwoSeatRoom } from "./room-capitals";
 import { describe, it, expect, spyOn } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,24 +36,6 @@ const VALID_MAP_IDS = new Set(["guanzhong"]);
 let dirSeq = 0;
 function tmpDir(label: string): string {
   return join(import.meta.dir, "..", "..", "tmp", `recovery-${label}-${Date.now()}-${dirSeq++}`);
-}
-
-/** 开一局双人房(全真人),选都完毕进 Playing。 */
-async function playingRoom(
-  reg: RoomRegistry,
-  hostConfig: RoomRecord["hostConfig"] = { seed: 42, target: 16000 },
-): Promise<string> {
-  const created = reg.createRoom({
-    seatCount: 2,
-    botIdx: new Set(),
-    hostConfig,
-  });
-  const roomId = created.room.roomId;
-  reg.joinSeat(roomId);
-  reg.setMap(roomId, "guanzhong", created.token, VALID_MAP_IDS);
-  await reg.startGame(roomId, created.token, undefined, testMapProvider);
-  await finishRoomCapitals(reg, roomId);
-  return roomId;
 }
 
 /** 托管全场后经注入时钟泵到终局:fireAll 推进 guard 续链/看门狗,直到 GameOver。
@@ -94,7 +76,7 @@ describe("RoomRegistry · 崩溃恢复", () => {
         const reg1 = new RoomRegistry(new FileRoomPersistence(dir1), undefined, undefined, {
           clock: clock1,
         });
-        const roomId = await playingRoom(reg1);
+        const { roomId } = await startTwoSeatRoom(reg1);
         const e1 = () => reg1.get(roomId)!.engine!;
         // 推进半局:托管当前决策归属座位,链在另一真人的决策点停——真实「进行中」存档点
         const firstOwner = e1().decisionOwner;
@@ -144,7 +126,7 @@ describe("RoomRegistry · 崩溃恢复", () => {
         const reg1 = new RoomRegistry(new FileRoomPersistence(dir), undefined, undefined, {
           clock,
         });
-        const roomId = await playingRoom(reg1);
+        const { roomId } = await startTwoSeatRoom(reg1);
         await submitAutopilot(reg1, roomId, 0, true);
         await submitAutopilot(reg1, roomId, 1, true);
         await pumpToGameOver(reg1, roomId, clock);
@@ -176,7 +158,7 @@ describe("RoomRegistry · 崩溃恢复", () => {
     };
     try {
       const registry = new RoomRegistry(persistence, undefined, archive, { clock });
-      const roomId = await playingRoom(registry);
+      const { roomId } = await startTwoSeatRoom(registry);
       await registry.markSeatOffline(roomId, 0, new Set([1]));
       const savedLog = archived;
       const fail = spyOn(persistence, "save").mockImplementationOnce(() => {
@@ -221,8 +203,8 @@ describe("RoomRegistry · 崩溃恢复", () => {
       { clock: new ManualRoomClock() },
     );
     try {
-      const roomId = await playingRoom(registry);
-      const host = registry.get(roomId)!.seats[0].token!;
+      const { roomId, tokens } = await startTwoSeatRoom(registry);
+      const host = tokens[0];
       const before = archived;
       const pending = join(dir, `${roomId}.json.pending`);
       mkdirSync(pending);
@@ -275,10 +257,7 @@ describe("RoomRegistry · 崩溃恢复", () => {
     const { roomId } = room;
     registry.setMap(roomId, "guanzhong", token, VALID_MAP_IDS);
     await registry.startGame(roomId, token, undefined, testMapProvider);
-    const engine = room.engine!;
-    while (engine.phase === "Setup") {
-      await submitCapitalForSetup(registry, roomId, 0, engine.offeredCapitals[0]);
-    }
+    const engine = await finishRoomCapitals(registry, roomId);
     const city = engine.board.tiles.find(
       ({ propertyId }) => propertyId != null && engine.findOwner(propertyId) === null,
     );
@@ -329,8 +308,8 @@ describe("RoomRegistry · 崩溃恢复", () => {
     try {
       const persistence = new FileRoomPersistence(dir);
       const original = new RoomRegistry(persistence);
-      const fromMap = await playingRoom(original, { seed: 42 });
-      const custom = await playingRoom(original, { seed: 42, target: 40000 });
+      const { roomId: fromMap } = await startTwoSeatRoom(original, { seed: 42 });
+      const { roomId: custom } = await startTwoSeatRoom(original, { seed: 42, target: 40000 });
       const file = join(dir, `${fromMap}.json`);
       const before = readFileSync(file);
 
@@ -427,9 +406,8 @@ describe("RoomRegistry · 崩溃恢复", () => {
     const registry = () =>
       new RoomRegistry(persistence, undefined, undefined, { clock: new ManualRoomClock() });
     const original = registry();
-    const roomId = await playingRoom(original);
-    const { seats, engine } = original.get(roomId)!;
-    const seat = engine!.decisionOwner;
+    const { roomId, tokens, engine } = await startTwoSeatRoom(original);
+    const seat = engine.decisionOwner;
 
     const restored = registry();
     const connections = new SeatConnections(restored);
@@ -441,7 +419,7 @@ describe("RoomRegistry · 崩溃恢复", () => {
     const connection = connections.connect(
       roomId,
       seat,
-      seats[seat].token!,
+      tokens[seat],
       recordingSeat(seat, (frame) => frames.push(JSON.parse(frame))),
     );
     const summary = frames[0];
