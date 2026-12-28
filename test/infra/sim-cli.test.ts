@@ -60,6 +60,14 @@ function createCliGame() {
   };
 }
 
+test("自动选都买不起候选城时报告失败并保留原存档", () => {
+  using game = createCliGame();
+  game.run("new", "--map", "guanzhong", "--seats", "2", "--seed", "7", "--starting-cash", "0");
+  const saved = readFileSync(game.state, "utf8");
+  expect(() => game.run("auto-setup")).toThrow("银两不足");
+  expect(readFileSync(game.state, "utf8")).toBe(saved);
+});
+
 test("本地 CLI 开局允许第 0 席为电脑，非法参数不覆盖原局面", () => {
   using game = createCliGame();
   const start = (...args: string[]) => game.run("new", "--seats", "2", ...args);

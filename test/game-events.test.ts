@@ -1,8 +1,7 @@
 // 逐次核对事件批的顺序和字段。直接驱动转移时用 beginGameEventBatch 显式开批。
 // 事件定义见 packages/core/src/engine/game-events.ts。
 import { describe, it, expect } from "bun:test";
-import { GameEngine, type SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import type { SeatConfig } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import {
   armPhase,
@@ -14,7 +13,10 @@ import {
   setCash,
 } from "@dafung/core/engine/planter";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-import { finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
+import {
+  finishSetupWithoutJinnang as finishSetup,
+  makeEngine as makeTestGame,
+} from "./guanzhong-opening";
 import { armJinnang } from "./jinnang-hand";
 import { freeProperty, landActiveAt, placeForUnownedLanding } from "./city-route";
 import { finishTurn } from "./turn-end";
@@ -23,20 +25,8 @@ import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-ev
 import guanzhongData from "../packages/core/maps/guanzhong.json";
 import { MAP } from "../scripts/engine-helpers";
 
-function makeEngine(
-  seed: number,
-  seats: SeatConfig[] = [
-    { name: "A", isBot: false, guohao: "魏" },
-    { name: "B", isBot: false, guohao: "蜀" },
-  ],
-  map = MAP,
-) {
-  return new GameEngine(map.board, map.catalog, createDice(seed), {
-    seats,
-    targetNetWorth: map.targetNetWorth,
-    startingCash: 10000,
-    startingTreasures: 0,
-  });
+function makeEngine(seed: number, seats?: SeatConfig[], map = MAP) {
+  return makeTestGame(seed, seats, { map, targetNetWorth: map.targetNetWorth });
 }
 
 /** 事件 kind 序列速读。 */

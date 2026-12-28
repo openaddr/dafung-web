@@ -1,9 +1,8 @@
 // 使用同一 seed 比较直跑引擎和从权威快照恢复后独立续跑的引擎。
 // 恢复前后的完整快照逐字段一致，终局的玩家状态和日志一致。
 import { describe, it, expect } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import type { EngineConfig, SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import { finishSetup, makeEngine as makeTestGame } from "../guanzhong-opening";
+import type { GameEngine, SeatConfig } from "@dafung/core/engine/authority";
 import { botAct } from "@dafung/core/engine/bot";
 import { SNAPSHOT_FIELDS, type GameSnapshot } from "@dafung/core/engine/snapshot";
 import {
@@ -15,10 +14,6 @@ import {
   placePlayer,
   setCash,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
-import { loadMap } from "@dafung/core/engine/board-loader";
-
-const MAP = loadMap(guanzhongData);
 
 /** 全 bot 座位:驱动完全确定(种子固定),无需人类命令注入。 */
 const BOT_SEATS: SeatConfig[] = [
@@ -27,21 +22,8 @@ const BOT_SEATS: SeatConfig[] = [
   { name: "C", isBot: true, guohao: "吴" },
 ];
 
-function makeEngine(seed: number, targetNetWorth = 30000): GameEngine {
-  const cfg: EngineConfig = {
-    seats: BOT_SEATS,
-    targetNetWorth,
-    startingCash: 10000,
-    startingTreasures: 0,
-  };
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), cfg);
-}
-
-/** 驱动选都到完成(bot 自动)。 */
-function finishSetup(e: GameEngine): void {
-  e.beginCapitalSelection();
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 50) e.aiSetupStep();
+function makeEngine(seed: number, targetNetWorth?: number) {
+  return makeTestGame(seed, BOT_SEATS, { targetNetWorth });
 }
 
 /** 驱动一歩对局(botAct);引擎内部过渡相位返回 false 表示本步无输入可驱动。 */

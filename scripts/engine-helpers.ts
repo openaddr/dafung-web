@@ -66,20 +66,17 @@ export function saveEngineAt(path: string, engine: GameEngine, config: EngineCon
   writeFileSync(path, JSON.stringify(state, null, 2), "utf-8");
 }
 
-/** 自动跑完选都:Setup/PickCapital → Playing。bot 用 aiSetupStep,人类用首个可用都城。
- *  对纯 CLI / 服务器快速开局都很有用(人类逐个选都交由 Web UI 处理)。 */
+/** 逐席完成选都。电脑走引擎策略，真人选首个候选，失败立即报告席位和原因。 */
 export function autoSetup(e: GameEngine): void {
-  let guard = 0;
-  while (e.phase === "Setup" && guard++ < 100) {
+  while (e.phase === "Setup") {
     const idx = e.currentSetupPlayerIndex;
-    if (idx < 0) break;
+    if (idx < 0) throw new Error("自动选都失败，当前没有待选座位");
     if (e.players[idx].isBot) {
-      e.aiSetupStep();
-    } else {
-      const cap = e.firstAvailableCapitalIndex();
-      if (cap < 0) break;
-      e.pickCapital(idx, cap);
+      if (!e.aiSetupStep()) throw new Error(`电脑座位 ${idx} 无法推进选都`);
+      continue;
     }
+    const result = e.pickCapital(idx, e.firstAvailableCapitalIndex());
+    if (!result.ok) throw new Error(`座位 ${idx} 自动选都失败，${result.reason}`);
   }
 }
 

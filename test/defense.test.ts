@@ -17,26 +17,13 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import { makeEngine, finishSetup as pickCapitals } from "./guanzhong-opening";
+import { freeProperty } from "./city-route";
+import { makeEngine, prepareRoll } from "./guanzhong-opening";
 import { MAP } from "./../scripts/engine-helpers";
-
-/** 驱动选都到入局(人类选三候选首项,bot 自动);放行开局发牌相位。 */
-function finishSetup(e: GameEngine): void {
-  pickCapitals(e);
-  while (e.turnPhase === "AwaitingJinnang") e.resolveJinnang(null);
-}
 
 /** seat 的都城 propertyId(入局后恒有)。 */
 function capitalId(e: GameEngine, seat: number): string {
   return e.board.at(e.players[seat].capitalIndex).propertyId!;
-}
-
-/** 从棋盘捡一座无主普通城(非都城格)。 */
-function freeCity(e: GameEngine, avoid: string[] = []): string {
-  const taken = new Set(e.players.flatMap((p) => p.properties.map((h) => h.propertyId)));
-  return MAP.board.tiles.find(
-    (t) => t.propertyId && !taken.has(t.propertyId) && !avoid.includes(t.propertyId),
-  )!.propertyId!;
 }
 
 describe("1–4 级满防", () => {
@@ -73,9 +60,8 @@ describe("城池初始防御与升级", () => {
     [21, 20],
     [11, 11],
   ])("城防升级从 2 级的 %i/30 变为 3 级的 %i/20", (before, after) => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const city = freeCity(e);
+    const e = prepareRoll(7);
+    const city = freeProperty(e).def.id;
     const seat = e.activeIndex;
     grantProperty(e, seat, city, 2);
     setDefense(e, seat, city, before);
@@ -89,8 +75,7 @@ describe("城池初始防御与升级", () => {
   });
 
   it("建都从 1 级满防起步", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
+    const e = prepareRoll(7);
     for (const p of e.players) {
       const h = p.properties.find((h) => h.propertyId === capitalId(e, e.players.indexOf(p)))!;
       expect(h).toMatchObject({ level: 1, defense: 40 });
@@ -98,9 +83,8 @@ describe("城池初始防御与升级", () => {
   });
 
   it("grantProperty 按指定等级构造满防城池", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
     grantProperty(e, 0, pid, 2);
     expect(e.players[0].properties.find((h) => h.propertyId === pid)).toMatchObject({
       level: 2,
@@ -110,10 +94,9 @@ describe("城池初始防御与升级", () => {
   });
 
   it("公道买卖成交升级保留受损城池的防御值", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
+    const e = prepareRoll(1);
     const ownerSeat = e.players.findIndex((p) => p !== e.activePlayer);
-    const city = freeCity(e);
+    const city = freeProperty(e).def.id;
     grantProperty(e, ownerSeat, city, 1);
     setDefense(e, ownerSeat, city, 3);
     giveTreasure(e, ownerSeat, [{ id: "t0", name: "测试珍宝", level: 1 }]);
@@ -131,9 +114,8 @@ describe("城池初始防御与升级", () => {
 
 describe("城池伤害结算 applyCityDamage", () => {
   it("纯扣防:伤害被吸收返回 absorbed,防御逐点递减、未归零不降级", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
     grantProperty(e, 0, pid, 2);
     const { outcome: r } = applyCityDamage(e, e.players[0], pid, 1, null);
     expect(r).toEqual({
@@ -148,9 +130,8 @@ describe("城池伤害结算 applyCityDamage", () => {
   });
 
   it("一击只扣当前等级的防御，降级后回满，保留本持有期的排名", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
     grantProperty(e, 0, pid, 4);
     const attacker = e.players[1];
     const { outcome, rewards } = applyCityDamage(e, e.players[0], pid, 20, attacker);
@@ -164,9 +145,8 @@ describe("城池伤害结算 applyCityDamage", () => {
   });
 
   it("1 级非都城防御打空后攻陷，无合格接城者则回无主", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
     grantProperty(e, 0, pid, 1);
     expect(applyCityDamage(e, e.players[0], pid, 60, null).outcome.kind).toBe("lost");
     expect(e.findOwner(pid)).toBeNull();
@@ -179,8 +159,7 @@ describe("城池伤害结算 applyCityDamage", () => {
   });
 
   it("1 级都城攻陷后结算一次扣款与奖励，零防御期间仍归原城主", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
+    const e = prepareRoll(7);
     const pid = capitalId(e, 0);
     const p = e.players[0];
     const attacker = e.players[1];
@@ -210,18 +189,16 @@ describe("城池伤害结算 applyCityDamage", () => {
   });
 
   it("无主城传入即响亮抛错(零兜底:调用侧必须先解析城主)", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
     expect(() => applyCityDamage(e, e.players[0], pid, 1, null)).toThrow();
   });
 });
 
 describe("快照往返(联机/恢复一致)", () => {
   it("defense 入快照行,restore 原样回灌", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
-    const pid = freeCity(e);
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
     grantProperty(e, 0, pid, 1);
     setDefense(e, 0, pid, 2); // 非满值才证明往返的是字段本体而非派生
     const snap: ReturnType<typeof serializeGame> = JSON.parse(JSON.stringify(serializeGame(e)));
@@ -238,13 +215,17 @@ describe("快照往返(联机/恢复一致)", () => {
 
 describe("种植件 setDefense(布景防御值)", () => {
   it("applyPlant 分发:直写终态;未持有城当场炸(无主城无防御值)", () => {
-    const e = makeEngine(7);
-    finishSetup(e);
+    const e = prepareRoll(7);
     const pid = capitalId(e, 0);
     applyPlant(e, { kind: "setDefense", seat: 0, propertyId: pid, defense: 1 });
     expect(e.players[0].properties.find((h) => h.propertyId === pid)!.defense).toBe(1);
     expect(() =>
-      applyPlant(e, { kind: "setDefense", seat: 0, propertyId: freeCity(e), defense: 1 }),
+      applyPlant(e, {
+        kind: "setDefense",
+        seat: 0,
+        propertyId: freeProperty(e).def.id,
+        defense: 1,
+      }),
     ).toThrow();
     expect(() => setDefense(e, 9, pid, 1)).toThrow();
   });

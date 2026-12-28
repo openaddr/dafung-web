@@ -171,7 +171,7 @@ describe("bot 对齐:决策经选项集过滤后行为不回归", () => {
   ];
 
   it("可购相位:botAct 推进(buy 或 endDecision 都离开决策相位)", () => {
-    const e = makeEngine(5, botSeats, 30000);
+    const e = makeEngine(5, botSeats);
     finishSetup(e);
     const p = e.activePlayer;
     const { def } = freeProperty(e);
@@ -184,7 +184,7 @@ describe("bot 对齐:决策经选项集过滤后行为不回归", () => {
   });
 
   it("电脑到达未满级的己城时选择城防升级", () => {
-    const e = makeEngine(5, botSeats, 30000);
+    const e = makeEngine(5, botSeats);
     finishSetup(e);
     const p = e.activePlayer;
     const { def } = freeProperty(e);

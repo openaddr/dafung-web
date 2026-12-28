@@ -12,13 +12,13 @@ import {
   placePlayer,
 } from "@dafung/core/engine/planter";
 import { MAP } from "../scripts/engine-helpers";
-import { makeThreeSeatGame } from "./guanzhong-opening";
+import { makeFactionGame } from "./guanzhong-opening";
 
 const { board } = MAP;
 const CITY = "prop-jinyang";
 const TILE = tileIndexOfProperty(board, CITY);
 
-const makeEngine = () => makeThreeSeatGame(["魏", "蜀", "吴"]);
+const makeEngine = () => makeFactionGame(["魏", "蜀", "吴"]);
 
 function play(g: GameEngine, cardId: string, tileIndex?: number): void {
   g.submitCommand({ type: "useJinnang", cardId });

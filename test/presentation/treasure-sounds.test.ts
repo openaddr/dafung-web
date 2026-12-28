@@ -4,9 +4,7 @@ import { extractBatchEvents } from "@app/fx/event-extract";
 import { present } from "@app/fx/orchestrator";
 import { publicExploration } from "@app/fx/public-cards";
 import { createMemorySink } from "@app/fx/sinks";
-import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
 import {
   armPhase,
   filterTreasureDeckByLevel,
@@ -16,21 +14,14 @@ import {
 } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { redactEvents } from "@dafung/core/room/seat-projection";
+import { finishSetup, makeEngine as makeTestGame } from "../guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
-import guanzhongData from "../../packages/core/maps/guanzhong.json";
 
-const MAP = loadMap(guanzhongData);
-
-function makeEngine(seed = 7) {
-  return new GameEngine(MAP.board, MAP.catalog, createDice(seed), {
-    seats: [
-      { name: "甲", isBot: false, guohao: "魏" },
-      { name: "乙", isBot: false, guohao: "蜀" },
-    ],
-    targetNetWorth: 30_000,
-    startingCash: 10_000,
-    startingTreasures: 0,
-  });
+function makeEngine() {
+  return makeTestGame(7, [
+    { name: "甲", isBot: false, guohao: "魏" },
+    { name: "乙", isBot: false, guohao: "蜀" },
+  ]);
 }
 
 async function playCommand(engine: GameEngine, command: GameCommand) {
@@ -64,10 +55,7 @@ it.each([
   "寻宝 $label 紧接行军时旁观席可读骰点与结果，得印和声音留在探宝城",
   async ({ outcome, level, rngState, die, trail, sounds }) => {
     const engine = makeEngine();
-    engine.beginCapitalSelection();
-    for (let i = 0; i < engine.players.length; i++) {
-      engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
-    }
+    finishSetup(engine);
     const seat = engine.activeIndex;
     armPhase(engine, { turnPhase: "AwaitingJinnang" });
     giveJinnang(engine, seat, ["寻宝"]);
@@ -107,9 +95,7 @@ it.each([
 
 it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍见同一次得宝", () => {
   const engine = makeEngine();
-  engine.beginCapitalSelection();
-  while (engine.phase === "Setup")
-    engine.pickCapital(engine.currentSetupPlayerIndex, engine.offeredCapitals[0]);
+  finishSetup(engine);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(engine, 0, ["寻宝", "略胜一筹", "急行令", "兵粮寸断"]);
   filterTreasureDeckByLevel(engine, 7);
@@ -152,7 +138,7 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", handIndex: 1, targets: [1] });
   applySeatEventsForTest(resumed, engine, 1);
   expect(resumed.snapshot.lastExploration).toBeNull();
-  const history = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, MAP.board);
+  const history = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, engine.board);
   const explorations = history.groups
     .flatMap((group) => group.actions)
     .filter((action) => action.exploration !== null);
@@ -189,7 +175,7 @@ it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {
   const calls = await playCommand(engine, { ...play, targets: [1] });
 
   expect(engine.players[0].treasures).toEqual([treasure]);
-  const { groups } = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, MAP.board);
+  const { groups } = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, engine.board);
   expect(groups[0].actions[0].receipts).toContainEqual(
     expect.objectContaining({ kind: "notice", text: `魏 窃得蜀的「${treasure.name}」` }),
   );

@@ -1,7 +1,5 @@
 import { expect, it } from "bun:test";
-import { GameEngine } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
-import { createDice } from "@dafung/core/engine/dice";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import {
   armPhase,
   armStratagem,
@@ -9,30 +7,14 @@ import {
   pinDice,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import guanzhongData from "../packages/core/maps/guanzhong.json";
+import { finishSetup, makeFactionGame } from "./guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
-const map = loadMap(guanzhongData);
-
-function makeEngine(): GameEngine {
-  return new GameEngine(map.board, map.catalog, createDice(7), {
-    seats: [
-      { name: "魏", guohao: "魏", isBot: false },
-      { name: "蜀", guohao: "蜀", isBot: false },
-    ],
-    targetNetWorth: 30_000,
-    startingCash: 10_000,
-    startingTreasures: 0,
-  });
-}
+const makeEngine = () => makeFactionGame(["魏", "蜀"]);
 
 function prepareHand(cards: string[]): GameEngine {
   const engine = makeEngine();
-  engine.beginCapitalSelection();
-  while (engine.phase === "Setup") {
-    const seat = engine.currentSetupPlayerIndex;
-    expect(engine.pickCapital(seat, engine.offeredCapitals[0]).ok).toBe(true);
-  }
+  finishSetup(engine);
   giveJinnang(engine, engine.activeIndex, cards);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   return engine;
