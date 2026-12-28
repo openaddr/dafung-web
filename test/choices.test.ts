@@ -11,9 +11,8 @@ import {
   setCash,
 } from "@dafung/core/engine/planter";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
-import { freeProperty } from "./city-route";
+import { freeProperty, landActiveAt } from "./city-route";
 import { botAct } from "@dafung/core/engine/bot";
-import { testEngine } from "@dafung/core/engine/testing";
 import { makeEngine, finishSetup } from "./guanzhong-opening";
 
 const opt = (opts: ChoiceOption[], id: string): ChoiceOption | undefined =>
@@ -113,7 +112,7 @@ describe("落格抉择与默认行为", () => {
     const { tile, def } = freeProperty(e);
     const turn0 = e.turnNumber;
     setCash(e, e.activeIndex, def.purchasePrice - 1);
-    testEngine(e).landActiveAt(tile.index); // 场景组合:摆位 + Land + 落格结算
+    landActiveAt(e, tile.index);
     expect(e.turnPhase).not.toBe("AwaitingDecision");
     expect(e.turnNumber).toBe(turn0 + 1); // 直接结束回合
     expect(
@@ -132,7 +131,7 @@ describe("落格抉择与默认行为", () => {
     const { tile, def } = freeProperty(e);
     grantProperty(e, e.activeIndex, def.id, def.maxLevel);
     const turn0 = e.turnNumber;
-    testEngine(e).landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     expect(e.turnPhase).not.toBe("AwaitingDecision");
     expect(e.turnNumber).toBe(turn0 + 1);
     expect(e.log.some((ev) => ev.detail.includes("skipMaxed") && ev.detail.includes(def.id))).toBe(
@@ -149,7 +148,7 @@ describe("落格抉择与默认行为", () => {
     finishSetup(e);
     const { tile, def } = freeProperty(e);
     setCash(e, e.activeIndex, def.purchasePrice);
-    testEngine(e).landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
     expect(e.snapshot().events.some((ev) => ev.kind === "propertyRejected")).toBe(false);
   });
@@ -159,7 +158,7 @@ describe("落格抉择与默认行为", () => {
     finishSetup(e);
     const { tile, def } = freeProperty(e);
     grantProperty(e, e.activeIndex, def.id, 1);
-    testEngine(e).landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
   });
 });

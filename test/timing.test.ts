@@ -1,18 +1,19 @@
 // 时机框架单测:派发点位正确性 / 座位序×技能序确定性 / scope 四过滤 / cooldown /
 // 破产玩家不触发 / 递归派发防护 / 未知 EffectId 抛错 / 现役时机的派发节点
-// (18 个新时机的场景构造:peekDie 预读骰面 + landActiveOn 恰落目标格)。
+// (18 个新时机的场景构造:peekMarchDie 预读骰面 + landActiveOn 恰落目标格)。
 import { describe, it, expect, afterEach } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { SeatConfig } from "@dafung/core/engine/authority";
-import { createDice } from "@dafung/core/engine/dice";
+import { peekMarchDie, unownedRoute } from "./city-route";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { GameMoment } from "@dafung/core/engine/timing";
-import { testEngine } from "@dafung/core/engine/testing";
 import {
+  armBankrupt,
   armDebt,
+  armPhase,
   giveJinnang,
   grantProperty,
   giveTreasure,
@@ -99,45 +100,26 @@ const fireCount = (e: GameEngine, skillId: string) =>
   e.log.filter((l) => l.detail.startsWith("skillFire ") && l.detail.includes(`skill=${skillId} `))
     .length;
 
-/** 预读下一次骰面:牺牲骰复制引擎 rng 状态掷一次,不动引擎 rng(联机确定性同款保证)。 */
-function peekDie(e: GameEngine): number {
-  const probe = createDice(0);
-  probe.setRngState(e.dice.getRngState());
-  return probe.roll().die;
+/** 从落点倒推起点。若途中会先停在己方都城，目标格不可达。 */
+function marchStartFor(e: GameEngine, target: number) {
+  const die = peekMarchDie(e);
+  const from = e.board.at(target - die).index;
+  const { capitalIndex } = e.activePlayer;
+  const path = e.board.computePath(from, die, capitalIndex);
+  return path.passedCapital && target !== capitalIndex ? null : from;
 }
 
-/** 活跃玩家掷骰(预读骰面)恰落 target 的路径是否避开其都城(必停会截断 = 不可达)。 */
-function landPathClear(e: GameEngine, target: number): boolean {
-  const die = peekDie(e);
-  const n = e.board.count;
-  const from = (((target - die) % n) + n) % n;
-  return !Array.from({ length: die }, (_, i) => (from + 1 + i) % n).some(
-    (t) => t === e.activePlayer.capitalIndex && t !== target,
-  );
-}
-
-/** 把当前活跃玩家挪位后掷骰,恰好落在 targetTile。路径不得途经其都城(必停会截断,场景无效即抛错)。 */
 function landActiveOn(e: GameEngine, targetTile: number): void {
-  if (!landPathClear(e, targetTile))
-    throw new Error(
-      `测试场景无效:落 #${targetTile} 的路径途经都城 #${e.activePlayer.capitalIndex}(必停截断)`,
-    );
-  const die = peekDie(e);
-  const n = e.board.count;
-  const from = (((targetTile - die) % n) + n) % n;
-  testEngine(e).placeActive(from);
+  const from = marchStartFor(e, targetTile);
+  if (from === null) throw new Error("行军途中必停己方都城，无法到达指定落点 " + targetTile);
+  placePlayer(e, e.activeIndex, from);
   passJinnang(e).rollAndMove();
 }
 
 /** 任选一座无主普通城(非任何人都城,且从当前位置掷骰直达不途经都城):构造购城/落城/途经场景。 */
 function freePropertyTile(e: GameEngine) {
-  return e.board.tiles.find(
-    (t) =>
-      t.propertyId != null &&
-      e.findOwner(t.propertyId) == null &&
-      e.capitalOwnerOf(t.index) == null &&
-      landPathClear(e, t.index),
-  )!;
+  const [tile] = unownedRoute(e, 1, ([city]) => marchStartFor(e, city.index) !== null);
+  return tile;
 }
 
 /** 双人局中让当前行动席有一座可直达的他人城，是否携宝由各时机用例决定。 */
@@ -374,20 +356,20 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
     const p = e.players[0];
     grantSkills(e, 0, ids); // 缺省 scope=self
     const cash0 = p.cash;
-    e.round = 1;
+    armPhase(e, { round: 1 });
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 7); // 首次触发
     expect(p.heldSkills[0].lastFiredRound).toBe(1);
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 7); // 同轮再派发:冷却内不触发
-    e.round = 2;
+    armPhase(e, { round: 2 });
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 7); // 2-1=1 < 2:冷却内
-    e.round = 3;
+    armPhase(e, { round: 3 });
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 14); // 3-1=2 ≥ 2:冷却完再触发
     expect(p.heldSkills[0].lastFiredRound).toBe(3);
-    e.round = 4;
+    armPhase(e, { round: 4 });
     e.dispatchMoment("CashLost", { subject: 0 });
     expect(p.cash).toBe(cash0 + 14); // 4-3=1 < 2:又进冷却
   });
@@ -411,7 +393,7 @@ describe("时机框架:冷却 / 破产 / 防护", () => {
     const p = e.players[0];
     const cash0 = p.cash;
     grantSkills(e, 0, ids);
-    p.isBankrupt = true;
+    armBankrupt(e, 0);
     e.dispatchMoment("CashLost", { subject: 1, amount: 100 });
     expect(p.cash).toBe(cash0);
     expect(fireCount(e, "bk")).toBe(0);
@@ -600,7 +582,7 @@ describe("时机框架:生命周期(GameStart/SetupComplete/GameOver)", () => {
     finishSetup(e);
     const entries = recordMomentCtx(e);
     const winner = e.activeIndex;
-    e.activePlayer.cash = e.targetNetWorth + 1000; // 身价=仅现金;+1000 抗落格支出
+    setCash(e, e.activeIndex, e.targetNetWorth + 1000); // 身价=仅现金;+1000 抗落格支出
     passJinnang(e).rollAndMove();
     autoResolve(e);
     expect(e.isOver).toBe(true);
@@ -629,10 +611,9 @@ describe("时机框架:落格与路径(CapitalHalt/LandedOnProperty/PassedPlayer
     const e = makeEngine(1);
     finishSetup(e);
     const mover = e.activePlayer;
-    const n = e.board.count;
     // 都城前 1 格 + 至少 2 步(挂 +1 加成)→ 途经都城必停(落点非都城)
     grantSkills(e, e.activeIndex, ids);
-    testEngine(e).placeActive((mover.capitalIndex - 1 + n) % n);
+    placePlayer(e, e.activeIndex, e.board.at(mover.capitalIndex - 1).index);
     const { supply } = e.capitalSupplyOf(mover);
     const entries = recordMomentCtx(e);
     passJinnang(e).rollAndMove();
@@ -678,10 +659,9 @@ describe("时机框架:落格与路径(CapitalHalt/LandedOnProperty/PassedPlayer
     // B(存活)与 C(破产)同站落点格:落点也在 traversed 内 → B 触发一次、C 被滤掉
     const bSeat = [0, 1, 2].find((s) => s !== moverSeat && !e.players[s].isBankrupt)!;
     const cSeat = [0, 1, 2].find((s) => s !== moverSeat && s !== bSeat)!;
-    const t = testEngine(e);
-    t.place(bSeat, tile.index);
-    t.place(cSeat, tile.index);
-    e.players[cSeat].isBankrupt = true;
+    placePlayer(e, bSeat, tile.index);
+    placePlayer(e, cSeat, tile.index);
+    armBankrupt(e, cSeat);
     const entries = recordMomentCtx(e);
     landActiveOn(e, tile.index);
     autoResolve(e);
@@ -755,7 +735,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
 
   it("公道买卖成交(买家付清):交割点四时机 + 成交升级,ctx 逐字段(主体/买家/卖家/金额)", () => {
     const { e, visitorSeat, ownerSeat, tile, def } = visitorAndCityOwner();
-    e.players[ownerSeat].treasures.push({ id: "trade-t", name: "交割测试宝", level: 1 });
+    giveTreasure(e, ownerSeat, [{ id: "trade-t", name: "交割测试宝", level: 1 }]);
     const price = 100; // guidePriceOf(1) = 100 分
     const entries = recordMomentCtx(e);
     landActiveOn(e, tile.index);
@@ -790,8 +770,8 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
 
   it("买家破产后珍宝归堆，未触发交割时机，最后存活者获胜", () => {
     const { e, visitorSeat, ownerSeat, tile } = visitorAndCityOwner();
-    e.players[ownerSeat].treasures.push({ id: "trade-t", name: "退宝测试宝", level: 1 });
-    e.players[visitorSeat].cash = 0; // 买家无现金且无可变卖资产(仅都城)→ 清算确认
+    giveTreasure(e, ownerSeat, [{ id: "trade-t", name: "退宝测试宝", level: 1 }]);
+    setCash(e, visitorSeat, 0); // 买家无现金且无可变卖资产(仅都城)→ 清算确认
     const entries = recordMomentCtx(e);
     landActiveOn(e, tile.index);
     e.resolveTreasureOwner({ type: "fair", treasureId: "trade-t" });
@@ -812,9 +792,9 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
 
   it("买家清算自救后交割(escrow 路):卖家收款 CashGained 恰一派(收款派发下沉 #455,交割点不补派)", () => {
     const { e, visitorSeat, ownerSeat, tile } = visitorAndCityOwner();
-    e.players[ownerSeat].treasures.push({ id: "escrow-t", name: "托管测试宝", level: 3 }); // 指导价=交涉价
-    e.players[visitorSeat].cash = 10; // 付不起 → 变卖自救
-    e.players[visitorSeat].treasures.push({ id: "self-t", name: "自救宝", level: 5 }); // 指导价 600
+    giveTreasure(e, ownerSeat, [{ id: "escrow-t", name: "托管测试宝", level: 3 }]); // 指导价=交涉价
+    setCash(e, visitorSeat, 10); // 付不起 → 变卖自救
+    giveTreasure(e, visitorSeat, [{ id: "self-t", name: "自救宝", level: 5 }]); // 指导价 600
     const price = guidePriceOf(3);
     const ownerCash0 = e.players[ownerSeat].cash;
     const entries = recordMomentCtx(e);
@@ -844,7 +824,7 @@ describe("时机框架:资产与交易(PropertyBought/PropertyUpgraded/TreasureG
     e.gainSkill(skillOwnerSeat, "yuli"); // 渔利:他人实际失去银子 → +20
     const tile = freePropertyTile(e);
     grantProperty(e, ownerSeat, tile.propertyId, 1);
-    e.players[ownerSeat].treasures.push({ id: "trade-t", name: "联动测试宝", level: 1 }); // 指导价 100
+    giveTreasure(e, ownerSeat, [{ id: "trade-t", name: "联动测试宝", level: 1 }]); // 指导价 100
     const price = guidePriceOf(1);
     const visitorCash0 = e.players[visitorSeat].cash;
     const ownerCash0 = e.players[ownerSeat].cash;
@@ -903,12 +883,11 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
     const mover = e.activePlayer;
     const extra = freePropertyTile(e);
     const extraDef = e.catalog.get(extra.propertyId!)!;
-    mover.cash = 50; // 欠 200 → 差 150,进清算
-    mover.treasures.push({ id: "bk-t", name: "自救宝", level: 1 }); // 变卖得 100,仍差 50
+    setCash(e, e.activeIndex, 50); // 欠 200 → 差 150,进清算
+    giveTreasure(e, e.activeIndex, [{ id: "bk-t", name: "自救宝", level: 1 }]); // 变卖得 100,仍差 50
     grantProperty(e, e.activeIndex, extraDef.id, 1);
     const entries = recordMomentCtx(e);
-    e.pendingDebt = { amount: 200, creditor: null };
-    testEngine(e).forceTurnPhase("AwaitingBankruptcySettle");
+    armDebt(e, 200, null);
     e.confirmBankruptcySettle([
       { kind: "treasure", id: "bk-t" },
       { kind: "property", id: extraDef.id },
@@ -982,7 +961,7 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     finishSetup(e2);
     const userSeat = e2.activeIndex;
     const victimSeat = 1 - userSeat;
-    e2.players[victimSeat].treasures.push({ id: "stolen-t", name: "被窃宝", level: 3 });
+    giveTreasure(e2, victimSeat, [{ id: "stolen-t", name: "被窃宝", level: 3 }]);
     armJinnang(e2, ["窃玉偷香"]);
     const entries2 = recordMomentCtx(e2);
     e2.resolveJinnang("窃玉偷香");

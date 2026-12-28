@@ -17,8 +17,7 @@ import zhongyuan from "../packages/core/maps/zhongyuan.json";
 import { autoSetup, createEngine } from "../scripts/engine-helpers";
 import { makeThreeSeatGame } from "./guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
-import { answerRoundSkillDraft } from "./round-skill-answers";
-import { finishTurn as endTurnBatch } from "./turn-end";
+import { finishRound, finishTurn, finishTurnAndDraft } from "./turn-end";
 
 function openZhongyuan(count: 6 | 8) {
   const game = createEngine(
@@ -71,16 +70,6 @@ function reportedSkills(game: GameEngine) {
   return seatReplicaForTest(game, 2).snapshot.log.flatMap(({ broadcast }) =>
     broadcast === undefined ? [] : broadcast.filter(({ kind }) => kind === "skillFired"),
   );
-}
-
-function finishTurn(game: GameEngine, activeIndex = game.activeIndex) {
-  armPhase(game, { activeIndex });
-  endTurnBatch(game);
-  if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
-}
-
-function finishRound(game: GameEngine) {
-  finishTurn(game, (game.roundAnchor + game.players.length - 1) % game.players.length);
 }
 
 function threeCities() {
@@ -160,8 +149,8 @@ it.each([
 it("同时到期的燃烧按地图格保城，续火改为城主自己施放后不再保护", () => {
   const { game, last, first, second } = threeCities();
   connectSeats(game).playAt("火烧连营", last.index);
-  finishTurn(game);
-  finishTurn(game);
+  finishTurnAndDraft(game);
+  finishTurnAndDraft(game);
   // 第二座城的城主在本周期已过一格时续火。
   armPhase(game, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
   giveJinnang(game, 2, ["火烧连营"]);
@@ -174,8 +163,8 @@ it("同时到期的燃烧按地图格保城，续火改为城主自己施放后�
   setDefense(game, 1, last.propertyId, 1);
   setDefense(game, 1, first.propertyId, 1);
   setDefense(game, 2, second.propertyId, 1);
-  finishTurn(game);
-  finishTurn(game);
+  finishTurnAndDraft(game);
+  finishTurnAndDraft(game);
   expect(findHolding(game.players[1], first.propertyId)).toMatchObject({ level: 2, defense: 1 });
   expect(game.findOwner(last.propertyId)).toBe(game.players[0]);
   expect(findHolding(game.players[2], second.propertyId)).toMatchObject({ level: 3, defense: 20 });
@@ -200,14 +189,14 @@ it.each([2, 1])("八人中原：都城仅剩 1 防，敌方燃烧到期消耗现
   const fire = { type: "useSkill", skillId: "huogong" } as const;
   expect(game.submitCommand(fire)).toBeUndefined();
   expect(game.submitCommand({ ...fire, targets: [capital.index] })).toBeUndefined();
-  finishTurn(game);
-  for (let i = 0; i < (marks === 2 ? 5 : 8); i++) finishTurn(game);
+  finishTurnAndDraft(game);
+  for (let i = 0; i < (marks === 2 ? 5 : 8); i++) finishTurnAndDraft(game);
   const city = () => findHolding(game.players[owner], capital.propertyId);
   expect(city()?.burning).toMatchObject({ marks, sourceSeat: attacker, progress: 2 });
   setDefense(game, owner, capital.propertyId, 1);
   const { applyBatch, checkReconnect } = connectSeats(game);
   const round = game.round;
-  endTurnBatch(game);
+  finishTurn(game);
   applyBatch();
   expect(city()).toMatchObject({
     defense: 1,
@@ -225,10 +214,10 @@ it.each([2, 1])("八人中原：都城仅剩 1 防，敌方燃烧到期消耗现
 
   expect(round).toBe(4);
   game.restoreFromSnapshot(JSON.parse(JSON.stringify(game.snapshot())));
-  finishTurn(game);
-  finishTurn(game);
+  finishTurnAndDraft(game);
+  finishTurnAndDraft(game);
   expect(city()?.defense).toBe(1);
-  finishTurn(game);
+  finishTurnAndDraft(game);
   expect(city()).toMatchObject({ defense: 0, burning: null });
   expect(
     game.gameEvents.filter((e) => e.kind === "cashChanged" && e.reason === "capital-conquest-loss"),
@@ -310,7 +299,7 @@ it("轮末投石全由盾承受只借箭，开赛后仅剩 1 盾时保城并借�
   first.checkReconnect();
 
   // 换轮后借箭已恢复，城主尚未行动，上一轮的盾还在。
-  finishTurn(game);
+  finishTurnAndDraft(game);
   const attacker = game.activeIndex;
   const before = game.players[attacker].cash;
   giveJinnang(game, attacker, ["投石"]);
@@ -357,13 +346,13 @@ it("八人中原多席攻城，额外回合不刷新，第 5 轮恢复借箭，�
   const first = game.activeIndex;
   expect(hit()).toMatchObject({ level: 3, defense: 1 });
   expect(owner.jinnangHand).toEqual(["投石"]);
-  finishTurn(game);
+  finishTurnAndDraft(game);
   const next = game.activeIndex;
   expect(next).not.toBe(first);
   expect(hit()?.level).toBe(2);
   expect(owner.jinnangHand).toEqual(["投石"]);
   expect(game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" })).toBeUndefined();
-  finishTurn(game);
+  finishTurnAndDraft(game);
   expect(game.activeIndex).toBe(next);
   for (const [round, cards] of [
     [4, 1],

@@ -1,4 +1,4 @@
-import { answerRoundSkillDraft } from "./round-skill-answers";
+import { finishTurnAndDraft } from "./turn-end";
 import { expect, it } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
@@ -26,25 +26,19 @@ function play(g: GameEngine, cardId: string, tileIndex?: number): void {
     g.submitCommand({ type: "useJinnang", cardId, targets: [tileIndex] });
 }
 
-function finishTurn(g: GameEngine): void {
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  g.submitCommand({ type: "endDecision" });
-  if (g.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(g);
-}
-
 it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣防仍消耗标记", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
   giveJinnang(g, 0, ["火烧连营"]);
   play(g, "火烧连营", TILE);
-  finishTurn(g);
+  finishTurnAndDraft(g);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   giveJinnang(g, 1, ["布防", "布防", "识破诡计"]);
   play(g, "布防", TILE);
   play(g, "布防", TILE);
-  finishTurn(g);
-  finishTurn(g);
+  finishTurnAndDraft(g);
+  finishTurnAndDraft(g);
   expect(g.activeIndex).toBe(0);
 
   armPhase(g, { turnPhase: "AwaitingJinnang" });
@@ -64,7 +58,7 @@ it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣�
   });
   expect(restored.players[0].cash).toBe(cashBeforeCounter);
 
-  finishTurn(restored);
+  finishTurnAndDraft(restored);
 
   expect(restored.snapshot().cityDamageBonus).toBe(0);
   const holding = findHolding(restored.players[1], CITY);
@@ -106,7 +100,7 @@ it("临阵磨枪在本回合的每笔城池伤害中生效，额外回合开始�
   expect(findHolding(g.players[1], CITY)?.defense).toBe(32);
   expect(findHolding(g.players[2], secondCity)?.defense).toBe(36);
   play(g, "挟天子以令诸侯");
-  finishTurn(g);
+  finishTurnAndDraft(g);
   expect(g.snapshot()).toMatchObject({ activeIndex: 0, cityDamageBonus: 0 });
 });
 

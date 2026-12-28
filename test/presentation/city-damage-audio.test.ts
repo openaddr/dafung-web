@@ -36,6 +36,7 @@ import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { MAP } from "../../scripts/engine-helpers";
 import { broadcastReceipts, recentReceipts } from "../broadcast-receipts";
 import { makeThreeSeatGame } from "../guanzhong-opening";
+import { finishTurn } from "../turn-end";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { recordAudio } from "../wiring/record-audio";
 
@@ -485,9 +486,9 @@ it.each([
 
 it("富甲天下直接对齐城况时，旁观席仍能看见处变不惊的实际得银", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingDecision", round: 7 });
+  armPhase(engine, { phase: "Playing", activeIndex: 2, round: 7 });
   armFirstTrend(engine, "富甲天下");
-  engine.submitCommand({ type: "endDecision" });
+  finishTurn(engine);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 2);
   engine.gainSkill(1, "chubianbujing");
@@ -507,8 +508,8 @@ it("富甲天下直接对齐城况时，旁观席仍能看见处变不惊的实�
 
 function attackJinyang(hand: string[], counter = false) {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
-  engine.submitCommand({ type: "endDecision" });
+  armPhase(engine, { phase: "Playing", activeIndex: 0 });
+  finishTurn(engine);
   grantProperty(engine, 1, JINYANG, 3);
   giveJinnang(engine, 1, ["布防"]);
   armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
@@ -570,8 +571,8 @@ it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾�
 
 it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一点防御值", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
-  engine.submitCommand({ type: "endDecision" });
+  armPhase(engine, { phase: "Playing", activeIndex: 0 });
+  finishTurn(engine);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 3);
   setDefense(engine, 1, JINYANG, 19);
@@ -731,8 +732,8 @@ it.each([
 
 it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连不重播", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingDecision" });
-  engine.submitCommand({ type: "endDecision" });
+  armPhase(engine, { phase: "Playing", activeIndex: 0 });
+  finishTurn(engine);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 1);
   applyCityDamage(engine, engine.players[1], JINYANG, 24, engine.players[2]);
@@ -1085,12 +1086,8 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [jinyangIndex] });
 
-  function finishTurn() {
-    armPhase(engine, { turnPhase: "AwaitingDecision" });
-    expect(engine.submitCommand({ type: "endDecision" })).toBeUndefined();
-  }
-  finishTurn();
-  finishTurn();
+  finishTurn(engine);
+  finishTurn(engine);
   const other = board.at(jinyangIndex + 2);
   grantProperty(engine, 2, other.propertyId, 1);
   giveJinnang(engine, 2, ["布防", "布防", "布防"]);
@@ -1099,11 +1096,11 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
     engine.submitCommand({ type: "useJinnang", cardId: "布防" });
     engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [tile.index] });
   }
-  finishTurn();
+  finishTurn(engine);
   giveJinnang(engine, 0, ["临阵磨枪"]);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
   expect(engine.submitCommand({ type: "useJinnang", cardId: "临阵磨枪" })).toBeUndefined();
-  finishTurn();
+  finishTurn(engine);
 
   const calls = await play(engine);
   expect({
@@ -1154,7 +1151,7 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
     burning: { marks: 2, progress: 0 },
   });
 
-  finishTurn();
+  finishTurn(engine);
   const expired = await play(engine);
   expect(
     expired.filter(

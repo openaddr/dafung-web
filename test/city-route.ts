@@ -1,7 +1,34 @@
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { TileDef } from "@dafung/core/engine/board";
+import { createDice } from "@dafung/core/engine/dice";
 import type { CityTier } from "@dafung/core/engine/economy";
-import { grantProperty } from "@dafung/core/engine/planter";
+import { armPhase, grantProperty, placePlayer } from "@dafung/core/engine/planter";
+
+/** 跳过行军，只结算落格。事件批由调用方控制。 */
+export function landActiveAt(engine: GameEngine, tileIndex: number) {
+  placePlayer(engine, engine.activeIndex, tileIndex);
+  armPhase(engine, { turnPhase: "Land" });
+  engine.resolveLanding();
+}
+
+/** 用独立骰源预读普通行军骰，不推进对局的随机序列。 */
+export function peekMarchDie(engine: GameEngine) {
+  return createDice(engine.dice.getRngState()).roll().die;
+}
+
+/** 预留一条不经过己方都城、按下一次骰面落在无主城的路线。 */
+export function placeForUnownedLanding(engine: GameEngine, extraSteps = 0) {
+  const { board, activePlayer, activeIndex } = engine;
+  const die = peekMarchDie(engine);
+  const steps = die + extraSteps;
+  const start = board.tiles.find(({ index }) => {
+    const path = board.computePath(index, steps, activePlayer.capitalIndex);
+    return !path.passedCapital && engine.findOwner(board.at(path.landIndex).propertyId) === null;
+  });
+  if (!start) throw new Error(`找不到行军 ${steps} 步落在无主城的起点`);
+  placePlayer(engine, activeIndex, start.index);
+  return { from: start.index, die, steps };
+}
 
 /** 选都后从地图环序找连续无主城（含起点），在掷骰前确定沿途归属和预期落点。 */
 export function unownedRoute(

@@ -13,7 +13,7 @@ import { findHolding } from "@dafung/core/engine/player";
 import { autoSetup, createEngine, loadBuiltinMapById } from "../scripts/engine-helpers";
 import { grantIncomeCity } from "./city-route";
 import { remainingJinnang } from "./jinnang-hand";
-import { answerRoundSkillDraft } from "./round-skill-answers";
+import { finishRound, finishTurnAndDraft } from "./turn-end";
 
 const skillId = "caochuanjiejian";
 
@@ -56,12 +56,6 @@ function deal(game: GameEngine, activeIndex: number, cards: string[]) {
   giveJinnang(game, activeIndex, cards);
 }
 
-function finishTurn(game: GameEngine, activeIndex = game.activeIndex) {
-  armPhase(game, { activeIndex, turnPhase: "AwaitingDecision" });
-  submit(game, { type: "endDecision" });
-  if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
-}
-
 const counter = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
 
 it("两席先后把净化当冲车，识破首张后收下第二张，城主能用它清除燃烧", () => {
@@ -85,7 +79,7 @@ it("两席先后把净化当冲车，识破首张后收下第二张，城主能�
   expect(game.trend?.stratagem?.usedSeats).toEqual([5]);
   expect(game.attackJinnangPlayed).toBe(1);
 
-  finishTurn(game);
+  finishTurnAndDraft(game);
   play(game, "净化", capital.index, "冲车");
   expect(city.defense).toBe(31);
   expect(owner.jinnangHand).toEqual(["净化"]);
@@ -96,7 +90,7 @@ it("两席先后把净化当冲车，识破首张后收下第二张，城主能�
   play(game, "火烧连营", capital.index);
   expect(city.burning).not.toBeNull();
 
-  finishTurn(game);
+  finishTurnAndDraft(game);
   play(game, "净化", capital.index);
   expect(city.burning).toBeNull();
   expect(game.attackJinnangPlayed).toBe(0);
@@ -220,19 +214,19 @@ it("八人中原，多席攻打同一都城，额外回合也不能再借，换�
   deal(game, first, ["投石"]);
   play(game, "投石", capital.index);
   expect(owner.jinnangHand).toEqual(["投石"]);
-  finishTurn(game);
+  finishTurnAndDraft(game);
   const next = game.activeIndex;
   placePlayer(game, next, capital.index);
   deal(game, next, ["冲车", "挟天子以令诸侯"]);
   play(game, "冲车", capital.index);
   submit(game, { type: "useJinnang", cardId: "挟天子以令诸侯" });
-  finishTurn(game);
+  finishTurnAndDraft(game);
   expect(game.activeIndex).toBe(next);
   deal(game, next, ["投石"]);
   play(game, "投石", capital.index);
   expect(findHolding(owner, capital.propertyId)?.defense).toBe(25);
   expect(owner.jinnangHand).toEqual(["投石"]);
-  finishTurn(game, (first + 7) % 8);
+  finishRound(game);
   expect(game.round).toBe(2);
   deal(game, next, ["冲车"]);
   play(game, "冲车", capital.index);

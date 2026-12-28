@@ -10,10 +10,9 @@ import {
 import { MAP } from "../../scripts/engine-helpers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
-import { createDice } from "@dafung/core/engine/dice";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { TREASURES } from "@dafung/core/engine/treasures";
-import { unownedRoute } from "../city-route";
+import { placeForUnownedLanding, unownedRoute } from "../city-route";
 import {
   anchorMarches,
   createExtractCursors,
@@ -40,7 +39,6 @@ import {
 } from "../../apps/client/src/app/fx/presentation";
 import { setAudio } from "@app/fx/audio";
 import { recordAudio } from "../wiring/record-audio";
-import { testEngine } from "@dafung/core/engine/testing";
 import {
   armPhase,
   giveJinnang,
@@ -877,8 +875,8 @@ describe("事件→动效映射表(#385 缺口闭合)", () => {
     const from1 = e.players[1].position;
     const path0 = e.board.computePath(from0, 2, e.players[0].capitalIndex);
     const path1 = e.board.computePath(from1, 3, e.players[1].capitalIndex);
-    testEngine(e).place(0, path0.landIndex); // 快照终态:两段行军均已落位
-    testEngine(e).place(1, path1.landIndex);
+    placePlayer(e, 0, path0.landIndex); // 快照终态:两段行军均已落位
+    placePlayer(e, 1, path1.landIndex);
     const out = extractBatchEvents(
       e,
       [
@@ -1886,18 +1884,8 @@ describe("技能演出", () => {
     finishSetup(e);
     const mover = e.activePlayer;
     e.gainSkill(e.activeIndex, "jixing"); // 疾行在行军前增加步数
-    // 摆位到不拦检、落无主地产城的合法路径(game-events-vocab 同款预言,批面保持小)
-    const die = createDice(e.dice.getRngState()).roll().die;
-    const steps = die + 1;
-    const target = MAP.board.tiles.find((tile) => {
-      const path = MAP.board.computePath(tile.index, steps, mover.capitalIndex);
-      if (path.passedCapital) return false;
-      const land = MAP.board.at(path.landIndex);
-      return e.findOwner(land.propertyId) == null;
-    });
-    expect(target).toBeDefined();
-    const seat = e.players.indexOf(mover);
-    placePlayer(e, seat, target!.index);
+    const { die, steps } = placeForUnownedLanding(e, 1);
+    const seat = e.activeIndex;
     const out = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
     const sink = createMemorySink();
     await present(out, sink);

@@ -17,12 +17,7 @@ import {
 import { rankTrendContest } from "@dafung/core/engine/trend-contest";
 import { makeEngine, makeThreeSeatGame } from "./guanzhong-opening";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-
-function finishTurn(g: GameEngine) {
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  g.submitCommand({ type: "endDecision" });
-  return g.gameEvents;
-}
+import { finishTurn } from "./turn-end";
 
 function announceOnslaught() {
   const g = makeThreeSeatGame();

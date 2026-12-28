@@ -1,7 +1,5 @@
 // 核对技能、锦囊、破产和落地等事件的字段与顺序，定义见 packages/core/src/engine/game-events.ts。
 import { describe, it, expect } from "bun:test";
-import { createDice } from "@dafung/core/engine/dice";
-import { testEngine } from "@dafung/core/engine/testing";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import {
   armPhase,
@@ -14,7 +12,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
-import { MAP } from "./../scripts/engine-helpers";
+import { freeProperty, landActiveAt, placeForUnownedLanding } from "./city-route";
 
 /** 事件 kind 序列速读。 */
 const kinds = (events: GameEvent[]) => events.map((ev) => ev.kind);
@@ -23,21 +21,10 @@ describe("事件流(#384):诸侯被动技击发 skillFired", () => {
   it("疾行:rollAndMove 产出 [skillFired, diceRolled, marchArrived],座位=技属主", () => {
     const e = makeEngine(11);
     finishSetup(e);
-    const t = testEngine(e);
     const mover = e.activePlayer;
     const seat = e.players.indexOf(mover);
     e.gainSkill(seat, "jixing"); // 疾行在行军前增加步数
-    const die = createDice(e.dice.getRngState()).roll().die; // 探针骰,不消耗引擎 rng
-    const steps = die + 1; // 疾行加成一并计入路径预言
-    const target = MAP.board.tiles.find((tile) => {
-      if (tile.propertyId == null) return false;
-      const path = MAP.board.computePath(tile.index, steps, mover.capitalIndex);
-      if (path.passedCapital) return false;
-      const land = MAP.board.at(path.landIndex);
-      return land.propertyId != null && e.findOwner(land.propertyId) == null;
-    });
-    expect(target).toBeDefined();
-    t.place(seat, target!.index);
+    placeForUnownedLanding(e, 1);
     beginGameEventBatch(e);
     e.rollAndMove();
     const events = e.snapshot().events;
@@ -94,54 +81,16 @@ describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
   });
 });
 
-describe("事件流(#384):破产债主 creditorSeat", () => {
-  it("playerBankrupt 债主座位:无债主=null;有债主=债主座位(#384 传参接线)", () => {
-    // 无债主(归银行)
-    const e1 = makeEngine(5);
-    finishSetup(e1);
-    const mover1 = e1.activePlayer;
-    mover1.cash = 50;
-    mover1.properties = []; // 仅都城不可变卖 → 无可变卖资产
-    beginGameEventBatch(e1);
-    expect(e1.payOrLiquidate(mover1, null, 200)).toBe("liquidating");
-    e1.declareBankruptcy();
-    expect(e1.snapshot().events.find(({ kind }) => kind === "playerBankrupt")).toMatchObject({
-      kind: "playerBankrupt",
-      seat: e1.players.indexOf(mover1),
-      creditorSeat: null,
-    });
-    // 有债主(资转债主)
-    const e2 = makeEngine(5);
-    finishSetup(e2);
-    const mover2 = e2.activePlayer;
-    const creditorSeat = e2.players.indexOf(mover2) === 0 ? 1 : 0;
-    mover2.cash = 50;
-    mover2.properties = [];
-    beginGameEventBatch(e2);
-    expect(e2.payOrLiquidate(mover2, e2.players[creditorSeat], 200)).toBe("liquidating");
-    e2.declareBankruptcy();
-    expect(e2.snapshot().events.find(({ kind }) => kind === "playerBankrupt")).toMatchObject({
-      kind: "playerBankrupt",
-      seat: e2.players.indexOf(mover2),
-      creditorSeat,
-    });
-  });
-});
-
 // ─────────────── #385 缺口闭合:演出映射事件(六处缺口的事件侧) ───────────────
 describe("无法购地或升级时的 propertyRejected 事件", () => {
   it("银两不足:无主城自动不取,产出 [propertyRejected(insufficient-cash), turnEnded, turnStarted]", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const t = testEngine(e);
     const p = e.activePlayer;
-    const tile = MAP.board.tiles.find(
-      (x) => x.propertyId != null && e.findOwner(x.propertyId) == null,
-    )!;
-    const def = e.catalog.get(tile.propertyId)!;
-    p.cash = def.purchasePrice - 1; // 银两不足
+    const { tile, def } = freeProperty(e);
+    setCash(e, e.activeIndex, def.purchasePrice - 1); // 银两不足
     beginGameEventBatch(e);
-    t.landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     const events = e.snapshot().events;
     expect(kinds(events).slice(0, 3)).toEqual(["propertyRejected", "turnEnded", "turnStarted"]);
     expect(events[0]).toMatchObject({
@@ -155,23 +104,10 @@ describe("无法购地或升级时的 propertyRejected 事件", () => {
   it("己城满级时无法升级，reason 为 maxed", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const t = testEngine(e);
-    const p = e.activePlayer;
-    const tile = MAP.board.tiles.find(
-      (x) => x.propertyId != null && e.findOwner(x.propertyId) == null,
-    )!;
-    const def = e.catalog.get(tile.propertyId)!;
-    p.properties.push({
-      burning: null,
-      damageRanking: [],
-      propertyId: def.id,
-      group: "g",
-      level: def.maxLevel, // 已满级，无需再询问是否升级。
-      maxLevel: def.maxLevel,
-      defense: fullDefenseOf(def.maxLevel),
-    });
+    const { tile, def } = freeProperty(e);
+    grantProperty(e, e.activeIndex, def.id, def.maxLevel);
     beginGameEventBatch(e);
-    t.landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     expect(e.snapshot().events[0]).toMatchObject({
       kind: "propertyRejected",
       propertyId: def.id,
@@ -181,16 +117,17 @@ describe("无法购地或升级时的 propertyRejected 事件", () => {
 });
 
 describe("事件流(#385 缺口 2):破产清算逐城易主 assetTransferred", () => {
-  it("破产清算先将都城归为无主并扫账，再宣告出局", () => {
+  it.each(["银行", "对座"])("欠款归%s时，先归还都城并扫账，再按债主座位宣告破产", (payee) => {
     const e = makeEngine(5);
     finishSetup(e);
     const mover = e.activePlayer;
-    const seat = e.players.indexOf(mover);
-    const creditorSeat = seat === 0 ? 1 : 0;
-    const capPropId = e.board.at(mover.capitalIndex).propertyId!;
+    const seat = e.activeIndex;
+    const creditorSeat = payee === "银行" ? null : 1 - seat;
+    const creditor = creditorSeat === null ? null : e.players[creditorSeat];
+    const capPropId = e.board.at(mover.capitalIndex).propertyId;
     setCash(e, seat, 50);
     beginGameEventBatch(e);
-    expect(e.payOrLiquidate(mover, e.players[creditorSeat], 200)).toBe("liquidating");
+    expect(e.payOrLiquidate(mover, creditor, 200)).toBe("liquidating");
     e.declareBankruptcy();
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual([
@@ -207,6 +144,12 @@ describe("事件流(#385 缺口 2):破产清算逐城易主 assetTransferred", (
       toSeat: null,
       holding: null,
     });
+    expect(events[1]).toMatchObject({
+      kind: "bankruptcySwept",
+      seat,
+      creditor: creditorSeat === null ? null : { seat: creditorSeat },
+    });
+    expect(events[2]).toMatchObject({ kind: "playerBankrupt", seat, creditorSeat });
   });
 });
 
@@ -214,26 +157,15 @@ describe("事件流(#385 缺口 3):行军路径随事件 marchArrived.path", () 
   it("主路行军:path.from=起点、landIndex=落点、traversed=逐格(合并批多段各播各段的数据基础)", () => {
     const e = makeEngine(11);
     finishSetup(e);
-    const t = testEngine(e);
     const mover = e.activePlayer;
-    const seat = e.players.indexOf(mover);
-    const die = createDice(e.dice.getRngState()).roll().die; // 探针骰,不消耗引擎 rng
-    const target = MAP.board.tiles.find((tile) => {
-      if (tile.propertyId == null) return false;
-      const path = MAP.board.computePath(tile.index, die, mover.capitalIndex);
-      if (path.passedCapital) return false;
-      const land = MAP.board.at(path.landIndex);
-      return land.propertyId != null && e.findOwner(land.propertyId) == null;
-    });
-    expect(target).toBeDefined();
-    t.place(seat, target!.index);
+    const { from, die } = placeForUnownedLanding(e);
     beginGameEventBatch(e);
     e.rollAndMove();
     const events = e.snapshot().events;
     expect(kinds(events)).toEqual(["diceRolled", "marchArrived", "landingResolved"]); // 落无主城进决策,回合未收尾
     const march = events[1] as Extract<GameEvent, { kind: "marchArrived" }>;
     expect(march.tileIndex).toBe(mover.position);
-    expect(march.path.from).toBe(target!.index);
+    expect(march.path.from).toBe(from);
     expect(march.path.landIndex).toBe(march.tileIndex);
     expect(march.path.traversed).toHaveLength(die);
   });

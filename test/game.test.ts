@@ -3,13 +3,14 @@ import { describe, it, expect } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { netWorth } from "@dafung/core/engine/networth";
 import { botAct } from "@dafung/core/engine/bot";
-import { testEngine } from "@dafung/core/engine/testing";
-import { freeProperty } from "./city-route";
+import { freeProperty, landActiveAt } from "./city-route";
 import {
   armPhase,
   armVisitor,
+  giveTreasure,
   grantProperty,
   pinDice,
+  placePlayer,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import {
@@ -223,7 +224,7 @@ describe("经过都城必停(无驻跸/继续抉择)", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
-    testEngine(e).placeActive((p.capitalIndex - 1 + e.board.count) % e.board.count);
+    placePlayer(e, e.activeIndex, e.board.at(p.capitalIndex - 1).index);
     pinDice(e, "march", [3]);
     const cash0 = p.cash;
     const nextIdx = e.players.findIndex((x) => x !== p);
@@ -246,7 +247,7 @@ describe("经过都城必停(无驻跸/继续抉择)", () => {
     ]);
     finishSetup(e);
     const p = e.activePlayer;
-    testEngine(e).placeActive((p.capitalIndex - 1 + e.board.count) % e.board.count);
+    placePlayer(e, e.activeIndex, e.board.at(p.capitalIndex - 1).index);
     botAct(e); // Roll → rollAndMove:必停(或恰落都城)在引擎内直接结算
     expect(p.position).toBe(p.capitalIndex);
     // 无 AwaitingCapitalHalt 可停:botAct 持续驱动必然推进(不再依赖 halt/continue 抉择)
@@ -261,10 +262,13 @@ describe("decisionOwner(决策归属统一查询)", () => {
   it("常规相位 = activeIndex(Roll/Land/AwaitingDecision)", () => {
     const e = makeEngine(1);
     finishSetup(e);
-    const t = testEngine(e);
-    t.forceTurnPhase("Roll");
+    expect(e.turnPhase).toBe("Roll");
     expect(e.decisionOwner).toBe(e.activeIndex);
-    t.forceTurnPhase("AwaitingDecision");
+    placePlayer(e, e.activeIndex, freeProperty(e).tile.index);
+    armPhase(e, { turnPhase: "Land" });
+    expect(e.decisionOwner).toBe(e.activeIndex);
+    e.resolveLanding();
+    expect(e.turnPhase).toBe("AwaitingDecision");
     expect(e.decisionOwner).toBe(e.activeIndex);
   });
 
@@ -305,7 +309,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     finishSetup(e);
     const mover = e.activePlayer;
     const { tile, def } = freeProperty(e);
-    testEngine(e).landActiveAt(tile.index); // 场景组合:摆位 + Land + 落格结算
+    landActiveAt(e, tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
     e.buyProperty();
     expect(mover.properties.find((x) => x.propertyId === def.id)!.level).toBe(1);
@@ -323,7 +327,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
   it("到达他人城池:不升级(无珍宝 → 无事发生,双方现金不变)", () => {
     const { e, mover, owner, tile, def } = gameWithOpponentCity();
     const cash0 = mover.cash;
-    testEngine(e).landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     // 城主无珍宝 → 无事发生;等级不变(升级只挂在公道买卖成交上)
     expect(owner.properties.find((x) => x.propertyId === def.id)!.level).toBe(1);
     expect(mover.cash).toBe(cash0);
@@ -337,7 +341,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const armTrade = (treasureId: string) => {
       armPhase(e, { activeIndex: e.players.indexOf(mover), turnPhase: "AwaitingTreasureOwner" });
       armVisitor(e, def.id, e.players.indexOf(owner));
-      owner.treasures.push({ id: treasureId, name: "测试珍宝", level: 1, count: 1, desc: "" });
+      giveTreasure(e, e.players.indexOf(owner), [{ id: treasureId, name: "测试珍宝", level: 1 }]);
     };
 
     // fair:成交 → 1→2 级,访客得宝
@@ -363,7 +367,7 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     const me = e.activePlayer;
     const { tile, def } = freeProperty(e);
     grantProperty(e, e.activeIndex, def.id, 1);
-    testEngine(e).landActiveAt(tile.index);
+    landActiveAt(e, tile.index);
     expect(e.turnPhase as string).toBe("AwaitingDecision");
     const cash0 = me.cash;
     e.upgradeProperty();

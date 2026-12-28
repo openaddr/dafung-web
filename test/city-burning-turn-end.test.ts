@@ -1,4 +1,4 @@
-import { answerRoundSkillDraft } from "./round-skill-answers";
+import { finishTurn, finishTurnAndDraft } from "./turn-end";
 import { broadcastReceipts } from "./broadcast-receipts";
 import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
 import { afterEach, beforeEach, expect, it } from "bun:test";
@@ -95,20 +95,6 @@ function submit(g: GameEngine, command: GameCommand): void {
   g.submitCommand(command);
 }
 
-function finishTurn(g: GameEngine, observe?: () => void): GameEvent[] {
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  submit(g, { type: "endDecision" });
-  const turnEnd = g.gameEvents;
-  observe?.();
-  if (g.turnPhase === "AwaitingRoundSkillDraft") {
-    answerRoundSkillDraft(g, (choice) => {
-      submit(g, choice);
-      observe?.();
-    });
-  }
-  return turnEnd;
-}
-
 function playJinnang(g: GameEngine, cardId: string, target?: number): void {
   giveJinnang(g, g.activeIndex, [cardId]);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
@@ -127,9 +113,8 @@ it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进�
   grantProperty(g, 1, LATER_CITY, 1);
   grantProperty(g, 2, last.propertyId, 1);
   playJinnang(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  submit(g, { type: "endDecision" });
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
+  finishTurn(g);
 
   const { events } = seatEventBatch(g, 1);
   const cursors = createExtractCursors();
@@ -320,18 +305,18 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
     );
   };
 
-  finishTurn(g, fold);
+  finishTurnAndDraft(g, fold);
   expect(holding()).toMatchObject({ defense: 30, burning: { progress: 0 } });
-  finishTurn(g, fold);
+  finishTurnAndDraft(g, fold);
   expect(g.activeIndex).toBe(3);
   expect(holding()).toMatchObject({ defense: 30, burning: { progress: 1 } });
 
   playJinnang(g, "火烧连营", TILE);
   fold();
-  finishTurn(g, fold);
+  finishTurnAndDraft(g, fold);
   expect(holding()).toMatchObject({ defense: 27, burning: { sourceSeat: 3, progress: 2 } });
   const sourceCash = g.players[3].cash;
-  finishTurn(g, fold);
+  finishTurnAndDraft(g, fold);
 
   expect(holding()).toMatchObject({
     defense: 26,
@@ -343,8 +328,8 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
   });
   expect(g.players[3].cash).toBe(sourceCash + 5);
 
-  for (let i = 0; i < 5; i++) finishTurn(g);
-  const lastTurn = finishTurn(g);
+  for (let i = 0; i < 5; i++) finishTurnAndDraft(g);
+  const lastTurn = finishTurnAndDraft(g);
   expect(holding()).toMatchObject({ defense: 24, burning: null });
   const broadcast = new RecentBroadcast();
   broadcast.accept(g, lastTurn);
@@ -366,33 +351,33 @@ it("预告时点燃，起风后逐次增伤，末席额外回合结清才停风�
   grantProperty(g, 1, CITY, 1);
   const other = board.at(TILE + 4);
   grantProperty(g, 1, other.propertyId, 1);
-  finishTurn(g);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  finishTurnAndDraft(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   expect(g.round).toBe(7);
   playJinnang(g, "火烧连营", TILE);
   expect(findHolding(g.players[1], CITY)?.defense).toBe(37);
 
   // 第 8 轮第三席的临阵磨枪不加成末席的燃烧。
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   playJinnang(g, "临阵磨枪");
-  expect(finishTurn(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+  expect(finishTurnAndDraft(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
     { round: 8, origin: "burning", defenseLoss: 2 },
   ]);
-  finishTurn(g);
-  finishTurn(g);
-  expect(finishTurn(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+  finishTurnAndDraft(g);
+  finishTurnAndDraft(g);
+  expect(finishTurnAndDraft(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
     { round: 9, origin: "burning", defenseLoss: 2 },
   ]);
 
   // 新火在第 10 轮到期，旧火的最后一枚标记恰逢第 9 轮额外回合收尾。
   playJinnang(g, "火烧连营", other.index);
-  finishTurn(g);
+  finishTurnAndDraft(g);
   playJinnang(g, "挟天子以令诸侯");
-  finishTurn(g);
+  finishTurnAndDraft(g);
   expect(g).toMatchObject({ round: 9, activeIndex: 3, trend: { phase: "active" } });
   playJinnang(g, "临阵磨枪");
   const replica = replicaOf(g, 2);
-  const events = finishTurn(g, () => receive(g, replica, 2));
+  const events = finishTurnAndDraft(g, () => receive(g, replica, 2));
   expect(
     events.filter((e) => e.kind === "propertyDamaged" || e.kind === "trendChanged"),
   ).toMatchObject([
@@ -400,7 +385,7 @@ it("预告时点燃，起风后逐次增伤，末席额外回合结清才停风�
     { round: 9, kind: "trendChanged", trend: null },
   ]);
   expect(replica.snapshot).toMatchObject({ round: 10, trend: null });
-  expect(finishTurn(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
+  expect(finishTurnAndDraft(g).filter((e) => e.kind === "propertyDamaged")).toMatchObject([
     { round: 10, origin: "burning", propertyId: other.propertyId, defenseLoss: 1 },
   ]);
 });
@@ -419,9 +404,9 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
   g.gainSkill(1, "huogong");
   placePlayer(g, 1, TILE);
   playJinnang(g, "火烧连营", TILE);
-  finishTurn(g);
+  finishTurnAndDraft(g);
   playJinnang(g, "布防", TILE);
-  finishTurn(g);
+  finishTurnAndDraft(g);
 
   // 第一城剩 6 盾 6 防。东风和临阵磨枪各加 1 点才足以触发保护。
   playJinnang(g, "临阵磨枪");
@@ -441,8 +426,8 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
     },
   ]);
   expect(g.players[0].heldSkills).toEqual([{ skillId: "kongchengji", lastFiredRound: 8 }]);
-  finishTurn(g);
-  const tick = finishTurn(g);
+  finishTurnAndDraft(g);
+  const tick = finishTurnAndDraft(g);
   expect(tick.filter((e) => e.kind === "propertyDamaged")).toMatchObject([
     { propertyId: CITY, sourceSeat: 1, impact: "demolished", defenseLoss: 1, burning: null },
     {
@@ -455,7 +440,7 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
     },
   ]);
   expect(g.players[2].heldSkills).toEqual([{ skillId: "kongchengji", lastFiredRound: 8 }]);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   expect(findHolding(g.players[2], LATER_CITY)).toMatchObject({
     level: 1,
     defense: 40,
@@ -485,7 +470,7 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
   setDefense(g, 1, CITY, 4);
   setDefense(g, 1, LATER_CITY, 4);
   playJinnang(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   expect(g.activeIndex).toBe(3);
 
   g.gainSkill(3, turnBefore);
@@ -494,7 +479,7 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
   setCash(g, 3, 29975);
   const viewSeat = 1;
   const replica = replicaOf(g, viewSeat);
-  finishTurn(g);
+  finishTurnAndDraft(g);
   const events = receive(g, replica, viewSeat);
   expect(
     events.filter(({ kind }) => kind === "skillFired" || kind === "propertyBurningTicked"),
@@ -584,10 +569,10 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
   grantProperty(g, 2, LATER_CITY, 2);
   setDefense(g, 1, CITY, 4);
   playJinnang(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   g.gainSkill(1, downgradeAfterLoss);
 
-  const turnEnd = finishTurn(g);
+  const turnEnd = finishTurnAndDraft(g);
 
   expect(findHolding(g.players[2], LATER_CITY)).toMatchObject({
     level: 1,
@@ -608,7 +593,7 @@ it("主动破产也完成实际回合并取消额外回合，由存活的旧伤�
   grantProperty(g, 2, CITY, 1);
   setDefense(g, 2, CITY, 7);
   playJinnang(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   expect(g.activeIndex).toBe(0);
   playJinnang(g, "火烧连营", TILE);
   expect(findHolding(g.players[2], CITY)).toMatchObject({
@@ -665,15 +650,14 @@ it("燃烧攻陷都城的扣款和奖励分别派发时机，之后才进入轮�
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   submit(g, { type: "useSkill", skillId: "huogong" });
   submit(g, { type: "useSkill", skillId: "huogong", targets: [capitalIndex] });
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
 
   setCash(g, owner, 101);
   g.gainSkill(owner, lossSkill);
   g.gainSkill(attacker, gainSkill);
   const initialCash = g.players[attacker].cash;
   const replica = replicaOf(g, owner);
-  armPhase(g, { turnPhase: "AwaitingDecision" });
-  submit(g, { type: "endDecision" });
+  finishTurn(g);
   const events = receive(g, replica, owner);
   expect(
     events.filter(({ kind }) => kind === "cashChanged" || kind === "skillFired"),
@@ -723,7 +707,7 @@ it("中兵粮寸断后保留锦囊并照常出牌，同轮额外回合再摸两�
   play("兵粮寸断", [next]);
   expect(replica.snapshot.players[next].skipNextDraw).toBe(true);
 
-  const scheduledTurn = finishTurn(g, fold);
+  const scheduledTurn = finishTurnAndDraft(g, fold);
   expect(
     scheduledTurn.filter(({ kind }) =>
       ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
@@ -748,7 +732,7 @@ it("中兵粮寸断后保留锦囊并照常出牌，同轮额外回合再摸两�
   expect(canAttack()).toBe(false);
   play(extraTurnCard);
   expect(replica.snapshot.turnPhase).toBe("Roll");
-  const extraTurn = finishTurn(g, fold);
+  const extraTurn = finishTurnAndDraft(g, fold);
   expect(
     extraTurn.filter(({ kind }) =>
       ["turnStarted", "turnDrawSkipped", "jinnangDrawn"].includes(kind),
@@ -769,7 +753,7 @@ it("待接续的额外回合先结算燃烧，若随即满足胜利条件则直�
   grantProperty(g, 3, "prop-wujun", 1);
   setDefense(g, 1, CITY, 4);
   playJinnang(g, "火烧连营", TILE);
-  for (let i = 0; i < 3; i++) finishTurn(g);
+  for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   expect(g.activeIndex).toBe(3);
   setCash(g, 0, 29996);
   setCash(g, 3, 29999);
@@ -778,7 +762,7 @@ it("待接续的额外回合先结算燃烧，若随即满足胜利条件则直�
   submit(g, { type: "useJinnang", cardId: "挟天子以令诸侯" });
 
   const replica = replicaOf(g, 3);
-  finishTurn(g);
+  finishTurnAndDraft(g);
   receive(g, replica, 3);
 
   expect(
