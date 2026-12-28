@@ -7,7 +7,7 @@ import { startProductionRoomServer } from "./production-server";
 import { FaultProxy, type FaultProxyNotice, type FaultProxyStats } from "../../scripts/fault-proxy";
 import { OnlineClient } from "../../scripts/online-client";
 import type { SnapshotMsg } from "@dafung/core/protocol/wire";
-import { receiptFor } from "./seat-frames";
+import { readReconnectSnapshot, receiptFor } from "./seat-frames";
 
 // 慢例池开关:describe 级 skip 连钩子一起跳(默认池不白起服务器);DAFUNG_SLOW=1 才跑,判据见文件头注。
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
@@ -27,8 +27,22 @@ async function startAutopilotRoom(proxyPort: number, seed: number) {
   await drivePickCapital(client, 0);
   await client.waitSnapshot((s) => s.phase === "Playing", "进 Playing", 15000);
   await setAutoPilotEchoed(client, 0, true);
-  const resume = api.wsUrl({ roomId, seatToken }, 0, { resume: id });
-  return { roomId, seatToken, client, resume };
+  const resumeUrl = api.wsUrl({ roomId, seatToken }, 0, { resume: id });
+  return {
+    client,
+    async resumeAndDismiss(check: (summary: SnapshotMsg) => void) {
+      const resumed = await OnlineClient.connect(resumeUrl);
+      const summary = await readReconnectSnapshot(resumed, 5000);
+      expect(summary.roomId).toBe(roomId);
+      expect(summary.phase).toBe("Playing");
+      check(summary);
+      await waitTurnStarted(resumed, 1, 45000, "重连后续局推进");
+      expect(resumed.errors, "重连后零 error 下行").toEqual([]);
+      await lobby.dismissRoom({ roomId, seatToken, connectionToken: resumed.connectionToken });
+      await resumed.waitFor((m) => m.type === "dismissed", "重连端收解散通知", 5000);
+      await resumed.waitClosed(5000);
+    },
+  };
 }
 
 describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客户端", () => {
@@ -47,7 +61,7 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
   it("场景二 断线重连:代理硬断两侧→持 token 重连收整房摘要校准→续局不炸", async () => {
     const proxy = FaultProxy.start({ targetOrigin: server.wsOrigin });
     try {
-      const { roomId, seatToken, client: a, resume } = await startAutopilotRoom(proxy.port, 2);
+      const { client: a, resumeAndDismiss } = await startAutopilotRoom(proxy.port, 2);
       await waitTurnStarted(a, 2, 45000, "推进 2 回合");
 
       // 旋钮③实战:硬断两侧连接(对局中;非优雅挥手)。客户端确定性等到关闭。
@@ -60,22 +74,9 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       const health = await fetch(`${server.base}/health`);
       expect(health.ok).toBe(true);
 
-      // 原座重连的首帧为整房摘要，断线期间事件不补发。
-      const a2 = await OnlineClient.connect(resume);
-      const summary = (await a2.next(5000, "重连整房摘要")) as SnapshotMsg;
-      expect(summary.type).toBe("snapshot");
-      expect(summary.roomId).toBe(roomId);
-      expect(summary.phase).toBe("Playing");
-      expect(summary.turnNumber).toBeGreaterThanOrEqual(1);
-
-      // resync 后续局:托管+bot 的回合继续推进,再等到一个 turnStarted(不炸、不冻结)
-      await waitTurnStarted(a2, 1, 45000, "重连后续局推进");
-      expect(a2.errors, "重连后零 error 下行").toEqual([]);
-
-      // 收尾:解散房间(服务器侧停驱动,重连端收 dismissed)
-      await lobby.dismissRoom({ roomId, seatToken, connectionToken: a2.connectionToken });
-      await a2.waitFor((m) => m.type === "dismissed", "重连端收解散通知", 5000);
-      await a2.waitClosed(5000);
+      await resumeAndDismiss((summary) => {
+        expect(summary.turnNumber).toBeGreaterThanOrEqual(1);
+      });
     } finally {
       proxy.stop();
     }
@@ -90,9 +91,10 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       onNotice: (n) => notices.push(n),
     });
     try {
-      const { roomId, seatToken, client: a, resume } = await startAutopilotRoom(proxy.port, 3);
+      const { client: a, resumeAndDismiss } = await startAutopilotRoom(proxy.port, 3);
       await waitTurnStarted(a, 1, 45000, "零故障推进 1 回合");
-      const staleView = a.snapshot?.turnNumber;
+      if (a.snapshot === null) throw new Error("丢帧前缺少本席摘要");
+      const staleView = a.snapshot.turnNumber;
       expect(staleView, "饿死前客户端有校准锚").toBeGreaterThanOrEqual(1);
 
       // 旋钮②图案档:N=2——到达序计数(含被丢帧)逢偶数序号丢。定格段:关旋钮后
@@ -139,25 +141,14 @@ describeSlow("协议级联机 e2e(#1164):真服务器 + 故障代理 + 无头客
       proxy.killNow();
       await a.waitClosed(5000);
       expect(proxy.getStats().kills).toBe(1);
-      const a2 = await OnlineClient.connect(resume);
-      const summary = (await a2.next(5000, "重连整房摘要")) as SnapshotMsg;
-      expect(summary.phase).toBe("Playing");
-      expect(summary.turnNumber, "重连摘要不落后于饿死前客户端视图").toBeGreaterThanOrEqual(
-        staleView!,
-      );
-      // 重连摘要的保密投影(cutover 用例三的协议面断言落点):seat0 视角他人(bot)
-      // 手牌恒空、牌库只剩数量
-      expect(summary.players[1]?.jinnangHand, "bot 手牌对 seat0 不可见").toEqual([]);
-      expect(summary).not.toHaveProperty("jinnangDeck");
-      expect(summary.jinnangDeckCount, "Playing 摘要牌库数量在场").toBeGreaterThan(0);
-
-      // 续局不炸:托管+bot 继续推进,再等到一个 turnStarted;零 error 下行
-      await waitTurnStarted(a2, 1, 45000, "重连后续局推进");
-      expect(a2.errors, "重连后零 error 下行").toEqual([]);
-
-      await lobby.dismissRoom({ roomId, seatToken, connectionToken: a2.connectionToken });
-      await a2.waitFor((m) => m.type === "dismissed", "重连端收解散通知", 5000);
-      await a2.waitClosed(5000);
+      await resumeAndDismiss((summary) => {
+        expect(summary.turnNumber, "重连摘要不落后于丢帧前的局面").toBeGreaterThanOrEqual(
+          staleView,
+        );
+        expect(summary.players[1].jinnangHand, "bot 手牌对 seat0 不可见").toEqual([]);
+        expect(summary).not.toHaveProperty("jinnangDeck");
+        expect(summary.jinnangDeckCount, "Playing 摘要牌库数量在场").toBeGreaterThan(0);
+      });
     } finally {
       proxy.stop();
     }
