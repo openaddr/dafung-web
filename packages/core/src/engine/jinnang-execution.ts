@@ -29,8 +29,8 @@ import {
   type JinnangReactionView,
   type ReactionViewSeed,
 } from "./reaction-window";
-import { emitGameEvent } from "./game-events";
-import { trendDrawBonus } from "./world-trend";
+import { emitGameEvent, TREND_DRAW_NAME } from "./game-events";
+import { recordRestAttack, trendDrawBonus } from "./world-trend";
 import { spendStratagem } from "./trend-stratagem";
 import {
   applyCityDamage,
@@ -75,9 +75,32 @@ export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
   return drawJinnangCards(g, seat, count).length;
 }
 
+type TrendDrawOrigin = keyof typeof TREND_DRAW_NAME;
+
+export function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
+  return dealJinnang(g, seat, count);
+}
+
+/** 活动补牌按本次实得张数公开，牌面由座位投影只交给本人。 */
+export function drawTrendJinnang(
+  g: GameEngine,
+  seat: number,
+  origin: TrendDrawOrigin,
+  count: number,
+): void {
+  const cardIds = dealJinnang(g, seat, count, origin);
+  if (cardIds.length > 0)
+    emitGameEvent(g, seat, { kind: "jinnangDrawn", origin, count: cardIds.length, cardIds });
+}
+
 /** 从牌库抽牌。牌库空时洗回弃牌，两堆都空且一张也没有摸到才发 jinnangExhausted。
  *  对局日志只记张数。JinnangGained 时机每次入手派发一次，只携实际张数。 */
-export function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
+function dealJinnang(
+  g: GameEngine,
+  seat: number,
+  count: number,
+  origin?: TrendDrawOrigin,
+): string[] {
   const p = g.players[seat];
   if (!p || p.isBankrupt) return [];
   const cards: string[] = [];
@@ -92,11 +115,21 @@ export function drawJinnangCards(g: GameEngine, seat: number, count: number): st
     const id = g.jinnangDeck.pop()!;
     p.jinnangHand.push(id);
     cards.push(id);
+    if (origin === undefined)
+      g.logEvent(
+        "system",
+        p.guohao,
+        `${p.guohao} 抽了一张锦囊(手牌 ${p.jinnangHand.length})`,
+        `jinnangDraw player=${p.id} handSize=${p.jinnangHand.length}`,
+      );
+  }
+  if (origin !== undefined) {
+    const name = TREND_DRAW_NAME[origin];
     g.logEvent(
       "system",
       p.guohao,
-      `${p.guohao} 抽了一张锦囊(手牌 ${p.jinnangHand.length})`,
-      `jinnangDraw player=${p.id} handSize=${p.jinnangHand.length}`,
+      `${p.guohao} 因「${name}」摸到 ${cards.length} 张锦囊`,
+      `jinnangDraw player=${p.id} origin=${origin} count=${cards.length} handSize=${p.jinnangHand.length}`,
     );
   }
   if (cards.length > 0) g.dispatchMoment("JinnangGained", { subject: seat, count: cards.length });
@@ -321,7 +354,10 @@ function settleJinnangPlay(
   if (asCardId !== undefined) g.trend = spendStratagem(g.trend, userSeat, asCardId);
   const discardIndex = g.jinnangDiscard.length;
   const cardId = consumeJinnangCard(g, user, handIndex); // 出牌即扣账，被识破也不回手。
-  if (def.tags.includes("攻")) g.attackJinnangPlayed += 1;
+  if (def.tags.includes("攻")) {
+    g.attackJinnangPlayed += 1;
+    recordRestAttack(g, userSeat);
+  }
   let announcedSeats: number[];
   let reactionTargets: JinnangReactionView["targets"];
   let responseTargetSeats: number[];
@@ -452,6 +488,7 @@ function fireActiveSkill(
     `${user.guohao} 施展主动技【${skill.name}】`,
     `skillActivate owner=${user.id} skill=${skill.id} kind=${skill.kind} target=prop=${propertyId} tile=${tileIndex}`,
   );
+  recordRestAttack(g, g.activeIndex);
   fireBlastOnCity(g, user, skill, tileIndex);
 }
 

@@ -17,7 +17,11 @@ interface CityCash {
 
 type CityRewardKind = "damage" | "conquest" | "pool";
 type CityPayment = CityCash &
-  ({ kind: "purchase" | CityRewardKind } | { kind: "capitalLoss"; toTreasury: boolean });
+  (
+    | { kind: "purchase" | CityRewardKind }
+    | { kind: "capitalLoss"; toTreasury: boolean }
+    | { kind: "expansion"; cashAfter: number }
+  );
 
 interface SettledHolding extends Pick<HoldingRecord, "level" | "defense" | "burning" | "shield"> {
   seat: number;
@@ -367,16 +371,18 @@ export function collectCitySettlement(
       } else if (cityPayment !== undefined) {
         const cash = { seat: seat(), amount: event.delta };
         const payment: CityPayment =
-          event.cityCashLoss === undefined
-            ? { ...cash, kind: cashKind(event.reason) }
-            : { ...cash, kind: "capitalLoss", toTreasury: event.cityCashLoss.toTreasury };
+          event.cityCashLoss !== undefined
+            ? { ...cash, kind: "capitalLoss", toTreasury: event.cityCashLoss.toTreasury }
+            : event.reason === "trend-expansion"
+              ? { ...cash, kind: "expansion", cashAfter: cityPayment.cashAfter }
+              : { ...cash, kind: cashKind(event.reason) };
         const { propertyId } = cityPayment;
         const tileIndex = tile(propertyId);
         const row = readout.filter((entry) => entry.kind !== "notice").at(-1);
         if (
           row?.kind === "city" &&
           row.tileIndex === tileIndex &&
-          (row.origin !== undefined || row.resumedPayment === true)
+          (row.origin !== undefined || row.resumedPayment === true || payment.kind === "expansion")
         ) {
           cursor.readout = readout.map((entry) =>
             entry === row ? { ...row, cash: [...row.cash, payment] } : entry,

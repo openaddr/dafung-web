@@ -5,11 +5,13 @@ import type { GameEngine } from "./authority";
 import { clearCityShield } from "./defense";
 import { seizeBankruptAssets, sellValueOf } from "./economy";
 import { guidePriceOf } from "./treasures";
-import type { TreasureSaleMode } from "./treasure-trade";
+import { TREASURE_TRADE_LABELS } from "./treasure-trade";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
+import { drawTrendJinnang } from "./jinnang-execution";
 import { recordMatchCash } from "./match-statistics";
 import { treasureRecordOf } from "./player-record";
+import { fairTradeDrawCount } from "./trend-trade";
 import type { Player } from "./model";
 
 type Escrow = NonNullable<GameEngine["escrowTreasure"]>;
@@ -21,21 +23,16 @@ function takeEscrow(g: GameEngine) {
   return { escrow, buyer: g.players[escrow.buyerIdx], seller: g.players[escrow.sellerIdx] };
 }
 
-/** 直付按城主选择记账。清算时托管记录只留价款，按指导价区分公道与溢价。 */
+/** 直付和清算均按城主当笔选择的方式记账。 */
 export function logTreasureProceeds(
   g: GameEngine,
-  { treasure, price, buyerIdx, sellerIdx }: Escrow,
-  payment:
-    | { kind: "direct"; action: TreasureSaleMode }
-    | { kind: "settled" }
-    | { kind: "bankrupt"; received: number },
+  { treasure, price, mode, buyerIdx, sellerIdx }: Escrow,
+  payment: { kind: "direct" } | { kind: "settled" } | { kind: "bankrupt"; received: number },
 ): void {
   const seller = g.players[sellerIdx];
   const buyer = g.players[buyerIdx];
-  const fair =
-    payment.kind === "direct" ? payment.action === "fair" : price === guidePriceOf(treasure.level);
-  const verb = fair ? "公道买卖" : "坐地起价";
-  const entry = `${fair ? "treasureFair" : "treasurePremium"} owner=${seller.id} visitor=${buyer.id} treasure=${treasure.id} level=${treasure.level} price=${price}`;
+  const verb = TREASURE_TRADE_LABELS[mode];
+  const entry = `${mode === "fair" ? "treasureFair" : "treasurePremium"} owner=${seller.id} visitor=${buyer.id} treasure=${treasure.id} level=${treasure.level} price=${price}`;
   if (payment.kind === "bankrupt") {
     g.logEvent(
       "trade",
@@ -94,6 +91,8 @@ export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
     sellerCashAfter: seller.cash,
     fromReserve,
   }); // 事件流(#375):珍宝交割(交易的最终事实;买卖双方银两动账已含 price)
+  const count = e.mode === "fair" ? fairTradeDrawCount(g.trend) : 0;
+  if (count > 0) drawTrendJinnang(g, e.sellerIdx, "trend-trade", count);
 }
 
 /** 买家破产时，原托管珍宝回到牌堆。 */

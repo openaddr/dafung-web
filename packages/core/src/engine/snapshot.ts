@@ -12,8 +12,10 @@ import type { MovePath } from "./board";
 import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
 import {
   copyTreasureVisit,
+  isTreasureSaleMode,
   requireTreasureVisit,
   tradeCityOf,
+  type TreasureSaleMode,
   type TreasureVisit,
 } from "./treasure-trade";
 import type { GameEvent } from "./game-events";
@@ -83,6 +85,7 @@ export interface GameSnapshot {
   // 珍宝交涉交割托管(买家付清价款前珍宝暂存;恢复后可继续清算/交割)
   escrowTreasure: {
     treasure: TreasureRecord;
+    mode: TreasureSaleMode;
     buyerIdx: number;
     sellerIdx: number;
     price: number;
@@ -418,6 +421,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.escrowTreasure
         ? {
             treasure: treasureRecordOf(e.escrowTreasure.treasure),
+            mode: e.escrowTreasure.mode,
             buyerIdx: e.escrowTreasure.buyerIdx,
             sellerIdx: e.escrowTreasure.sellerIdx,
             price: e.escrowTreasure.price,
@@ -428,6 +432,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
       e.escrowTreasure = esc
         ? {
             treasure: treasureRecordOf(esc.treasure),
+            mode: esc.mode,
             buyerIdx: esc.buyerIdx,
             sellerIdx: esc.sellerIdx,
             price: esc.price,
@@ -624,13 +629,16 @@ export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
     if (jinnangHandCount !== jinnangHand.length)
       throw new Error(`快照座位 ${seat} 的锦囊手牌张数与牌列不符`);
   });
-  validateTrendSnapshot(s);
+  validateTrendSnapshot(s, e.catalog);
   validateContestSnapshot(s);
   validateContestPrizeSnapshot(s);
   if (s.turnPhase === "AwaitingTreasureOwner" || s.treasureVisitor !== null) {
     const { propertyId } = requireTreasureVisit(s.treasureVisitor, s.players.length);
     tradeCityOf(e, propertyId);
   }
+  const escrow = s.escrowTreasure;
+  if (escrow !== null && !isTreasureSaleMode(escrow.mode))
+    throw new Error("快照托管珍宝的交易方式缺失或无效");
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");

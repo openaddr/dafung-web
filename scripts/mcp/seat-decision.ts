@@ -1,6 +1,7 @@
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import { jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
+import { jinnangText } from "@dafung/core/engine/trend-range";
 import type { JinnangInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { TargetSelection, TargetStep } from "@dafung/core/protocol/target-selection";
 import type { GameEvent } from "@dafung/core/engine/game-events";
@@ -44,6 +45,7 @@ export function projectMcpSeatView({
       turnPhase: snapshot.turnPhase,
       turnNumber: snapshot.turnNumber,
       round: snapshot.round,
+      trend: snapshot.trend,
       activeIndex: snapshot.activeIndex,
       decisionOwner: snapshot.decisionOwner,
       currentSetupPlayerIndex: snapshot.currentSetupPlayerIndex,
@@ -197,7 +199,7 @@ function jinnangDecision(jinnang: JinnangInteractionView, view: SeatView) {
       selected: {
         kind: "card" as const,
         ...pendingJinnang,
-        cardText: jinnangCardOf(playedCardId(pendingJinnang)).text,
+        cardText: jinnangText(jinnangCardOf(playedCardId(pendingJinnang)), view.snapshot.trend),
       },
     };
   }

@@ -228,7 +228,17 @@ describe("权威快照契约", () => {
       {
         ...wind,
         name: "五谷丰登",
-        remaining: ["猛攻时刻", "奇谋百出", "富甲天下", "东风已至", "锦囊妙计"],
+        remaining: [
+          "猛攻时刻",
+          "奇谋百出",
+          "富甲天下",
+          "东风已至",
+          "休养生息",
+          "兵荒马乱",
+          "百业兴旺",
+          "开疆拓土",
+          "锦囊妙计",
+        ],
       },
     ]) {
       const saved = JSON.parse(JSON.stringify({ ...snapshot, trend }));

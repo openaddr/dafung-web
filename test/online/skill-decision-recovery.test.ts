@@ -77,13 +77,13 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
     const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
     try {
       const wires = await Promise.all(players.map(room.connect));
-      for (const wire of wires) expect(JSON.stringify(wire.frames)).not.toContain("奇谋百出");
+      for (const wire of wires) expect(JSON.stringify(wire.frames)).not.toContain("富甲天下");
       const [first, last, witness] = players;
       const { activeIndex, roundAnchor, turnNumber } = first.view.snapshot;
       expect(players[activeIndex].act({ type: "chooseLand", command: "endDecision" })).toEqual({
         status: "submitted",
       });
-      const trend = { name: "奇谋百出", phase: "announced", startRound: 8, endRound: 9 };
+      const trend = { name: "富甲天下", phase: "announced", startRound: 8, endRound: 9 };
       for (const p of players) {
         const draft = await p.readUntil(eventFrame("roundSkillDraftOpened"), "轮首选技");
         expect(

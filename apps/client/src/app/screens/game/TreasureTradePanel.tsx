@@ -82,6 +82,7 @@ function TreasureTradeContent({
   onDecisionVisibilityChange,
 }: TreasureTradePanelProps) {
   const { decision, mode, selectedTreasure } = view;
+  const { fairDrawCount } = decision;
   const selectedNameId = useId();
   const [readingId, setReadingId] = useState<string | null>(null);
   const reading = decision.candidates.find(({ id }) => id === readingId);
@@ -239,6 +240,17 @@ function TreasureTradeContent({
                   {quotes !== null && formatMoney(quotes[option])}
                 </data>
                 {effects !== null && <span>{effects[option]}</span>}
+                {option === "fair" && fairDrawCount !== null && (
+                  <span className="treasure-trade-draw">
+                    {fairDrawCount === 0 ? (
+                      "锦囊已空"
+                    ) : (
+                      <>
+                        成交摸 {fairDrawCount} 张<span className="sr-only">锦囊</span>
+                      </>
+                    )}
+                  </span>
+                )}
               </Toggle>
             ),
           )}
@@ -283,6 +295,12 @@ function TreasureTradeContent({
                     {MODE_LABEL.fair} · 指导价 {formatMoney(reading.guidePrice)}
                   </p>
                   <p className="text-paper-dim">{fairResult}</p>
+                  {fairDrawCount !== null && (
+                    <p className="text-gold-bright">
+                      百业兴旺 ·{" "}
+                      {fairDrawCount === 0 ? "锦囊已空" : `访客付清后多摸 ${fairDrawCount} 张锦囊`}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p>

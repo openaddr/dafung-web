@@ -1,20 +1,34 @@
 import { formatMoney } from "@dafung/core/engine/money";
 
-export function AffordRow({ cash, cost, income }: { cash: number; cost: number; income: number }) {
-  const after = cash - cost;
+interface AffordRowProps {
+  cash: number;
+  cost: number;
+  expansionCash: number;
+  income: number;
+}
+
+export function AffordRow({ cash, cost, expansionCash, income }: AffordRowProps) {
+  const affordable = cash >= cost;
+  const rewarded = affordable && expansionCash > 0;
   return (
     <dl className="land-decision-numbers">
       <div>
         <dt>城价</dt>
         <dd>{formatMoney(cost)}</dd>
       </div>
+      {rewarded && (
+        <div>
+          <dt>开疆拓土</dt>
+          <dd className="text-attr-cash">+{formatMoney(expansionCash)}</dd>
+        </div>
+      )}
       <div>
-        <dt>{after >= 0 ? "购后余银" : "还差"}</dt>
-        <dd className={after >= 0 ? "text-attr-cash" : "text-danger"}>
-          {formatMoney(Math.abs(after))}
+        <dt>{affordable ? "购后余银" : "还差"}</dt>
+        <dd className={affordable ? "text-attr-cash" : "text-danger"}>
+          {formatMoney(affordable ? cash - cost + expansionCash : cost - cash)}
         </dd>
       </div>
-      <div>
+      <div className={rewarded ? "land-decision-income" : undefined}>
         <dt>每轮收益</dt>
         <dd className="text-attr-cash">+{formatMoney(income)}</dd>
       </div>

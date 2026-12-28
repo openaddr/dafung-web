@@ -1,6 +1,7 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { useId } from "react";
 import { useStore } from "zustand";
+import { useJinnangText } from "@app/components/card/JinnangCardFace";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
@@ -33,6 +34,7 @@ interface ActionBarProps {
 /** 选牌、选目标和应答共用的锦囊全文。 */
 function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?: string }) {
   const card = jinnangCardOf(cardId);
+  const text = useJinnangText();
   return (
     <div
       key={cardId}
@@ -43,8 +45,8 @@ function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?:
       aria-describedby={describedBy}
       tabIndex={0}
     >
-      {/* 保留目录原文。距离与单位一起换行，强调结算数值和额外回合。 */}
-      {card.text
+      {/* 距离与单位一起换行，强调结算数值和额外回合。 */}
+      {text(card)
         .split(/(第 \d+(?:、\d+)* 格|\+?\d+(?: [点格项两])?|额外回合|城池|结算|造成|前方)/u)
         .map((part, index) =>
           index % 2 === 0 ? (

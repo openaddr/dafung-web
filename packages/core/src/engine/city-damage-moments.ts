@@ -3,6 +3,7 @@ import { awardCityReward } from "./city-damage";
 import type { CityDamageOutcome, CityDamageSettlement } from "./defense";
 import { emitGameEvent } from "./game-events";
 import { formatMoney } from "./money";
+import { rewardExpansion } from "./trend-expansion";
 
 /** 先结失去银子，再逐笔结清奖励，最后派发当前城的城损时机。 */
 export function settleCityDamageMoments(
@@ -20,6 +21,8 @@ export function settleCityDamageMoments(
   for (const reward of rewards) {
     awardCityReward(g, reward.seat, propertyId, reward, { cityReward });
   }
+  if (outcome.kind === "lost" && outcome.toSeat !== null)
+    rewardExpansion(g, outcome.toSeat, propertyId);
   if (outcome.kind !== "absorbed") {
     g.dispatchMoment(outcome.kind === "demolished" ? "PropertyDemolished" : "PropertyLost", {
       subject: originalOwnerSeat,

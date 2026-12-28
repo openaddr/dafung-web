@@ -80,6 +80,7 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
               {kind === "damage" && "即时奖励 · "}
               {kind === "conquest" && "攻陷奖励 · "}
               {kind === "pool" && "结算分池 · "}
+              {kind === "expansion" && "开疆拓土 · "}
               {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
               {kind === "capitalLoss" && payment.toTreasury && " · 归国库"}
             </p>

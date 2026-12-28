@@ -3,7 +3,7 @@ import { borrowedCardOf, formatBorrowedCard } from "@dafung/core/engine/borrow-a
 import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
-import type { GameEvent } from "@dafung/core/engine/game-events";
+import { TREND_DRAW_NAME, type GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatExchangeDiscard } from "@dafung/core/engine/jinnang-exchange";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -254,14 +254,23 @@ export function formatBroadcastNotice(
     }
     case "jinnangDrawn": {
       const seat = actor();
-      const prize = event.origin === "contest-prize";
+      const { origin, count } = event;
+      const figure = { kind: "cards", count } as const;
+      if (origin !== undefined && origin !== "contest-prize") {
+        const trend = TREND_DRAW_NAME[origin];
+        return {
+          ...notice(`${trend} · 补牌`, seat, `${name(seat)} 因「${trend}」摸到 ${count} 张锦囊`),
+          figure,
+        };
+      }
+      const prize = origin === "contest-prize";
       return {
         ...notice(
           prize ? "竞赛奖励 · 锦囊" : "摸锦囊",
           seat,
-          `${name(seat)} ${prize ? "领取竞赛奖励" : "摸"} ${event.count} 张锦囊`,
+          `${name(seat)} ${prize ? "领取竞赛奖励" : "摸"} ${count} 张锦囊`,
         ),
-        figure: { kind: "cards", count: event.count },
+        figure,
       };
     }
     case "jinnangExhausted":

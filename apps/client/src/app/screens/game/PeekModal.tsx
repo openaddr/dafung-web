@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
+import { MatchJinnangCardFace, useJinnangText } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { useFxStore, type PeekFx } from "@app/fx/fxStore";
@@ -20,6 +20,7 @@ function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
   const viewport = () =>
     scroll.current!.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   const card = reading === null ? null : jinnangCardOf(peek.hand[reading]);
+  const text = useJinnangText();
   const back = () => {
     if (reading === null) onClose();
     else setReading(null);
@@ -73,7 +74,7 @@ function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
                 tabIndex={-1}
               >
                 <MatchJinnangCardFace cardId={card.id} size="detail" className="peek-card-face" />
-                <p>{card.text}</p>
+                <p>{text(card)}</p>
               </article>
             ) : peek.hand.length === 0 ? (
               <p className="peek-empty-seal" data-testid={TESTIDS.peekEmpty}>

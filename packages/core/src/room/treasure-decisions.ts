@@ -8,6 +8,7 @@ import {
   TREASURE_TRADE_MODES,
   type TreasureTradeMode,
 } from "../engine/treasure-trade";
+import { fairTradeDrawCount } from "../engine/trend-trade";
 
 export type TreasureTradeIntent =
   | { type: "chooseTreasureMode"; mode: TreasureTradeMode }
@@ -24,6 +25,8 @@ export interface TreasureDecision {
   visitorSeat: number;
   modes: readonly TreasureTradeMode[];
   fairUpgradesCity: boolean;
+  /** 未生效时为 null，生效但两堆均空时为 0。 */
+  fairDrawCount: number | null;
   candidates: readonly TreasureTradeCandidate[];
 }
 
@@ -31,12 +34,17 @@ export interface TreasureDecision {
 export function treasureDecisionOf(engine: GameEngine): TreasureDecision {
   const { def, owner } = currentTreasureTrade(engine);
   const holding = requireHolding(owner, def.id);
+  const drawLimit = fairTradeDrawCount(engine.trend);
   return {
     kind: "treasureOwner",
     tileIndex: engine.tileIndexOfProperty(def.id),
     visitorSeat: engine.activeIndex,
     modes: TREASURE_TRADE_MODES,
     fairUpgradesCity: canUpgrade(holding),
+    fairDrawCount:
+      drawLimit === 0
+        ? null
+        : Math.min(drawLimit, engine.jinnangDeck.length + engine.jinnangDiscard.length),
     candidates: owner.treasures.map((treasure) => {
       const guidePrice = guidePriceOf(treasure.level);
       return {

@@ -94,18 +94,24 @@ function noticeSummary(
 /** 只汇总本次行动已揭晓的城池奖励。失银、交割与轮末收入各有独立回执。 */
 function cityRewards(cities: CitySettlementRow[], board: SeatBoard) {
   const rewards = new Map<number, number>();
+  const expansion = cities.flatMap((city) => city.cash.filter(({ kind }) => kind === "expansion"));
   for (const city of cities) {
     for (const { seat, amount, kind } of city.cash) {
       if (kind === "damage" || kind === "conquest" || kind === "pool")
         rewards.set(seat, (rewards.get(seat) ?? 0) + amount);
     }
   }
-  if (rewards.size === 0) return null;
+  if (rewards.size === 0 && expansion.length === 0) return null;
   return (
     <span className="flex flex-wrap gap-x-2 text-attr-cash">
       {Array.from(rewards, ([seat, amount]) => (
         <span key={seat}>
           {board.seats[seat].guohao} {signedMoney(amount)}
+        </span>
+      ))}
+      {expansion.map(({ seat, amount }) => (
+        <span key={`expansion-${seat}`}>
+          开疆拓土 · {board.seats[seat].guohao} {signedMoney(amount)}
         </span>
       ))}
     </span>
@@ -221,6 +227,7 @@ function actionSummary(
       const upgrade = source.kind === "settlement" && upgradeSummary(firstCity, board);
       if (upgrade) return upgrade;
       const purchase = firstCity.cash.find(({ kind }) => kind === "purchase");
+      const reward = firstCity.cash.find(({ kind }) => kind === "expansion");
       const { holding } = firstCity;
       return {
         seat: cityActor,
@@ -228,7 +235,7 @@ function actionSummary(
         secondary:
           holding == null
             ? undefined
-            : `${holding.level} 级 · 防御 ${holding.defense}/${fullDefenseOf(holding.level)}`,
+            : `${holding.level} 级 · 防御 ${holding.defense}/${fullDefenseOf(holding.level)}${reward === undefined ? "" : ` · 开疆拓土 ${signedMoney(reward.amount)}`}`,
         ...(purchase !== undefined && moneyFigure(purchase.amount)),
       };
     }

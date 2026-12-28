@@ -25,7 +25,12 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { applyCityDamage } from "@dafung/core/engine/defense";
-import { applyPlant, setTreasureDeck, type PlantOp } from "@dafung/core/engine/planter";
+import {
+  applyPlant,
+  armFirstTrend,
+  setTreasureDeck,
+  type PlantOp,
+} from "@dafung/core/engine/planter";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { MAP } from "../../scripts/engine-helpers";
@@ -1856,6 +1861,33 @@ it("从待拦检摘要入座时，右栏显示行人和停留城，放行只走�
     expect(marchStartTile(mover.id)).toBe(checkpoint.index);
   });
   expect(engine.players[1].position).toBe(landing.index);
+});
+
+it("休养生息选择兵粮目标仍可取消，确认打出才失去补给，归座后仍无资格", async () => {
+  const engine = seedPlayingEngine();
+  applyPlant(engine, { kind: "armPhase", round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armFirstTrend(engine, "休养生息");
+  applyPlant(engine, { kind: "giveJinnang", seat: 0, cards: ["兵粮寸断", "急行令"] });
+  applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: [] });
+  const { controller, el, snap } = mountBattle(engine);
+  const notice = () => q(el, TESTIDS.worldTrend)!;
+  const select = () => {
+    click(q(el, TESTIDS.jinnangCard("兵粮寸断"))!);
+    click(q(el, TESTIDS.actionbarPlay)!);
+    click(q(el, TESTIDS.seatTarget(1))!);
+  };
+  click(q(el, TESTIDS.jinnangToggle)!);
+  select();
+  expect(notice().textContent).toContain("本席未进攻");
+  click(q(el, TESTIDS.actionbarCancel)!);
+  expect(notice().textContent).toContain("本席未进攻");
+  select();
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await settle();
+  expect(snap().players[1].skipNextDraw).toBe(true);
+  expect(notice().textContent).toContain("本席已进攻");
+  act(() => controller.resync(undefined, true));
+  expect(notice().getAttribute("aria-label")).toContain("本席已进攻");
 });
 
 it("六席草选横征在地图标出受影响席，切页与撤选收回，仍可直接出牌", () => {

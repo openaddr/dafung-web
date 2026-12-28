@@ -18,6 +18,7 @@ import {
 } from "./game-events";
 import { SIGN_FACES } from "./constants";
 import { skillDieFaces } from "./skills";
+import { rewardExpansion } from "./trend-expansion";
 import type { CommandWarningCode, Player } from "./model";
 import type { TileDef } from "./board";
 
@@ -296,6 +297,7 @@ export function buyProperty(g: GameEngine): void {
       -def.purchasePrice,
     );
     g.dispatchMoment("PropertyBought", { subject: g.activeIndex, propertyId: def.id }); // 时机·PropertyBought:购城成功尾
+    rewardExpansion(g, g.activeIndex, def.id);
   } else {
     g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `购地 ${def.id} 失败（${r.status}）`);
   }

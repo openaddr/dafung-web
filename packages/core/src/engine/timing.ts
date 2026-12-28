@@ -70,7 +70,7 @@ export const MOMENTS = [
   /** 交涉成交:escrow 买家付清价款、交割完成(fair/premium 同;买家破产退宝不触发)。
    *  ctx.buyerSeat/ctx.sellerSeat/ctx.amount = 成交价。subject = 城主(= 卖家)。 */
   "TradeSettled",
-  /** 得锦囊进手：起手发牌、实际回合摸牌与竞赛领奖各在本次锦囊全部入手后派发一次。
+  /** 得锦囊进手：起手发牌、摸牌阶段、制衡换牌、竞赛领奖与活动补牌各在本次锦囊全部入手后派发一次。
    *  ctx.count = 本次实际入手张数(牌库空落空不派,与 jinnangDrawn 事件「无转移不产」同口径)。
    *  暗牌不带牌 id(ADR-0016 保密口径)。subject = 得牌者。 */
   "JinnangGained",
@@ -78,7 +78,7 @@ export const MOMENTS = [
    *  ctx.targetSeat = 被窥者。subject = 使用者(窥方)。被识破不派(窥探从未发生)。 */
   "PeekApplied",
   // ── 玩家状态 ──
-  /** 被动得银:都城补给、商市上涨、锦囊折现、玩家间收款、城池奖励与持城收益。
+  /** 被动得银：都城补给、商市上涨、锦囊折现、玩家间收款、城池奖励、守城收益与天下大势奖励。
    *  ctx.amount = 得银额。subject = 得银者。
    *  **防连锁**:仅经济结算点派发——效果层收益(grantSkillCash)不触发 CashGained,技能链不递归放大。 */
   "CashGained",

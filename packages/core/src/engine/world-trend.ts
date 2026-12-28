@@ -1,4 +1,5 @@
 import type { GameEngine } from "./authority";
+import type { MapCatalog } from "./board-loader";
 import type { CityDamageOrigin } from "./city-damage";
 import type { Dice } from "./dice";
 import { emitGameEvent } from "./game-events";
@@ -7,6 +8,10 @@ import { drawStratagem, validateStratagem, type Stratagem } from "./trend-strata
 
 const EAST_WIND_BONUS = 1;
 const HARVEST_BONUS = 1;
+const REST_DRAW_COUNT = 3;
+const EXPANDED_RAM_RANGE = 4;
+const TRADE_DRAW_COUNT = 2;
+const EXPANSION_CASH = 500;
 
 /** 需预告的活动提前一轮公布，也可作为首场。 */
 export const WORLD_TRENDS = {
@@ -35,6 +40,34 @@ export const WORLD_TRENDS = {
     effect: `火焰命中和燃烧伤害 +${EAST_WIND_BONUS}，含己城`,
     description: `火攻、火烧连营每命中一座城，或每次结算燃烧，伤害都增加 ${EAST_WIND_BONUS} 点，包括己城误伤`,
   },
+  休养生息: {
+    duration: 1,
+    announce: true,
+    drawCount: REST_DRAW_COUNT,
+    effect: `不出「攻」且不发动火攻，轮末最多摸 ${REST_DRAW_COUNT} 张`,
+    description: `活动轮未打出「攻」锦囊且未发动火攻者，轮末各摸最多 ${REST_DRAW_COUNT} 张随机锦囊。兵粮寸断属于「攻」，被识破或在额外回合打出也算。牌不足时均分，余牌留用`,
+  },
+  兵荒马乱: {
+    duration: 2,
+    announce: true,
+    range: EXPANDED_RAM_RANGE,
+    effect: `冲车射程扩大到 ${EXPANDED_RAM_RANGE} 格`,
+    description: `冲车可攻击沿驿道任一方向 ${EXPANDED_RAM_RANGE} 格内仍有防御值的敌城，伤害不变`,
+  },
+  百业兴旺: {
+    duration: 2,
+    announce: true,
+    drawCount: TRADE_DRAW_COUNT,
+    effect: `公道买卖每成交一笔，卖方最多摸 ${TRADE_DRAW_COUNT} 张锦囊`,
+    description: `每笔公道买卖付清并交割珍宝后，卖方额外摸 ${TRADE_DRAW_COUNT} 张随机锦囊，余牌不足时摸完为止。满级城池也适用`,
+  },
+  开疆拓土: {
+    duration: 2,
+    announce: true,
+    cash: EXPANSION_CASH,
+    effect: `首次取得生效时未持有的非都城奖 ${EXPANSION_CASH} 两`,
+    description: `买下或在攻陷后接手非都城，若活动开始时该城不属于你，立即获得 ${EXPANSION_CASH} 两。每人限一次，失城不扣回`,
+  },
   五谷丰登: {
     duration: 2,
     announce: false,
@@ -61,6 +94,13 @@ interface TrendSchedule {
   readonly name: TrendName;
   readonly startRound: number;
   readonly endRound: number;
+  /** 休养生息期间，公开记录本轮已经主动进攻的座位。 */
+  readonly restAttackers?: readonly number[];
+  /** 开疆拓土按座位保存生效时的城池，与本场首次获奖的城池。 */
+  readonly expansion?: readonly {
+    readonly openingCities: readonly string[];
+    readonly rewardedCity: string | null;
+  }[];
 }
 
 export type PublicTrend = TrendSchedule & {
@@ -77,12 +117,14 @@ export interface WorldTrend extends TrendSchedule {
 /** 摘要与事件共用公开字段，间隔期不下发排期。 */
 export function publicTrend(trend: WorldTrend | null): PublicTrend | null {
   if (trend === null || trend.phase === "scheduled") return null;
-  const { name, phase, startRound, endRound, stratagem } = trend;
+  const { name, phase, startRound, endRound, stratagem, restAttackers, expansion } = trend;
   return {
     name,
     phase,
     startRound,
     endRound,
+    ...(restAttackers === undefined ? {} : { restAttackers: [...restAttackers] }),
+    ...(expansion === undefined ? {} : { expansion: structuredClone(expansion) }),
     ...(stratagem === undefined ? {} : { stratagem: structuredClone(stratagem) }),
   };
 }
@@ -96,34 +138,60 @@ function phaseAtRound({ name, startRound }: TrendSchedule, round: number): World
   return round === startRound - 1 && WORLD_TRENDS[name].announce ? "announced" : "scheduled";
 }
 
+function openProgress(name: TrendName, phase: WorldTrend["phase"], players: GameEngine["players"]) {
+  if (phase !== "active") return {};
+  if (name === "休养生息") return { restAttackers: [] };
+  if (name === "开疆拓土")
+    return {
+      expansion: players.map(({ properties }) => ({
+        openingCities: properties.map(({ propertyId }) => propertyId),
+        rewardedCity: null,
+      })),
+    };
+  return {};
+}
+
 function drawName(dice: Dice, candidates: readonly TrendName[]): TrendName {
   return candidates[Math.floor(dice.nextFloat() * candidates.length)];
 }
 
-function drawFirstTrend(dice: Dice): TrendName {
-  return drawName(dice, firstCandidates);
+/** 只按抽取时的都城归属判断。破产后原都城可重新取得，已排定的场次不变。 */
+function eligibleTrends(g: GameEngine, pool: readonly TrendName[]): TrendName[] {
+  return pool.filter(
+    (name) =>
+      name !== "开疆拓土" || g.board.tiles.some(({ index }) => g.capitalOwnerOf(index) === null),
+  );
 }
 
 /** 首场的名称由抽取结果决定，同一排期支持从预告前或进行中布置局面。 */
-export function firstTrend(name: TrendName, round: number): WorldTrend {
+export function firstTrend(
+  name: TrendName,
+  round: number,
+  players: GameEngine["players"],
+): WorldTrend {
   if (!firstCandidates.includes(name)) throw new Error(`${name} 不能作为首场活动`);
   const schedule = scheduleTrend(name, FIRST_TREND_ROUND);
   if (round > schedule.endRound) throw new Error(`第 ${round} 轮首场活动已经结束`);
+  const phase = phaseAtRound(schedule, round);
   return {
     ...schedule,
-    phase: phaseAtRound(schedule, round),
+    phase,
+    ...openProgress(name, phase, players),
     remaining: names.filter((candidate) => candidate !== name),
   };
 }
 
 /** 先留出完整空轮，再抽下一场。洗回时仅从本次候选里排除上场，余池仍保留它。 */
-function nextTrend(previous: WorldTrend, dice: Dice): WorldTrend {
+function nextTrend(g: GameEngine, previous: WorldTrend): WorldTrend {
+  const { dice } = g;
   const gap = MIN_GAP + Math.floor(dice.nextFloat() * (MAX_GAP - MIN_GAP + 1));
-  const pool = previous.remaining.length === 0 ? names : previous.remaining;
-  const name = drawName(
-    dice,
-    pool.filter((candidate) => candidate !== previous.name),
-  );
+  let pool = previous.remaining;
+  let candidates = eligibleTrends(g, pool);
+  if (candidates.length === 0) {
+    pool = names;
+    candidates = eligibleTrends(g, pool).filter((candidate) => candidate !== previous.name);
+  }
+  const name = drawName(dice, candidates);
   return {
     ...scheduleTrend(name, previous.endRound + gap + 1),
     phase: "scheduled",
@@ -131,7 +199,7 @@ function nextTrend(previous: WorldTrend, dice: Dice): WorldTrend {
   };
 }
 
-export function validateTrendSnapshot(snapshot: GameSnapshot): void {
+export function validateTrendSnapshot(snapshot: GameSnapshot, catalog: MapCatalog): void {
   const { trend, round, phase, turnPhase, pendingReaction } = snapshot;
   if (trend === null) {
     // 首次预告后，间隔期也有未公开的下一场排期。提前判胜会先取消竞赛再开决胜拼点窗。
@@ -164,9 +232,36 @@ export function validateTrendSnapshot(snapshot: GameSnapshot): void {
   )
     throw new Error("快照 trend 缺失或与活动轮次不符");
   validateStratagem(trend, snapshot.players.length);
+  const expansion = expansionOf(trend);
+  if (expansion !== null) {
+    if (expansion.length !== snapshot.players.length) throw new Error("快照开疆拓土座位数不符");
+    const cities = new Set<string>();
+    for (const { openingCities, rewardedCity } of expansion) {
+      if (
+        !Array.isArray(openingCities) ||
+        (rewardedCity !== null &&
+          (catalog.get(rewardedCity) === null || openingCities.includes(rewardedCity)))
+      )
+        throw new Error("快照开疆拓土缺少有效的城池归属或获奖记录");
+      for (const id of openingCities) {
+        if (catalog.get(id) === null || cities.has(id))
+          throw new Error("快照开疆拓土生效时的城池归属重复或无效");
+        cities.add(id);
+      }
+    }
+  }
+  const attackers = restAttackersOf(trend);
+  if (
+    attackers !== null &&
+    (new Set(attackers).size !== attackers.length ||
+      attackers.some(
+        (seat) => !Number.isSafeInteger(seat) || seat < 0 || seat >= snapshot.players.length,
+      ))
+  )
+    throw new Error("快照休养生息进攻座位重复或越界");
 }
 
-function publishTrend(g: GameEngine, trend: WorldTrend): void {
+export function publishTrend(g: GameEngine, trend: WorldTrend): void {
   g.trend = trend;
   emitGameEvent(g, null, { kind: "trendChanged", trend: publicTrend(trend) });
 }
@@ -175,19 +270,54 @@ function publishTrend(g: GameEngine, trend: WorldTrend): void {
 export function openRoundTrend(g: GameEngine): void {
   const { trend, round } = g;
   if (trend === null) {
-    if (round === FIRST_TREND_ROUND - 1) publishTrend(g, firstTrend(drawFirstTrend(g.dice), round));
+    if (round === FIRST_TREND_ROUND - 1) {
+      const name = drawName(g.dice, eligibleTrends(g, firstCandidates));
+      publishTrend(g, firstTrend(name, round, g.players));
+    }
     return;
   }
   const phase = phaseAtRound(trend, round);
   if (phase === "scheduled" || phase === trend.phase) return;
   const revealed = trend.name === "锦囊妙计" ? { stratagem: drawStratagem(g.dice) } : {};
-  publishTrend(g, { ...trend, phase, ...revealed });
+  publishTrend(g, { ...trend, phase, ...revealed, ...openProgress(trend.name, phase, g.players) });
+}
+
+/** 资格由本场实际进攻决定，不按回合内的出牌次数推算。 */
+export function restAttackersOf(trend: WorldTrend | PublicTrend): readonly number[] | null {
+  const { restAttackers } = trend;
+  if (trend.name !== "休养生息" || trend.phase !== "active") {
+    if (restAttackers !== undefined) throw new Error("休养生息未生效却有进攻记录");
+    return null;
+  }
+  if (!Array.isArray(restAttackers)) throw new Error("休养生息缺少进攻记录");
+  return restAttackers;
+}
+
+export function expansionOf(
+  trend: WorldTrend | PublicTrend,
+): NonNullable<TrendSchedule["expansion"]> | null {
+  const { expansion } = trend;
+  if (trend.name !== "开疆拓土" || trend.phase !== "active") {
+    if (expansion !== undefined) throw new Error("开疆拓土未生效却有城池归属记录");
+    return null;
+  }
+  if (!Array.isArray(expansion)) throw new Error("开疆拓土缺少生效时的城池归属");
+  return expansion;
+}
+
+/** 出牌扣账即失去资格，识破和额外回合都不撤回已公布的进攻。 */
+export function recordRestAttack(g: GameEngine, seat: number): void {
+  const { trend } = g;
+  if (trend === null) return;
+  const attackers = restAttackersOf(trend);
+  if (attackers !== null && !attackers.includes(seat))
+    publishTrend(g, { ...trend, restAttackers: [...attackers, seat] });
 }
 
 /** 一轮中所有实际回合、燃烧和守城收益都结清后，才结束本轮到期的活动。 */
 export function closeRoundTrend(g: GameEngine): void {
   if (g.trend !== null && g.trend.phase === "active" && g.round === g.trend.endRound)
-    publishTrend(g, nextTrend(g.trend, g.dice));
+    publishTrend(g, nextTrend(g, g.trend));
 }
 
 /** 仅实际回合的摸牌阶段使用，起手发牌和其他得牌照常。 */

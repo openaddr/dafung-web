@@ -177,6 +177,11 @@
   font: 12px/1.1 var(--font-wenkai);
 }
 
+/* 公道买卖多一行成交所得时，两档交易方式与单价仍逐行对齐。 */
+.treasure-trade-modes:has(.treasure-trade-draw) .target-action-button {
+  justify-content: flex-start;
+}
+
 .treasure-trade-modes .target-action-button[data-pressed] {
   --trade-paper-hi: var(--color-seat-candidate-surface);
   --trade-paper-lo: var(--color-seat-picked-surface);

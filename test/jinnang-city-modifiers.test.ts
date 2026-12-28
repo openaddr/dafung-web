@@ -10,6 +10,7 @@ import {
   giveJinnang,
   grantProperty,
   placePlayer,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { MAP } from "../scripts/engine-helpers";
 import { makeFactionGame } from "./guanzhong-opening";
@@ -25,6 +26,51 @@ function play(g: GameEngine, cardId: string, tileIndex?: number): void {
   if (tileIndex !== undefined)
     g.submitCommand({ type: "useJinnang", cardId, targets: [tileIndex] });
 }
+
+it("兵荒马乱从预告到结束，临淄的冲车只在第 8、9 轮含额外回合能打到洛阳和凉州", () => {
+  const g = makeEngine();
+  armPhase(g, {
+    phase: "Playing",
+    turnPhase: "AwaitingJinnang",
+    activeIndex: 0,
+    round: 7,
+    turnNumber: 19,
+  });
+  armFirstTrend(g, "兵荒马乱");
+  setJinnangPiles(g, Array(24).fill("冲车"), []);
+  placePlayer(g, 0, 4); // 临淄
+  grantProperty(g, 0, g.board.at(5).propertyId, 1);
+  for (const tile of [0, 6, 8, 9]) grantProperty(g, 1, g.board.at(tile).propertyId, 1);
+  giveJinnang(g, 0, ["冲车"]);
+  function targets() {
+    play(g, "冲车");
+    const cities = g
+      .choicesFor()
+      .filter((o) => o.targetTileIndex !== undefined)
+      .map((o) => o.label);
+    g.submitCommand({ type: "useJinnang", cardId: "冲车", cancel: true });
+    return cities;
+  }
+  function nextRound() {
+    for (const _ of g.players) finishTurnAndDraft(g);
+  }
+  expect(g.trend?.phase).toBe("announced");
+  expect(targets()).toEqual(["下邳"]);
+  nextRound();
+  // 洛阳、凉州在两个方向的第 4 格，函谷关在第 5 格。
+  const expanded = ["凉州", "下邳", "洛阳"];
+  expect(targets()).toEqual(expanded);
+  nextRound();
+  expect(targets()).toEqual(expanded);
+  giveJinnang(g, 0, ["挟天子以令诸侯"]);
+  play(g, "挟天子以令诸侯");
+  finishTurnAndDraft(g);
+  expect([g.round, g.activeIndex]).toEqual([9, 0]);
+  expect(targets()).toEqual(expanded);
+  nextRound();
+  expect(g.round).toBe(10);
+  expect(targets()).toEqual(["下邳"]);
+});
 
 it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣防仍消耗标记", () => {
   const g = makeEngine();

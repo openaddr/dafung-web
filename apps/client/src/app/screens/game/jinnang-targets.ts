@@ -77,7 +77,7 @@ export function jinnangPreview(
       throw new Error(`主动技 ${pendingSkill.skillId} 缺少城池选项`);
     return cityPreview(available, true);
   }
-  const publicBoard = { board, players: snapshot.players };
+  const publicBoard = { board, players: snapshot.players, trend: snapshot.trend };
   if (selectedOption !== null && isSkillOption(selectedOption)) {
     const skill = activeSkillById(selectedOption.skillId);
     if (skill.target === "hand") return {};
