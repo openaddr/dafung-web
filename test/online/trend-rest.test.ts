@@ -10,14 +10,17 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { OnlineClient } from "../../scripts/online-client";
 import { broadcastReceipts } from "../broadcast-receipts";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import {
+  connectMemoryPlayer,
+  eventFrame,
+  isReceipt,
+  openHeadlessTestRoom,
+} from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
 
 it("单机末席额外回合也只领一次，轮末补给与下轮正常摸牌分开，逐席只见自己的牌面", async () => {
@@ -40,12 +43,7 @@ it("单机末席额外回合也只领一次，轮末补给与下轮正常摸牌�
     g.submitCommand({ type: "rollAndMove" });
     expect(g).toMatchObject({ turnPhase: "AwaitingDecision", turnNumber: 25, round: 8 });
 
-    for (const p of players) {
-      const { host, client } = createMemorySocketPair(p.seat);
-      const wire = OnlineClient.attach(`ws://localhost/?room=${roomId}&seat=${p.seat}`, client);
-      connections.connect(roomId, p.seat, tokens[p.seat], host);
-      await p.connect(wire);
-    }
+    for (const p of players) await connectMemoryPlayer(p, connections, tokens);
     expect(players[last].act({ type: "chooseLand", command: "endDecision" }).status).toBe(
       "submitted",
     );

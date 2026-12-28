@@ -10,16 +10,15 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { OnlineClient } from "../../scripts/online-client";
 import { broadcastReceipts } from "../broadcast-receipts";
 import {
+  connectMemoryPlayer,
   eventFrame,
   isReceipt,
   openHeadlessTestRoom,
@@ -52,11 +51,7 @@ async function openMemoryRoom() {
   return {
     id,
     async connect(player: HeadlessPlayer) {
-      const { seat } = player;
-      const { host, client } = createMemorySocketPair(seat);
-      const wire = OnlineClient.attach(`ws://localhost/?room=${id}&seat=${seat}`, client);
-      connections.connect(id, seat, tokens[seat], host);
-      await player.connect(wire);
+      const { wire } = await connectMemoryPlayer(player, connections, tokens);
       return wire;
     },
     restart() {

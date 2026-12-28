@@ -15,15 +15,18 @@ import {
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
-import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections, type SeatEndpoint } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { OnlineClient } from "../../scripts/online-client";
 import { unownedRouteTo } from "../city-route";
 import { takeTreasures } from "../treasure-deck";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import {
+  connectMemoryPlayer,
+  eventFrame,
+  isReceipt,
+  openHeadlessTestRoom,
+} from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
 
 function prepareSales(g: GameEngine) {
@@ -184,20 +187,13 @@ it("单机内存双工恢复第二笔交易，交割后只向卖家交付牌面�
   const connections = new SeatConnections(registry);
   const sales = prepareSales(engine);
   const players = sales.seats.map((seat) => new HeadlessPlayer(roomId, seat));
-  const connect = async (player: HeadlessPlayer) => {
-    const { seat } = player;
-    const { host, client } = createMemorySocketPair(seat);
-    const wire = OnlineClient.attach(`ws://localhost/?room=${roomId}&seat=${seat}`, client);
-    connections.connect(roomId, seat, tokens[seat], host);
-    await player.connect(wire);
-    return host;
-  };
+  const connect = (player: HeadlessPlayer) => connectMemoryPlayer(player, connections, tokens);
   try {
     await Promise.all(players.map(connect));
     await openDebt(players, sales, (ms) => time.tickAsync(ms));
     connections.shutdown(room);
-    const hosts = await Promise.all(players.map(connect));
-    const buyer: SeatEndpoint = hosts[2];
+    const seats = await Promise.all(players.map(connect));
+    const buyer: SeatEndpoint = seats[2].host;
     const lost = Promise.withResolvers<SubmissionResultMsg>();
     const send = buyer.send;
     buyer.send = (frame, kind, accepted) => {
