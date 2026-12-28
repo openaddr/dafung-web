@@ -1,4 +1,5 @@
 import type { GameEngine } from "./authority";
+import { drawableJinnangCount } from "./jinnang";
 import { drawTrendJinnang } from "./jinnang-execution";
 import { restAttackersOf, WORLD_TRENDS } from "./world-trend";
 
@@ -12,7 +13,7 @@ export function settleTrendRest(g: GameEngine): void {
     p.isBankrupt || restAttackers.includes(seat) ? [] : [seat],
   );
   if (seats.length === 0) return;
-  const available = g.jinnangDeck.length + g.jinnangDiscard.length;
+  const available = drawableJinnangCount(g);
   const count = Math.min(WORLD_TRENDS.休养生息.drawCount, Math.floor(available / seats.length));
   if (count === 0) {
     g.logEvent(

@@ -1,5 +1,6 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent } from "./game-events";
+import { drawableJinnangCount, type JinnangPiles } from "./jinnang";
 import { drawJinnangCards } from "./jinnang-execution";
 import { cashAfterGain, formatMoney } from "./money";
 import { treasureRecordOf, type TreasureRecord } from "./player-record";
@@ -89,8 +90,8 @@ function drawTreasurePrize(g: GameEngine): TreasureRecord[] {
   return selected.map(treasureRecordOf);
 }
 
-function canAwardJinnang(g: Pick<GameSnapshot, "jinnangDeck" | "jinnangDiscard">): boolean {
-  return g.jinnangDeck.length + g.jinnangDiscard.length >= CONTEST_JINNANG_COUNT;
+function canAwardJinnang(g: JinnangPiles): boolean {
+  return drawableJinnangCount(g) >= CONTEST_JINNANG_COUNT;
 }
 
 export function openContestPrize(g: GameEngine): void {

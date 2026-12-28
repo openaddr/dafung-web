@@ -1,5 +1,6 @@
 import type { GameEngine } from "../engine/authority";
 import { canUpgrade } from "../engine/economy";
+import { drawableJinnangCount } from "../engine/jinnang";
 import { requireHolding } from "../engine/player";
 import { treasureRecordOf, type TreasureRecord } from "../engine/player-record";
 import { guidePriceOf, premiumPriceOf } from "../engine/treasures";
@@ -41,10 +42,7 @@ export function treasureDecisionOf(engine: GameEngine): TreasureDecision {
     visitorSeat: engine.activeIndex,
     modes: TREASURE_TRADE_MODES,
     fairUpgradesCity: canUpgrade(holding),
-    fairDrawCount:
-      drawLimit === 0
-        ? null
-        : Math.min(drawLimit, engine.jinnangDeck.length + engine.jinnangDiscard.length),
+    fairDrawCount: drawLimit === 0 ? null : Math.min(drawLimit, drawableJinnangCount(engine)),
     candidates: owner.treasures.map((treasure) => {
       const guidePrice = guidePriceOf(treasure.level);
       return {
