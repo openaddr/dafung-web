@@ -9,15 +9,14 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
-import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections, type SeatEndpoint } from "@dafung/core/room/seat-connections";
 import { loadBuiltinMapById } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
-import { OnlineClient } from "../../scripts/online-client";
 import {
+  connectMemoryPlayer,
   eventFrame,
   isReceipt,
   openHeadlessTestRoom,
@@ -58,9 +57,7 @@ async function openZhongyuanRoom() {
     id,
     scenario,
     async connect(player: HeadlessPlayer) {
-      const { seat } = player;
-      const { host, client } = createMemorySocketPair(seat);
-      const wire = OnlineClient.attach(`ws://localhost/?room=${id}&seat=${seat}`, client);
+      const { host, wire } = await connectMemoryPlayer(player, connections, tokens);
       const endpoint: SeatEndpoint = host;
       const { send } = endpoint;
       endpoint.send = (frame, kind, accepted) => {
@@ -69,8 +66,6 @@ async function openZhongyuanRoom() {
         drop(JSON.parse(frame));
         drop = null;
       };
-      connections.connect(id, seat, tokens[seat], endpoint);
-      await player.connect(wire);
       return wire;
     },
     dropNextReceipt: () =>

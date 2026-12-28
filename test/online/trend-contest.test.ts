@@ -12,18 +12,21 @@ import {
   setDefense,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import { OnlineClient } from "../../scripts/online-client";
 import { prepareContestDuel } from "../contest-duel";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
-import { eventFrame, isReceipt, openHeadlessTestRoom } from "./headless-player-room";
+import {
+  connectMemoryPlayer,
+  eventFrame,
+  isReceipt,
+  openHeadlessTestRoom,
+} from "./headless-player-room";
 import { startThreeSeatRoom } from "./room-capitals";
 
 it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖草选，丢回执重发只领一次", async () => {
@@ -232,10 +235,7 @@ it.each(["本人", "托管"])("单机内存房由获奖席%s领奖后，下一�
     pinDice(engine, "duel", [1, 2, 6]);
     engine.submitCommand({ type: "endDecision" });
     const winner = new HeadlessPlayer(roomId, 2);
-    const { host, client } = createMemorySocketPair(2);
-    const wire = OnlineClient.attach(`ws://localhost/?room=${roomId}&seat=2`, client);
-    connections.connect(roomId, 2, tokens[2], host);
-    await winner.connect(wire);
+    await connectMemoryPlayer(winner, connections, tokens);
     const { cash, treasures } = winner.view.snapshot.players[2];
     const offer = winner.view.contestPrize!.candidates[2].treasures;
     if (mode === "本人") {
@@ -339,12 +339,7 @@ it("单机内存双工与真实联机逐席计入两座敌城，冲车打都城�
   const local = tokens.map((_, seat) => new HeadlessPlayer(roomId, seat));
   try {
     const scenario = prepareOnslaught(engine);
-    for (const p of local) {
-      const { host, client } = createMemorySocketPair(p.seat);
-      const wire = OnlineClient.attach(`ws://localhost/?room=${roomId}&seat=${p.seat}`, client);
-      connections.connect(roomId, p.seat, tokens[p.seat], host);
-      await p.connect(wire);
-    }
+    for (const p of local) await connectMemoryPlayer(p, connections, tokens);
     await playFire(local, scenario);
   } finally {
     connections.dismissRoom(roomId, tokens[0]);

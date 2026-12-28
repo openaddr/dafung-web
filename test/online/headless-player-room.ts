@@ -9,6 +9,7 @@ import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
 import type { EventBatchMsg, ServerMsg, SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { LobbyApi, readSeatEntry } from "@dafung/core/protocol/lobby-api";
 import { version } from "../../package.json";
+import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { seatEndpoint, type WsSeat } from "../../apps/server/src/seat-endpoint";
 import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
@@ -19,6 +20,20 @@ import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 
 export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
+
+/** 归座时会同步下发首帧，先让客户端接收，再绑定座位并等玩家读完摘要。 */
+export async function connectMemoryPlayer(
+  player: HeadlessPlayer,
+  connections: SeatConnections,
+  tokens: readonly string[],
+) {
+  const { roomId, seat } = player;
+  const { host, client } = createMemorySocketPair(seat);
+  const wire = OnlineClient.attach(`ws://localhost/?room=${roomId}&seat=${seat}`, client);
+  connections.connect(roomId, seat, tokens[seat], host);
+  await player.connect(wire);
+  return { host, wire };
+}
 
 export function isReceipt(message: ServerMsg): message is SubmissionResultMsg {
   return message.type === "submissionResult";
