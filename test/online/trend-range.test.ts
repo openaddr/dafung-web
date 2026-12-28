@@ -8,15 +8,15 @@ import {
   placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
-import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
-import { SeatConnections, type SeatEndpoint } from "@dafung/core/room/seat-connections";
+import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { loadBuiltinMapById } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import {
   connectMemoryPlayer,
+  createReceiptLoss,
   eventFrame,
   isReceipt,
   openHeadlessTestRoom,
@@ -52,26 +52,13 @@ async function openZhongyuanRoom() {
   const scenario = prepareRam(g, 0, 4); // 洛阳与宛城隔环相对。
   expect(g.board.distance(0, 4)).toBe(4);
   const connections = new SeatConnections(registry);
-  let drop: ((receipt: SubmissionResultMsg) => void) | null = null;
+  const { intercept, dropNextReceipt } = createReceiptLoss(() => connections.shutdown(room));
   return {
     id,
     scenario,
-    async connect(player: HeadlessPlayer) {
-      const { host, wire } = await connectMemoryPlayer(player, connections, tokens);
-      const endpoint: SeatEndpoint = host;
-      const { send } = endpoint;
-      endpoint.send = (frame, kind, accepted) => {
-        if (kind !== "submissionResult" || drop === null) return send(frame, kind, accepted);
-        connections.shutdown(room);
-        drop(JSON.parse(frame));
-        drop = null;
-      };
-      return wire;
-    },
-    dropNextReceipt: () =>
-      new Promise<SubmissionResultMsg>((resolve) => {
-        drop = resolve;
-      }),
+    connect: (player: HeadlessPlayer) =>
+      connectMemoryPlayer(player, connections, tokens, intercept),
+    dropNextReceipt,
     close: () => connections.dismissRoom(id, tokens[room.hostSeat]),
   };
 }

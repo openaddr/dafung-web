@@ -10,7 +10,7 @@ import type { EventBatchMsg, ServerMsg, SubmissionResultMsg } from "@dafung/core
 import { LobbyApi, readSeatEntry } from "@dafung/core/protocol/lobby-api";
 import { version } from "../../package.json";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
-import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { SeatConnections, type SeatEndpoint } from "@dafung/core/room/seat-connections";
 import { seatEndpoint, type WsSeat } from "../../apps/server/src/seat-endpoint";
 import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
 import { lobbyView } from "@dafung/core/room/seat-projection";
@@ -26,13 +26,38 @@ export async function connectMemoryPlayer(
   player: HeadlessPlayer,
   connections: SeatConnections,
   tokens: readonly string[],
+  intercept?: (endpoint: SeatEndpoint) => void,
 ) {
   const { roomId, seat } = player;
   const { host, client } = createMemorySocketPair(seat);
+  intercept?.(host);
   const wire = OnlineClient.attach(`ws://localhost/?room=${roomId}&seat=${seat}`, client);
   connections.connect(roomId, seat, tokens[seat], host);
   await player.connect(wire);
-  return { host, wire };
+  return wire;
+}
+
+/** 只截下已接入端点中的下一条提交回执。是否同时断线由场景决定。 */
+export function createReceiptLoss(onDrop?: () => void) {
+  let pending: ((receipt: SubmissionResultMsg) => void) | null = null;
+  return {
+    intercept(endpoint: SeatEndpoint) {
+      const { send } = endpoint;
+      endpoint.send = (frame, kind, accepted) => {
+        if (kind !== "submissionResult" || pending === null) return send(frame, kind, accepted);
+        const resolve = pending;
+        pending = null;
+        onDrop?.();
+        resolve(JSON.parse(frame));
+      };
+    },
+    dropNextReceipt() {
+      if (pending !== null) throw new Error("已有待拦截的提交回执");
+      return new Promise<SubmissionResultMsg>((resolve) => {
+        pending = resolve;
+      });
+    },
+  };
 }
 
 export function isReceipt(message: ServerMsg): message is SubmissionResultMsg {
@@ -110,9 +135,9 @@ export async function openHeadlessTestRoom<Scenario = void>(
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
   const scenario = prepare?.(engine);
 
-  let holdReceipt: ((result: SubmissionResultMsg) => void) | null = null;
   let connections = new SeatConnections(registry);
   const stopConnections = () => connections.shutdown(registry.get(id)!);
+  const { intercept, dropNextReceipt } = createReceiptLoss(stopConnections);
   const server = Bun.serve<WsSeat>({
     hostname: "127.0.0.1",
     port: 0,
@@ -130,17 +155,7 @@ export async function openHeadlessTestRoom<Scenario = void>(
     websocket: {
       open(ws) {
         const endpoint = seatEndpoint(ws);
-        const send = endpoint.send;
-        endpoint.send = (frame, kind, accepted) => {
-          if (holdReceipt === null || kind !== "submissionResult") {
-            send(frame, kind, accepted);
-            return;
-          }
-          const held = holdReceipt;
-          holdReceipt = null;
-          stopConnections();
-          held(JSON.parse(frame) as SubmissionResultMsg);
-        };
+        intercept(endpoint);
         ws.data.connection = ws.data.admit(endpoint);
       },
       async message(ws, raw) {
@@ -184,11 +199,7 @@ export async function openHeadlessTestRoom<Scenario = void>(
     failNextSave() {
       failSave = true;
     },
-    /** 房间已经写盘，原连接在回执抵达前断开。 */
-    dropNextReceipt: () =>
-      new Promise<SubmissionResultMsg>((resolve) => {
-        holdReceipt = resolve;
-      }),
+    dropNextReceipt,
     restart() {
       stopConnections();
       time = createClock(time.now);

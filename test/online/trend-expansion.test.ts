@@ -50,10 +50,7 @@ async function openMemoryRoom() {
   let connections = new SeatConnections(registry);
   return {
     id,
-    async connect(player: HeadlessPlayer) {
-      const { wire } = await connectMemoryPlayer(player, connections, tokens);
-      return wire;
-    },
+    connect: (player: HeadlessPlayer) => connectMemoryPlayer(player, connections, tokens),
     restart() {
       connections.shutdown(registry.get(id)!);
       registry = new RoomRegistry(persistence);
