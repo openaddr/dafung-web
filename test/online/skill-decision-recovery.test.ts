@@ -18,6 +18,7 @@ import type { OnlineClient } from "../../scripts/online-client";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 const roundStarted = eventFrame("roundStarted");
@@ -205,9 +206,7 @@ it("第 8 轮起风，火烧连营确认后丢回执，重启归座时含己城�
       expect(p.view.snapshot).toMatchObject({ round: 8, trend });
     }
     const skills = user.view.snapshot.players.map((player) => player.heldSkills);
-    user.act({ type: "selectCard", handIndex: 0 });
-    expect(user.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    await user.readUntil(eventFrame("jinnangTargetStepChanged"), "选择火源");
+    await selectCardForTarget(user, 0);
     const cities = room.scenario!;
     user.act({ type: "toggleTarget", id: cities[0].index });
     const saved = await loseAcceptedReceipt(room, wires, () => user.act({ type: "confirm" }));
@@ -251,9 +250,7 @@ it("猛攻时刻冲车遇空城计，重启重发后三席只见一次保城、2
     const { attacker, owner, capital } = room.scenario!;
     const user = players[attacker];
     const cash = user.view.snapshot.players[attacker].cash;
-    user.act({ type: "selectCard", handIndex: 0 });
-    expect(user.act({ type: "confirm" }).status).toBe("submitted");
-    await user.readUntil(eventFrame("jinnangTargetStepChanged"), "冲车选城");
+    await selectCardForTarget(user, 0);
     user.act({ type: "toggleTarget", id: capital.index });
     const saved = await loseAcceptedReceipt(room, wires, () => user.act({ type: "confirm" }));
     room.restart();

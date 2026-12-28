@@ -22,6 +22,7 @@ import { prepareContestDuel } from "../contest-duel";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { startThreeSeatRoom } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
 
@@ -291,9 +292,7 @@ function prepareOnslaught(g: GameEngine) {
 }
 
 async function selectFirstCard(user: HeadlessPlayer, target: number) {
-  user.act({ type: "selectCard", handIndex: 0 });
-  expect(user.act({ type: "confirm" }).status).toBe("submitted");
-  await user.readUntil(eventFrame("jinnangTargetStepChanged"), "选择目标城");
+  await selectCardForTarget(user, 0);
   expect(user.act({ type: "toggleTarget", id: target }).status).toBe("draft");
 }
 

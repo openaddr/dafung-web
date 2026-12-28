@@ -18,6 +18,7 @@ import { applySeatEventsForTest, seatReplicaForTest } from "./seat-replica-fixtu
 import { recentReceipts } from "../broadcast-receipts";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget, submitTargetStep } from "./jinnang-target-step";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 function dealPiles(game: GameEngine, discard: string[]) {
@@ -123,8 +124,7 @@ it.each(["冲车", "净化"])("重发冲车，三席只见城主收下一张【%
     const { cash } = attacker.view.snapshot.players[0];
     const type = stratagem ? "selectStratagem" : "selectCard";
     expect(attacker.act({ type, handIndex: 0 }).status).toBe("draft");
-    expect(attacker.act({ type: "confirm" }).status).toBe("submitted");
-    await attacker.readUntil(eventFrame("jinnangTargetStepChanged"), "冲车选城");
+    await submitTargetStep(attacker, "confirm");
     const attack = {
       roomId: room.id,
       seat: 0,
@@ -249,9 +249,7 @@ it("借来的投石能被识破保护，也参与后续逐张拆牌，三席短�
       }),
     );
   async function play(id: number) {
-    expect(attacker.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
-    expect(attacker.act({ type: "confirm" }).status).toBe("submitted");
-    await attacker.readUntil(eventFrame("jinnangTargetStepChanged"), "选择锦囊目标");
+    await selectCardForTarget(attacker, 0);
     expect(attacker.act({ type: "toggleTarget", id }).status).toBe("draft");
     expect(attacker.act({ type: "confirm" }).status).toBe("submitted");
   }

@@ -4,6 +4,7 @@ import type { EventBatchMsg, ServerMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { eventFrame } from "./seat-frames";
 
 it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
@@ -29,9 +30,7 @@ it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧�
     await room.connect(peer);
 
     for (const restore of [false, true]) {
-      expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-      expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-      await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "修缮目标段");
+      await selectCardForTarget(actor, 0);
       expect(actor.view.jinnang?.targets).toMatchObject({
         domain: "city",
         available: [expect.objectContaining({ id: index, label: name })],
