@@ -138,7 +138,9 @@ export const BoardCityTargets = memo(function BoardCityTargets({
     <g id="bv-tiles">
       {cities.map((city, index) => {
         const { tile, state } = city;
-        const painted = paintedCities[index];
+        const artwork = paintedCities[index];
+        // 命中层已经揭晓实扣。等待火路或高亮贴图时，城匾和读屏继续用同一次揭晓的读数。
+        const painted = artwork && state.defenseReadout === "result" ? city : artwork;
         const hit = projection?.targets[tile.index];
         const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
         const hidden = targetsOnly && !state.isCityTarget;

@@ -10,6 +10,7 @@ import type { PresentationEvent } from "./presentation";
 import type { BroadcastAction } from "./recent-broadcast";
 
 export type StrikeAlignment =
+  | "input"
   | "align"
   | "reduce"
   | "roundSkillDraft"

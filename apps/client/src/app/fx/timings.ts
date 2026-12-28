@@ -91,14 +91,19 @@ export const CAPITAL_DRAW = {
   holdMs: sc(550),
 } as const;
 
-/** 普通跨区攻城在 320ms 连线、600ms 命中；近处压到 300ms 内命中。 */
+/** 投石、冲车从前摇借时间给器物。近处仍在 300ms 命中，跨区仍在 600ms 命中。 */
+export const siegeWeapon = (id: string | null | undefined) => id === "投石" || id === "冲车";
+export const fireTravelMs = (duration: number) => Math.round(duration * 0.4);
 export const CITY_STRIKE = {
   get responseMs() {
     return scStage(220);
   },
-  source: (nearby: boolean) => scStage(nearby ? 60 : 120),
-  card: (nearby: boolean) => scStage(nearby ? 100 : 200),
-  line: (nearby: boolean) => scStage(nearby ? 140 : 280),
+  source: (nearby: boolean, id?: string | null) =>
+    scStage(siegeWeapon(id) ? (nearby ? 30 : 100) : nearby ? 60 : 120),
+  card: (nearby: boolean, id?: string | null) =>
+    scStage(siegeWeapon(id) ? (nearby ? 50 : 180) : nearby ? 100 : 200),
+  line: (nearby: boolean, id?: string | null) =>
+    scStage(siegeWeapon(id) ? (nearby ? 220 : 320) : nearby ? 140 : 280),
   get barMs() {
     return scStage(185);
   },

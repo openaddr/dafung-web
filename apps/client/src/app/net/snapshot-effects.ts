@@ -136,7 +136,8 @@ export class SnapshotEffects {
     const fx = useFxStore.getState();
     if (
       mode === "reduce" ||
-      (mode === "align" && fx.strike.pending.some((row) => row.kind === "levy"))
+      ((mode === "align" || mode === "input") &&
+        fx.strike.pending.some((row) => row.kind === "levy"))
     )
       this.publicCardsTiming.readUntil = 0;
     const sounds =

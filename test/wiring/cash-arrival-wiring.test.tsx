@@ -8,7 +8,11 @@ import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "@app/fx/timings";
-import { installMotionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
+import {
+  installMotionPreference,
+  prefersReducedMotion,
+  readMotion,
+} from "@app/hooks/use-media-query";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { TESTIDS } from "@app/screens/game/testids";
@@ -430,10 +434,12 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
 it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途中停下并只交割一次", async () => {
   device().prefersReducedMotion = "reduce";
   let reduced = true;
-  using _preference = installMotionPreference({ current: () => reduced });
+  using _preference = installMotionPreference({ current: () => (reduced ? "0" : "unset") });
+  expect(readMotion()).toEqual({ host: "android", animator: 0, media: true, reduced: true });
   expect(holdReadout(100)).toBeUndefined();
   reduced = false;
   window.dispatchEvent(new Event("dafung-motion"));
+  expect(readMotion()).toEqual({ host: "android", animator: null, media: true, reduced: false });
   expect(prefersReducedMotion()).toBe(false);
   expect(document.documentElement.hasAttribute("data-reduced-motion")).toBe(false);
   const engine = makeEngine();

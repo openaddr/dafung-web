@@ -32,7 +32,7 @@ import {
   type StrikeFrame,
 } from "./city-strike";
 import { CityStrikeMark } from "./CityStrikeMark";
-import { CityStrikeApproach } from "./CityStrikeMotion";
+import { CityStrikeMotion } from "./CityStrikeMotion";
 import { FireWall } from "./FireWall";
 import { AmbushMotion, PawnCardMotion } from "./JinnangMotion";
 import { pawnEffect, queuedPublicCards, visiblePublicCards } from "./public-cards";
@@ -511,7 +511,9 @@ function CardDirection({
             <JinnangLine
               line={jinnangRoute(layout, anchors, aim.radius, radius)}
               mode={levy ? "collect" : starting ? "pending" : mode}
-              growMs={levy ? FX.cashFlyMs : CITY_STRIKE.line(aim.nearby) - spreadMs}
+              growMs={
+                levy ? FX.cashFlyMs : CITY_STRIKE.line(aim.nearby, frame?.strike.cardId) - spreadMs
+              }
               waitMs={waitMs}
               entering={!frame && current?.enter === "root"}
             />
@@ -760,6 +762,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
         />
       ))}
       <AmbushMotion centers={centers} />
+      <CityStrikeMotion board={board} centers={centers} />
       {current && <PawnCardMotion key={`motion-${current.id}`} card={current} layout={layout} />}
       {frame &&
         hits.map((city) => {
@@ -779,11 +782,6 @@ export const BoardFxLayer = memo(function BoardFxLayer({
                   stage={pending ? "pending" : city.stage}
                 />
               )}
-              {city.stage === "target" &&
-                !city.aligned &&
-                (table?.stage === "played" || table?.stage === "restored") && (
-                  <CityStrikeApproach strike={city.strike} centers={centers} />
-                )}
               {city.loss && (
                 <CityStrikeMark
                   layout={layout}

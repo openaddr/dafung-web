@@ -15,7 +15,7 @@ const SLATE = "color-mix(in srgb, var(--color-defense-shield) 32%, var(--color-p
 const FACE = "color-mix(in srgb, var(--color-defense-shield) 24%, var(--color-paper-dim))";
 
 // 只移动一枚小视口。锚点在石心，左边多留出笔锋的空间，随轨迹切线一起转向。
-const STONE = { x: 157, y: 76 };
+const STONE = { x: 199, y: 99 };
 const FLIGHT_BOX = { x: 0, y: 0, width: STONE.x + STONE.y, height: STONE.y * 2 };
 
 export function StoneFlight({
@@ -26,7 +26,7 @@ export function StoneFlight({
   nearby,
 }: Aim & { distance: number; nearby: boolean }) {
   // 缩在邻城以内。沙盘纵向格距更窄，向下投时再收一段，避免擦过上一排城匾。
-  const run = Math.min(distance * 0.78, nearby ? 244 : 304 - Math.abs(dy) * 65);
+  const run = Math.min(distance * 0.82, nearby ? 268 : 339 - Math.abs(dy) * 75);
   const start = { x: gate.x - dx * run, y: gate.y - dy * run - 23 };
   // 从下方仰攻时，石块进入视野前已抬升到城匾之上。纵投向侧面偏出，避免原路折返。
   const up = Math.max(0, -dy);
@@ -37,17 +37,17 @@ export function StoneFlight({
   const style = {
     offsetPath: `path("M${start.x} ${start.y} Q${cx} ${cy} ${gate.x} ${gate.y}")`,
     offsetAnchor: `${STONE.x}px ${STONE.y}px`,
-    "--flight": `${CITY_STRIKE.line(nearby)}ms`,
+    "--flight": `${CITY_STRIKE.line(nearby, "投石")}ms`,
     "--roll": dx < 0 ? "-144deg" : "144deg",
   } as CSSProperties;
   return (
     <FxViewport box={FLIGHT_BOX} className="fx-city-stone-shot" style={style}>
-      <g transform={`translate(${STONE.x} ${STONE.y})`}>
+      <g transform={`translate(${STONE.x} ${STONE.y}) scale(1.25)`}>
         <g className="fx-stone-wake">
           <path
             d="M-154 -3Q-117 -24 -23 -37L-32 23L-123 27L-78 12L-130 15L-80 1Z"
             fill={INK}
-            opacity=".78"
+            opacity=".94"
           />
           <path d="M-146 -8L-25 -33L-39 -10L-89 -1L-76 -10ZM-132 29L-23 3L-34 21Z" fill={LIGHT} />
           <path
@@ -62,7 +62,8 @@ export function StoneFlight({
             stroke={INK}
             strokeWidth="10"
           />
-          <path d="M-55 -12L-22 -44L21 -42L42 -22L6 -28L-20 -5Z" fill={LIGHT} />
+          <path d="M-55 -12L-22 -44L21 -42L42 -22L6 -26L-20 -4Z" fill={LIGHT} />
+          <path d="M-24 -42L17 -40L2 -34L-36 -28Z" fill="var(--color-card-gold)" />
           <path d="M-50 -6L-20 -1L-8 25L-35 28ZM-14 -5L9 -24L45 -15L20 11L0 18Z" fill={FACE} />
           <path d="M-34 27L3 28L16 17L27 21L49 -8L49 19L13 44Z" fill={INK} />
           <path d="M-18 -35L6 -37L-11 -26L-30 -23ZM29 -12L11 5L1 3Z" fill={SLATE} />
@@ -86,10 +87,10 @@ export function StoneImpact({ gate, dx, dy }: Aim) {
   return (
     <FxViewport
       className="fx-stone-hit"
-      box={{ x: gate.x - 200, y: gate.y - 156, width: 400, height: 212 }}
+      box={{ x: gate.x - 228, y: gate.y - 177, width: 456, height: 236 }}
       style={style}
     >
-      <g transform={`translate(${gate.x} ${gate.y})`}>
+      <g transform={`translate(${gate.x} ${gate.y}) scale(1.12)`}>
         <g
           className="fx-stone-dust"
           fill="var(--color-paper-dim)"

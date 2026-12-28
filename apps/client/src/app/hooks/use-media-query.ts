@@ -34,13 +34,44 @@ export const useIsShortLandscape = () => useMediaQuery(SHORT_LANDSCAPE_QUERY);
 
 declare global {
   interface Window {
-    readonly DafungMotion: { current(media: boolean): boolean };
+    readonly DafungMotion: { current(media: boolean): string };
   }
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 type MotionPreference = EventTarget & { readonly matches: boolean };
 let preference: MotionPreference | null = null;
+export interface MotionReading {
+  host: "android" | "web";
+  animator: number | null;
+  media: boolean;
+  reduced: boolean;
+}
+let reading: MotionReading | null = null;
+
+export function readMotion(): MotionReading {
+  if (reading !== null) return reading;
+  const media = prefersReducedMotion();
+  return { host: "web", animator: null, media, reduced: media };
+}
+
+/** 数值从 1 倍改成 0.5 倍不切换减动，只有打开的诊断面板需要刷新。 */
+function subscribeReading(notify: () => void) {
+  const source = motionPreference()!;
+  source.addEventListener("reading", notify);
+  return () => source.removeEventListener("reading", notify);
+}
+
+export function useMotionReading() {
+  const live = useSyncExternalStore(subscribeReading, () => reading);
+  return live === null ? readMotion() : live;
+}
+
+export function describeMotion({ host, animator, media, reduced }: MotionReading) {
+  const source =
+    host === "web" ? "网页" : animator === null ? "安卓未设置（默认 1 倍）" : `安卓 ${animator} 倍`;
+  return `${source} · WebView 减动${media ? "开" : "关"} · 游戏${reduced ? "减动" : "正常播放"}`;
+}
 
 /** 整个页面共用同一份读数，换局、重连和重挂组件都不重置。 */
 export function installMotionPreference(android: Window["DafungMotion"] | null) {
@@ -48,8 +79,19 @@ export function installMotionPreference(android: Window["DafungMotion"] | null) 
   const motion = Object.assign(new EventTarget(), { matches: false });
   const sync = () => {
     // WebView 可能从冷启起一直报告相同值。安卓每次都以原生读数为准。
-    const reduced = android === null ? media.matches : android.current(media.matches);
+    const raw = android === null ? "unset" : android.current(media.matches);
+    const animator = raw === "unset" ? null : Number(raw);
+    if (raw !== "unset" && (!raw.trim() || !Number.isFinite(animator)))
+      throw new Error("无法读取安卓动画倍率");
+    const reduced = android === null ? media.matches : animator === 0;
+    reading = {
+      host: android === null ? "web" : "android",
+      animator,
+      media: media.matches,
+      reduced,
+    };
     document.documentElement.toggleAttribute("data-reduced-motion", reduced);
+    motion.dispatchEvent(new Event("reading"));
     if (motion.matches === reduced) return;
     motion.matches = reduced;
     motion.dispatchEvent(new Event("change"));
@@ -70,6 +112,7 @@ export function installMotionPreference(android: Window["DafungMotion"] | null) 
       document.removeEventListener("visibilitychange", resume);
       document.documentElement.removeAttribute("data-reduced-motion");
       preference = null;
+      reading = null;
     },
   };
 }

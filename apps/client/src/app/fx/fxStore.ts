@@ -3,6 +3,7 @@
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { HandDraws } from "./hand-draw";
+import { AttackMotion, type AttackBeat } from "./attack-motion";
 import { create, type StoreApi } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -216,11 +217,13 @@ interface FxState extends TimedQueues {
   cueHandDraw(play: () => void, coinPlayed: () => boolean): void;
   cancelHandDraw(): void;
   strike: StrikePlayback;
+  attack: AttackBeat | null;
+  attacks: AttackMotion;
   strikeAbort: AbortController;
   showStrike(frame: StrikeFrame): void;
   inspectPayments(payments: StrikePlayback["pending"]): AlignedPayment[];
   alignStrikes(
-    mode?: "clear" | "align" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
+    mode?: "clear" | "align" | "input" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
   ): AlignedPayment[];
   seals: SealFx[];
   incomingReactionSeq: number | null;
@@ -391,6 +394,7 @@ function emptyFx() {
     coinRains: [],
     seals: [],
     strike: { pending: [], frame: null },
+    attack: null,
     strikeAbort: new AbortController(),
     incomingReactionSeq: null,
     publicCards: null,
@@ -420,6 +424,7 @@ function emptyFx() {
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
     ...emptyFx(),
+    attacks: new AttackMotion((attack) => set({ attack })),
     capitals: null,
     alignCapitals() {
       const { capitals, seals } = get();
@@ -463,6 +468,16 @@ export const useFxStore = create<FxState>()(
     },
 
     showStrike(frame) {
+      const { attacks, publicCards } = get();
+      if (
+        frame.stage === "target" &&
+        frame.loss === null &&
+        (publicCards?.table.stage === "played" || publicCards?.table.stage === "restored")
+      )
+        attacks.launch(frame.strike);
+      if (frame.stage === "shield" || frame.stage === "defense") attacks.impact(frame);
+      if (frame.stage === "voided" || (frame.stage === "target" && frame.loss !== null))
+        attacks.finishMiss(frame);
       set(({ strike }) => {
         const complete = frame.stage === finalStrikeFrame(frame).stage;
         const pending = complete
@@ -478,6 +493,7 @@ export const useFxStore = create<FxState>()(
 
     inspectPayments(payments) {
       if (!payments.length) return [];
+      get().attacks.handoff(payments, "查阅或应答");
       const { pending, inspected, income } = settlePayments(get().strike, payments);
       const { strike, pendingPublicCards, publicCards, treasureExploration } = get();
       const cards = pendingPublicCards.filter((card) => settlementSignal(card)?.aborted);
@@ -518,6 +534,16 @@ export const useFxStore = create<FxState>()(
       const { strike, strikeAbort, pendingPublicCards, publicCards } = get();
       const clear = mode === "clear";
       const snap = typeof mode === "object";
+      const reason = clear
+        ? "重新同步"
+        : snap
+          ? "追帧吸附"
+          : mode === "reduce" || prefersReducedMotion()
+            ? "减动"
+            : mode === "input"
+              ? "接续操作"
+              : "查阅或应答";
+      if (reason !== "接续操作" && reason !== "查阅或应答") get().attacks.stop(reason);
       if (clear || snap || mode === "reduce") {
         get().cancelHandDraw();
         get().handDraws.clear();
@@ -546,7 +572,10 @@ export const useFxStore = create<FxState>()(
         (strike.frame.loss !== null || mode === "reduce");
       if (!clear && !snap && !latest && !income && !trading && !cue && !stale) return [];
       // 横征恢复后主动查账，已确认的收付和本次反识破一起静显，续牌无需再等判词。
-      if (mode === "align" && strike.pending.some((item) => item.kind === "levy")) {
+      if (
+        (mode === "align" || mode === "input") &&
+        strike.pending.some((item) => item.kind === "levy")
+      ) {
         for (const card of [publicCards, ...pendingPublicCards]) {
           if (
             card?.table.kind === "jinnang" &&
@@ -556,6 +585,7 @@ export const useFxStore = create<FxState>()(
             card.reading?.abort();
         }
       }
+      get().attacks.handoff(strike.pending, reason);
       strikeAbort.abort();
       // 守城收益与攻城终判各自留存，掷骰后跟着归账也不能复现前一张作废牌。
       const frame: StrikeFrame | null =
@@ -643,7 +673,7 @@ export const useFxStore = create<FxState>()(
       const aligned = prefersReducedMotion() || cue.reading?.signal.aborted === true;
       const enterMs =
         cue.aim && enter === "root"
-          ? CITY_STRIKE.card(cue.aim.nearby)
+          ? CITY_STRIKE.card(cue.aim.nearby, cue.strike?.cardId)
           : cue.strike && enter === "response"
             ? CITY_STRIKE.responseMs
             : PUBLIC_CARDS.enterMs;
@@ -707,6 +737,7 @@ export const useFxStore = create<FxState>()(
     // 新草选只能撤回更早回合的牌叠、实扣与落点。本回合的连出和当前响应仍由原演出交接。
     finishBoardBefore(turn) {
       const fx = get();
+      fx.attacks.finishBefore(turn);
       const { publicCards, pendingPublicCards, strike, treasureExploration, pendingExplorations } =
         fx;
       const update: Partial<FxState> = {};
@@ -948,6 +979,7 @@ export const useFxStore = create<FxState>()(
     },
 
     resetFx() {
+      get().attacks.stop("重新同步");
       get().alignCapitals();
       for (const timer of expiryTimers) clearTimeout(timer);
       expiryTimers.clear();
