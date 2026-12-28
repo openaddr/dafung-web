@@ -1,4 +1,3 @@
-import { expect } from "bun:test";
 import { finishRoomCapitals } from "./room-capitals";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +17,6 @@ import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
-import { eventFrame, isReceipt } from "./seat-frames";
 
 export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 
@@ -59,23 +57,6 @@ export function createReceiptLoss(onDrop?: () => void) {
       });
     },
   };
-}
-
-/** 选牌回执和选城步骤可能先后到达，两者都收到后才可断线或选城。 */
-export async function selectCardForCity(actor: HeadlessPlayer, handIndex: number) {
-  expect(actor.act({ type: "selectCard", handIndex }).status).toBe("draft");
-  expect(actor.act({ type: "confirm" }).status).toBe("submitted");
-  const targetStep = eventFrame("jinnangTargetStepChanged");
-  let accepted = false;
-  let opened = false;
-  await actor.readUntil((frame) => {
-    if (isReceipt(frame)) {
-      expect(frame.outcome).toBe("accepted");
-      accepted = true;
-    }
-    if (targetStep(frame)) opened = true;
-    return accepted && opened;
-  }, "选牌回执和选城步骤");
 }
 
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */

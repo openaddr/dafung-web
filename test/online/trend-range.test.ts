@@ -18,8 +18,8 @@ import {
   connectMemoryPlayer,
   createReceiptLoss,
   openHeadlessTestRoom,
-  selectCardForCity,
 } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { finishRoomCapitals } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
 
@@ -81,7 +81,7 @@ it.each(["单机中原", "联机关中"])(
       await room.connect(actor);
       const peer = await room.connect(defender);
       expect(actor.view.jinnang!.options[2].cardText).toContain("4 格");
-      await selectCardForCity(actor, 2);
+      await selectCardForTarget(actor, 2);
       expect(actor.act({ type: "toggleTarget", id: index }).status).toBe("draft");
       actor.close();
       const wire = await room.connect(actor);

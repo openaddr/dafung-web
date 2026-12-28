@@ -11,6 +11,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { setSealPair } from "../treasure-deck";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget, submitTargetStep } from "./jinnang-target-step";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 it("用右侧净化当投石攻远城，目标段只给本人，双席同步原牌弃置与本轮机会", async () => {
@@ -96,27 +97,6 @@ it("用右侧净化当投石攻远城，目标段只给本人，双席同步原�
     await room.close();
   }
 });
-
-async function submitTargetStep(player: HeadlessPlayer, action: "confirm" | "cancel") {
-  const originalPoint = player.view.decisionPoint;
-  expect(player.act({ type: action })).toEqual({ status: "submitted" });
-  let accepted = false;
-  let stepChanged = false;
-  await player.readUntil((message) => {
-    if (isReceipt(message)) {
-      expect(message.outcome).toBe("accepted");
-      accepted = true;
-    }
-    if (
-      (message.type === "events" || message.type === "snapshot") &&
-      message.decisionPoint !== originalPoint &&
-      message.decisionOptions?.kind === "playJinnang" &&
-      (player.view.snapshot.pendingJinnang !== null) === (action === "confirm")
-    )
-      stepChanged = true;
-    return accepted && stepChanged;
-  }, "座位锦囊回执和下一步选项");
-}
 
 it("冲车妙计短断保留两格内选城，回执丢失后重发只扣一次，识破不退机会", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
@@ -280,8 +260,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
       error: "expected {type:'submit',submission:...}",
     });
 
-    expect(actor.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
-    await submitTargetStep(actor, "confirm");
+    await selectCardForTarget(actor, 2);
     const point = actor.view.decisionPoint!;
     expect(actor.view.jinnang).toMatchObject({
       stage: "target",
@@ -328,8 +307,7 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
     await submitTargetStep(actor, "cancel");
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual(hand);
 
-    expect(actor.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
-    await submitTargetStep(actor, "confirm");
+    await selectCardForTarget(actor, 2);
     actorWire.sendSubmission({
       roomId: room.id,
       seat: 0,
@@ -389,8 +367,7 @@ it("过河拆桥逐张选牌，重连后反识破只弃一张，原牌位只交�
   try {
     await Promise.all(peers.map(room.connect));
     const cash = shu.view.snapshot.players.map((p) => p.cash);
-    expect(shu.act({ type: "selectCard", handIndex: 3 })).toEqual({ status: "draft" });
-    await submitTargetStep(shu, "confirm");
+    await selectCardForTarget(shu, 3);
     expect(shu.act({ type: "toggleTarget", id: 2 })).toEqual({ status: "draft" });
     expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
     expect(shu.view.jinnang?.targets?.selected).toEqual([1]);
@@ -480,8 +457,7 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
     let wire = await room.socket(0);
     await actor.connect(wire);
     await peer.connect(await room.socket(1));
-    expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-    await submitTargetStep(actor, "confirm");
+    await selectCardForTarget(actor, 0);
     const point = actor.view.decisionPoint;
     if (typeof point !== "string") throw new Error("布防缺少决策点");
     expect(actor.view.jinnang?.targets?.available.map(({ id }) => id)).toEqual([target]);
@@ -560,8 +536,7 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
   try {
     await actor.connect(await room.socket(0));
     await peer.connect(await room.socket(1));
-    expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-    await submitTargetStep(actor, "confirm");
+    await selectCardForTarget(actor, 0);
     expect(actor.view.jinnang?.targets).toMatchObject({
       domain: "city",
       min: 1,
@@ -615,8 +590,7 @@ it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣�
     await actor.connect(actorWire);
     await peer.connect(await room.socket(1));
     const cash = peer.view.snapshot.players[0].cash;
-    expect(actor.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-    await submitTargetStep(actor, "confirm");
+    await selectCardForTarget(actor, 0);
     expect(actor.view.jinnang?.targets).toMatchObject({
       domain: "city",
       available: [expect.objectContaining({ id: enemy.index, label: enemy.name })],

@@ -16,6 +16,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 const fire = { type: "useSkill", skillId: "huogong" } as const;
@@ -200,9 +201,7 @@ it("制衡整组校验，洗回后重连重发只换一次，奇谋百出直到�
       expect(JSON.stringify(snapshot.log)).not.toMatch(/handInd|急行令|过河拆桥|布防/);
     }
 
-    actor.act({ type: "selectCard", handIndex: 2 });
-    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
-    await actor.readUntil(eventFrame("jinnangTargetStepChanged"), "选择过河拆桥的目标");
+    await selectCardForTarget(actor, 2);
     actor.act({ type: "toggleTarget", id: 2 });
     expect(actor.act({ type: "confirm" }).status).toBe("submitted");
     for (const player of players) {

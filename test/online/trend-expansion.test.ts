@@ -16,11 +16,8 @@ import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { broadcastReceipts } from "../broadcast-receipts";
-import {
-  connectMemoryPlayer,
-  openHeadlessTestRoom,
-  selectCardForCity,
-} from "./headless-player-room";
+import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { startThreeSeatRoom } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
 
@@ -67,7 +64,7 @@ it.each(["单机", "联机"])(
     const [actor] = players;
     try {
       await Promise.all(players.map(room.connect));
-      await selectCardForCity(actor, 0);
+      await selectCardForTarget(actor, 0);
       room.restart();
       const [wire] = await Promise.all(players.map(room.connect));
       for (const player of players) {
@@ -115,7 +112,7 @@ it.each(["单机", "联机"])(
           ],
         });
       }
-      await selectCardForCity(actor, 0);
+      await selectCardForTarget(actor, 0);
       actor.act({ type: "toggleTarget", id: wujun });
       expect(actor.act({ type: "confirm" }).status).toBe("submitted");
       for (const p of players) {

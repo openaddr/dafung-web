@@ -1,8 +1,8 @@
 import { afterEach, expect, it } from "bun:test";
-import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget, submitTargetStep } from "./jinnang-target-step";
 import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
 const openRooms: Awaited<ReturnType<typeof openHeadlessTestRoom>>[] = [];
@@ -31,38 +31,16 @@ function expectPrivateStep(shu: HeadlessPlayer, wu: HeadlessPlayer) {
   expect(wu.view.jinnang).toBeNull();
 }
 
-/** 回执和局面帧各自保序，两者都到达后，才读下一步的操作机会。 */
-async function waitForStep(
-  shu: HeadlessPlayer,
-  intent: SeatIntent,
-  next: "hand" | "target" | "reaction",
-) {
-  expect(shu.act(intent)).toEqual({ status: "submitted" });
-  const targetStep = eventFrame("jinnangTargetStepChanged");
+async function openReaction(shu: HeadlessPlayer) {
+  expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   let accepted = false;
-  let stepChanged = false;
   await shu.readUntil((message) => {
     if (isReceipt(message)) {
       expect(message.outcome).toBe("accepted");
       accepted = true;
     }
-    if (targetStep(message)) stepChanged = true;
-    const view = shu.view;
-    return (
-      accepted &&
-      (next === "reaction" ? view.reaction !== null : stepChanged && view.jinnang?.stage === next)
-    );
-  }, "蜀的回执和下一步");
-}
-
-async function submitStep(
-  shu: HeadlessPlayer,
-  wu: HeadlessPlayer,
-  intent: SeatIntent,
-  next: "hand" | "target",
-) {
-  await waitForStep(shu, intent, next);
-  expectPrivateStep(shu, wu);
+    return accepted && shu.view.reaction !== null;
+  }, "蜀的回执和响应窗");
 }
 
 it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，落盘失联后只结算一次", async () => {
@@ -75,7 +53,8 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
   expect(shu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
   expect(shu.view.jinnang).toMatchObject({ selectedHandIndex: 2, canConfirm: true });
   expectPrivateStep(shu, wu);
-  await submitStep(shu, wu, { type: "confirm" }, "target");
+  await submitTargetStep(shu, "confirm");
+  expectPrivateStep(shu, wu);
   expect(shu.view.jinnang!.targets!.available.map((option) => option.id)).toEqual([1, 2]);
   expect(shu.act({ type: "toggleTarget", id: 1 })).toEqual({ status: "draft" });
   expect(shu.view.jinnang!.targets!.selected).toEqual([1]);
@@ -98,9 +77,10 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
     targets: { selected: [1] },
   });
   expectPrivateStep(shu, wu);
-  await submitStep(shu, wu, { type: "cancel" }, "hand");
-  shu.act({ type: "selectCard", handIndex: 2 });
-  await submitStep(shu, wu, { type: "confirm" }, "target");
+  await submitTargetStep(shu, "cancel");
+  expectPrivateStep(shu, wu);
+  await selectCardForTarget(shu, 2);
+  expectPrivateStep(shu, wu);
   expect(shu.view.jinnang!.targets!.selected).toEqual([]);
   const point = shu.view.decisionPoint!;
   expect(point).not.toBe(oldPoint);
@@ -181,11 +161,11 @@ it.each(["截止前手答", "到期代答"] as const)(
   async (mode) => {
     const { room, shu, wu, wuWire } = await seatPlayers(["识破诡计"]);
     const cash = shu.view.snapshot.players.map((p) => p.cash);
-    shu.act({ type: "selectCard", handIndex: 2 });
-    await submitStep(shu, wu, { type: "confirm" }, "target");
+    await selectCardForTarget(shu, 2);
+    expectPrivateStep(shu, wu);
     shu.act({ type: "toggleTarget", id: 1 });
     await Promise.all([
-      waitForStep(shu, { type: "confirm" }, "reaction"),
+      openReaction(shu),
       wuWire.waitSnapshot((s) => s.turnPhase === "AwaitingReaction", "吴收到开窗公告", 5000),
     ]);
 

@@ -14,6 +14,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
 const openRooms: TestRoom[] = [];
@@ -260,9 +261,7 @@ it("兵粮寸断被识破仍各得一分，次轮归座重发识破时各席只�
   openRooms.push(room);
   const { shu, wu, wei, weiWire } = await connectThreeSeats(room);
   const peers = [shu, wu, wei];
-  expect(shu.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
-  expect(shu.act({ type: "confirm" }).status).toBe("submitted");
-  await shu.readUntil(eventFrame("jinnangTargetStepChanged"), "选择目标");
+  await selectCardForTarget(shu, 0);
   expect(shu.act({ type: "toggleTarget", id: 2 }).status).toBe("draft");
   expect(shu.view.snapshot.trendContest?.scores).toEqual([0, 0, 0]);
   expect(shu.act({ type: "confirm" }).status).toBe("submitted");
@@ -337,20 +336,7 @@ it.each([
   expect(before[0].burning).toMatchObject({ sourceSeat: 2, marks: 3 });
   expect(holdings(shu)).toEqual(before);
 
-  expect(shu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-  expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  let accepted = false;
-  await shu.readUntil(
-    (message) => {
-      if (isReceipt(message)) {
-        expect(message).toMatchObject({ outcome: "accepted" });
-        accepted = true;
-      }
-      return accepted && shu.view.jinnang?.stage === "target";
-    },
-    "蜀进入火源选择",
-    1_000,
-  );
+  await selectCardForTarget(shu, 0, 1_000);
   expect(shu.act({ type: "toggleTarget", id: source.index })).toEqual({ status: "draft" });
   const wei = new HeadlessPlayer(room.id, 2);
   await room.connect(wei);
