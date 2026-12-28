@@ -11,6 +11,7 @@ import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { setSealPair } from "../treasure-deck";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { selectCardForTarget, submitTargetStep } from "./jinnang-target-step";
 import { eventFrame, isReceipt } from "./seat-frames";
 
@@ -143,11 +144,9 @@ it("冲车妙计短断保留两格内选城，回执丢失后重发只扣一次�
     });
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["净化", "急行令"]);
     expect(actor.view.snapshot.trend?.stratagem?.usedSeats).toEqual([]);
-    const lost = room.dropNextReceipt();
-    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
-    const accepted = await lost;
-    expect(accepted.outcome).toBe("accepted");
-    await Promise.all([actorWire, defenderWire].map((wire) => wire.waitClosed(2000)));
+    const accepted = await loseAcceptedReceipt(room, [actorWire, defenderWire], () =>
+      actor.act({ type: "confirm" }),
+    );
     room.restart();
     await room.connect(peer);
     await room.connect(actor);
@@ -213,11 +212,7 @@ it("把投石当作寻宝，探宝应答中恢复，重发应答后两席只见�
       },
     });
     expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["略胜一筹", "急行令"]);
-    const lost = room.dropNextReceipt();
-    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
-    const receipt = await lost;
-    expect(receipt.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const receipt = await loseAcceptedReceipt(room, wires, () => actor.act({ type: "confirm" }));
     await room.connect(peer);
     await room.connect(actor);
     expect(await actor.readUntil(isReceipt, "重发略胜一筹")).toEqual(receipt);

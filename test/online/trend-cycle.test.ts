@@ -11,6 +11,7 @@ import {
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 it("联机从间隔、预告到生效逐席恢复，收尾重发只补给一次并隐藏下一场", async () => {
@@ -72,10 +73,9 @@ it("联机从间隔、预告到生效逐席恢复，收尾重发只补给一次�
     await recover();
     for (const wire of wires) expect(JSON.stringify(wire.frames)).not.toContain("休养生息");
 
-    const end = (p: HeadlessPlayer) =>
-      expect(p.act({ type: "chooseLand", command: "endDecision" }).status).toBe("submitted");
+    const end = (p: HeadlessPlayer) => p.act({ type: "chooseLand", command: "endDecision" });
     const last = players[players[0].view.snapshot.activeIndex];
-    end(last);
+    expect(end(last)).toEqual({ status: "submitted" });
     const trend = { name: "休养生息", startRound: 13, endRound: 13 } as const;
     for (const p of players) {
       await p.readUntil(eventFrame("roundStarted"), "第 12 轮预告");
@@ -93,14 +93,10 @@ it("联机从间隔、预告到生效逐席恢复，收尾重发只补给一次�
       for (const p of players) await p.readUntil(eventFrame("landingResolved"), "生效轮落格");
       const actor = players[last.view.snapshot.activeIndex];
       if (actor === last) break;
-      end(actor);
+      expect(end(actor)).toEqual({ status: "submitted" });
       expect((await actor.readUntil(isReceipt, "放弃购城")).outcome).toBe("accepted");
     }
-    const lost = room.dropNextReceipt();
-    end(last);
-    const receipt = await lost;
-    expect(receipt.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const receipt = await loseAcceptedReceipt(room, wires, () => end(last));
     checkPrivacy();
     room.restart();
     wires = await Promise.all(players.map(room.connect));

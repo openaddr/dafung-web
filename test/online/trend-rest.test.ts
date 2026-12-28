@@ -16,6 +16,7 @@ import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { broadcastReceipts } from "../broadcast-receipts";
 import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { startThreeSeatRoom } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
 
@@ -134,15 +135,13 @@ async function finishOnlineRest(recover: boolean) {
     await room.advance(AUTO_ROLL_DELAY_MS + 1);
     for (const p of players) await p.readUntil(eventFrame("landingResolved"), "发放前的落格抉择");
     await verifyRest();
-    const dropped = recover ? room.dropNextReceipt() : null;
-    expect(shu.act({ type: "chooseLand", command: "endDecision" }).status).toBe("submitted");
-    if (dropped !== null) {
-      const saved = await dropped;
-      expect(saved.outcome).toBe("accepted");
-      await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const submit = () => shu.act({ type: "chooseLand", command: "endDecision" });
+    if (recover) {
+      const saved = await loseAcceptedReceipt(room, wires, submit);
       await restart();
       expect(await shu.readUntil(isReceipt, "重发收尾指令")).toEqual(saved);
     } else {
+      expect(submit()).toEqual({ status: "submitted" });
       for (const p of players) {
         const frame = await p.readUntil(eventFrame("gameOver"), "发放后判胜");
         const draws = frame.events.filter((e) => e.kind === "jinnangDrawn");

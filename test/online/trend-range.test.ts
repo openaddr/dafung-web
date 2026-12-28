@@ -14,11 +14,8 @@ import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { loadBuiltinMapById } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
-import {
-  connectMemoryPlayer,
-  createReceiptLoss,
-  openHeadlessTestRoom,
-} from "./headless-player-room";
+import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { createReceiptLoss, loseAcceptedReceipt } from "./receipt-loss";
 import { selectCardForTarget } from "./jinnang-target-step";
 import { finishRoomCapitals } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
@@ -106,11 +103,9 @@ it.each(["单机中原", "联机关中"])(
         expect(actor.view.snapshot.players[0].jinnangHand).toEqual(hand);
         expect(actor.view.snapshot.attackJinnangPlayed).toBe(0);
       }
-      const lost = room.dropNextReceipt();
-      expect(actor.act({ type: "confirm" }).status).toBe("submitted");
-      const accepted = await lost;
-      expect(accepted.outcome).toBe("accepted");
-      await Promise.all([wire, peer].map((socket) => socket.waitClosed(2000)));
+      const accepted = await loseAcceptedReceipt(room, [wire, peer], () =>
+        actor.act({ type: "confirm" }),
+      );
       if ("restart" in room) room.restart();
       await room.connect(defender);
       await room.connect(actor);

@@ -1,11 +1,9 @@
-import { finishRoomCapitals } from "./room-capitals";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClock } from "@sinonjs/fake-timers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
-import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { LobbyApi, readSeatEntry } from "@dafung/core/protocol/lobby-api";
 import { version } from "../../package.json";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
@@ -17,6 +15,8 @@ import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
+import { createReceiptLoss } from "./receipt-loss";
+import { finishRoomCapitals } from "./room-capitals";
 
 export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 
@@ -34,29 +34,6 @@ export async function connectMemoryPlayer(
   connections.connect(roomId, seat, tokens[seat], host);
   await player.connect(wire);
   return wire;
-}
-
-/** 只截下已接入端点中的下一条提交回执。是否同时断线由场景决定。 */
-export function createReceiptLoss(onDrop?: () => void) {
-  let pending: ((receipt: SubmissionResultMsg) => void) | null = null;
-  return {
-    intercept(endpoint: SeatEndpoint) {
-      const { send } = endpoint;
-      endpoint.send = (frame, kind, accepted) => {
-        if (kind !== "submissionResult" || pending === null) return send(frame, kind, accepted);
-        const resolve = pending;
-        pending = null;
-        onDrop?.();
-        resolve(JSON.parse(frame));
-      };
-    },
-    dropNextReceipt() {
-      if (pending !== null) throw new Error("已有待拦截的提交回执");
-      return new Promise<SubmissionResultMsg>((resolve) => {
-        pending = resolve;
-      });
-    },
-  };
 }
 
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */
