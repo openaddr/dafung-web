@@ -5,7 +5,8 @@ import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
 
 const RADIUS = 29;
-const KICK = 78;
+const KICK = 84;
+const SCALE = 1.2;
 const INK = "var(--color-bg-deep)";
 const BRASS = "var(--color-card-gold)";
 const LIGHT = "var(--color-paper)";
@@ -42,7 +43,7 @@ function Carriage() {
       <Wheel x={-91} />
       <g className="fx-ram-beam">
         <path d="M-220 -18H-30V17H-220Z" fill={TIMBER} />
-        <path d="M-213 -8H-49" stroke="var(--color-gold-bright)" strokeWidth={8} />
+        <path d="M-213 -8H-49" stroke="var(--color-gold-bright)" strokeWidth={11} />
         <path d="M-172 -21V21M-111 -21V21" strokeWidth={16} />
         <path d="M-70 -29H-31L0 -12V12L-31 29H-70Z" fill={BRASS} />
         <path d="M-60 -23H-33L-7 -9H-60Z" fill={LIGHT} stroke="none" />
@@ -119,11 +120,12 @@ export function BatteringRam({
   const tilt = Math.max(-0.065, Math.min(0.2, dy));
   // 先从纵路入弯，再沿门前短直道推进。回弹从直道开始，不再过弯。
   const turn = vertical && !impact ? Math.sign(dy) : 0;
-  const travel = impact ? KICK : Math.min(distance * 0.54, nearby ? 148 : 206);
-  const origin = { x: gate.x, y: gate.y - 25 };
+  const travel = impact ? KICK : Math.min(distance * 0.54, nearby ? 91 : 185);
+  // 放大撞木和车轮后抬高轮轴线，让尾轮始终留在城匾上方。
+  const origin = { x: gate.x, y: gate.y - 42 };
   const at = (x: number, y: number) => ({
-    x: origin.x + side * (x * Math.cos(tilt) - y * Math.sin(tilt)),
-    y: origin.y + x * Math.sin(tilt) + y * Math.cos(tilt),
+    x: origin.x + SCALE * side * (x * Math.cos(tilt) - y * Math.sin(tilt)),
+    y: origin.y + SCALE * (x * Math.sin(tilt) + y * Math.cos(tilt)),
   });
   // 车头转向时，留出尾迹绕车头扫过的范围。
   const top = turn > 0 ? -395 : impact ? -163 : -100;
@@ -137,12 +139,12 @@ export function BatteringRam({
     "--ram-turn": `${turn * 51}deg`,
     "--ram-entry": `${-turn * 100}px`,
     "--ram-spin": `${-travel / RADIUS}rad`,
-    "--ram-beat": `${impact ? CITY_STRIKE.breachMs : CITY_STRIKE.line(nearby)}ms`,
+    "--ram-beat": `${impact ? CITY_STRIKE.breachMs : CITY_STRIKE.line(nearby, "冲车")}ms`,
   } as CSSProperties;
   return (
     <FxViewport box={box} style={style}>
       <g
-        transform={`translate(${origin.x} ${origin.y}) scale(${side} 1) rotate(${(tilt * 180) / Math.PI})`}
+        transform={`translate(${origin.x} ${origin.y}) scale(${side * SCALE} ${SCALE}) rotate(${(tilt * 180) / Math.PI})`}
       >
         {impact && <GateStrike />}
         <g className="fx-city-ram" data-impact={impact || undefined}>

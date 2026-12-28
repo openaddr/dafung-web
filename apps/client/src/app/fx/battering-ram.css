@@ -37,10 +37,10 @@
     rotate: var(--ram-turn);
   }
   49% {
-    translate: calc(var(--ram-distance) * 0.69) 0;
+    translate: calc(var(--ram-distance) * 0.76) 0;
     rotate: 0deg;
   }
-  78%,
+  84%,
   to {
     translate: 0 0;
   }
@@ -51,9 +51,9 @@
     rotate: var(--ram-spin);
   }
   49% {
-    rotate: calc(var(--ram-spin) * 0.69);
+    rotate: calc(var(--ram-spin) * 0.76);
   }
-  78%,
+  84%,
   to {
     rotate: 0deg;
   }
@@ -66,7 +66,7 @@
   46% {
     translate: -39px 0;
   }
-  86%,
+  96%,
   to {
     translate: 0 0;
   }
@@ -74,7 +74,7 @@
 
 @keyframes ram-kick {
   from,
-  17% {
+  23% {
     translate: 0 0;
   }
   58% {
@@ -89,7 +89,7 @@
 
 @keyframes ram-rollback {
   from,
-  17% {
+  23% {
     rotate: 0deg;
   }
   58% {
@@ -139,7 +139,8 @@
   from {
     scale: 0.66;
   }
-  21% {
+  16%,
+  33% {
     scale: 1;
     opacity: 1;
   }

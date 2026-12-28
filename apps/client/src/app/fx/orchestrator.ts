@@ -15,6 +15,7 @@ import {
   FX,
   getCatchupScale,
   holdReadout,
+  siegeWeapon,
   PUBLIC_CARDS,
 } from "./timings";
 import type {
@@ -531,18 +532,28 @@ export async function present(
           break;
         // 整张作废没有实扣或到账接棒，给判词一段完整停留。新窗会撤销原计的停顿。
         const readMs = ev.table.stage === "voided" ? PUBLIC_CARDS.holdMs : PUBLIC_CARDS.readMs;
+        if (
+          strike &&
+          ev.enter !== "response" &&
+          (ev.table.stage === "played" || ev.table.stage === "restored") &&
+          (siegeWeapon(strike.cardId) || strike.cardId === "火烧连营")
+        ) {
+          const waiting = useFxStore.getState().attacks.beforeNext(strikeSignal);
+          if (waiting) await waiting;
+          if (!strikeCurrent() || cardsAhead(i)) break;
+        }
         if (strike && ev.enter === "root") {
           useFxStore.getState().dismissPublicCards();
           await sink.showStrike(
             { strike, loss: null, stage: "source" },
-            CITY_STRIKE.source(strike.nearby),
+            CITY_STRIKE.source(strike.nearby, strike.cardId),
             strikeSignal,
           );
           if (!strikeCurrent()) break;
           useFxStore.getState().showPublicCards(ev);
           await sink.showStrike(
             { strike, loss: null, stage: "card" },
-            CITY_STRIKE.card(strike.nearby),
+            CITY_STRIKE.card(strike.nearby, strike.cardId),
             strikeSignal,
           );
           if (ev.table.kind === "skill" && strikeCurrent()) {
@@ -571,12 +582,12 @@ export async function present(
             );
           } else if (
             ev.table.stage === "restored" ||
-            (ev.table.stage === "played" && (strike.cardId === "冲车" || strike.cardId === "投石"))
+            (ev.table.stage === "played" && siegeWeapon(strike.cardId))
           ) {
             // 恢复或放行后才有落石、冲车。实线走完，受击声与实扣同拍。
             await sink.showStrike(
               { strike, loss: null, stage: "target" },
-              CITY_STRIKE.line(strike.nearby),
+              CITY_STRIKE.line(strike.nearby, strike.cardId),
               strikeSignal,
             );
           }
@@ -788,7 +799,7 @@ export async function present(
         } else if (strike && ev.cardId === strike.cardId) {
           await sink.showStrike(
             { strike, loss: null, stage: "target" },
-            CITY_STRIKE.line(strike.nearby),
+            CITY_STRIKE.line(strike.nearby, strike.cardId),
             strikeSignal,
           );
         } else if (owner?.aim?.lines === ev.lines) {

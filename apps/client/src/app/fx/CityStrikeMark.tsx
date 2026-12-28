@@ -12,7 +12,6 @@ import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/Cit
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 import { CapitalLoss, CityCloseup, CityLevelChange, CitySeal } from "./CityCloseup";
-import { CityImpact } from "./CityStrikeMotion";
 import { FireEmbers } from "./FireWall";
 import { CityAidMotion } from "./CityAidMotion";
 import { FxViewport } from "./FxViewport";
@@ -180,13 +179,9 @@ export function CityStrikeMark({
         </FxViewport>
       )}
       {!still && <CityAidMotion frame={frame} centers={layout.centers} plaque={plaque} />}
-      {!still &&
-        (stage === "shield" || stage === "defense") &&
-        (loss.origin === "fireBlast" ? (
-          <FireEmbers {...center} />
-        ) : (
-          <CityImpact strike={strike} centers={layout.centers} />
-        ))}
+      {!still && (stage === "shield" || stage === "defense") && loss.origin === "fireBlast" && (
+        <FireEmbers {...center} />
+      )}
       <div
         key={takeover || retained ? "owner" : "change"}
         className="fx-city-delta"

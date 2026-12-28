@@ -917,6 +917,19 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityDecodes).toHaveLength(announcedDecodes);
     expect(roof()).toBe(fireRoof);
 
+    // 火路撤下会重新解码城楼。特效已揭晓的余防不能在等待贴图时回跳。
+    setDefense(game, 1, tile.propertyId, 27);
+    const struckCity = citySceneOf(readCity());
+    act(() =>
+      renderBoard({
+        ...struckCity,
+        state: { ...struckCity.state, defenseReadout: "result", defenseLoss: 3 },
+      }),
+    );
+    expect(cityTarget.textContent).toContain("27");
+    expect(cityTarget.getAttribute("aria-description")).toContain("防御 27／40");
+    setDefense(game, 1, tile.propertyId, 30);
+
     const focused = { ...struck, state: { ...struck.state, firePreview: null } };
     await commitCity(focused);
     expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");

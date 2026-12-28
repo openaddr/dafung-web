@@ -73,10 +73,10 @@ export function RoofFlames({ at, delay, duration }: FireBeat & { at: BoardPos })
     "--fire-life": `${duration}ms`,
   } as CSSProperties;
   return (
-    <FxViewport box={{ x: at.x - 171, y: at.y - 213, width: 342, height: 224 }} style={style}>
-      <g transform={`translate(${at.x} ${at.y - 5})`}>
+    <FxViewport box={{ x: at.x - 207, y: at.y - 244, width: 414, height: 257 }} style={style}>
+      <g transform={`translate(${at.x} ${at.y - 5}) scale(1.18 1.12)`}>
         <g className="fx-roof-flames">
-          <ellipse cx={0} cy={-54} rx={135} ry={64} opacity={0.32} fill={rgba(fireHalo)} />
+          <ellipse cx={0} cy={-54} rx={135} ry={64} opacity={0.46} fill={rgba(fireHalo)} />
           <path
             d="M-98 -5Q-134 -30 -120 -108Q-114 -76 -73 -66Q-79 -117 -51 -131Q-62 -99 -37 -84Q-34 -136 27 -158Q1 -120 40 -81Q66 -97 64 -130Q100 -110 91 -63L127 -98Q136 -34 94 -5Z"
             fill={rgba(burnFill)}

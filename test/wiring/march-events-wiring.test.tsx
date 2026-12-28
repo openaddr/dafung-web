@@ -269,9 +269,9 @@ async function rollAfterConquest(attack: "冲车" | "火攻", steps: number) {
   const received = controller.seatView.snapshot.players[0].cash;
   const strikeAt = performance.now();
   for (const duration of [
-    CITY_STRIKE.source(false),
-    CITY_STRIKE.card(false),
-    CITY_STRIKE.line(false),
+    CITY_STRIKE.source(false, attack),
+    CITY_STRIKE.card(false, attack),
+    CITY_STRIKE.line(false, attack),
     CITY_STRIKE.breachMs,
   ])
     await time.advance(duration);

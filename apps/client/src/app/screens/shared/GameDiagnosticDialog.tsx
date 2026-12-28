@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { copyDiagnosticSummary, exportDiagnostics } from "@app/diagExport";
+import { describeMotion, useMotionReading } from "@app/hooks/use-media-query";
 import {
   gameArchiveFailureText,
   type ArchivedGameSummary,
@@ -49,6 +50,7 @@ export function GameDiagnosticDialog({
   onBack,
   backLabel = "返回设置",
 }: GameDiagnosticDialogProps) {
+  const motion = useMotionReading();
   const [games, setGames] = useState<ArchivedGameSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
@@ -166,6 +168,7 @@ export function GameDiagnosticDialog({
         </DialogTitle>
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-2 py-1 pr-3 font-wenkai text-sm">
+            <p>当前设备动效 · {describeMotion(motion)}</p>
             {captureError !== null && !reportedCapture && (
               <p role="alert" className="break-words text-danger">
                 当前局现场采集失败：{captureError}

@@ -84,20 +84,20 @@
     transform: scale(0.38, 0.16);
     opacity: 0;
   }
-  16% {
-    transform: skewX(-6deg) scale(1, 0.7);
+  13% {
+    transform: skewX(-6deg) scale(1, 0.78);
     opacity: 1;
   }
   35% {
-    transform: skewX(6deg) scale(0.91, 0.98);
+    transform: skewX(6deg) scale(0.94, 1);
   }
   54% {
-    transform: skewX(-4deg) scale(0.99, 0.75);
+    transform: skewX(-4deg) scale(0.99, 0.88);
     opacity: 1;
   }
   72% {
     transform: skewX(6deg) scale(0.82, 0.66);
-    opacity: 0.67;
+    opacity: 0.82;
   }
   to {
     transform: translateY(-61px) scale(0.53, 0.29);

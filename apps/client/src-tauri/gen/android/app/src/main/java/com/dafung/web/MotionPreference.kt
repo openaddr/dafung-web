@@ -44,12 +44,13 @@ internal class MotionPreference(
 
   @Keep
   @JavascriptInterface
-  fun current(media: Boolean): Boolean {
+  fun current(media: Boolean): String {
     // 系统未写过该设置时，Android 规定动画时长倍率为 1。
     val raw = Settings.Global.getString(resolver, setting)
     val scale = if (raw == null) 1f else raw.toFloat()
     val reduced = scale == 0f
     Log.i("DafungMotion", "animator=$scale media=$media reduced=$reduced")
-    return reduced
+    // 保留系统未写入与显式 1 倍的区别，诊断与页面共用本次读取。
+    return raw ?: "unset"
   }
 }

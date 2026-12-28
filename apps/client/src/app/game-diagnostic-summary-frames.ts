@@ -1,4 +1,5 @@
 import type { FrameDiagDump } from "./frameDiag";
+import { describeMotion } from "./hooks/use-media-query";
 
 type Time = (at: number) => number;
 type Jank = FrameDiagDump["jank"][number];
@@ -228,6 +229,16 @@ export function prepareDiagnosticFrames(
     return {
       coverage,
       lines: [
+        ...(perf.motion ? [`动效 · ${describeMotion(perf.motion)}`] : []),
+        ...(perf.attacks && perf.attacks.length > 0
+          ? [
+              "最近攻击 " +
+                perf.attacks
+                  .slice(-4)
+                  .map(({ at, card, reason }) => `${time(at)} ${card}·${reason}`)
+                  .join("，"),
+            ]
+          : []),
         windowBasis + (perf.firstWindow === undefined ? " · 首窗、最慢窗未验" : ""),
         `帧诊单位 ms · 长任务 ${capability(longTaskSupported)} · LoAF ${capability(loafSupported)} · 初始${visibilityStart}${recovered}`,
         "演出 行军/铜钱雨/印章/飞钱/锦囊线/光圈，0=全零 · -=不支持 · ?=无样本或未记录",

@@ -167,7 +167,9 @@ export abstract class GameController {
       )
         return;
     } else this.alignMarch(this.mySeat);
-    this.alignStrikes();
+    this.alignStrikes(
+      this.replica?.decision.decisionOptions?.kind === "playJinnang" ? "input" : "align",
+    );
   }
 
   private get canActDuringMarch(): boolean {

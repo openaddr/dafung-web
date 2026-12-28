@@ -14,6 +14,7 @@
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
 import { useFxStore } from "./fx/fxStore";
+import { readMotion, type MotionReading } from "./hooks/use-media-query";
 import type { PressTrace } from "./hooks/use-long-press";
 
 type FrameWork =
@@ -118,6 +119,21 @@ interface FrameDiagOmissions {
   marches?: number;
 }
 
+interface AttackTrace {
+  at: number;
+  card: string;
+  reason:
+    | "命中"
+    | "接续操作"
+    | "减动"
+    | "追帧吸附"
+    | "查阅或应答"
+    | "重新同步"
+    | "识破作废"
+    | "跨回合选牌";
+  motion: MotionReading;
+}
+
 export interface FrameDiagDump {
   startedAt: number;
   stoppedAt: number | null;
@@ -134,6 +150,8 @@ export interface FrameDiagDump {
   marches?: MarchTrace[];
   /** 最近的珍宝比价触点。原生时间戳和定时器回调与卡顿事件共用单调时基。 */
   tradePresses?: PressTrace[];
+  motion?: MotionReading;
+  attacks?: AttackTrace[];
   worstJank?: JankEvent | null;
   /** 首个有效前台窗、最长帧距所在窗，均含尚未封窗的样本。 */
   firstWindow?: FrameWindow | null;
@@ -219,6 +237,7 @@ interface DiagSession {
   visibility: FrameVisibilityEvent[];
   marches: MarchTrace[];
   tradePresses: PressTrace[];
+  attacks: AttackTrace[];
   windowStart: number;
   rafId: number | null;
   timer: ReturnType<typeof setInterval> | null;
@@ -359,6 +378,16 @@ export function recordTradePress(trace: PressTrace): void {
   if (session) appendRecent(session.tradePresses, trace, 32);
 }
 
+/** 只记已公开的攻击牌，不记录草选、私有手牌或未揭晓的结果。 */
+export function recordAttack(card: string, reason: AttackTrace["reason"]) {
+  if (session)
+    appendRecent(
+      session.attacks,
+      { at: performance.now(), card, reason, motion: readMotion() },
+      32,
+    );
+}
+
 /** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
 export function startFrameDiag(gameId?: string): {
   collect(): FrameDiagDump;
@@ -377,6 +406,7 @@ export function startFrameDiag(gameId?: string): {
     visibility: [],
     marches: [],
     tradePresses: [],
+    attacks: [],
     windowStart: startedAt,
     rafId: null,
     timer: null,
@@ -528,6 +558,8 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
     visibility: [...s.visibility],
     marches: s.marches.map((trace) => ({ ...trace })),
     tradePresses: s.tradePresses.map((trace) => ({ ...trace })),
+    motion: readMotion(),
+    attacks: [...s.attacks],
     omitted,
     windows,
     firstWindow: highlights.firstWindow,
