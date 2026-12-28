@@ -10,6 +10,12 @@ import type { DiceRoll } from "./dice";
 import type { LogEvent } from "./model";
 import type { MovePath } from "./board";
 import { publicLandOutcomeOf, type LandOutcomeSnapshot, type PendingLand } from "./movement-flow";
+import {
+  copyTreasureVisit,
+  requireTreasureVisit,
+  tradeCityOf,
+  type TreasureVisit,
+} from "./treasure-trade";
 import type { GameEvent } from "./game-events";
 import type { PendingSkillSwap } from "./skill-swap";
 import { validateTrendSnapshot } from "./world-trend";
@@ -72,7 +78,7 @@ export interface GameSnapshot {
   usedGuohao: string[];
   // 剩余珍宝牌堆(联机端需复现同一抽牌序列;抽牌结果由 server nextFloat 决定,牌堆内容对齐是必要的)
   treasureDeck: TreasureRecord[];
-  treasureVisitor: { propertyId: string; ownerIdx: number } | null;
+  treasureVisitor: TreasureVisit | null;
   pendingDebt: { amount: number; creditor: string | null } | null;
   // 珍宝交涉交割托管(买家付清价款前珍宝暂存;恢复后可继续清算/交割)
   escrowTreasure: {
@@ -387,23 +393,9 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
   },
   {
     key: "treasureVisitor",
-    read: (e) =>
-      e.treasureVisitor
-        ? { propertyId: e.treasureVisitor.def.id, ownerIdx: e.treasureVisitor.ownerIdx }
-        : null,
+    read: (e) => copyTreasureVisit(e.treasureVisitor),
     write: (e, s) => {
-      const tv = s.treasureVisitor;
-      if (tv == null) {
-        e.treasureVisitor = null;
-        return;
-      }
-      // 定义按 id 从 catalog 现查;查无 = 快照与地图不符,显式抛错(零兜底,不静默丢交涉上下文)
-      const def = e.catalog.get(tv.propertyId);
-      if (def == null)
-        throw new Error(
-          `快照 treasureVisitor.propertyId=${tv.propertyId} 不在 catalog,交涉上下文无法重建`,
-        );
-      e.treasureVisitor = { def, ownerIdx: tv.ownerIdx };
+      e.treasureVisitor = copyTreasureVisit(s.treasureVisitor);
     },
   },
   {
@@ -635,6 +627,10 @@ export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
   validateTrendSnapshot(s);
   validateContestSnapshot(s);
   validateContestPrizeSnapshot(s);
+  if (s.turnPhase === "AwaitingTreasureOwner" || s.treasureVisitor !== null) {
+    const { propertyId } = requireTreasureVisit(s.treasureVisitor, s.players.length);
+    tradeCityOf(e, propertyId);
+  }
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");

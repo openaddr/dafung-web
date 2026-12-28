@@ -26,6 +26,7 @@ import {
 import { netWorth } from "./networth";
 import { findHolding } from "./player";
 import { guidePriceOf } from "./treasures";
+import { currentTreasureTrade } from "./treasure-trade";
 import { beginGameEventBatch } from "./game-events";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import { bankruptcySaleOptions, type BankruptcyAsset } from "./bankruptcy";
@@ -447,8 +448,7 @@ export function botAct(engine: GameEngine): void {
       break;
     }
     case "AwaitingTreasureOwner": {
-      const { ownerIdx, def } = engine.treasureVisitor!;
-      const owner = engine.players[ownerIdx];
+      const { def, owner } = currentTreasureTrade(engine);
       const treasures = owner.treasures;
       if (treasures.length === 0) {
         engine.resolveTreasureOwner({ type: "skip" });

@@ -344,11 +344,11 @@ describe("armLanding/armVisitor(落格投影+交涉挂起载荷,裸写形;#1303)
     ).toThrow();
   });
 
-  it("armVisitor=treasureVisitor 与引擎挂点产物同构(def 目录现查+ownerIdx 座位号);目录外与越界座位当场炸", () => {
+  it("armVisitor 只记录城池编号和城主座位，拒绝目录外城池和越界座位", () => {
     const e = makeEngine();
     const pid = e.board.at(3).propertyId!;
     armVisitor(e, pid, 0);
-    expect(e.treasureVisitor).toEqual({ def: e.catalog.get(pid)!, ownerIdx: 0 });
+    expect(e.treasureVisitor).toEqual({ propertyId: pid, ownerIdx: 0 });
     expect(() => armVisitor(e, "no-such-city", 0)).toThrow();
     expect(() => armVisitor(e, pid, 9)).toThrow();
   });

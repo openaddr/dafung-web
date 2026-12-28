@@ -2,6 +2,7 @@
 // 拦检应答通过 g.marchTraverse 从当前城续算。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
+import { copyTreasureVisit } from "./treasure-trade";
 import { capitalSupplyAmountOf } from "./city-income";
 import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
@@ -66,10 +67,7 @@ function emitLandingResolved(g: GameEngine, turnPhase: LandingResolvedBody["turn
     kind: "landingResolved",
     turnPhase,
     pendingLand: g.pendingLand,
-    treasureVisitor:
-      g.treasureVisitor == null
-        ? null
-        : { propertyId: g.treasureVisitor.def.id, ownerIdx: g.treasureVisitor.ownerIdx },
+    treasureVisitor: copyTreasureVisit(g.treasureVisitor),
     outcome: {
       ...publicLandOutcomeOf(outcome),
       ownerSeat: outcome.owner == null ? null : g.players.indexOf(outcome.owner),
@@ -373,7 +371,7 @@ function resolveProperty(g: GameEngine, mover: Player, tile: TileDef): void {
   const breachedCapital =
     tile.index === owner.capitalIndex && requireHolding(owner, def.id).defense === 0;
   if (owner.treasures.length > 0 && !breachedCapital) {
-    g.treasureVisitor = { def, ownerIdx: g.players.indexOf(owner) };
+    g.treasureVisitor = { propertyId: def.id, ownerIdx: g.players.indexOf(owner) };
     g.turnPhase = "AwaitingTreasureOwner";
     g.lastLandOutcome = { kind: "TreasureTrade", property: def, owner };
     emitLandingResolved(g, "AwaitingTreasureOwner");

@@ -1,4 +1,5 @@
-import type { GameEngine, TurnPhase } from "../engine/authority";
+import type { GameEngine } from "../engine/authority";
+import type { GameSnapshot } from "../engine/snapshot";
 
 /** 对局状态摘要，供 HTTP 开局回包和 CLI 状态查询使用。 */
 export function statusOf(e: GameEngine) {
@@ -34,37 +35,15 @@ export function statusOf(e: GameEngine) {
       properties: p.properties.length,
       skills: p.heldSkills.length,
     })),
-    prompt: promptFor(
-      s.phase,
-      s.setupPhase,
-      s.turnPhase,
-      activePlayer?.guohao,
-      activePlayer?.isBot,
-      // 城主视角(AwaitingTreasureOwner):提示该谁抉择
-      s.turnPhase === "AwaitingTreasureOwner" ? decisionOwnerGuohao(e) : undefined,
-      // 等待技能目标时提示待发动的技能 ID。
-      e.pendingSkill,
-    ),
+    prompt: promptFor(s),
   };
 }
 
-/** AwaitingTreasureOwner 阶段,真正做抉择的是城主(可能 ≠ active 玩家)。
- *  归属座位统一走 engine.decisionOwner;treasureVisitor 缺失 → 无城主提示(原语义)。 */
-function decisionOwnerGuohao(e: GameEngine): string | undefined {
-  if (e.turnPhase !== "AwaitingTreasureOwner" || e.treasureVisitor == null) return undefined;
-  return e.players[e.decisionOwner]?.guohao;
-}
-
-function promptFor(
-  phase: string,
-  setupPhase: string,
-  tp: TurnPhase,
-  guohao: string | undefined,
-  isBot: boolean | undefined,
-  decisionOwner?: string,
-  pendingSkill?: { skillId: string } | null,
-): string {
-  if (!guohao) return "";
+function promptFor(s: GameSnapshot): string {
+  const { phase, setupPhase, turnPhase: tp, pendingSkill } = s;
+  const active = s.players[s.activeIndex];
+  if (!active?.guohao) return "";
+  const { guohao, isBot } = active;
   const who = `${guohao}${isBot ? "(bot)" : ""}`;
   if (phase === "GameOver") return "游戏结束";
   if (phase === "Setup") {
@@ -90,7 +69,7 @@ function promptFor(
     case "AwaitingReaction":
       return `响应窗(cmd {"type":"respondReaction","seat":<n>,"use":false} 不出；用牌传 use:true、cardId 与 handIndex，拦检另传 targetTileIndex)。待应答座位及受影响范围见 status.reaction。`;
     case "AwaitingTreasureOwner":
-      return `${decisionOwner ?? who} 城主抉择:公道买卖(fair <id>)/坐地起价(premium <id>)/跳过(tskip)`;
+      return `${s.players[s.decisionOwner].guohao} 城主抉择:公道买卖(fair <id>)/坐地起价(premium <id>)/跳过(tskip)`;
     case "AwaitingBankruptcySettle":
       return `${who} 破产清算:批量出售并清偿(cmd {"type":"confirmBankruptcySettle","assets":[{"kind":"treasure","id":"<id>"}]})或认破产(cmd {"type":"declareBankruptcy"})`;
     case "Land":
