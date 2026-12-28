@@ -20,11 +20,8 @@ import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRouteTo } from "../city-route";
 import { takeTreasures } from "../treasure-deck";
-import {
-  connectMemoryPlayer,
-  createReceiptLoss,
-  openHeadlessTestRoom,
-} from "./headless-player-room";
+import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { createReceiptLoss, loseAcceptedReceipt } from "./receipt-loss";
 import { startThreeSeatRoom } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
 
@@ -95,7 +92,7 @@ function settle(players: HeadlessPlayer[], { propertyId, hat, seal }: Sales) {
   }
   const buyer = players[2];
   buyer.act({ type: "addBankruptcyAsset", asset: { kind: "treasure", id: seal.id } });
-  expect(buyer.act({ type: "confirm" }).status).toBe("submitted");
+  return buyer.act({ type: "confirm" });
 }
 
 function checkDelivery(players: HeadlessPlayer[], { propertyId, hat, edict }: Sales) {
@@ -158,11 +155,7 @@ it("联机由坐地改为公道，挂债重启后变卖付清，丢回执再归�
     await openDebt(players, sales, room.advance);
     room.restart();
     const wires = await Promise.all(players.map(room.connect));
-    const lost = room.dropNextReceipt();
-    settle(players, sales);
-    const saved = await lost;
-    expect(saved.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const saved = await loseAcceptedReceipt(room, wires, () => settle(players, sales));
     room.restart();
     const resumed = await Promise.all(players.map(room.connect));
     expect(await players[2].readUntil(isReceipt, "重发清偿")).toEqual(saved);
@@ -196,7 +189,7 @@ it("单机内存双工恢复第二笔交易，交割后只向卖家交付牌面�
     connections.shutdown(room);
     await Promise.all(players.map(connect));
     const lost = dropNextReceipt();
-    settle(players, sales);
+    expect(settle(players, sales)).toEqual({ status: "submitted" });
     const saved = await lost;
     expect(saved.outcome).toBe("accepted");
     for (const player of players) {

@@ -2,6 +2,7 @@ import { afterEach, expect, it } from "bun:test";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { selectCardForTarget, submitTargetStep } from "./jinnang-target-step";
 import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
 
@@ -108,12 +109,10 @@ it("右侧兵粮寸断同点重连保留目标，取消重选拒绝旧命令，�
   const rejected = await expectRejected(illegal, "命令与当前操作步骤不符");
 
   const [shuCash, wuCash, weiCash] = shu.view.snapshot.players.map((player) => player.cash);
-  const lostReceipt = room.dropNextReceipt();
-  shu.act({ type: "toggleTarget", id: 1 });
-  expect(shu.act({ type: "confirm" })).toEqual({ status: "submitted" });
-  const saved = await lostReceipt;
-  expect(saved.outcome).toBe("accepted");
-  await Promise.all([wire.waitClosed(2000), wuWire.waitClosed(2000)]);
+  const saved = await loseAcceptedReceipt(room, [wire, wuWire], () => {
+    shu.act({ type: "toggleTarget", id: 1 });
+    return shu.act({ type: "confirm" });
+  });
   expect(wire.frames.some(receiptFor(saved.submissionId))).toBe(false);
   room.restart();
   const restored = await room.socket(0);

@@ -15,6 +15,7 @@ import { grantIncomeCity } from "../city-route";
 import { prepareContestDuel } from "../contest-duel";
 import { takeTreasures } from "../treasure-deck";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 it("仅剩银两时自动发奖，末席归座重发原操作只到账一次并在同轮达标", async () => {
@@ -30,11 +31,9 @@ it("仅剩银两时自动发奖，末席归座重发原操作只到账一次并�
   try {
     const wires = await Promise.all(players.map(room.connect));
     const last = players[room.scenario!];
-    const lost = room.dropNextReceipt();
-    expect(last.act({ type: "chooseLand", command: "endDecision" }).status).toBe("submitted");
-    const accepted = await lost;
-    expect(accepted.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const accepted = await loseAcceptedReceipt(room, wires, () =>
+      last.act({ type: "chooseLand", command: "endDecision" }),
+    );
     room.restart();
     await Promise.all(players.map(room.connect));
     expect(await last.readUntil(isReceipt, "重发末席落格")).toEqual(accepted);
@@ -81,11 +80,7 @@ it("富甲天下结清挂债和守城收益后只让榜首领奖，奖金使其�
     const wires = await Promise.all(players.map(room.connect));
     seller.act({ type: "chooseTreasureMode", mode: "premium" });
     seller.act({ type: "selectTreasure", treasureId: sealId });
-    const lost = room.dropNextReceipt();
-    expect(seller.act({ type: "confirm" }).status).toBe("submitted");
-    const accepted = await lost;
-    expect(accepted.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const accepted = await loseAcceptedReceipt(room, wires, () => seller.act({ type: "confirm" }));
     room.restart();
     await Promise.all(players.map(room.connect));
     expect(await seller.readUntil(isReceipt, "坐地起价重发")).toEqual(accepted);

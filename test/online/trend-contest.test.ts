@@ -22,6 +22,7 @@ import { prepareContestDuel } from "../contest-duel";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
 import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { selectCardForTarget } from "./jinnang-target-step";
 import { startThreeSeatRoom } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
@@ -65,11 +66,7 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
       expect(p.view.snapshot.trendContest).toMatchObject(contest);
       expect(p.view.snapshot.pendingReaction?.view).toMatchObject({ preview });
     }
-    const lost = room.dropNextReceipt();
-    expect(shu.act({ type: "confirm" }).status).toBe("submitted");
-    const accepted = await lost;
-    expect(accepted.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const accepted = await loseAcceptedReceipt(room, wires, () => shu.act({ type: "confirm" }));
     await Promise.all(players.map(room.connect));
     expect(await shu.readUntil(isReceipt, "重发加点回答")).toEqual(accepted);
     expect(shu.view.snapshot.pendingReaction).toMatchObject({
@@ -149,11 +146,7 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
     }
     expect(wu.act({ type: "selectContestPrize", index: 2 }).status).toBe("draft");
     expect(wu.view.snapshot.players[1].treasures).toEqual(held);
-    const missing = room.dropNextReceipt();
-    expect(wu.act({ type: "confirm" }).status).toBe("submitted");
-    const paid = await missing;
-    expect(paid.outcome).toBe("accepted");
-    await Promise.all(resumed.map((wire) => wire.waitClosed(2000)));
+    const paid = await loseAcceptedReceipt(room, resumed, () => wu.act({ type: "confirm" }));
     room.restart();
     await Promise.all(players.map(room.connect));
     expect(await wu.readUntil(isReceipt, "重发原领奖操作")).toEqual(paid);
@@ -346,11 +339,7 @@ it("单机内存双工与真实联机逐席计入两座敌城，冲车打都城�
     const wires = await Promise.all(players.map(room.connect));
     const actor = await playFire(players, room.scenario!);
     await selectFirstCard(actor, room.scenario!.capital);
-    const lost = room.dropNextReceipt();
-    expect(actor.act({ type: "confirm" }).status).toBe("submitted");
-    const saved = await lost;
-    expect(saved.outcome).toBe("accepted");
-    await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
+    const saved = await loseAcceptedReceipt(room, wires, () => actor.act({ type: "confirm" }));
     room.restart();
     await Promise.all(players.map(room.connect));
     expect(await actor.readUntil(isReceipt, "原操作重发")).toEqual(saved);

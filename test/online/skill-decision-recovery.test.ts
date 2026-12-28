@@ -14,27 +14,14 @@ import {
 } from "@dafung/core/engine/planter";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
-import type { OnlineClient } from "../../scripts/online-client";
 import { unownedRoute } from "../city-route";
 import { answerRoundSkillDraft } from "../round-skill-answers";
-import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { selectCardForTarget } from "./jinnang-target-step";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 const roundStarted = eventFrame("roundStarted");
-
-async function loseAcceptedReceipt(
-  room: TestRoom,
-  wires: OnlineClient[],
-  submit: () => { status: string },
-) {
-  const lost = room.dropNextReceipt();
-  expect(submit()).toEqual({ status: "submitted" });
-  const saved = await lost;
-  expect(saved.outcome).toBe("accepted");
-  await Promise.all(wires.map((wire) => wire.waitClosed(2000)));
-  return saved;
-}
 
 function prepareLastLanding(game: GameEngine, fullSeat: number | null = 2) {
   for (const seat of [0, 1, 2])

@@ -5,6 +5,7 @@ import { submissionMsg, type PlayerSubmission } from "@dafung/core/protocol/wire
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom } from "./headless-player-room";
+import { loseAcceptedReceipt } from "./receipt-loss";
 import { eventFrame, isReceipt } from "./seat-frames";
 
 it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城不摸牌", async () => {
@@ -131,12 +132,15 @@ it("最后一张可出牌结算后失联，恢复原回执并由房间继续起�
     const peerWire = await room.socket(1);
     await actor.connect(actorWire);
     await peer.connect(peerWire);
-    const dropped = room.dropNextReceipt();
-    actor.act({ type: "selectCard", handIndex: 0 });
-    expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
-    const receipt = await dropped;
-    expect(receipt.outcome).toBe("accepted");
-    await Promise.all([actorWire.waitClosed(1000), peerWire.waitClosed(1000)]);
+    const receipt = await loseAcceptedReceipt(
+      room,
+      [actorWire, peerWire],
+      () => {
+        actor.act({ type: "selectCard", handIndex: 0 });
+        return actor.act({ type: "confirm" });
+      },
+      1000,
+    );
 
     room.restart();
     await actor.connect(await room.socket(0));
