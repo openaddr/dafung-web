@@ -15,7 +15,7 @@ import { armPhase, giveJinnang, grantProperty, setDefense } from "@dafung/core/e
 import { RoomRegistry } from "@dafung/core/room/room";
 import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
 import { submissionMsg, type PlayerSubmission, type SnapshotMsg } from "@dafung/core/protocol/wire";
-import { eventFrame, isReceipt, receiptFor } from "./seat-frames";
+import { eventFrame, isReceipt, readReconnectSnapshot, receiptFor } from "./seat-frames";
 
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -606,8 +606,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       ]);
 
       const reconnected = await connect(1, guestToken);
-      const restored = await reconnected.next(2000, "重连整房摘要");
-      if (restored.type !== "snapshot") throw new Error(`重连首帧不是摘要:${restored.type}`);
+      const restored = await readReconnectSnapshot(reconnected, 2000);
       expect(restored.gameId).toBe(first.gameId);
       expect(restored.log).toEqual([
         ...anchor.log,
