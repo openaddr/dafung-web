@@ -199,6 +199,7 @@ export function createMarchExtractor(
       const from = tokenAnchor(owner);
       output.push({
         kind: "publicCards",
+        turn: ev.turn,
         gameId: state.gameId,
         table: {
           kind: "inspection",

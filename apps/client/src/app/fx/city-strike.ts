@@ -66,6 +66,7 @@ export type CardAim = ReturnType<typeof cardAimOf>;
 
 /** 同局每张原牌一个对象。应答、恢复与实扣沿用原牌，连发同名牌重新分配。 */
 export interface CityStrike {
+  turn: number;
   seat: number;
   cardId: string | null;
   guohao: string;
@@ -181,7 +182,7 @@ export interface StrikeFrame {
 
 export function strikeOf(
   state: SeatPresentationState,
-  table: PublicCardsCue["table"],
+  { table, turn }: PublicCardsCue,
   aim: CardAim,
 ): CityStrike {
   if (table.kind === "inspection" || table.targets.kind !== "city")
@@ -191,17 +192,19 @@ export function strikeOf(
   const { seat } = table.root;
   const cardId = table.kind === "skill" ? table.root.skillId : table.root.cardId;
   const tileIndex = fireWall === undefined ? ids[0] : fireWall.sourceTileIndex;
-  return { ...cityAction(state, seat, tileIndex, cardId, aim), readoutTiles: ids };
+  return { ...cityAction(state, turn, seat, tileIndex, cardId, aim), readoutTiles: ids };
 }
 
 function cityAction(
   state: SeatPresentationState,
+  turn: number,
   seat: number,
   tileIndex: number,
   cardId: string | null,
   aim?: CardAim,
 ): CityStrike {
   return {
+    turn,
     seat,
     cardId,
     tileIndex,
@@ -212,9 +215,13 @@ function cityAction(
 }
 
 /** 非出牌的变化只作用于城格，不从当前棋子位置补画指示线。 */
-export function localStrike(state: SeatPresentationState, seat: number, propertyId: string) {
+export function localStrike(
+  state: SeatPresentationState,
+  seat: number,
+  { propertyId, turn }: { propertyId: string; turn: number },
+) {
   const tile = tileIndexOfProperty(state.board, propertyId);
-  return cityAction(state, seat, tile, null);
+  return cityAction(state, turn, seat, tile, null);
 }
 
 /** 批首与此前逐笔回执提供当时的防御值和已经从批末消失的盾到期点。 */
@@ -277,7 +284,7 @@ export function cityStatusChange(
   const owner = eventSeat(state.players, event);
   const { propertyId } = event;
   const expired = event.kind === "propertyShieldChanged" && event.reason === "expired";
-  const strike = expired ? localStrike(state, owner, propertyId) : card;
+  const strike = expired ? localStrike(state, owner, event) : card;
   if (strike === null || state.board.at(strike.tileIndex).propertyId !== propertyId)
     throw new Error(`城况回执与目标不符：${propertyId}`);
   let change;
@@ -353,7 +360,7 @@ export function cityImprovement(
   card: CityStrike | null = null,
 ): StrikeResult {
   const owner = eventSeat(state.players, event);
-  const strike = card === null ? localStrike(state, owner, event.propertyId) : card;
+  const strike = card === null ? localStrike(state, owner, event) : card;
   const upgrade = event.kind === "propertyUpgraded";
   const { level, defense, burning } = upgrade ? event.holding : event;
   const shield = upgrade

@@ -232,7 +232,7 @@ export function extractBatchEvents(
             )))
       ) {
         if (!cardCue.aim) throw new Error("攻城缺少原牌指向");
-        cursors.strike = strikeOf(state, table, cardCue.aim);
+        cursors.strike = strikeOf(state, cardCue, cardCue.aim);
       }
       if (ev.kind !== "jinnangVoided") events_.push(cardCue);
     }
@@ -328,7 +328,7 @@ export function extractBatchEvents(
         if (fromCard) cursors.strike = null;
         const action = fromCard
           ? strike
-          : localStrike(state, ev.sourceSeat === null ? owner : ev.sourceSeat, ev.propertyId);
+          : localStrike(state, ev.sourceSeat === null ? owner : ev.sourceSeat, ev);
         if (action === null) throw new Error("攻城命中缺少原牌");
         if (ev.origin === "fireWall") {
           if (fireSource === undefined) throw new Error("火烧连营命中缺少已公布的火源");

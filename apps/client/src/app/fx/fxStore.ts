@@ -232,6 +232,7 @@ interface FxState extends TimedQueues {
   showPublicCards(cue: PublicCardsCue): void;
   freezeBoardMotion(): void;
   dismissPublicCards(): void;
+  finishBoardBefore(turn: number): void;
   treasureExploration: TreasureExplorationFx | null;
   /** 只有换牌或收束才交还公开位，揭晓加点时保留同一张牌与同一个得印。 */
   explorationStep: ExplorationStep;
@@ -650,6 +651,7 @@ export const useFxStore = create<FxState>()(
       const shown = {
         id: nextId++,
         gameId,
+        turn: cue.turn,
         table,
         enter: aligned ? null : enter,
         aligned,
@@ -700,6 +702,45 @@ export const useFxStore = create<FxState>()(
           }, exitMs);
         }, PUBLIC_CARDS.holdMs);
       }
+    },
+
+    // 新草选只能撤回更早回合的牌叠、实扣与落点。本回合的连出和当前响应仍由原演出交接。
+    finishBoardBefore(turn) {
+      const fx = get();
+      const { publicCards, pendingPublicCards, strike, treasureExploration, pendingExplorations } =
+        fx;
+      const update: Partial<FxState> = {};
+      if (publicCards && publicCards.turn < turn) {
+        publicCards.reading?.abort();
+        update.publicCards = null;
+        update.jinnangLines = [];
+      }
+      if (pendingPublicCards.some((card) => card.turn < turn))
+        update.pendingPublicCards = pendingPublicCards.filter((card) => card.turn >= turn);
+      if (treasureExploration && treasureExploration.turn < turn) {
+        update.treasureExploration = null;
+        update.seals = withoutExplorationSeal(fx);
+      }
+      if (pendingExplorations.some(({ event }) => event.turn < turn))
+        update.pendingExplorations = pendingExplorations.filter(({ event }) => event.turn >= turn);
+      const payments = strike.pending.filter(
+        (row) => row.turn < turn && (row.kind === "strikeResult" || row.kind === "levy"),
+      );
+      const frame = strike.frame && strike.frame.strike.turn < turn ? null : strike.frame;
+      if (payments.length || frame !== strike.frame) {
+        const { pending, inspected } = settlePayments(strike, payments);
+        update.strike = { ...strike, pending, inspected, frame };
+      }
+      if (
+        fx.pendingSeatChanges.some(({ interception }) => interception && interception.turn < turn)
+      )
+        update.pendingSeatChanges = fx.pendingSeatChanges.filter(
+          ({ interception }) => !interception || interception.turn >= turn,
+        );
+      if (fx.marchReadout && fx.marchReadout.turn < turn) update.marchReadout = null;
+      if (fx.marchArrival && (fx.marchArrival.stage === "restored" || fx.marchArrival.turn < turn))
+        update.marchArrival = null;
+      if (Object.keys(update).length) set(update);
     },
 
     dismissPublicCards() {

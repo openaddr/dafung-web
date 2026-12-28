@@ -125,6 +125,7 @@ export interface PublicCardsCue {
   strike?: CityStrike;
   kind: "publicCards";
   gameId: string;
+  turn: number;
   table: PublicCardTable;
   enter: "root" | "response" | null;
   retire: boolean;
@@ -290,13 +291,13 @@ export function createPublicCardReader(
     previousReaction?.view.kind === "jinnang"
       ? publicJinnangCardsOf(previousReaction.view, previousReaction.seq, tokens)
       : null;
-  const show = (
-    table: PublicCardTable,
-    enter: PublicCardsCue["enter"],
-    retire = false,
-  ): PublicCardsCue => ({ kind: "publicCards", gameId, table, enter, retire });
   return (i: number): PublicCardsCue | undefined => {
     const event = events[i];
+    const show = (
+      table: PublicCardTable,
+      enter: PublicCardsCue["enter"],
+      retire = false,
+    ): PublicCardsCue => ({ kind: "publicCards", gameId, turn: event.turn, table, enter, retire });
     switch (event.kind) {
       case "skillActivated": {
         const seat = eventSeat(tokens, event);

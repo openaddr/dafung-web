@@ -2,7 +2,6 @@ import {
   useCallback,
   useLayoutEffect,
   useRef,
-  useState,
   type FocusEvent,
   type MouseEvent,
   type PointerEvent,
@@ -83,12 +82,10 @@ export function useHandRackGesture(
   flip: (direction: -1 | 1) => void,
 ) {
   const active = useRef<RackContact | null>(null);
-  const [touching, setTouching] = useState(false);
   const cancel = useCallback(() => {
     const contact = active.current;
     if (contact === null) return;
     active.current = null;
-    setTouching(false);
     contact.detach();
     stopGlow(contact);
     preview.setState(IDLE);
@@ -111,7 +108,6 @@ export function useHandRackGesture(
       row: null,
     };
     active.current = contact;
-    setTouching(true);
     return contact;
   };
 
@@ -185,20 +181,17 @@ export function useHandRackGesture(
   };
 
   return {
-    touching,
-    events: {
-      onPointerDown: press,
-      onPointerMove: move,
-      onPointerUp: release,
-      onPointerCancel: interrupt,
-      onLostPointerCapture: interrupt,
-      onMouseDownCapture: (event: MouseEvent<HTMLDivElement>) => {
-        // WebView 在松手后补发兼容按下。下个触点已接管时，旧牌或架内留白不能再夺焦。
-        if (active.current?.pointerType === "touch") event.preventDefault();
-      },
-      onBlur: (event: FocusEvent) => {
-        if (active.current?.origin === event.target) cancel();
-      },
+    onPointerDown: press,
+    onPointerMove: move,
+    onPointerUp: release,
+    onPointerCancel: interrupt,
+    onLostPointerCapture: interrupt,
+    onMouseDownCapture: (event: MouseEvent<HTMLDivElement>) => {
+      // WebView 在松手后补发兼容按下。下个触点已接管时，旧牌或架内留白不能再夺焦。
+      if (active.current?.pointerType === "touch") event.preventDefault();
+    },
+    onBlur: (event: FocusEvent) => {
+      if (active.current?.origin === event.target) cancel();
     },
   };
 }

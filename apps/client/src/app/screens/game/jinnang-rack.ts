@@ -37,7 +37,13 @@ export function useJinnangRack(
   };
   const myTurn = snapshot.phase === "Playing" && snapshot.activeIndex === selfSeat;
   const receipt = pendingFocus && controller.decisionReceiptAt(pendingFocus.point);
-  const canRestore = active && jinnang?.hand.canSelect === true;
+  const canSelect = active && jinnang?.hand.canSelect === true;
+  useLayoutEffect(() => {
+    if (!canSelect) return;
+    return handPreview.subscribe(({ card }, previous) => {
+      if (card !== null && previous.card === null) controller.beginCardSelection();
+    });
+  }, [canSelect, controller, handPreview]);
   useLayoutEffect(() => {
     if (pendingFocus === null) return;
     const { turn, point, hand: originalHand, handIndex } = pendingFocus;
@@ -52,12 +58,12 @@ export function useJinnangRack(
       return;
     }
     // 受理回执与权威局面可分拍到达，等回到同一手牌架后再恢复焦点。
-    if (receipt !== "accepted" || decisionPoint === point || !canRestore) return;
+    if (receipt !== "accepted" || decisionPoint === point || !canSelect) return;
     const rack = handRack.current;
     if (rack === null) throw new Error("锦囊目标段取消后缺少手牌架");
     rack.focusCard(handIndex);
     setPendingFocus(null);
-  }, [receipt, decisionPoint, hand, pendingFocus, myTurn, snapshot.turnNumber, canRestore]);
+  }, [receipt, decisionPoint, hand, pendingFocus, myTurn, snapshot.turnNumber, canSelect]);
   return {
     cancelJinnang,
     rack: {

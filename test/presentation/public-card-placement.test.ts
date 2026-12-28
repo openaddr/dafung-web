@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { boardClearance } from "@app/components/board/board-occupancy";
 import type { JinnangPublicCards } from "@app/fx/public-cards";
 import { publicCardPlacement, publicCardStack } from "@app/screens/game/public-card-placement";
 
@@ -33,21 +34,17 @@ it("洛阳出手、宛城为无主火源时，首张即为全链让出魏棋和�
   const stack = { width: publicCardStack(table, 1).width * 54, height: 84 };
   const spot = publicCardPlacement(table, stack, { bounds, cities, occupied });
   expect(spot).toMatchObject({ edge: "top" });
-  expect(spot!.left).toBeGreaterThanOrEqual(0);
-  expect(spot!.left + stack.width).toBeLessThan(183);
+  expect(spot.left).toBeGreaterThanOrEqual(0);
+  expect(spot.left + stack.width).toBeLessThan(183);
   for (const count of [2, 3, 6]) {
     const width = publicCardStack(table, count).width * 54;
     expect(publicCardPlacement(table, { ...stack, width }, { bounds, cities, occupied })).toEqual(
       spot,
     );
   }
-
-  // 再开放一个必须点按的入口。两沿都挤时整叠转到右栏。
-  occupied.push({ left: 60, top: 103, width: 40, height: 40 });
-  expect(publicCardPlacement(table, stack, { bounds, cities, occupied })).toBeNull();
 });
 
-it("640 横屏上沿有跨城投石指向，下沿被棋子占住时整链让到右翼", () => {
+it("640 横屏上沿有跨城投石指向，下沿被棋子占住时整链移入盘内", () => {
   const shot: JinnangPublicCards = {
     ...table,
     root: { seat: 0, cardId: "投石" },
@@ -62,17 +59,36 @@ it("640 横屏上沿有跨城投石指向，下沿被棋子占住时整链让到
     occupied: [{ left: 232, top: 248, width: 40, height: 40 }],
   };
   const stack = { width: publicCardStack(shot, 1).width * 54, height: 84 };
-  expect(publicCardPlacement(shot, stack, board)).toBeNull();
-  expect(publicCardPlacement(shot, stack, { ...board, occupied: [] })?.edge).toBe("bottom");
+  const middle = publicCardPlacement(shot, stack, board);
+  expect(middle).toMatchObject({ edge: "inside", scale: 1 });
+  expect(middle.top).toBeGreaterThan(76);
+  expect(middle.top + stack.height).toBeLessThan(248);
+  expect(publicCardPlacement(shot, stack, { ...board, occupied: [] }).edge).toBe("bottom");
   board.cities.set(5, { left: 364, top: 244, width: 50, height: 68 });
-  expect(publicCardPlacement(shot, stack, board)?.edge).toBe("top");
+  expect(publicCardPlacement(shot, stack, board).edge).toBe("top");
 });
 
-it("上下沿仅剩非目标城匾时，原牌就留在右翼，不能等识破入叠再让位", () => {
+it("沙盘比整链窄时缩放全链，拥挤时优先让出目标与触区", () => {
   const crowded = new Map(cities);
-  crowded.set(1, { left: 72, top: 56, width: 55, height: 57 });
-  crowded.set(2, { left: 312, top: 56, width: 55, height: 57 });
-  crowded.set(3, { left: 312, top: 311, width: 55, height: 57 });
-  const stack = { width: publicCardStack(table, 1).width * 54, height: 84 };
-  expect(publicCardPlacement(table, stack, { bounds, cities: crowded, occupied: [] })).toBeNull();
+  const small = { ...bounds, width: 260 };
+  const button = { left: 0, top: 60, width: 40, height: 40 };
+  for (let top = bounds.top; top < bounds.top + bounds.height; top += 30)
+    crowded.set(top, { left: 0, top, width: 260, height: 60 });
+  const stack = { width: 300, height: 60 };
+  const spot = publicCardPlacement(table, stack, {
+    bounds: small,
+    cities: crowded,
+    occupied: [button],
+  });
+  const rect = {
+    left: spot.left,
+    top: spot.top + small.top,
+    width: stack.width * spot.scale,
+    height: stack.height * spot.scale,
+  };
+  expect(rect.left).toBeGreaterThanOrEqual(0);
+  expect(rect.left + rect.width).toBeLessThanOrEqual(small.width);
+  expect(rect.top).toBeGreaterThanOrEqual(small.top);
+  expect(rect.top + rect.height).toBeLessThanOrEqual(small.top + small.height);
+  expect(boardClearance(rect, [...cities.values(), button])).toBeGreaterThanOrEqual(0);
 });

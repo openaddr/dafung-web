@@ -63,56 +63,6 @@
   inline-size: 20px;
 }
 
-/* 探宝移入右翼时，牌面和原骰共用应答题头，双排手牌时也给暂收钮留足位置。 */
-.match-panel:has(.reaction-response) .match-panel-cards .exploration-slot {
-  --match-card-width: min(
-    var(--face-width),
-    calc(100cqw - var(--touch-dialog-control) - 106px),
-    calc((var(--public-card-panel-height) - 4px) * (var(--match-card-aspect)))
-  );
-  display: grid;
-  align-items: center;
-  width: calc(100% - var(--touch-dialog-control) - 8px);
-  height: var(--public-card-panel-height);
-  padding: 1px 4px;
-  margin-inline-start: 4px;
-}
-
-.match-panel-cards .treasure-exploration {
-  gap: 4px;
-}
-
-.match-panel-cards [data-outcome="waiting"] .treasure-exploration-roll {
-  flex-wrap: wrap;
-}
-
-.match-panel-cards [data-outcome="waiting"] .treasure-exploration-roll > span:last-child {
-  flex-basis: 100%;
-}
-
-.match-panel-cards .treasure-exploration-sign {
-  display: none;
-}
-
-.match-panel:has(.match-panel-cards .exploration-slot) .reaction-response {
-  position: static;
-}
-
-.match-panel:has(.match-panel-cards .exploration-slot) .reaction-request {
-  display: contents;
-}
-
-.match-panel:has(.match-panel-cards .exploration-slot) .reaction-request > [role="status"] {
-  display: none;
-}
-
-/* 判词仍在时，下一张牌的说明和四签保持可触，窄屏允许在正文内翻看两排。 */
-.match-panel:has(.match-panel-cards .exploration-slot)
-  .match-panel-content:has(.handzone .stacked-hand-cards:is([data-split], [data-grouped])) {
-  flex: 1;
-  padding-block: 0;
-}
-
 .explorer-seal {
   display: inline-grid;
   place-items: center;
