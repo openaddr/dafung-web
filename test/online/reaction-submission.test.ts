@@ -9,7 +9,7 @@ import {
   placePlayer,
 } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
-import { submissionMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
+import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import { unownedRoute } from "../city-route";
@@ -106,7 +106,7 @@ it("多人识破只扣选中的一张，反识破恢复收支，奇谋百出只�
   expect(wei.view.decisionPoint).toBe(submission.decisionPoint);
   const firstPlay = submissionMsg(submission);
   weiWire.sendRaw(firstPlay);
-  const firstReceipt = await weiWire.waitFor<SubmissionResultMsg>(
+  const firstReceipt = await weiWire.waitFor(
     receiptFor(submission.submissionId),
     "魏的首次回执",
     5000,
@@ -593,11 +593,7 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
 
   await playLevy(shu, wu, wei);
   expect(wei.act({ type: "muteReactions" })).toEqual({ status: "submitted" });
-  const firstReceipt = await weiWire.waitFor<SubmissionResultMsg>(
-    isReceipt,
-    "首窗普通不出回执",
-    5000,
-  );
+  const firstReceipt = await weiWire.waitFor(isReceipt, "首窗普通不出回执", 5000);
   const first = await wei.readUntil(answered, "魏以不用应答首窗");
   expect(first.events.find((event) => event.kind === "reactionAnswered")).toMatchObject({
     seat: 2,
@@ -607,11 +603,7 @@ it("本回合不再询问只为本席逐窗提交普通不出，下一回合恢�
   await shu.readUntil(answered, "蜀恢复出牌");
 
   await playLevy(shu, wu, wei);
-  const secondReceipt = await weiWire.waitFor<SubmissionResultMsg>(
-    isReceipt,
-    "后续窗普通不出回执",
-    5000,
-  );
+  const secondReceipt = await weiWire.waitFor(isReceipt, "后续窗普通不出回执", 5000);
   const second = await wei.readUntil(answered, "魏自动以不用应答续窗");
   expect(second.events.filter((event) => event.kind === "reactionAnswered")).toMatchObject([
     { seat: 2, use: false },

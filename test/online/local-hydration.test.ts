@@ -43,6 +43,7 @@ import { waitForGameArchive } from "../../apps/client/src/app/gameLogArchive";
 import { useGameStore } from "../../apps/client/src/app/store/gameStore";
 import { useNetStore } from "../../apps/client/src/app/store/netStore";
 import { startProductionRoomServer } from "./production-server";
+import { isReceipt } from "./seat-frames";
 
 aroundEach(withIndexedDb);
 
@@ -179,8 +180,8 @@ async function onlineLevy() {
     expect(player.view.snapshot.players[0].capitalIndex).toBe(capital);
     const opened = answerLevy(player);
     expect(
-      await host.connection.waitFor<SubmissionResultMsg>(
-        (frame) => frame.type === "submissionResult" && frame.requestId === 2,
+      await host.connection.waitFor(
+        (frame) => isReceipt(frame) && frame.requestId === 2,
         "识破诡计回执",
         5_000,
       ),
@@ -280,7 +281,7 @@ async function playingRoom(
       recordingSeat(seat, (raw) => {
         const message = JSON.parse(raw) as ServerMsg;
         if (message.type === "error") throw new Error(message.error);
-        if (message.type === "submissionResult") {
+        if (isReceipt(message)) {
           replies.push(message);
           return;
         }

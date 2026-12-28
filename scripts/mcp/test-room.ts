@@ -313,8 +313,8 @@ export class McpTestRoom {
   }
 
   private async readReply(connection: SeatSession, submissionId: string, requestId?: number) {
-    const response = await connection.socket.waitFor<Reply>(
-      (frame) =>
+    const response = await connection.socket.waitFor(
+      (frame): frame is Reply =>
         (frame.type === "submissionResult" &&
           frame.submissionId === submissionId &&
           frame.requestId === requestId) ||

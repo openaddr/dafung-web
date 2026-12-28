@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { startProductionRoomServer } from "./production-server";
 import { FaultProxy, type FaultProxyNotice, type FaultProxyStats } from "../../scripts/fault-proxy";
 import { OnlineClient } from "../../scripts/online-client";
-import type { SnapshotMsg, SubmissionResultMsg } from "@dafung/core/protocol/wire";
+import type { SnapshotMsg } from "@dafung/core/protocol/wire";
+import { receiptFor } from "./seat-frames";
 
 // 慢例池开关:describe 级 skip 连钩子一起跳(默认池不白起服务器);DAFUNG_SLOW=1 才跑,判据见文件头注。
 const describeSlow = describe.skipIf(!process.env.DAFUNG_SLOW);
@@ -213,11 +214,7 @@ async function setAutoPilotEchoed(c: OnlineClient, seat: number, on: boolean): P
     cmd: { type: "setAutoPilot", on },
   });
   const [receipt] = await Promise.all([
-    c.waitFor<SubmissionResultMsg>(
-      (m) => m.type === "submissionResult" && m.submissionId === submissionId,
-      "托管回执",
-      5000,
-    ),
+    c.waitFor(receiptFor(submissionId), "托管回执", 5000),
     waitAutopilot(c, seat, on, sentAt),
   ]);
   expect(receipt).toMatchObject({ outcome: "accepted" });

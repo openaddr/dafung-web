@@ -66,8 +66,8 @@ export class HeadlessLobby<
 
   /** 大厅等待只消费大厅帧，开局摘要留在同一连接上供局内接管。 */
   waitForLobby(matches: (lobby: LobbyView) => boolean, timeoutMs = 5_000): Promise<LobbyView> {
-    return this.connection.waitFor<LobbyView>(
-      (message) => message.type === "lobby" && matches(message),
+    return this.connection.waitFor(
+      (message): message is LobbyView => message.type === "lobby" && matches(message),
       "大厅状态",
       timeoutMs,
     );

@@ -3,11 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
-import {
-  submissionMsg,
-  type EventBatchMsg,
-  type SubmissionResultMsg,
-} from "@dafung/core/protocol/wire";
+import { submissionMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
@@ -88,7 +84,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
     trace.push(structuredClone({ step, states, events, outcome }));
   }
   const waitReceipt = (seat: number, label: string) =>
-    sockets[seat].waitFor<SubmissionResultMsg>(isReceipt, label, timeoutMs);
+    sockets[seat].waitFor(isReceipt, label, timeoutMs);
   async function accepted(seat: number, label: string) {
     const receipt = await waitReceipt(seat, label);
     expect(receipt.outcome).toBe("accepted");
@@ -231,9 +227,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   record("停止出牌", passReceipt);
 
   const marches = await Promise.all(
-    sockets.map((socket) =>
-      socket.waitFor<EventBatchMsg>(eventFrame("landingResolved"), "公开行军", timeoutMs),
-    ),
+    sockets.map((socket) => socket.waitFor(eventFrame("landingResolved"), "公开行军", timeoutMs)),
   );
   for (const [seat, player] of players.entries()) {
     expect(player.view.snapshot.lastLandOutcome).toMatchObject({
@@ -265,11 +259,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   });
   const bought = await accepted(1, "购城回执");
   for (const [seat, player] of players.entries()) {
-    const end = await sockets[seat].waitFor<EventBatchMsg>(
-      eventFrame("gameOver"),
-      "公开终局",
-      timeoutMs,
-    );
+    const end = await sockets[seat].waitFor(eventFrame("gameOver"), "公开终局", timeoutMs);
     expect(end.events.find((event) => event.kind === "propertyBought")).toMatchObject({
       seat: 1,
       propertyId: destination.propertyId,

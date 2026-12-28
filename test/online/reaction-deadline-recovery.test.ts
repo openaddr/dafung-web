@@ -5,7 +5,6 @@ import { startSeededRoomServer } from "./production-server";
 import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
 import {
   submissionMsg,
-  type EventBatchMsg,
   type PlayerSubmission,
   type SubmissionResultMsg,
 } from "@dafung/core/protocol/wire";
@@ -49,11 +48,7 @@ function decisionPointOf(view: { decisionPoint: string | null }): string {
 
 function submit(peer: OnlineClient, intent: PlayerSubmission): Promise<SubmissionResultMsg> {
   peer.sendRaw(submissionMsg(intent));
-  return peer.waitFor<SubmissionResultMsg>(
-    receiptFor(intent.submissionId),
-    intent.submissionId,
-    WAIT_MS,
-  );
+  return peer.waitFor(receiptFor(intent.submissionId), intent.submissionId, WAIT_MS);
 }
 
 it.skipIf(!process.env.DAFUNG_SLOW)(
@@ -104,7 +99,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         }),
       ).toMatchObject({ outcome: "accepted" });
       const opened = (peer: OnlineClient) =>
-        peer.waitFor<EventBatchMsg>(eventFrame("reactionOpened"), "横征暴敛开窗", WAIT_MS);
+        peer.waitFor(eventFrame("reactionOpened"), "横征暴敛开窗", WAIT_MS);
       const firstWindow = await opened(first.peer);
       const secondWindow = await opened(second.peer);
       if (firstWindow.reactionTiming === undefined) throw new Error("开窗缺少计时");
@@ -137,7 +132,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       expect(receipt).toMatchObject({ outcome: "accepted" });
       expect(receipt).not.toHaveProperty("logOffset");
       expect(await publicDebug()).toEqual(beforeAnswer);
-      const answered = await first.peer.waitFor<EventBatchMsg>(
+      const answered = await first.peer.waitFor(
         eventFrame("reactionAnswered"),
         "先答席收到自己的应答",
         WAIT_MS,

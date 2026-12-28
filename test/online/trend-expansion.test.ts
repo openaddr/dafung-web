@@ -10,7 +10,6 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
-import type { SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { RoomRegistry } from "@dafung/core/room/room";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
@@ -80,7 +79,7 @@ it.each(["单机", "联机"])(
       expect(actor.act({ type: "toggleTarget", id: hanzhong }).status).toBe("draft");
       expect(actor.act({ type: "confirm" }).status).toBe("submitted");
       // 只在传输层取证。攻城席尚未消费回执就断开，归座后由待发箱重发原指令。
-      const saved = await wire.waitFor<SubmissionResultMsg>(isReceipt, "攻陷回执", 2000);
+      const saved = await wire.waitFor(isReceipt, "攻陷回执", 2000);
       expect(saved.outcome).toBe("accepted");
       for (const p of players.slice(1)) {
         const frame = await p.readUntil(eventFrame("assetTransferred"), "汉中易主");
