@@ -144,8 +144,13 @@
   position: relative;
   container-type: size;
   display: grid;
-  align-content: center;
-  justify-items: stretch;
+  /* 上下留白尽量均分。底部始终留出副行，收支、技名和步数显隐都不挤动读数。 */
+  --seat-note-height: 13px;
+  grid-template:
+    "." 1fr
+    "readout" auto
+    "note" minmax(var(--seat-note-height), 1fr) / minmax(0, 1fr);
+  align-items: start;
   min-block-size: var(--touch-target);
   scroll-snap-align: start;
   background-image: linear-gradient(
@@ -184,16 +189,18 @@
 
 .game-layout .seat-readout {
   --seal-width: clamp(22px, 25cqi, 26px);
-  --seal-height: min(var(--seal-width), 100cqh - 18px);
+  /* 扣除副行、11px 计数和 1px 上沿，余高给国号和行距。 */
+  --tally-space: calc(100cqh - var(--seat-note-height) - 12px);
+  --seal-height: min(var(--seal-width), var(--tally-space) - 1px);
   --tally-gap: clamp(3px, 5cqi, 6px);
   --tally-inset: clamp(6px, 9cqi, 10px);
-  grid-area: 1 / 1;
+  grid-area: readout;
   display: grid;
   grid-template:
-    "seal cash" auto
+    "seal cash" var(--seal-height)
     "counts counts" auto / var(--seal-width) minmax(0, 1fr);
   align-items: center;
-  gap: 3px var(--tally-gap);
+  gap: clamp(1px, var(--tally-space) - var(--seal-width), 3px) var(--tally-gap);
   padding-inline: var(--tally-inset);
   font-variant-numeric: tabular-nums;
 }
@@ -241,7 +248,7 @@
   grid-area: cash;
   white-space: nowrap;
   text-align: center;
-  font: 400 clamp(13px, 15cqi, 16px) / 1.04 system-ui;
+  font: 400 clamp(13px, 15cqi, min(16px, var(--seal-height))) / 1 system-ui;
   font-variant-numeric: tabular-nums;
 }
 
@@ -254,7 +261,7 @@
       (100cqi - 2 * var(--tally-inset) - var(--seal-width) - var(--tally-gap)) /
         (0.62 * var(--cash-digits))
     ),
-    15px
+    min(15px, var(--seal-height))
   );
 }
 
@@ -357,12 +364,6 @@
   }
 }
 
-/* 额外收支占 12px，短席只收紧印高和行距，三项计数仍在同一行。 */
-.game-layout .seat:has(.seat-income, .game-cash-float, .seat-skill, .seat-order) .seat-readout {
-  --seal-height: clamp(14px, 100cqh - 26px, var(--seal-width));
-  row-gap: 1px;
-}
-
 /* 联机重名带方位前缀，保留两个字的完整印文。 */
 .game-layout .seat .seat-readout .pseal[data-long],
 .game-layout .match-actor[data-long] {
@@ -374,7 +375,7 @@
 }
 
 .game-layout :is(.seat-income, .game-cash-float) {
-  grid-area: 2 / 1;
+  grid-area: note;
   border-radius: 2px;
   font-size: min(11px, calc(100cqi / (2 + 0.6 * var(--receipt-digits))));
   word-spacing: -0.2em;
@@ -394,15 +395,12 @@
     0 1px var(--color-panel);
 }
 
-/* 技名和实收共用副行。窄格四字技名带增量可分两行，保留上方完整余额。 */
+/* 技名和实收共用副行，技名带增量时优先显示。 */
 .game-layout .seat .seat-skill {
   position: relative;
-  grid-area: 2 / 1;
+  grid-area: note;
   min-height: 12px;
   z-index: 1;
-}
-.game-layout .seat:has(.seat-skill, .seat-order) {
-  row-gap: 0;
 }
 .game-layout .seat-target {
   position: absolute;
@@ -422,16 +420,13 @@
   animation: fx-breathe 1.2s ease-in-out infinite; /* 呼吸档缺省 0.35/1(motion.css) */
 }
 
-/* 席位格现金浮标。 */
+/* 收支在副行原位淡出。 */
 :where(html:not([data-reduced-motion])) {
   .game-layout .game-cash-float:not([data-still]) {
     animation: game-cash-float var(--dur-fx) var(--ease-out) forwards;
   }
 }
 @keyframes game-cash-float {
-  0% {
-    transform: translateY(2px);
-  }
   70% {
     opacity: 1;
   }
@@ -452,7 +447,7 @@
 }
 
 .seat-order {
-  grid-area: 2 / 1;
+  grid-area: note;
   display: flex;
   align-items: center;
   justify-content: center;

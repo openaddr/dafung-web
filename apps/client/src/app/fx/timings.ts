@@ -310,8 +310,8 @@ export const FX = {
   get cashFlyMs() {
     return scStage(450);
   },
-  /** 席位数字回弹由 CSS 的 --dur-fast 驱动，追帧时也要留足这一拍。 */
-  cashBumpMs: Motion.dur.fast,
+  /** 席位余额亮起一拍，时长与 CSS 的 --dur-fast 一致，追帧时也留足这一拍。 */
+  cashGlowMs: Motion.dur.fast,
 } as const;
 
 /** 沙盘上的拼点演出。DuelSignsOverlay 和编排器共用这组时长。 */

@@ -65,7 +65,7 @@ export function useSeatCash(
     const from = shown.current;
     if (!reset && !reduced && cash === from) return;
     const el = seatCashEl(seat);
-    if (reset || reduced) el.classList.remove("fx-cash-bump");
+    if (reset || reduced) el.classList.remove("fx-cash-glow");
     if (reset || mode === "held" || (mode === "live" && released) || reduced) {
       el.textContent = String(cash);
       shown.current = cash;
@@ -86,11 +86,10 @@ export function useSeatCash(
   }, [seat, cash, mode, baseline, reduced]);
 }
 
-/** 金钱归账抵达 bump(#764):席位现金数字 scale 1.15→1 一拍(--dur-fast token)。
- *  摘了再挂重播(补间直写 textContent 与 transform 分属性,互不干扰)。 */
-export function bumpSeatCash(seat: number): void {
+/** 每枚铜钱抵达时在原位点亮余额，滚数照常进行。 */
+export function highlightSeatCash(seat: number): void {
   const el = seatCashEl(seat);
-  el.classList.remove("fx-cash-bump");
+  el.classList.remove("fx-cash-glow");
   void el.offsetWidth; // 重排一次复位动画:同名类连挂两次也能重播
-  el.classList.add("fx-cash-bump");
+  el.classList.add("fx-cash-glow");
 }

@@ -584,7 +584,7 @@ it.each(["合批", "分批"])(
     await view.advance(0);
     expect(balance()).toBe(3730);
     expect(coins()).toHaveLength(1);
-    await view.advance(FX.cashBumpMs);
+    await view.advance(FX.cashGlowMs);
     expect(balance()).toBe(3805);
     expect(coins()).toHaveLength(2);
   },

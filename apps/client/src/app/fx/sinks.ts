@@ -67,7 +67,7 @@ export function createEngineSink(): EngineSink {
   const flights = new WeakMap<() => void, CashFlight>();
   // 无轮末回执的普通补给独立飞行。到期燃烧、守城收益可能在飞钱期间才另批到达。
   const flyingSupplies = new Map<number, { cue: CashArrivalCue; arrival: Promise<void> }>();
-  // 同一席紧接着收守城收益时，先让上一笔金额完成回弹。主动交还的铜钱不再等待。
+  // 同一席紧接着收守城收益时，先留一拍显示上一笔金额。主动交还的铜钱不再等待。
   function holdBeforeIncome(cue: CashArrivalCue, signal: PlaybackSignal) {
     if (!arrived.has(cue)) return;
     const { sellerCash, supply } = cue;
@@ -82,7 +82,7 @@ export function createEngineSink(): EngineSink {
           sellerCash?.some(({ turn, sellerSeat }) => turn === next.turn && sellerSeat === seat),
       )
     )
-      return holdReadout(FX.cashBumpMs, signal);
+      return holdReadout(FX.cashGlowMs, signal);
   }
   // 城损、印章等同步演出会把同拨进账拆成多次下发。按起飞分组，按抵达归账。
   let launching: CashWave | undefined;
