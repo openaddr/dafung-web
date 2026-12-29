@@ -10,13 +10,14 @@ import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { SeatConnections, type SeatEndpoint } from "@dafung/core/room/seat-connections";
 import { seatEndpoint, type WsSeat } from "../../apps/server/src/seat-endpoint";
 import { RoomRegistry, type RoomRegistryOptions } from "@dafung/core/room/room";
+import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import { lobbyView } from "@dafung/core/room/seat-projection";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { MAP } from "../../scripts/engine-helpers";
 import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { createReceiptLoss } from "./receipt-loss";
-import { finishRoomCapitals } from "./room-capitals";
+import { finishRoomCapitals, startThreeSeatRoom } from "./room-capitals";
 
 export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
 
@@ -34,6 +35,27 @@ export async function connectMemoryPlayer(
   connections.connect(roomId, seat, tokens[seat], host);
   await player.connect(wire);
   return wire;
+}
+
+/** 三席单机房丢回执时断开所有连接，归座仍用原房间。 */
+export async function openMemoryTestRoom<Scenario>(
+  prepare: (engine: GameEngine) => Scenario,
+  options?: Pick<RoomRegistryOptions, "clock">,
+) {
+  const registry = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, options);
+  const { engine, room, roomId: id, tokens } = await startThreeSeatRoom(registry);
+  const connections = new SeatConnections(registry);
+  const disconnect = () => connections.shutdown(room);
+  const { intercept, dropNextReceipt } = createReceiptLoss(disconnect);
+  return {
+    id,
+    scenario: prepare(engine),
+    connect: (player: HeadlessPlayer) =>
+      connectMemoryPlayer(player, connections, tokens, intercept),
+    disconnect,
+    dropNextReceipt,
+    close: () => connections.dismissRoom(id, tokens[room.hostSeat]),
+  };
 }
 
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */

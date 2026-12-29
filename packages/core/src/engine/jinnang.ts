@@ -67,15 +67,20 @@ export const BASE_RAM_RANGE = 2;
 const MARCH_ORDER_STEPS = 1;
 const SHARPEN_SPEAR_BONUS = 1;
 const CITY_SHIELD_POINTS = 6;
-const CITY_MEND_DEFENSE = 9;
+export const CITY_MEND_DEFENSE = 9;
 const CITY_MEND_RANGE = 2;
-const REINFORCE_DEFENSE = 3;
+export const REINFORCE_DEFENSE = 3;
 export const PINDIAN_BONUS_CARD = "略胜一筹";
 
 const PINDIAN_BONUS = 1;
 
 export function ramText(range: number): string {
   return `指定驿道 ${range} 格内一座仍有防御值的敌城，造成 ${RAM_DAMAGE} 点伤害。`;
+}
+
+export function recoveryText(amount: number, maxDistance: number | null): string {
+  const range = maxDistance === null ? "全图" : `驿道 ${maxDistance} 格内`;
+  return `指定${range}一座防御值大于 0 且未满的有主城池，恢复 ${amount} 点防御值。`;
 }
 
 /** 在库锦囊，按 copies 展开。 */
@@ -197,7 +202,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定 ${CITY_MEND_RANGE} 格以内一座城池，恢复其 ${CITY_MEND_DEFENSE} 点防御值。`,
+    text: recoveryText(CITY_MEND_DEFENSE, CITY_MEND_RANGE),
     effect: {
       kind: "cityDefenseRecovery",
       amount: CITY_MEND_DEFENSE,
@@ -209,7 +214,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 7,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定一座城池，恢复其 ${REINFORCE_DEFENSE} 点防御值。`,
+    text: recoveryText(REINFORCE_DEFENSE, null),
     effect: { kind: "cityDefenseRecovery", amount: REINFORCE_DEFENSE, maxDistance: null },
   },
   {

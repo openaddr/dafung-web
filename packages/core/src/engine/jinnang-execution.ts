@@ -32,7 +32,9 @@ import {
 import { emitGameEvent } from "./game-events";
 import { drawJinnangWithEvent } from "./jinnang-draw";
 import { recordRestAttack, trendDrawBonus } from "./world-trend";
+import { recoveryAmount } from "./trend-recovery";
 import { spendStratagem } from "./trend-stratagem";
+import { settlePursuit } from "./trend-pursuit";
 import {
   applyCityDamage,
   applyDirectFireDamage,
@@ -433,6 +435,16 @@ function fireBlastOnCity(
     `skillFireCity owner=${user.id} skill=${skill.id} victim=${victim.id} prop=${propId} tile=${tileIndex} outcome=${outcome.kind}${cityDamageLogState(g, propId, settlement)}`,
   );
   settleCityDamageMoments(g, victimSeat, settlement);
+  if (hitEnemyCity(g.activeIndex, victimSeat, settlement))
+    settlePursuit(g, g.activeIndex, [victimSeat]);
+}
+
+function hitEnemyCity(
+  attacker: number,
+  owner: number,
+  { shieldLoss, defenseLoss }: CityDamageSettlement,
+): boolean {
+  return owner !== attacker && (shieldLoss > 0 || defenseLoss > 0);
 }
 
 function cityDefenseResult({ impact, defenseLoss }: CityDamageSettlement, defense: number): string {
@@ -603,7 +615,8 @@ export function executeJinnang(
     }
     case "cityDefenseRecovery": {
       const { tile, owner, holding, ownerSeat } = requireOwnedCity(g, def, targets);
-      const recovered = restoreCityDefense(g, ownerSeat, holding, def.effect.amount);
+      const amount = recoveryAmount(def.effect.amount, g.trend);
+      const recovered = restoreCityDefense(g, ownerSeat, holding, amount);
       g.logEvent(
         "system",
         user.guohao,
@@ -648,12 +661,13 @@ export function executeJinnang(
         `jinnangUse player=${user.id} card=${def.id} victim=${owner.id} prop=${tile.propertyId} tile=${tile.index} outcome=${outcome.kind}${cityDamageLogState(g, tile.propertyId, settlement)}`,
       );
       settleCityDamageMoments(g, ownerSeat, settlement);
-      if (ownerSeat !== userSeat && (settlement.shieldLoss > 0 || settlement.defenseLoss > 0)) {
+      if (hitEnemyCity(userSeat, ownerSeat, settlement)) {
         g.dispatchMoment("SiegeHit", {
           subject: ownerSeat,
           propertyId: tile.propertyId,
           siege: { ...original, attackCardId: def.id },
         });
+        settlePursuit(g, userSeat, [ownerSeat]);
       }
       break;
     }
@@ -758,6 +772,7 @@ function fireWallStrike(
   const castSeq = (g.fireWallSeq ?? 0) + 1;
   g.fireWallSeq = castSeq;
   const user = g.players[userSeat];
+  const hitSeats: number[] = [];
   let strongest: { propertyId: string; impact: CityDamageImpact } | "published" | null = null;
   for (const [i, { propertyId, index: tileIndex, name }] of cities.entries()) {
     const victim = g.findOwner(propertyId);
@@ -775,6 +790,7 @@ function fireWallStrike(
     const h = findHolding(victim, propertyId);
     if (h == null) throw new Error(`火烧连营目标城 ${propertyId} 不在 ${victim.guohao} 名下`);
     const settlement = applyDirectFireDamage(g, victim, propertyId, damage, user, "fireWall");
+    if (hitEnemyCity(userSeat, ownerSeat, settlement)) hitSeats.push(ownerSeat);
     const { outcome, impact } = settlement;
     if (strongest !== "published" && impact !== null) {
       if (
@@ -806,4 +822,5 @@ function fireWallStrike(
   }
   if (strongest !== "published" && strongest !== null)
     emitGameEvent(g, userSeat, { kind: "fireWallImpact", castSeq, ...strongest });
+  settlePursuit(g, userSeat, hitSeats);
 }

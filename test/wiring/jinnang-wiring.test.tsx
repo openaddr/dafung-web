@@ -1127,6 +1127,53 @@ it("兵荒马乱在临淄选冲车，取消后重选洛阳，四格预览与确�
   expect(snap().attackJinnangPlayed).toBe(1);
 });
 
+it("坚壁清野时改选修缮目标，取消后增援远城，预览与快查的实补一致", async () => {
+  let route: TileDef[];
+  const hand = ["修缮", "增援"];
+  const { el, snap } = startGame((e) => {
+    route = unownedRoute(e, 4);
+    const [origin, own, near, far] = route;
+    armPhase(e, { round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    armFirstTrend(e, "坚壁清野");
+    placePlayer(e, 0, origin.index);
+    grantProperty(e, 0, own.propertyId, 3);
+    setDefense(e, 0, own.propertyId, 19);
+    grantProperty(e, 1, near.propertyId, 1);
+    setDefense(e, 1, near.propertyId, 10);
+    grantProperty(e, 1, far.propertyId, 1);
+    setDefense(e, 1, far.propertyId, 2);
+    giveJinnang(e, 0, hand);
+    giveJinnang(e, 1, []);
+  });
+  const [, own, near, far] = route!;
+  const tap = (id: string) => click(q(el, id)!);
+  const target = (tile: TileDef) => el.querySelector(TESTIDS.cityTarget(tile.index))!;
+  const choose = (tile: TileDef, preview: string) => {
+    click(target(tile));
+    expect(target(tile).getAttribute("aria-description")).toContain(`预计变化 ${preview}`);
+  };
+  tap(TESTIDS.jinnangToggle);
+  tap(TESTIDS.jinnangCard("修缮"));
+  expect(q(el, TESTIDS.selectedJinnangText)!.textContent).toContain("18 点");
+  tap(TESTIDS.actionbarPlay);
+  expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(2);
+  choose(own, "19→20");
+  choose(near, "10→28");
+  expect(target(own).getAttribute("aria-description")).not.toContain("预计变化");
+  tap(TESTIDS.actionbarCancel);
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual(hand);
+  tap(TESTIDS.jinnangCard("增援"));
+  expect(q(el, TESTIDS.selectedJinnangText)!.textContent).toContain("6 点");
+  tap(TESTIDS.actionbarPlay);
+  choose(far, "2→8");
+  tap(TESTIDS.actionbarTarget);
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual(["修缮"]);
+  click(el.querySelector(TESTIDS.city(far.index))!);
+  expect(q(el, SCROLL_TESTIDS.tileDetailDefense)!.textContent).toBe("8/40");
+});
+
 it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", async () => {
   const seats = Array.from({ length: 8 }, (_, i): SeatConfig => ({
     name: `座 ${i + 1}`,

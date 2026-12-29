@@ -6,6 +6,7 @@ import {
   defenseAfterSiege,
   shieldAfterFortification,
 } from "@dafung/core/engine/defense";
+import { recoveryAmount } from "@dafung/core/engine/trend-recovery";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import {
   JINNANG_ATTACK_LIMIT_PER_TURN,
@@ -44,11 +45,14 @@ export function jinnangUnavailableReason(option: ChoiceOption): string {
   return option.reason;
 }
 
-/** 牌文保持不变，只在目标城匾下预览实际会变化的数值。 */
+/** 目标城匾下预览本次操作对该城的实际变化。 */
 export function cityChangePreview(
   cardId: string,
   { owner, tile }: SeatCity,
-  snapshot: Pick<SeatView["snapshot"], "round" | "cityDamageBonus" | "activeIndex" | "players">,
+  snapshot: Pick<
+    SeatView["snapshot"],
+    "round" | "cityDamageBonus" | "activeIndex" | "players" | "trend"
+  >,
 ) {
   const { effect } = jinnangCardOf(cardId);
   if (
@@ -68,7 +72,8 @@ export function cityChangePreview(
     const after = shieldAfterFortification(shield, effect.amount, snapshot.round);
     return `${shield === undefined ? 0 : shield.points}→${after.points}`;
   }
-  return `${defense}→${defenseAfterRecovery(owner, effect.amount)}`;
+  const amount = recoveryAmount(effect.amount, snapshot.trend);
+  return `${defense}→${defenseAfterRecovery(owner, amount)}`;
 }
 
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */

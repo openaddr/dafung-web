@@ -1,6 +1,7 @@
 import type { Board } from "@dafung/core/engine/board";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { skillById } from "@dafung/core/engine/skills";
+import { trendMarchBonus } from "@dafung/core/engine/trend-march";
+import { addMarchOrder, addMarchSkill, type MarchBonus } from "@app/fx/march-bonuses";
 import { useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { useMarchSteps } from "@app/fx/useMarch";
@@ -10,7 +11,6 @@ import {
   sameMarchArrival,
   type ArrivalContext,
   type MarchArrival,
-  type MarchBonus,
   type MarchReadout,
   type MarchTrail,
 } from "@app/fx/presentation";
@@ -23,25 +23,25 @@ type MarchReceipt = MarchEnding &
     totalSteps: number | null;
   };
 
-/** 出牌到掷骰之间只计本回合已经亮过的增步牌。技能到行军前实际触发时才列出。 */
+/** 双箭只计已亮出的急行令。出令或大势生效时，播报一并列出行动席的疾行。 */
 export function pendingMarchOrder(
   turn: BroadcastGroup | undefined,
-  { turnPhase, turnNumber, activeIndex }: GameSnapshot,
+  { turnPhase, turnNumber, activeIndex, players, trend }: GameSnapshot,
 ) {
   if (turnPhase !== "AwaitingJinnang" && turnPhase !== "Roll") return null;
   if (!turn || turn.turn !== turnNumber) return null;
-  const steps = new Map<string, number>();
+  const bonuses: MarchBonus[] = [];
   for (const { source } of turn.actions) {
     if (source.kind !== "jinnang" || source.seat !== activeIndex) continue;
-    const { effect } = jinnangCardOf(source.cardId);
-    if (effect.kind === "marchBonus")
-      steps.set(source.cardId, (steps.get(source.cardId) ?? 0) + effect.steps);
+    addMarchOrder(bonuses, source.cardId);
   }
-  if (steps.size === 0) return null;
-  return {
-    text: Array.from(steps, ([id, count]) => `${id}+${count}`).join(" "),
-    steps: Array.from(steps.values()).reduce((sum, count) => sum + count, 0),
-  };
+  const orderSteps = bonuses.reduce((sum, bonus) => sum + bonus.steps, 0);
+  const trendSteps = trendMarchBonus(trend);
+  if (orderSteps === 0 && trendSteps === 0) return null;
+  for (const { skillId } of players[activeIndex].heldSkills)
+    addMarchSkill(bonuses, activeIndex, skillId);
+  if (trendSteps > 0) bonuses.push({ kind: "trend", steps: trendSteps });
+  return { text: marchBonusText(bonuses), orderSteps };
 }
 
 export function marchArrivalVerb({ interceptedBy, capitalHalt }: MarchEnding): string {
@@ -58,7 +58,12 @@ export function marchInterceptionText({
 export function marchBonusText(bonuses: readonly MarchBonus[]): string {
   return bonuses
     .map((bonus) => {
-      const name = bonus.kind === "jinnang" ? bonus.cardId : skillById(bonus.skillId).name;
+      const name =
+        bonus.kind === "trend"
+          ? "急行千里"
+          : bonus.kind === "jinnang"
+            ? bonus.cardId
+            : skillById(bonus.skillId).name;
       return `${name}+${bonus.steps}`;
     })
     .join(" ");
@@ -127,7 +132,11 @@ export function MarchProgress({
           )}
         </span>
       </span>
-      {!compact && bonuses && <span className="march-bonuses">{marchBonusText(bonuses)}</span>}
+      {!compact && bonuses && (
+        <span className="march-bonuses max-w-[8em] whitespace-normal break-keep text-right">
+          {marchBonusText(bonuses)}
+        </span>
+      )}
     </span>
   );
 }

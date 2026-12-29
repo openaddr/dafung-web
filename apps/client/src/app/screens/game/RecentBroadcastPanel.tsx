@@ -34,7 +34,12 @@ import {
   signedMoney,
   upgradeSummary,
 } from "./CitySettlementPanel";
-import { marchReceiptText, marchArrivalVerb, marchInterceptionText } from "./MarchPanel";
+import {
+  marchReceiptText,
+  marchArrivalVerb,
+  marchBonusText,
+  marchInterceptionText,
+} from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
 function groupLabel({ kind, round, turn }: BroadcastGroup) {
@@ -362,6 +367,7 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
           主骰 · {die} 点 · 计划 {march.totalSteps} 格
         </li>
       )}
+      {march.bonuses && <li>{marchBonusText(march.bonuses)}</li>}
       {intercepted !== null && <li>{intercepted}</li>}
       {arrival !== null && (
         <li>

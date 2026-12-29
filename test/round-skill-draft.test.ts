@@ -16,6 +16,7 @@ import {
 import guanzhong from "../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 import { answerRoundSkillDraft } from "./round-skill-answers";
+import { trendDrawBoundaries } from "./trend-draw-boundaries";
 
 const { board, catalog } = loadMap(guanzhong);
 
@@ -38,29 +39,45 @@ function endLastTurn(game: GameEngine) {
     turnPhase: "AwaitingDecision",
     activeIndex: game.players.length - 1,
   });
-  game.submitCommand({ type: "endDecision" });
+  expect(game.submitCommand({ type: "endDecision" })).toBeUndefined();
 }
 
-it("首场八个等宽区间各预告一种活动，第 7 轮选择技能前仅公布本场", () => {
-  for (const [draw, name, endRound] of [
-    [0, "猛攻时刻", 9],
-    [0.125, "奇谋百出", 9],
-    [0.25, "富甲天下", 9],
-    [0.375, "东风已至", 9],
-    [0.5, "休养生息", 8],
-    [0.625, "兵荒马乱", 9],
-    [0.75, "百业兴旺", 9],
-    [0.875, "开疆拓土", 9],
-  ] as const) {
-    const game = makeGame(3, { ...createDice(24), nextFloat: () => draw });
-    armPhase(game, { round: 6, phase: "Playing" });
-    const replica = seatReplicaForTest(game, 0);
-    expect(replica.snapshot.trend).toBeNull();
-    endLastTurn(game);
-    applySeatEventsForTest(replica, game, 0);
-    const preview = { name, phase: "announced", startRound: 8, endRound } as const;
-    expect(replica.snapshot.trend).toEqual(preview);
-    expect(seatReplicaForTest(game, 1).snapshot.trend).toEqual(preview);
+it("首场十一个等宽区间各预告一种活动，第 7 轮选择技能前仅公布本场", () => {
+  const candidates = [
+    "猛攻时刻",
+    "奇谋百出",
+    "富甲天下",
+    "东风已至",
+    "休养生息",
+    "兵荒马乱",
+    "百业兴旺",
+    "开疆拓土",
+    "坚壁清野",
+    "急行千里",
+    "文和乱武",
+  ] as const;
+  for (const { name, draws } of trendDrawBoundaries(candidates)) {
+    for (const draw of draws) {
+      const game = makeGame(3, { ...createDice(24), nextFloat: () => draw });
+      armPhase(game, { round: 6, phase: "Playing" });
+      grantProperty(game, 1, game.board.at(5).propertyId, 1);
+      const replica = seatReplicaForTest(game, 0);
+      expect(replica.snapshot.trend).toBeNull();
+      endLastTurn(game);
+      expect(
+        game.gameEvents.filter(
+          (e) => e.kind === "trendChanged" || e.kind === "roundSkillDraftOpened",
+        ),
+      ).toMatchObject([
+        { kind: "trendChanged", round: 7 },
+        { kind: "roundSkillDraftOpened", round: 7 },
+      ]);
+      applySeatEventsForTest(replica, game, 0);
+      const endRound = name === "休养生息" ? 8 : 9;
+      const preview = { name, phase: "announced", startRound: 8, endRound } as const;
+      expect(replica.snapshot.trend).toEqual(preview);
+      expect(seatReplicaForTest(game, 1).snapshot.trend).toEqual(preview);
+    }
   }
 });
 
@@ -85,10 +102,12 @@ it("牌库只剩急行令、全场满防，轮首仍按八个等宽区间公布�
     armFirstTrend(game, "东风已至");
     setJinnangPiles(game, Array(8).fill("急行令"), []);
     endLastTurn(game);
+    armNextTrend(game, "锦囊妙计", 15);
     armPhase(game, { round: 14 });
     grantProperty(game, 1, game.board.at(5).propertyId, 1);
     draws.push(draw);
     const replica = seatReplicaForTest(game, 0);
+    expect(replica.snapshot.trend).toBeNull();
     endLastTurn(game);
     applySeatEventsForTest(replica, game, 0);
     const revealed = { cardId, usedSeats: [] };
@@ -103,7 +122,7 @@ it("牌库只剩急行令、全场满防，轮首仍按八个等宽区间公布�
   }
 });
 
-it("十种大势抽尽才洗回，刚结束的猛攻只避开洗回后第一场", () => {
+it("十三种大势抽尽才洗回，刚结束的猛攻只避开洗回后第一场", () => {
   // 先取各次候选的末项，再取中点，洗回时连续取首项。
   let draw = 1 - Number.EPSILON;
   const game = makeGame(3, { ...createDice(24), nextFloat: () => draw });
@@ -111,9 +130,9 @@ it("十种大势抽尽才洗回，刚结束的猛攻只避开洗回后第一场"
   armFirstTrend(game, "东风已至");
   const previews: number[] = [];
   const starts: [number, string][] = [];
-  for (let round = 9; round < 76; round++) {
-    if (round === 49) draw = 0.5;
-    if (round === 67) draw = 0;
+  for (let round = 9; round < 97; round++) {
+    if (round === 70) draw = 0.5;
+    if (round === 88) draw = 0;
     endLastTurn(game);
     for (const event of game.gameEvents) {
       if (event.kind !== "trendChanged" || event.trend === null) continue;
@@ -123,32 +142,41 @@ it("十种大势抽尽才洗回，刚结束的猛攻只避开洗回后第一场"
     if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
   }
   expect(starts).toEqual([
-    [15, "锦囊妙计"],
-    [21, "五谷丰登"],
-    [28, "开疆拓土"],
-    [35, "百业兴旺"],
-    [42, "兵荒马乱"],
-    [49, "休养生息"],
-    [54, "奇谋百出"],
-    [60, "富甲天下"],
-    [66, "猛攻时刻"],
-    [71, "奇谋百出"],
-    [76, "猛攻时刻"],
+    [15, "文和乱武"],
+    [22, "急行千里"],
+    [29, "坚壁清野"],
+    [36, "锦囊妙计"],
+    [42, "五谷丰登"],
+    [49, "开疆拓土"],
+    [56, "百业兴旺"],
+    [63, "兵荒马乱"],
+    [70, "休养生息"],
+    [75, "奇谋百出"],
+    [81, "富甲天下"],
+    [87, "猛攻时刻"],
+    [92, "奇谋百出"],
+    [97, "猛攻时刻"],
   ]);
-  expect(previews).toEqual([27, 34, 41, 48, 53, 59, 65, 70, 75]);
+  expect(previews).toEqual([14, 21, 28, 48, 55, 62, 69, 74, 80, 86, 91, 96]);
 });
 
 it("五谷丰登时兵粮只跳过一次摸牌，同轮额外回合仍摸三张，恢复后按原轮次结束并轮换", () => {
-  // 固定双席局：第 15、16 轮丰登，第二轮恰逢选择技能。空四轮后第 21 轮揭晓妙计。
-  const game = makeGame(2, createDice(248));
+  // 双席按种子抽到第 15、16 轮丰登，第二轮恰逢选择技能。空四轮后第 21 轮揭晓妙计。
+  const game = makeGame(2, createDice(1732));
   armPhase(game, { round: 9, phase: "Playing" });
   armFirstTrend(game, "东风已至");
   setJinnangPiles(game, Array(40).fill("急行令"), []);
   for (let round = 10; round <= 15; round++) {
     endLastTurn(game);
-    if (round === 10) armNextTrend(game, "五谷丰登", 15);
+    if (round === 14) expect(seatReplicaForTest(game, 0).snapshot.trend).toBeNull();
     if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
   }
+  expect(seatReplicaForTest(game, 0).snapshot.trend).toEqual({
+    name: "五谷丰登",
+    phase: "active",
+    startRound: 15,
+    endRound: 16,
+  });
   expect(game.activePlayer.jinnangHandCount).toBe(13);
   giveJinnang(game, 0, ["兵粮寸断"]);
   giveJinnang(game, 1, ["挟天子以令诸侯"]);

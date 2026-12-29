@@ -1,12 +1,141 @@
 import { expect, it } from "bun:test";
-import { giveJinnang, grantProperty, pinDice, placePlayer } from "@dafung/core/engine/planter";
+import { createClock } from "@sinonjs/fake-timers";
+import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import type { GameEngine } from "@dafung/core/engine/authority";
+import { capitalSupplyOf } from "@dafung/core/engine/movement-flow";
+import {
+  armFirstTrend,
+  armPhase,
+  giveJinnang,
+  grantProperty,
+  pinDice,
+  placePlayer,
+} from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { submissionMsg, type PlayerSubmission } from "@dafung/core/protocol/wire";
+import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
-import { openHeadlessTestRoom } from "./headless-player-room";
+import { openHeadlessTestRoom, openMemoryTestRoom } from "./headless-player-room";
 import { loseAcceptedReceipt } from "./receipt-loss";
 import { eventFrame, isReceipt } from "./seat-frames";
+
+function prepareMarch(game: GameEngine) {
+  armPhase(game, { round: 8, turnNumber: 24, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armFirstTrend(game, "急行千里");
+  const { capitalIndex: capital, cash } = game.activePlayer;
+  const start = game.board.at(capital - 3).index;
+  const passed = game.board.at(capital - 2).index;
+  const checkpoint = game.board.at(capital - 1);
+  placePlayer(game, 0, start);
+  grantProperty(game, 1, checkpoint.propertyId, 1);
+  giveJinnang(game, 0, ["急行令", "寻宝"]);
+  giveJinnang(game, 1, ["半路杀出"]);
+  game.gainSkill(0, "jixing");
+  pinDice(game, "march", [1]);
+  return {
+    capital,
+    cash,
+    passed,
+    checkpoint: checkpoint.index,
+    supply: capitalSupplyOf(game, game.activePlayer).supply,
+  };
+}
+
+async function openMemoryMarch() {
+  const time = createClock(10_000);
+  const room = await openMemoryTestRoom(prepareMarch, {
+    clock: {
+      now: () => time.now,
+      setTimeout: time.setTimeout,
+      clearTimeout: (id) => time.clearTimeout(id as ReturnType<typeof time.setTimeout>),
+    },
+  });
+  return { ...room, advance: (ms: number) => time.tickAsync(ms) };
+}
+
+it.each(["单机", "联机"])(
+  "%s急行千里重发急行令和结束出牌，拦检归座放行后只回都补给一次",
+  async (mode) => {
+    const room =
+      mode === "单机" ? await openMemoryMarch() : await openHeadlessTestRoom([], prepareMarch);
+    const disconnect = "restart" in room ? room.restart : room.disconnect;
+    const { capital, cash, passed, checkpoint, supply } = room.scenario!;
+    const players = [0, 1].map((seat) => new HeadlessPlayer(room.id, seat));
+    const [actor, owner] = players;
+    try {
+      let wires = await Promise.all(players.map(room.connect));
+      expect(actor.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+      for (const type of ["confirm", "pass"] as const) {
+        const saved = await loseAcceptedReceipt(room, wires, () => actor.act({ type }));
+        wires = await Promise.all(players.map(room.connect));
+        expect(await actor.readUntil(isReceipt, "重发原指令")).toEqual(saved);
+        expect(actor.view.snapshot.turnPhase).toBe(type === "confirm" ? "AwaitingJinnang" : "Roll");
+        expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["寻宝"]);
+        expect(owner.view.snapshot.jinnangDiscard).toEqual(["急行令"]);
+      }
+      await room.advance(AUTO_ROLL_DELAY_MS + 1);
+      for (const player of players) {
+        const { events } = await player.readUntil(eventFrame("reactionOpened"), "抵达拦检城");
+        expect(events.filter((event) => event.kind === "diceRolled")).toMatchObject([
+          { seat: 0, die: 1, trendBonus: 1, totalSteps: 4 },
+        ]);
+      }
+      disconnect();
+      await Promise.all(players.map(room.connect));
+      for (const player of players) {
+        const { pendingReaction, lastMove, players: seats } = player.view.snapshot;
+        expect(pendingReaction!.view).toMatchObject({
+          kind: "march",
+          die: 1,
+          totalSteps: 4,
+          tileIndex: checkpoint,
+        });
+        expect(lastMove!.traversed).toEqual([passed, checkpoint]);
+        expect(seats[0].cash).toBe(cash);
+        expect(player.view.reaction!.canRespond).toBe(player === owner);
+      }
+      expect(owner.act({ type: "pass" }).status).toBe("submitted");
+      for (const player of players) {
+        const { events } = await player.readUntil(eventFrame("capitalHalt"), "放行回都");
+        expect(events.filter((event) => event.kind === "capitalHalt")).toMatchObject([
+          { seat: 0, tileIndex: capital, path: { traversed: [passed, checkpoint, capital] } },
+        ]);
+        expect(events.some(({ kind }) => kind === "diceRolled")).toBe(false);
+        expect(
+          events.filter((event) => event.kind === "cashChanged" && event.reason === "supply"),
+        ).toMatchObject([{ seat: 0, delta: supply }]);
+      }
+      disconnect();
+      await Promise.all(players.map(room.connect));
+      for (const player of players) {
+        const { players: seats, pendingReaction, turnNumber, activeIndex } = player.view.snapshot;
+        expect(seats[0]).toMatchObject({ position: capital, cash: cash + supply });
+        expect(pendingReaction).toBeNull();
+        expect([turnNumber, activeIndex]).toEqual([25, 1]);
+        const { groups } = readBroadcastHistory(player.view.snapshot, MAP.board);
+        const marches = groups
+          .flatMap(({ actions }) => actions)
+          .map(({ march }) => march)
+          .filter(Boolean);
+        expect(marches).toMatchObject([
+          {
+            die: 1,
+            totalSteps: 4,
+            arrival: { tileIndex: capital, walked: 3, capitalHalt: true },
+            bonuses: [
+              { kind: "jinnang", steps: 1 },
+              { kind: "skill", steps: 1 },
+              { kind: "trend", steps: 1 },
+            ],
+          },
+        ]);
+      }
+    } finally {
+      await room.close();
+    }
+  },
+);
 
 it("按张提交无目标锦囊与结束出牌，两席观察行军途经己城不摸牌", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {

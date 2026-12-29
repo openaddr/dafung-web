@@ -39,7 +39,7 @@ interface SeatCellProps {
   self: boolean;
   active: boolean;
   extraTurn: number | null;
-  marchOrder: { text: string; steps: number } | null;
+  marchOrder: { text: string; orderSteps: number } | null;
   winner: boolean;
   hosted: boolean;
   located: boolean;
@@ -358,11 +358,11 @@ const SeatCell = memo(function SeatCell({
         <DeltaFloats floats={cashFloats} fmt={formatCashChange} />
       )}
       {marchOrder && !seatSkill && receipt === null && cashFloats.length === 0 && (
-        <span className="seat-order" key={marchOrder.steps} aria-hidden>
+        <span className="seat-order" key={marchOrder.orderSteps} aria-hidden>
           <svg viewBox="0 0 20 14" width={16} height={12}>
             <path fill="currentColor" d="M0 0H5L11 7 5 14H0L6 7ZM9 0H14L20 7 14 14H9L15 7Z" />
           </svg>
-          +{marchOrder.steps}
+          +{marchOrder.orderSteps}
         </span>
       )}
       {seatSkill && !staticReceipt && (
@@ -434,7 +434,7 @@ interface SeatRailProps {
   selfSeat: number;
   activeSeat: number | null;
   extraTurn: { seat?: number; turn: number } | null;
-  marchOrder: { seat: number; text: string; steps: number } | null;
+  marchOrder: { seat: number; text: string; orderSteps: number } | null;
   winner: string | null;
   locatedSeat?: number;
   announcedSeats?: readonly number[];

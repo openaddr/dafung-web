@@ -19,13 +19,16 @@ import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import {
+  armFirstTrend,
   armPhase,
   giveJinnang,
   grantProperty,
   pinDice,
   placePlayer,
   setCash,
+  setTreasureDeck,
 } from "@dafung/core/engine/planter";
+import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
 import mapData from "../../packages/core/maps/guanzhong.json";
@@ -71,12 +74,13 @@ function mountMarch(map: LoadedMap, engine: GameEngine) {
     effects,
     centers,
     async submit(command: GameCommand) {
-      const from = replica.snapshot.players.map((player) => player.position);
+      const before = replica.snapshot;
+      const from = before.players.map((player) => player.position);
       expect(engine.submitCommand(command)).toBeUndefined();
       applySeatEventsForTest(replica, engine, 0);
       await act(async () => {
         useNetStore.getState().pushEventBatch(replica.snapshot.events);
-        effects.play(from, null, null);
+        effects.play(from, null, before.pendingReaction, before);
         root.render(<MapView positions={centers} />);
       });
     },
@@ -377,18 +381,32 @@ it("棋子首帧之前操作立即落位并交还队列，迟到的帧不能重�
   expect(frames.collect().marches).toMatchObject([{ end: { reason: "aligned" } }]);
 });
 
-it("临淄至汉中，读数跟棋子在下邳和长安同时换格", async () => {
+function prepareMarchBonuses() {
   const { map, engine } = guanzhong();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armPhase(engine, {
+    phase: "Playing",
+    activeIndex: 0,
+    turnPhase: "AwaitingJinnang",
+    round: 8,
+    turnNumber: 22,
+  });
+  armFirstTrend(engine, "急行千里");
+  engine.gainSkill(0, "jixing");
   placePlayer(engine, 0, 4);
+  return { map, engine };
+}
+
+it("急行令出牌后归座，临淄至汉中仍列三项加成，读数和棋子同时换格", async () => {
+  const { map, engine } = prepareMarchBonuses();
   giveJinnang(engine, 0, ["急行令"]);
-  pinDice(engine, "march", [6]);
+  pinDice(engine, "march", [4]);
   expect(
     engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 }),
   ).toBeUndefined();
   using view = mountMarch(map, engine);
   await view.submit({ type: "rollAndMove" });
   await act(nextFrame);
+  expect(view.host.textContent).toMatch(/骰 4\+3.*急行令\+1.*疾行\+1.*急行千里\+1/);
   const pawn = view.host.querySelector<HTMLElement>(".bv-token-marching")!;
   const [travel] = pawn.getAnimations();
   const route = travel.effect as KeyframeEffect;
@@ -426,6 +444,38 @@ it("临淄至汉中，读数跟棋子在下邳和长安同时换格", async () =
   expect(pawn.dataset.pawnTile).toBe("11");
   expect(counter.playState).toBe("idle");
 });
+
+it.each([
+  ["投石", "识破诡计", 1],
+  ["寻宝", "略胜一筹", 0],
+] as const)(
+  "%s应答时归座，打出%s后行军播报和首段路迹保留此前的急行令",
+  async (cardId, response, seat) => {
+    const { map, engine } = prepareMarchBonuses();
+    if (cardId === "投石") {
+      grantProperty(engine, 1, map.board.at(5).propertyId, 1);
+      giveJinnang(engine, 0, ["急行令", cardId]);
+      giveJinnang(engine, 1, [response]);
+    } else {
+      setTreasureDeck(engine, createTreasureDeck());
+      giveJinnang(engine, 0, ["急行令", cardId, response]);
+    }
+    pinDice(engine, "march", [1]);
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
+    const play = { type: "useJinnang", cardId } as const;
+    expect(engine.submitCommand(play)).toBeUndefined();
+    if (cardId === "投石") expect(engine.submitCommand({ ...play, targets: [5] })).toBeUndefined();
+
+    using view = mountMarch(map, engine);
+    await view.submit({ type: "respondReaction", seat, use: true, cardId: response });
+    await view.clock.frames(3000);
+    await view.submit({ type: "rollAndMove" });
+    await act(nextFrame);
+    expect(view.host.textContent).toMatch(/骰 1\+3.*急行令\+1.*疾行\+1.*急行千里\+1/);
+    expect(view.host.querySelector('[aria-label="已走 0 格，计划 4 格"]')).not.toBeNull();
+    expect(view.host.querySelector("#bv-flow svg:first-child .road-flow-order")).not.toBeNull();
+  },
+);
 
 it("同城出发途中改变城距，沿当前路迹续走，提前对齐只留实际抵达的末段", async () => {
   const { map, engine } = guanzhong();

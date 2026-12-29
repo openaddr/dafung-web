@@ -228,17 +228,8 @@ describe("权威快照契约", () => {
       {
         ...wind,
         name: "五谷丰登",
-        remaining: [
-          "猛攻时刻",
-          "奇谋百出",
-          "富甲天下",
-          "东风已至",
-          "休养生息",
-          "兵荒马乱",
-          "百业兴旺",
-          "开疆拓土",
-          "锦囊妙计",
-        ],
+        // 只交换首场与候选，确保拒绝原因是五谷丰登不能首发。
+        remaining: wind.remaining.map((name) => (name === "五谷丰登" ? wind.name : name)),
       },
     ]) {
       const saved = JSON.parse(JSON.stringify({ ...snapshot, trend }));

@@ -13,6 +13,7 @@ import type {
   SeatPresentationState,
 } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
+import { currentMarchBonuses } from "@app/fx/march-bonuses";
 import type {
   CapitalSupply,
   DuelSignsEvent,
@@ -322,6 +323,7 @@ export class SnapshotEffects {
   resetEventFace(reason: "reset" | "reconnect" = "reset"): void {
     this.cancelQueuedPlayback();
     abandonAllMarches(reason);
+    this.cursors.marchBonuses = null;
     this.enqueuedBatchSeq = 0;
     this.calibrator.reset();
     setCatchupScale(1);
@@ -436,6 +438,16 @@ export class SnapshotEffects {
       this.cursors = createExtractCursors();
     }
     const events: GameEvent[] = net.lastEvents;
+    // 归座可能落在任一抉择。只从批前的同回合记录接回尚未用于掷骰的加成。
+    if (
+      previousSeat !== null &&
+      previousSeat.turnNumber === events[0]?.turn &&
+      this.cursors.marchBonuses?.turn !== previousSeat.turnNumber
+    ) {
+      const sources = currentMarchBonuses(previousSeat, "pending");
+      if (sources.length > 0)
+        this.cursors.marchBonuses = { turn: previousSeat.turnNumber, sources };
+    }
     // 亮牌与连线可能仍在排队。任一席开窗时立即撤下待播的摸牌声，批内先后仍由 present 处理。
     if (events.some(({ kind }) => kind === "reactionOpened"))
       useFxStore.getState().cancelHandDraw();
