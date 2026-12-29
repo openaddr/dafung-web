@@ -1,4 +1,4 @@
-// 锦囊摸牌、出牌和主动技结算。需要应答的锦囊由 reaction-window.ts 续接。
+// 锦囊出牌和主动技结算。需要应答的锦囊由 reaction-window.ts 续接。
 import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
 import { planActiveSkill, type ActiveSkillCommand } from "./active-skill-command";
@@ -14,7 +14,6 @@ import {
   otherLivingSeats,
 } from "./choices";
 import {
-  diceShuffle,
   JINNANG_TARGET_SELECTIONS,
   JINNANG_TURN_DRAW,
   jinnangCardOf,
@@ -30,7 +29,8 @@ import {
   type JinnangReactionView,
   type ReactionViewSeed,
 } from "./reaction-window";
-import { emitGameEvent, TREND_DRAW_NAME } from "./game-events";
+import { emitGameEvent } from "./game-events";
+import { drawJinnangWithEvent } from "./jinnang-draw";
 import { recordRestAttack, trendDrawBonus } from "./world-trend";
 import { spendStratagem } from "./trend-stratagem";
 import {
@@ -72,90 +72,6 @@ export type JinnangTargetChange =
   | { pendingJinnang: PendingJinnang | null }
   | { pendingSkill: PendingActiveSkill | null };
 
-export function drawJinnang(g: GameEngine, seat: number, count = 1): number {
-  return drawJinnangCards(g, seat, count).length;
-}
-
-type TrendDrawOrigin = keyof typeof TREND_DRAW_NAME;
-
-export function drawJinnangCards(g: GameEngine, seat: number, count: number): string[] {
-  return dealJinnang(g, seat, count);
-}
-
-/** 活动补牌按本次实得张数公开，牌面由座位投影只交给本人。 */
-export function drawTrendJinnang(
-  g: GameEngine,
-  seat: number,
-  origin: TrendDrawOrigin,
-  count: number,
-): void {
-  const cardIds = dealJinnang(g, seat, count, origin);
-  if (cardIds.length > 0)
-    emitGameEvent(g, seat, { kind: "jinnangDrawn", origin, count: cardIds.length, cardIds });
-}
-
-/** 从牌库抽牌。牌库空时洗回弃牌，两堆都空且一张也没有摸到才发 jinnangExhausted。
- *  对局日志只记张数。JinnangGained 时机每次入手派发一次，只携实际张数。 */
-function dealJinnang(
-  g: GameEngine,
-  seat: number,
-  count: number,
-  origin?: TrendDrawOrigin,
-): string[] {
-  const p = g.players[seat];
-  if (!p || p.isBankrupt) return [];
-  const cards: string[] = [];
-  for (let k = 0; k < count; k++) {
-    if (g.jinnangDeck.length === 0) {
-      if (g.jinnangDiscard.length === 0) {
-        if (cards.length === 0) emitGameEvent(g, seat, { kind: "jinnangExhausted" });
-        break;
-      }
-      reshuffleDiscardIntoDeck(g, seat);
-    }
-    const id = g.jinnangDeck.pop()!;
-    p.jinnangHand.push(id);
-    cards.push(id);
-    if (origin === undefined)
-      g.logEvent(
-        "system",
-        p.guohao,
-        `${p.guohao} 抽了一张锦囊(手牌 ${p.jinnangHand.length})`,
-        `jinnangDraw player=${p.id} handSize=${p.jinnangHand.length}`,
-      );
-  }
-  if (origin !== undefined) {
-    const name = TREND_DRAW_NAME[origin];
-    g.logEvent(
-      "system",
-      p.guohao,
-      `${p.guohao} 因「${name}」摸到 ${cards.length} 张锦囊`,
-      `jinnangDraw player=${p.id} origin=${origin} count=${cards.length} handSize=${p.jinnangHand.length}`,
-    );
-  }
-  if (cards.length > 0) g.dispatchMoment("JinnangGained", { subject: seat, count: cards.length });
-  return cards;
-}
-
-/** 弃牌堆洗回牌库(牌库耗尽的正式机制,非防御逻辑):弃牌堆骰序(diceShuffle 单源,
- *  g.dice 驱动——与开局 buildJinnangDeck 同一随机源,rngState 随快照序列化,联机/恢复
- *  确定性一致)整体洗成新牌库,弃堆清空。宣告走事件面:对局日志一行
- *  (jinnangReshuffle 机读前缀)与 jinnangReshuffled 事件。事件只含洗回张数，
- *  洗后牌序按 ADR-0016 保密。 */
-function reshuffleDiscardIntoDeck(g: GameEngine, seat: number): void {
-  const deck = diceShuffle(g.jinnangDiscard, g.dice);
-  g.jinnangDeck = deck;
-  g.jinnangDiscard = [];
-  const p = g.players[seat];
-  g.logEvent(
-    "system",
-    p.guohao,
-    `${p.guohao} 弃牌堆 ${deck.length} 张洗回牌库`,
-    `jinnangReshuffle player=${p.id} count=${deck.length}`,
-  );
-  emitGameEvent(g, seat, { kind: "jinnangReshuffled", count: deck.length });
-}
-
 /** 实际回合开始先摸锦囊，再按摸牌后的可用选项决定是否进入出牌阶段。 */
 export function beginTurnJinnang(g: GameEngine): void {
   g.attackJinnangPlayed = 0;
@@ -170,9 +86,7 @@ export function beginTurnJinnang(g: GameEngine): void {
       `turnDrawSkipped player=${player.id}`,
     );
   } else {
-    const cardIds = drawJinnangCards(g, g.activeIndex, JINNANG_TURN_DRAW + trendDrawBonus(g.trend));
-    if (cardIds.length > 0)
-      emitGameEvent(g, g.activeIndex, { kind: "jinnangDrawn", count: cardIds.length, cardIds });
+    drawJinnangWithEvent(g, g.activeIndex, JINNANG_TURN_DRAW + trendDrawBonus(g.trend));
   }
   if (hasUsableJinnang(g)) {
     g.turnPhase = "AwaitingJinnang";
@@ -459,8 +373,7 @@ export function resolveSkill(g: GameEngine, command: Omit<ActiveSkillCommand, "t
         `${user.guohao} 发动【${skill.name}】，换了 ${count} 张锦囊，${formatExchangeDiscard(discard.discardedCardIds)}`,
         `skillActivate owner=${user.id} skill=${skillId} kind=${skill.kind} count=${count}`,
       );
-      const cardIds = drawJinnangCards(g, g.activeIndex, count);
-      emitGameEvent(g, g.activeIndex, { kind: "jinnangDrawn", count, cardIds });
+      drawJinnangWithEvent(g, g.activeIndex, count);
     } else fireActiveSkill(g, plan.skill, plan.tileIndex);
   }
   settleJinnangExit(g, plan.kind === "cancel");
