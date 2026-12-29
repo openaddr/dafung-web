@@ -81,7 +81,7 @@
 
 改配方后，从仓库根运行 `bun scripts/build-sound-clips.ts [音效事件 ...]` 生成并提交对应成品。脚本用 ffmpeg 读已登记的录音，常规构建直接使用仓内成品。
 
-新增外部录音用 [fetch-asset.ts](../../../../../scripts/fetch-asset.ts) 入库。作者与授权见 [CREDITS.md](../CREDITS.md)，机器账本见 [manifest.json](../manifest.json)。退役后删录音文件，保留来源记录。
+从 Freesound 或 Wikimedia Commons 导入录音用 [fetch-asset.ts](../../../../../scripts/fetch-asset.ts)。从[音效素材索引](../../../../../docs/reference/音效素材索引.md#已有游戏采用的音效)里的素材包选取单条录音时，在 [CREDITS.md](../CREDITS.md) 登记原始文件名、作者、授权、素材包链接和游戏采用记录，并同步 [manifest.json](../manifest.json)。`source` 指向原作者的素材页。退役后删录音文件，保留来源记录。
 
 [paper]: https://freesound.org/s/710764/
 [latch]: https://freesound.org/s/104019/
