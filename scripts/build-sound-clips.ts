@@ -255,7 +255,7 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
       mixRecording(out, "audio:bass-drum", 0.063, 0.183, 0.09, { speed: 0.91, lowPassHz: 810 });
     }),
   cityConquest: () =>
-    render(0.548, (out) => {
+    render(0.49, (out) => {
       mixRecording(out, "audio:wood-latch", 0.002, 0.158, 0.33, {
         speed: 0.76,
         highPassHz: 125,
@@ -270,12 +270,17 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
         highPassHz: 150,
         lowPassHz: 5600,
       });
-      // 断木后接录音开头的两次布帛拍动，滤掉低频风声，收尾让出归账声。
-      mixRecording(out, "audio:flag-flaps", 0.043, 0.36, 3.3, {
-        offset: 0.188,
-        speed: 0.8,
-        highPassHz: 335,
-        lowPassHz: 6400,
+      // 断栓后立即展旗，第一拍在三倍追帧的多城分银前收弱。原片接着的回摆轻 12 dB。
+      const flag = { speed: 0.8, highPassHz: 335, lowPassHz: 6400 };
+      mixRecording(out, "audio:flag-flaps", 0.043, 0.12, 3.3, {
+        ...flag,
+        offset: 0.13,
+        releaseMs: 56,
+        decay: "qua",
+      });
+      mixRecording(out, "audio:flag-flaps", 0.139, 0.24, 0.825, {
+        ...flag,
+        offset: 0.25,
         releaseMs: 60,
       });
     }),

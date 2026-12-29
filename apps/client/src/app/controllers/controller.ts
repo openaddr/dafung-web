@@ -252,12 +252,15 @@ export abstract class GameController {
       this.fx.play(prePositions, previousInspection, before.pendingReaction, before);
       recordFrameWork(before.gameId, "stage", stageStarted);
     }
-    this.alignForDecision(this.replica);
+    this.alignForDecision(
+      this.replica,
+      msg.events.some((event) => event.kind === "marchArrived"),
+    );
     this.checkRollSeal(true);
   }
 
   /** 事件和授权同拍交付。拦检、交易与清算需要先落位，购地和升级仍逐格行军。 */
-  private alignForDecision({ snapshot, decision }: SeatReplica): void {
+  private alignForDecision({ snapshot, decision }: SeatReplica, arrived = false): void {
     if (snapshot.pendingReaction !== null) this.fx.dismissBankruptcyExits();
     if (decision.decisionPoint === null) return;
     if (snapshot.pendingReaction !== null) useFxStore.getState().alignCapitals();
@@ -272,7 +275,9 @@ export abstract class GameController {
     ) {
       // 城主可能刚结束自己的行军。先交还城主，再留访客的落格读数。
       if (snapshot.turnPhase === "AwaitingTreasureOwner") this.alignMarch(snapshot.decisionOwner);
-      this.alignMarch(snapshot.activeIndex);
+      const tradeTurn =
+        arrived && snapshot.turnPhase === "AwaitingTreasureOwner" ? snapshot.turnNumber : undefined;
+      this.fx.alignMarch(snapshot.activeIndex, undefined, tradeTurn);
     }
     if (!this.autoPilotOn && !alignOnInput(decision))
       this.alignStrikes(
@@ -609,7 +614,8 @@ export abstract class GameController {
       snapshot.decisionOwner === this.mySeat &&
       !snapshot.players[this.mySeat].isBot &&
       !this.autoPilotOn;
-    if (continuing && myRollWait && !this.prevMyRollWait) this.fx.qiqian(this.mySeat);
+    if (continuing && myRollWait && !this.prevMyRollWait)
+      this.fx.qiqian(this.mySeat, snapshot.turnNumber);
     this.prevMyRollWait = myRollWait;
   }
 

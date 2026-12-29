@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "bun:test";
 import { withGlobal } from "@sinonjs/fake-timers";
 import { pendingStrikeCash, strikePlaque, type StrikeFrame } from "@app/fx/city-strike";
-import { CITY_STRIKE } from "@app/fx/timings";
+import { cardImpactMs, CITY_STRIKE } from "@app/fx/timings";
 import {
   RecentBroadcast,
   readBroadcastHistory,
@@ -23,13 +23,16 @@ import {
   armFirstTrend,
   armLanding,
   armPhase,
+  armStratagem,
   giveJinnang,
   grantProperty,
   pinDice,
   placePlayer,
   setCash,
   setDefense,
+  setTreasureDeck,
 } from "@dafung/core/engine/planter";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries";
 import { encodeDownlink } from "@dafung/core/protocol/wire";
 import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
@@ -46,7 +49,18 @@ const { board, catalog } = MAP;
 const JINYANG = "prop-jinyang";
 const jinyangIndex = tileIndexOfProperty(board, JINYANG);
 const neighbor = board.at(jinyangIndex + 1);
-const citySounds = new Set(["cityHit", "cityBreach", "cityConquest"]);
+const citySounds = new Set([
+  "cityHit",
+  "ramHit",
+  "shieldHit",
+  "fortify",
+  "mend",
+  "reinforce",
+  "purify",
+  "fireSweep",
+  "cityBreach",
+  "cityConquest",
+]);
 
 const makeEngine = () => makeFactionGame(["魏", "蜀", "吴"]);
 
@@ -150,6 +164,7 @@ it("投石被空城计全部挡下仍公布本城零实扣，不播放退盾或�
   const card = { type: "useJinnang", cardId: "投石" } as const;
   const sink = createMemorySink();
   await present(submit(card, { ...card, targets: [jinyangIndex] }), sink);
+  expect(sink.calls.filter((call) => call.op === "sound")).toEqual([]);
   expect(
     sink.calls.filter((call) => call.op === "siege" && call.frame.loss !== null),
   ).toMatchObject([
@@ -184,7 +199,8 @@ it.each(["点燃", "到期"])("单城%s遇空城计且零实扣，火焰标记�
   expect(strikePlaque(useFxStore.getState().strike, jinyangIndex)).toMatchObject({
     fireMarks: step === "点燃" ? 0 : 3,
   });
-  const { frames } = await strikeTimeline(batch);
+  const { frames, sounds } = await strikeTimeline(batch);
+  expect(sounds).toEqual([]);
   expect(useFxStore.getState().strike.pending).toBeEmpty();
   expect(frames).toMatchObject([
     {
@@ -361,8 +377,8 @@ it("火烧连营误伤己都城，碎石后才揭晓零实扣，不响付款", a
   const { sounds, frames } = await strikeTimeline(submit(card, { ...card, targets: [tile] }));
   const retained = frames.find(({ frame }) => frame.stage === "retained")!;
   expect(retained.frame.loss).toMatchObject({ owner, defense: 0, capitalLoss: null });
-  expect(sounds.map(([sound]) => sound)).toEqual(["cityBreach"]);
-  expect(retained.at).toBeGreaterThan(sounds[0][1]);
+  expect(sounds.map(([sound]) => sound)).toEqual(["fireSweep", "cityBreach"]);
+  expect(retained.at).toBeGreaterThan(sounds[1][1]);
 });
 
 it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和座次分银", async () => {
@@ -427,6 +443,7 @@ it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和�
   const breach = frames.find(({ frame }) => frame.stage === "capitalBreach")!;
   const retained = frames.find(({ frame }) => frame.stage === "retained")!;
   expect(sounds).toEqual([
+    ["fireSweep", frames[0].at],
     ["cityBreach", breach.at],
     ["pay", retained.at],
   ]);
@@ -549,6 +566,109 @@ function watchJinyang(engine: GameEngine) {
   return { engine, replica, submit };
 }
 
+it("旁观席听到两次临阵磨枪，随后投石只响命中", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 1, JINYANG, 2);
+  giveJinnang(engine, 0, ["临阵磨枪", "临阵磨枪", "投石"]);
+  const { submit } = watchJinyang(engine);
+  const hone = { type: "useJinnang", cardId: "临阵磨枪", handIndex: 0 } as const;
+  const hit = { type: "useJinnang", cardId: "投石" } as const;
+  const events = submit(hone, hone, hit, { ...hit, targets: [jinyangIndex] });
+  const { sounds } = await strikeTimeline(events);
+  expect(sounds.map(([event]) => event)).toEqual(["cityDamageBonus", "cityDamageBonus", "cityHit"]);
+});
+
+it("急行令紧接寻宝，旁观席在探宝判词接手时听到一次令箭", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  giveJinnang(engine, 0, ["急行令", "寻宝"]);
+  setTreasureDeck(
+    engine,
+    TREASURES.filter(({ level }) => level === 7),
+  );
+  engine.dice.setRngState(45);
+  const events = watchJinyang(engine).submit(
+    { type: "useJinnang", cardId: "急行令" },
+    { type: "useJinnang", cardId: "寻宝" },
+  );
+  const sounds = recordAudio();
+  const clock = withGlobal(globalThis).install({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  try {
+    await present(events, createEngineSink());
+    expect(useFxStore.getState().treasureExploration?.outcome.kind).toBe("missed");
+    expect(sounds).toEqual(["marchBonus"]);
+    await clock.runAllAsync();
+    expect(sounds).toEqual(["marchBonus"]);
+  } finally {
+    clock.uninstall();
+    setAudio(null);
+  }
+});
+
+function fortifyTwice(second: number) {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  const targets = [jinyangIndex, second];
+  for (const tile of new Set(targets)) grantProperty(engine, 1, board.at(tile).propertyId, 1);
+  placePlayer(engine, 1, jinyangIndex);
+  giveJinnang(engine, 1, ["布防", "布防"]);
+  const card = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  for (const tile of targets) {
+    expect(engine.submitCommand(card)).toBeUndefined();
+    expect(engine.submitCommand({ ...card, targets: [tile] })).toBeUndefined();
+  }
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(engine, 0, jinyangIndex);
+  return engine;
+}
+
+it("火攻只退盾，落线前续选直接揭晓格挡，不播器械或奖励", async () => {
+  const engine = fortifyTwice(jinyangIndex);
+  engine.gainSkill(0, "huogong");
+  giveJinnang(engine, 0, ["急行令"]);
+  const skill = { type: "useSkill", skillId: "huogong" } as const;
+  const events = watchJinyang(engine).submit(skill, { ...skill, targets: [jinyangIndex] });
+  const sounds = recordAudio();
+  try {
+    queuePendingReceipts(events, false);
+    const playback = present(events, createEngineSink(), {
+      strikeSignal: useFxStore.getState().strikeAbort.signal,
+    });
+    expect(useFxStore.getState().alignStrikes("input")).toEqual([]);
+    await playback;
+    expect(useFxStore.getState().strike.frame).toMatchObject({
+      stage: "shield",
+      loss: { beforeShield: 12, shield: 2, defenseLoss: 0 },
+    });
+    expect(sounds).toEqual(["shieldHit"]);
+  } finally {
+    setAudio(null);
+  }
+});
+
+it("火烧连营两城只退盾，接着选牌仍先掠火再合响一次格挡", async () => {
+  const engine = fortifyTwice(neighbor.index);
+  giveJinnang(engine, 0, ["火烧连营", "投石"]);
+  const { submit } = watchJinyang(engine);
+  const fire = { type: "useJinnang", cardId: "火烧连营" } as const;
+  const events = submit(fire, { ...fire, targets: [jinyangIndex] });
+  const sounds = recordAudio();
+  const clock = withGlobal(globalThis).install({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    queuePendingReceipts(events, false);
+    useFxStore.getState().alignStrikes("input");
+    expect(sounds).toEqual(["fireSweep"]);
+    await clock.runAllAsync();
+    expect(sounds).toEqual(["fireSweep", "shieldHit"]);
+  } finally {
+    clock.uninstall();
+    setAudio(null);
+  }
+});
+
 it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾开始", () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -571,18 +691,20 @@ it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾�
   expect(engine.players[0].jinnangHand).toEqual(["布防", "修缮"]);
 });
 
-it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一点防御值", async () => {
+it("同批布防叠加再增援，把净化当布防时也随实增护盾响一次", async () => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0 });
   finishTurn(engine);
   armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
   grantProperty(engine, 1, JINYANG, 3);
   setDefense(engine, 1, JINYANG, 19);
-  giveJinnang(engine, 1, ["布防", "布防", "增援", "投石"]);
+  armStratagem(engine, "布防");
+  giveJinnang(engine, 1, ["布防", "净化", "增援", "投石"]);
   const { submit, replica } = watchJinyang(engine);
+  const cards = [{ cardId: "布防" }, { cardId: "净化", asCardId: "布防" }, { cardId: "增援" }];
   const events = submit(
-    ...["布防", "布防", "增援"].flatMap((cardId) => {
-      const card = { type: "useJinnang", cardId, handIndex: 0 } as const;
+    ...cards.flatMap((play) => {
+      const card = { type: "useJinnang", ...play, handIndex: 0 } as const;
       return [card, { ...card, targets: [jinyangIndex] }];
     }),
   );
@@ -599,7 +721,12 @@ it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一�
   expect(visibleStrikeAction(fortify, { pending, frame: null }).receipts).not.toContainEqual(
     fortify.receipts.at(-1),
   );
-  const { frames } = await strikeTimeline(events);
+  const { frames, sounds } = await strikeTimeline(events);
+  expect(sounds).toEqual([
+    ["fortify", frames[0].at],
+    ["fortify", frames[1].at],
+    ["reinforce", frames[2].at],
+  ]);
   expect(frames.map(({ frame }) => frame)).toMatchObject([
     {
       stage: "fortify",
@@ -628,6 +755,44 @@ it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一�
     shieldPoints: 6,
   });
 });
+
+it.each(["本席续选", "旁观席收到下一批"])(
+  "他城实补一点，锤落前%s只交接一次修缮声",
+  async (action) => {
+    const engine = makeEngine();
+    armPhase(engine, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    grantProperty(engine, 0, JINYANG, 3);
+    setDefense(engine, 0, JINYANG, 19);
+    placePlayer(engine, 1, jinyangIndex);
+    giveJinnang(engine, 1, ["修缮", "急行令"]);
+    const repair = { type: "useJinnang", cardId: "修缮" } as const;
+    const { submit } = watchJinyang(engine);
+    const events = submit(repair, { ...repair, targets: [jinyangIndex] });
+    const sounds = recordAudio();
+    const clock = withGlobal(globalThis).install({
+      toFake: ["setTimeout", "clearTimeout", "performance"],
+    });
+    try {
+      queuePendingReceipts(events, false);
+      const playback = present(events, createEngineSink());
+      await clock.tickAsync(cardImpactMs(true));
+      await playback;
+      expect(useFxStore.getState().strike.frame).toMatchObject({
+        stage: "restore",
+        loss: { restored: 1 },
+      });
+      expect(sounds).toEqual([]);
+      if (action === "本席续选") useFxStore.getState().alignStrikes("input");
+      else await present(submit({ type: "useJinnang", cardId: "急行令" }), createEngineSink());
+      expect(sounds).toEqual(["mend"]);
+      await clock.runAllAsync();
+      expect(sounds).toEqual(action === "本席续选" ? ["mend"] : ["mend", "marchBonus"]);
+    } finally {
+      clock.uninstall();
+      setAudio(null);
+    }
+  },
+);
 
 it.each([21, 11])("晋阳升级继承 %i 点防御值，同批后续修缮才回填", async (defense) => {
   const engine = makeEngine();
@@ -658,6 +823,9 @@ it.each([21, 11])("晋阳升级继承 %i 点防御值，同批后续修缮才回
     );
   }
   await present(events, sink);
+  expect(sink.calls.filter((call) => call.op === "sound" && citySounds.has(call.event))).toEqual(
+    defense === 11 ? [{ op: "sound", event: "mend" }] : [],
+  );
   const upgrade = broadcastReceipts(broadcast.store.getState()).find(
     (entry) => entry.kind === "city",
   );
@@ -687,8 +855,8 @@ it.each([21, 11])("晋阳升级继承 %i 点防御值，同批后续修缮才回
 });
 
 it.each([
-  { cardId: "投石", shieldLoss: 3, defenseLoss: 0, reward: 0, sound: null },
-  { cardId: "冲车", shieldLoss: 6, defenseLoss: 3, reward: 15, sound: "cityHit" },
+  { cardId: "投石", shieldLoss: 3, defenseLoss: 0, reward: 0, sound: "shieldHit" },
+  { cardId: "冲车", shieldLoss: 6, defenseLoss: 3, reward: 15, sound: "ramHit" },
 ])("$cardId 按实际扣盾与扣防播放攻城回执和战报", async (hit) => {
   const { engine, submit } = attackJinyang([hit.cardId]);
   const play = { type: "useJinnang", cardId: hit.cardId } as const;
@@ -710,7 +878,7 @@ it.each([
       "source",
       "card",
       "target",
-      "cityHit",
+      hit.sound,
       "shield",
       "defense",
       "cashFly",
@@ -720,9 +888,13 @@ it.each([
   } else {
     expect(
       calls.filter(
-        (call) => call.op === "cashFly" || (call.op === "siege" && call.frame.loss !== null),
+        (call) =>
+          call.op === "sound" ||
+          call.op === "cashFly" ||
+          (call.op === "siege" && call.frame.loss !== null),
       ),
     ).toMatchObject([
+      { op: "sound", event: hit.sound },
       {
         op: "siege",
         frame: { stage: "shield", loss: { beforeShield: 6, shield: 3, defense: 20, rewards: [] } },
@@ -737,7 +909,6 @@ it.each([
       cash: hit.reward === 0 ? [] : [{ seat: 0, amount: hit.reward, kind: "damage" }],
     },
   ]);
-  if (hit.sound === null) expect(calls.filter((call) => call.op === "sound")).toEqual([]);
   expect(engine.log.find((row) => row.detail.includes(`card=${hit.cardId} victim=`))).toMatchObject(
     {
       brief: expect.stringContaining(loss),
@@ -991,7 +1162,7 @@ it.each([
   }
 });
 
-it("放行冲车后先从待定转入实线，再在退盾拍响起受击声", async () => {
+it("放行冲车后先从待定转入实线，穿盾扣防只在触门退盾时撞木一次", async () => {
   const { submit } = attackJinyang(["冲车"], true);
   const card = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
   submit(card, { ...card, targets: [jinyangIndex] });
@@ -1000,19 +1171,20 @@ it("放行冲车后先从待定转入实线，再在退盾拍响起受击声", a
   );
   expect(frames[0].frame.stage).toBe("shield");
   expect(frames[0].at).toBeGreaterThan(0);
-  expect(sounds).toEqual([["cityHit", frames[0].at]]);
+  expect(sounds).toEqual([["ramHit", frames[0].at]]);
   expect(frames[1].at).toBeGreaterThan(frames[0].at);
 });
 
-it("反识破先恢复冲车牌面，再命中晋阳并响回音，降级才响碎石", async () => {
+it.each(["冲车", "火烧连营"] as const)("反识破恢复%s，回音与晋阳降级的碎石分开", async (cardId) => {
   const engine = makeEngine();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(engine, 0, jinyangIndex);
   grantProperty(engine, 1, JINYANG, 3);
   setDefense(engine, 1, JINYANG, 1);
-  giveJinnang(engine, 0, ["冲车", "识破诡计"]);
+  giveJinnang(engine, 0, [cardId, "识破诡计"]);
   giveJinnang(engine, 1, ["识破诡计"]);
   const { submit } = watchJinyang(engine);
-  const play = { type: "useJinnang", cardId: "冲车" } as const;
+  const play = { type: "useJinnang", cardId } as const;
   const counter = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
   submit(play, { ...play, targets: [jinyangIndex] }, { ...counter, seat: 1 });
   const events = submit({ ...counter, seat: 0 });
@@ -1020,10 +1192,18 @@ it("反识破先恢复冲车牌面，再命中晋阳并响回音，降级才响�
   const defense = frames.find(({ frame }) => frame.stage === "defense")!;
   const lowered = frames.find(({ frame }) => frame.stage === "lowered")!;
   expect(defense.at).toBeGreaterThan(restoredAt!);
-  expect(sounds).toEqual([
-    ["jinnangRestored", defense.at],
-    ["cityBreach", lowered.at],
-  ]);
+  if (cardId === "火烧连营") {
+    expect(sounds).toEqual([
+      ["jinnangRestored", restoredAt!],
+      ["fireSweep", defense.at],
+      ["cityBreach", lowered.at],
+    ]);
+  } else {
+    expect(sounds).toEqual([
+      ["jinnangRestored", defense.at],
+      ["cityBreach", lowered.at],
+    ]);
+  }
   expect(lowered.at).toBeGreaterThan(defense.at);
 });
 

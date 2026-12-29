@@ -461,10 +461,12 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
   expect(host.querySelector(".seat-order")).toBeNull();
   click(TESTIDS.jinnangToggle);
   setSnapPin(false);
+  const sounds = recordAudio();
   const boardCard = () =>
     host.querySelector(".board-area .public-card-table")?.getAttribute("aria-label");
   for (const count of [1, 2]) {
     click(TESTIDS.jinnangCard("急行令"));
+    expect(sounds).toHaveLength(count - 1);
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(liveBroadcast(rail)?.textContent).toBeUndefined();
@@ -485,6 +487,7 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
   await act(nextFrame);
   expect(rail.textContent).toMatch(/骰 1\+4.*0\/5/);
   expect(rail.textContent).not.toContain("急行令+2");
+  expect(sounds).toEqual(["marchBonus", "marchBonus", "stamp", "diceLand"]);
 });
 
 it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", async () => {
@@ -693,12 +696,17 @@ for (const motion of ["no-preference", "reduce"]) {
       { kind: "pinDice", channel: "march", values: [2] },
     ]);
     setSnapPin(false);
+    const sounds = recordAudio();
     click(TESTIDS.jinnangCard("挟天子以令诸侯"));
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    expect(sounds).toEqual(motion === "reduce" ? ["stamp"] : []);
     expect(button(TESTIDS.pileBroadcast).getAttribute("aria-selected")).toBe("true");
     await time.advance(AUTO_ROLL_DELAY_MS + 1);
+    expect(sounds.filter((sound) => sound === "stamp" || sound === "diceLand")).toEqual(
+      motion === "reduce" ? ["stamp"] : ["stamp", "diceLand"],
+    );
     const { snapshot, decisionOptions, decisionPoint } = controller.seatView;
     expect(snapshot).toMatchObject({
       activeIndex: 0,
@@ -744,6 +752,7 @@ for (const motion of ["no-preference", "reduce"]) {
       expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
     }
     expect(accepted).toEqual(["useJinnang"]);
+    expect(sounds.filter((sound) => sound === "stamp")).toHaveLength(action === "结束出牌" ? 2 : 1);
     expect(pawnTile()).toBe(String(second.index));
   });
 }

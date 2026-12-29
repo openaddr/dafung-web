@@ -340,6 +340,11 @@ it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播�
   expect(
     intermediate.some((cue) => cue.kind === "publicCards" || cue.kind === "jinnangPlayed"),
   ).toBe(false);
+  const sink = createMemorySink();
+  const clashes = () =>
+    sink.calls.filter((call) => call.op === "sound" && call.event === "ambushClash");
+  await present(intermediate, sink);
+  expect(clashes()).toHaveLength(0);
   const before = seatReplicaForTest(game, 1).snapshot;
   expect(publicCardsForSnapshot(before)).toMatchObject({
     kind: "inspection",
@@ -380,8 +385,8 @@ it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播�
   expect(changes.filter(({ hand }) => hand?.change.kind === "spend")).toMatchObject([
     { seat: 1, hand: { count: 2, change: { handIndex: 1 } } },
   ]);
-  const sink = createMemorySink();
   await present(events, sink);
+  expect(clashes()).toHaveLength(1);
   expect(events.filter((cue) => cue.kind === "publicCards")).toHaveLength(1);
   const frame = useFxStore.getState().publicCards;
   expect(frame?.enter).toBe("response");

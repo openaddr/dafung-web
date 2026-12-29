@@ -60,7 +60,12 @@ function showDecoration(): boolean {
 
 /** 生产 sink:单机/联机控制器共用(无引擎依赖,换图换引擎实例均无感)。 */
 export function createEngineSink(): EngineSink {
-  const cashSound = new CashArrivalSound();
+  // 纸声只避让本队列已发出的落币或净化水声，归账合响仍仅由铜钱决定。
+  let beforeDrawAt: number | undefined;
+  const markBeforeDraw = () => {
+    beforeDrawAt = performance.now();
+  };
+  const cashSound = new CashArrivalSound(markBeforeDraw);
   const arrived = new WeakSet<CashArrivalCue>();
   const dismissedExits = new WeakSet<BankruptcyExitEvent>();
   // 同一结算的不同铜钱可以共用 cue，等待和取消却只交还本枚。
@@ -131,19 +136,33 @@ export function createEngineSink(): EngineSink {
       useFxStore.getState().handDraws.show(event);
       refreshHandDraws();
     },
-    playSound(event: SoundEvent) {
+    playSound(event, pawn) {
       const audio = getAudio();
+      if (pawn !== undefined && !prefersReducedMotion())
+        return useFxStore.getState().cuePawn(pawn, audio.defer(event));
+      if ((event === "mend" || event === "reinforce") && !prefersReducedMotion())
+        return useFxStore.getState().cueRestore(event, audio.defer(event));
+      if (event === "ambushClash" && !prefersReducedMotion())
+        return useFxStore.getState().cueAmbush(audio.defer(event));
+      if (event === "purify") {
+        if (audio.defer(event)()) markBeforeDraw();
+        return;
+      }
       if (event !== "jinnangDraw" || prefersReducedMotion()) return audio.play(event);
       const play = audio.defer(event);
       useFxStore.getState().cueHandDraw(
         () => {
           if (!prefersReducedMotion()) play();
         },
-        () => cashSound.playedThisBeat,
+        cashSound.playedThisBeat,
+        () => beforeDrawAt,
       );
     },
-    deferBreach() {
-      return getAudio().defer("cityBreach");
+    playFireHit(play, shield) {
+      useFxStore.getState().attacks.afterFire(play, shield);
+    },
+    deferHit(loss) {
+      return useFxStore.getState().attacks.deferHit(loss);
     },
     playCoin(payment) {
       cashSound.settle(payment, getAudio().defer("coin"));
@@ -252,12 +271,13 @@ export function createEngineSink(): EngineSink {
     },
     discardCashFlights() {
       launching = undefined;
-      cashSound.reset();
+      cashSound.endBeat();
+      beforeDrawAt = undefined;
       for (const { onArrival } of useFxStore.getState().cashFlies) {
         const flight = onArrival && flights.get(onArrival);
         if (flight) discardFlight(flight);
       }
-      useFxStore.getState().cancelHandDraw();
+      useFxStore.getState().cancelCardSounds();
       useFxStore.setState({ pendingSupplies: [], cashFlies: [] });
     },
     waitForSupply(turn, signal) {
@@ -383,8 +403,11 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     playSound(event) {
       calls.push({ op: "sound", event });
     },
-    deferBreach() {
-      return () => this.playSound("cityBreach");
+    playFireHit(play) {
+      play();
+    },
+    deferHit({ sound }) {
+      return sound === null ? undefined : () => this.playSound(sound);
     },
     playCoin() {
       calls.push({ op: "sound", event: "coin" });

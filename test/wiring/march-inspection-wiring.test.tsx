@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BoardView } from "@app/components/board/BoardView";
 import { computeBoardLayout } from "@app/components/board/board-viewport";
 import { cityHighlight, citySceneOf } from "@app/components/board/city-scene";
+import { setAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
@@ -33,6 +34,7 @@ import mapData from "../../packages/core/maps/guanzhong.json";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { recordAudio } from "./record-audio";
 
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
@@ -83,6 +85,7 @@ function march(
     () => viewer,
   );
   const clock = installControlledClock({ monotonic: true });
+  const sounds = recordAudio();
   let frame = new DOMRect(0, 0, 421, 273);
   const size = spyOn(SVGSVGElement.prototype, "getBoundingClientRect").mockImplementation(
     () => frame,
@@ -126,6 +129,7 @@ function march(
   }
   return {
     route,
+    sounds,
     get location() {
       return host.querySelector('#bv-seat-location[role="status"]')!.textContent;
     },
@@ -205,6 +209,7 @@ function march(
     [Symbol.dispose]() {
       act(() => root.unmount());
       fx.dropStalledBatch();
+      setAudio(null);
       resetFxOrchestration();
       useNetStore.getState().reset();
       host.remove();
@@ -251,6 +256,7 @@ it.each(["直行", "放行", "拦停"])("蜀从长安走两步，汉中%s时定�
   expect(run.location).toBe("蜀在襄阳");
   expect(run.markedCity).toBe("襄阳");
   expect(run.status).toContain("2/2");
+  expect(run.sounds).not.toContain("ambushClash");
 });
 
 it("急行千里途中重连后立即拦停，仍显示原骰与实走格数，不补走余步", async () => {
@@ -278,7 +284,11 @@ it("急行千里途中重连后立即拦停，仍显示原骰与实走格数，�
     tileIndex: run.route[4].index,
     interceptedBy: { guohao: "蜀", cardId: "半路杀出" },
   });
+  // 两枪在合环期间相交，起枪时仍应留白。
+  await run.step(100);
+  expect(run.sounds).not.toContain("ambushClash");
   await run.step();
+  expect(run.sounds.filter((event) => event === "ambushClash")).toHaveLength(1);
   expect(useFxStore.getState().marchReadout).toBe(arrived);
 });
 
@@ -342,6 +352,7 @@ it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见�
   expect(run.status).toContain("4/6");
   expect(useFxStore.getState().publicCards).toBeNull();
   expect(run.reportedStop).toBe(false);
+  expect(run.sounds).not.toContain("ambushClash");
   expect(wuHand()).toMatchObject({ count: 1, change: { kind: "spend" } });
   expect(wuHand()?.change).not.toHaveProperty("handIndex", expect.any(Number));
   await run.step();
@@ -352,6 +363,8 @@ it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见�
   expect(run.reportedStop).toBe(true);
   expect(run.location).toBe(`魏在${run.route[5].name} · 城主为吴`);
   expect(wuHand()).toBeUndefined();
+  await run.step();
+  expect(run.sounds.filter((event) => event === "ambushClash")).toHaveLength(1);
 });
 
 it("起步即获放行，只在仍待应答的第二座城暂驻", async () => {

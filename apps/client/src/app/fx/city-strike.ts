@@ -836,6 +836,17 @@ export function strikeCashReceipt(
   return null;
 }
 
+/** 正常落线和提前揭晓共用同一笔公开城况，作废牌没有实效。 */
+export function cityAidSound({ loss, strike }: StrikeResult) {
+  if (loss === null) return null;
+  const { origin } = loss;
+  if (origin === "restore" && loss.restored > 0) {
+    if (strike.cardId === "修缮") return "mend";
+    if (strike.cardId === "增援") return "reinforce";
+  }
+  return origin === "fortify" || origin === "purify" ? origin : null;
+}
+
 export function finalStrikeFrame({
   strike,
   loss,

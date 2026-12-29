@@ -94,6 +94,7 @@ export const CAPITAL_DRAW = {
 /** 投石、冲车从前摇借时间给器物。近处仍在 300ms 命中，跨区仍在 600ms 命中。 */
 export const siegeWeapon = (id: string | null | undefined) => id === "投石" || id === "冲车";
 export const fireTravelMs = (duration: number) => Math.round(duration * 0.4);
+const takeoverMs = 680;
 export const CITY_STRIKE = {
   get responseMs() {
     return scStage(220);
@@ -131,7 +132,11 @@ export const CITY_STRIKE = {
     return scStage(300);
   },
   get takeoverMs() {
-    return scStage(680);
+    return scStage(takeoverMs);
+  },
+  /** 续选已提前揭晓实收，落币仍为断栓和展旗留出三倍追帧下的最短易主间隔。 */
+  get conquestCoinMs() {
+    return Math.round(sc(takeoverMs) / LAG.scaleMax);
   },
   // 都城先见底，再保旗揭晓实扣。有收款席时连同飞钱共约 1600ms。
   get retainedMs() {
@@ -218,7 +223,7 @@ export const FX = {
   get handDrawMs() {
     return scStage(Motion.dur.med);
   },
-  /** 同拍归账时，摸牌声与铜钱声的间隔。 */
+  /** 本席纸声与最近一次普通落币或净化水声的目标间隔，不占手牌操作时间。 */
   get drawAfterCoinMs() {
     return scStage(175);
   },

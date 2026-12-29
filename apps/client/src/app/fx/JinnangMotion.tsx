@@ -12,7 +12,7 @@ import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
 import { useMotionBeat } from "./use-motion-beat";
 import { pawnEffect, type PublicCardsCue } from "./public-cards";
-import { cardMotionMs, CITY_STRIKE, holdReadout, nextFrame } from "./timings";
+import { cardMotionMs, holdReadout, nextFrame } from "./timings";
 import { JinnangArt, type ActionArt } from "./JinnangArt";
 
 /** 只移动器物的小视口。即使跨整张沙盘夺宝，也不用创建覆盖沿途所有城池的画布。 */
@@ -164,7 +164,6 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
   if (!effect) return null;
   const art = effect.kind;
   const { centers, fit } = layout;
-  const direct = table.rootSeq === null;
   // 有后续弹窗的两种动作随亮牌开始，与指示线并行。
   if (art === "peek" || art === "skillSwap") {
     const anchor = art === "peek" ? aim.lines[0].to : aim.from;
@@ -201,7 +200,7 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
           amount={effect.amount}
           tile={aim.from.tileIndex}
           at={{ x, y }}
-          delay={direct ? CITY_STRIKE.source(aim.nearby) : 0}
+          {...beat}
         />
       );
     }
