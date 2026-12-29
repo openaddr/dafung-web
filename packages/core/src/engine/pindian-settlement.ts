@@ -1,5 +1,5 @@
 import type { GameEngine } from "./authority";
-import { continueContestDuel } from "./contest-settlement";
+import { continueContestDuel } from "./turn-end";
 import { pindianBonusOf } from "./jinnang";
 import { settleDuelRolls, type Pindian } from "./pindian";
 import type { ReactionCardSpend } from "./reaction-window";

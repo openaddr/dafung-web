@@ -17,7 +17,8 @@ import type { GameEngine, GameCommand, VictoryReason } from "./authority";
 import type { BankruptcyAsset } from "./bankruptcy";
 import type { ContestPrizeReceipt } from "./contest-prize";
 import type { PublicTrend, TrendName } from "./world-trend";
-import { cancelTrendContest, recordTrendEvent, type TrendContest } from "./trend-contest";
+import type { TrendContest } from "./trend-contest";
+import { nextTrendContest } from "./contest-scoring";
 import { recordBroadcast } from "./broadcast-record";
 import type { JinnangTargetChange } from "./jinnang-execution";
 import type { ExchangeDiscard } from "./jinnang-exchange";
@@ -37,7 +38,6 @@ import type {
 } from "./city-damage";
 import type { CityBurning, CityShield } from "./model";
 import { findHolding } from "./player";
-import { finishMatch } from "./match-result";
 import { recordMatchEvent, type MatchStatistics } from "./match-statistics";
 import {
   holdingRecordOf,
@@ -599,7 +599,16 @@ export function emitGameEvent(g: GameEngine, seat: number | null, body: GameEven
   recordMatchEvent(g, event);
   recordBroadcast(g, event);
   g.gameEvents.push(event);
-  recordTrendEvent(g, event);
+  publishContest(g, nextTrendContest(g, event));
+}
+
+/** 记分、锁榜和结清共用同一处发布，只向座位交付公开榜单。 */
+export function publishContest(g: GameEngine, contest: TrendContest | null): void {
+  if (contest === g.trendContest) return;
+  g.trendContest = contest;
+  // 实际出牌已随宣布、收窗或拦停交付，公布成绩时不重发名录。
+  const standings = contest?.name === "奇谋百出" ? { ...contest, scoredCards: [] } : contest;
+  emitGameEvent(g, null, { kind: "trendContestChanged", contest: standings });
 }
 
 /** 开新批(编排入口调用:submitCommand / botAct / 开局驱动):弃当前批,从此刻起
@@ -719,19 +728,4 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
 export function noteMomentEvent(g: GameEngine, moment: GameMoment, ctx: MomentCtx): void {
   const factory = MOMENT_EVENT_FACTORIES[moment];
   if (factory) emitGameEvent(g, ctx.subject, factory(g, ctx));
-}
-
-// ── 异常终局(#642 响亮终局,wayfinder #644「bot 对局零无声软锁」)──
-/** 驱动链死亡出口(链内抛异常/驱动链停摆/时钟挂死)的唯一引擎语义:对局当场作废——
- *  无胜者(winner=null)、winReason="aborted"、phase/turnPhase=GameOver;终局行
- *  (category final,机读面板含 abortReason 摘要与全体玩家终态)与 GameOver 时机
- *  (gameOver 事件 reason="aborted" 判别,subject=activeIndex)照常产出,经编排侧
- *  persist/广播走常规下行通路。幂等:已终局(正常或已作废)再调用直接返回——多出口
- *  并发时首因优先,次因不覆盖已落账的终局行。 */
-export function abortGame(g: GameEngine, reason: string): void {
-  if (g.isOver) return; // 幂等(非兜底:重复出口以首因为准)
-  beginGameEventBatch(g); // 编排级转移(#375 批界):abort 由脚本直呼(不经 submitCommand/botAct),自行开批
-  cancelTrendContest(g);
-  g.contestPrizes = null;
-  finishMatch(g, { reason: "aborted", winner: null, abortReason: reason });
 }

@@ -1,8 +1,9 @@
 import type { GameEngine } from "./authority";
-import { emitGameEvent, type GameEvent } from "./game-events";
+import { emitGameEvent, publishContest } from "./game-events";
+import { isContest } from "./contest-scoring";
 import { JINNANG_CARDS } from "./jinnang";
 import type { GameSnapshot } from "./snapshot";
-import { WORLD_TRENDS, type TrendName } from "./world-trend";
+import { WORLD_TRENDS } from "./world-trend";
 
 interface ScoredCard {
   readonly seat: number;
@@ -29,100 +30,6 @@ export type TrendContest = {
         readonly winnerSeat: number | null;
       }
   );
-
-function isContest(name: TrendName): name is TrendContest["name"] {
-  return name === "猛攻时刻" || name === "奇谋百出" || name === "富甲天下";
-}
-
-function publishContest(g: GameEngine, contest: TrendContest | null): void {
-  if (contest === g.trendContest) return;
-  g.trendContest = contest;
-  // 实际出牌已随宣布、收窗或拦停交付，公布成绩时不重发名录。
-  const standings = contest?.name === "奇谋百出" ? { ...contest, scoredCards: [] } : contest;
-  emitGameEvent(g, null, { kind: "trendContestChanged", contest: standings });
-}
-
-/** 权威持有所有实际扣牌的牌位，座位事件只带本人牌位。未采用的应答不在扣牌清单内。 */
-export function recordContestCards(
-  contest: Extract<TrendContest, { name: "奇谋百出" }>,
-  event: GameEvent,
-) {
-  if (contest.phase !== "active") return contest;
-  let cards = contest.scoredCards;
-  function record(seat: number, cardId: string, handIndex: number | undefined) {
-    if (handIndex === undefined || cards.some((c) => c.seat === seat && c.cardId === cardId))
-      return;
-    cards = [...cards, { seat, cardId }];
-  }
-  if (event.kind === "jinnangAnnounced" && event.reaction !== true) {
-    if (event.seat === null) throw new Error("奇谋百出缺少出牌座位");
-    record(event.seat, event.cardId, event.handIndex);
-  } else if (event.kind === "reactionAnswered" && event.spentCards !== undefined) {
-    for (const card of event.spentCards) record(card.seat, card.cardId, card.handIndex);
-  } else if (event.kind === "marchArrived" && event.interceptedBy !== undefined) {
-    const { seat, cardId, handIndex } = event.interceptedBy;
-    record(seat, cardId, handIndex);
-  }
-  return cards === contest.scoredCards ? contest : { ...contest, scoredCards: cards };
-}
-
-/** 预告不计分。活动生效时在轮首技能和首席行动前开赛。 */
-export function recordTrendEvent(g: GameEngine, event: GameEvent): void {
-  if (event.kind === "trendChanged") {
-    const { trend } = event;
-    if (trend === null) return;
-    if (trend.phase !== "active" || !isContest(trend.name)) return publishContest(g, null);
-    const start = {
-      phase: "active" as const,
-      startRound: trend.startRound,
-      endRound: trend.endRound,
-      scores: g.players.map(() => 0),
-    };
-    switch (trend.name) {
-      case "富甲天下":
-        return publishContest(g, {
-          ...start,
-          name: trend.name,
-          openingCash: g.players.map((p) => p.cash),
-        });
-      case "奇谋百出":
-        return publishContest(g, { ...start, name: trend.name, scoredCards: [] });
-      case "猛攻时刻":
-        return publishContest(g, { ...start, name: trend.name });
-    }
-  }
-  const contest = g.trendContest;
-  if (contest === null || contest.phase !== "active" || event.kind === "trendContestChanged")
-    return;
-  if (contest.name === "奇谋百出") {
-    const updated = recordContestCards(contest, event);
-    if (updated === contest) return;
-    const scores = [...contest.scores];
-    for (const card of updated.scoredCards.slice(contest.scoredCards.length)) scores[card.seat]++;
-    return publishContest(g, { ...updated, scores });
-  }
-  if (contest.name === "富甲天下") {
-    // 购地、交割与清算各用不同的事件。逐笔核对实有现金，挂债和估值变化不动榜。
-    const scores = g.players.map(({ cash }, seat) => cash - contest.openingCash[seat]);
-    if (scores.some((score, seat) => score !== contest.scores[seat]))
-      publishContest(g, { ...contest, scores });
-    return;
-  }
-  if (event.kind !== "propertyDamaged") return;
-  // 燃烧和直接命中共用同一份实扣，以受击时的城主和伤害来源为准。
-  const { sourceSeat, seat, shieldLoss, defenseLoss } = event;
-  const points = shieldLoss + defenseLoss;
-  if (
-    sourceSeat === null ||
-    sourceSeat === seat ||
-    g.players[sourceSeat].isBankrupt ||
-    points === 0
-  )
-    return;
-  const scores = [...contest.scores];
-  scores[sourceSeat] += points;
-  publishContest(g, { ...contest, scores });
-}
 
 /** 全桌同分同名次，已破产玩家的历史成绩照列，领奖资格另算。 */
 export function rankTrendContest(

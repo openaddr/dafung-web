@@ -3,6 +3,8 @@ import { finalizeMatchStatistics, type MatchStatistics } from "./match-statistic
 import type { Player } from "./model";
 import { formatMoney } from "./money";
 import { netWorth } from "./networth";
+import { beginGameEventBatch } from "./game-events";
+import { cancelTrendContest } from "./trend-contest";
 
 type MatchResult =
   | { reason: Exclude<VictoryReason, "None" | "aborted">; winner: Player }
@@ -62,4 +64,13 @@ export function finishMatch(g: GameEngine, result: MatchResult): void {
   );
   // 作废先落首因再派发。此时没有胜者，由当前行动席作为派发主体。
   if (reason === "aborted") g.dispatchMoment("GameOver", { subject: g.activeIndex });
+}
+
+/** 驱动失败时单独开批作废。多个出口同时到达时只记录首因。 */
+export function abortGame(g: GameEngine, reason: string): void {
+  if (g.isOver) return;
+  beginGameEventBatch(g);
+  cancelTrendContest(g);
+  g.contestPrizes = null;
+  finishMatch(g, { reason: "aborted", winner: null, abortReason: reason });
 }

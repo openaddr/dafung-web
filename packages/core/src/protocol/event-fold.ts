@@ -12,7 +12,7 @@ import {
 } from "../engine/game-events";
 import { borrowedCardOf, collectSiegeCard } from "../engine/borrow-arrows";
 import { netWorth } from "../engine/networth";
-import { recordContestCards } from "../engine/trend-contest";
+import { recordContestCards } from "../engine/contest-scoring";
 import { spendStratagem } from "../engine/trend-stratagem";
 import { applySkillGain, heldSkillOf } from "../engine/held-skills";
 import { applyExchangeDiscard } from "../engine/jinnang-exchange";
