@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { assertApkSource, buildApk, readLocalApkConfig, withApkBuildLock } from "./android-apk";
 import { reportCommandResult } from "./command-log";
 import {
+  buildVpsInstaller,
   deployReleaseServer,
   verifyPublicRelease,
   type PublicServerVerification,
@@ -302,6 +303,7 @@ export async function publishReleaseAssets(
 interface PreparedRelease {
   apk: ReturnType<typeof buildApk>;
   server: Fingerprint;
+  installer: Fingerprint;
 }
 
 function prepareRelease(
@@ -312,7 +314,14 @@ function prepareRelease(
   alreadyPublished: boolean,
 ) {
   const archive = join(out, `dafung-server-${tag}.tar.gz`);
+  const installer = join(out, "deploy-server.js");
   const receipt = join(out, "prepared.json");
+  const delivery = (prepared: PreparedRelease, reused: boolean) => ({
+    report: prepared.apk,
+    archive: { ...prepared.server, path: archive },
+    installer: { ...prepared.installer, path: installer },
+    reused,
+  });
   if (existsSync(receipt)) {
     const prepared = JSON.parse(readFileSync(receipt, "utf8")) as PreparedRelease;
     if (
@@ -324,7 +333,8 @@ function prepareRelease(
     }
     assertAssetUnchanged(prepared.apk.apk, prepared.apk);
     assertAssetUnchanged(archive, prepared.server);
-    return { report: prepared.apk, archive: { path: archive, ...prepared.server }, reused: true };
+    assertAssetUnchanged(installer, prepared.installer);
+    return delivery(prepared, true);
   }
   if (alreadyPublished) throw new Error(`已公开的 ${tag} 缺少本地发版回执:${receipt}`);
 
@@ -335,13 +345,19 @@ function prepareRelease(
   ) {
     throw new Error(`服务端发布包路径与发版号不符:${archive}`);
   }
+  console.log("[release] 构建 VPS 安装器");
+  buildVpsInstaller(config.bun, config.buildRoot, installer);
   assertApkSource(commit, config.buildRoot);
   assertAssetUnchanged(report.apk, report);
-  const prepared: PreparedRelease = { apk: report, server: assetFingerprint(archive) };
+  const prepared: PreparedRelease = {
+    apk: report,
+    server: assetFingerprint(archive),
+    installer: assetFingerprint(installer),
+  };
   const pending = `${receipt}.tmp`;
   writeFileSync(pending, `${JSON.stringify(prepared, null, 2)}\n`);
   renameSync(pending, receipt);
-  return { report, archive: { path: archive, ...prepared.server }, reused: false };
+  return delivery(prepared, false);
 }
 
 async function release(): Promise<void> {
@@ -421,9 +437,10 @@ async function release(): Promise<void> {
               deploy: async () => {
                 console.log(`[release] 部署公共服务器 ${tag}`);
                 console.log(
-                  await deployReleaseServer(tag, prepared.archive, {
-                    path: report.apk,
-                    sha256: report.sha256,
+                  await deployReleaseServer(tag, {
+                    archive: prepared.archive,
+                    installer: prepared.installer,
+                    apk: { path: report.apk, sha256: report.sha256 },
                   }),
                 );
               },

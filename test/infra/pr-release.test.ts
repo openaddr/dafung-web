@@ -56,7 +56,7 @@ test.skipIf(!process.env.DAFUNG_SLOW)(
         `
 import { readFileSync } from "node:fs";
 import { verifyPublicRelease as verifyNetwork } from ${deployModule};
-export { deployReleaseServer } from ${deployModule};
+export { buildVpsInstaller, deployReleaseServer } from ${deployModule};
 export function verifyPublicRelease(version, size) {
   return verifyNetwork(version, size, async (url, init) => {
     const path = new URL(url).pathname;
@@ -78,24 +78,54 @@ export function verifyPublicRelease(version, size) {
       );
       const apkModule = readFileSync(join(ROOT, "scripts/android-apk.ts"), "utf8");
       writeFileSync(
-        join(main, "scripts/android-apk.ts"),
+        join(main, "scripts/apk-source.ts"),
         apkModule.replace(
           'join(homedir(), ".config", "dafung-web", "apk.json")',
           JSON.stringify(configPath),
         ),
       );
+      // 保留真实源码同步与构建回执。只有独占构建目录会安装打包器所需的依赖。
+      writeFileSync(
+        join(main, "scripts/android-apk.ts"),
+        `
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { syncApkSource } from "./apk-source";
+export * from "./apk-source";
+export function buildApk(config, commit, tag, out) {
+  syncApkSource(commit, config.buildRoot);
+  const apk = join(out, tag + "-aarch64.apk");
+  const bytes = Buffer.from("verified arm64 apk fixture");
+  writeFileSync(apk, bytes);
+  return { commit, apk, version: tag.slice(1), certificateSha256: config.certificateSha256,
+    size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+`,
+      );
+      writeFileSync(
+        join(main, "scripts/build-server.ts"),
+        `
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const out = process.argv[process.argv.indexOf("--out-dir") + 1];
+const archive = join(out, "dafung-server-v2026.11.78.tar.gz");
+writeFileSync(join(out, "release.json"), JSON.stringify({ version: "2026.11.78", bunVersion: Bun.version }));
+const result = Bun.spawnSync(["tar", "-czf", archive, "./release.json"], { cwd: out });
+if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+console.log(archive);
+`,
+      );
+      writeFileSync(join(main, "scripts/deploy-server.ts"), 'import "installer-fixture";');
       writeFileSync(join(main, ".gitignore"), "tmp/\n");
       writeFileSync(
         join(main, "package.json"),
         '{"version":"2026.11.77","scripts":{"release":"bun scripts/release.ts"}}\n',
       );
-      // 模拟版本 PR 合入和两项构建产物，续传和发布仍走生产代码。
+      // 模拟版本 PR 合入。
       writeFileSync(
         join(main, "scripts/pr-merge.ts"),
         String.raw`
-import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 const [bookmark, flag, file] = process.argv.slice(2);
 if (!/^codex\/release-2026\.11\.78-[a-f0-9]{12}$/.test(bookmark) || flag !== "--expect" || file !== "package.json") throw new Error("版本 PR 参数错误");
 const jj = (cwd, ...args) => {
@@ -111,22 +141,6 @@ jj(dir, "git", "push", "--bookmark", "master");
 jj(dir, "bookmark", "delete", bookmark);
 jj(dir, "new", "master");
 jj(main, "new", "master");
-const out = join(main, "tmp/release", commit);
-mkdirSync(out, { recursive: true });
-const apk = join(out, "v2026.11.78-aarch64.apk");
-const save = (path, content) => {
-  const bytes = Buffer.from(content);
-  writeFileSync(path, bytes);
-  return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
-};
-writeFileSync(join(out, "release.json"), JSON.stringify({ version: "2026.11.78", bunVersion: Bun.version }));
-const archive = Bun.spawnSync(["tar", "-czf", "-", "./release.json"], { cwd: out });
-if (archive.exitCode !== 0) throw new Error(archive.stderr.toString());
-writeFileSync(join(out, "prepared.json"), JSON.stringify({
-  apk: { commit, apk, version: "2026.11.78", certificateSha256: "f".repeat(64),
-    ...save(apk, "verified arm64 apk fixture") },
-  server: save(join(out, "dafung-server-v2026.11.78.tar.gz"), archive.stdout),
-}));
 `,
       );
       writeFileSync(
@@ -138,6 +152,8 @@ const tag = "v2026.11.78";
 const release = JSON.parse(readFileSync("tmp/fixture-remote-release.json", "utf8"));
 if (!release.draft || release.assets.length !== 2) throw new Error("须在两项草稿资产齐备后部署");
 const bundle = Buffer.from(await Bun.stdin.arrayBuffer());
+const installer = Bun.spawnSync(["tar", "-xOzf", "-", "deploy-server.js"], { stdin: bundle });
+if (!installer.stdout.includes("installer from build root")) throw new Error("部署必须复用安装器");
 const uploadedDigest = (name) => {
   const asset = release.assets.find((entry) => entry.name === name);
   const uploaded = Bun.spawnSync(["tar", "-xOzf", "-", name], { stdin: bundle });
@@ -229,6 +245,15 @@ if (endpoint === releases && method === "GET") {
       expect(rev(delivery, "@")).toBe(occupied);
       expect(refused.stderr.toString()).toContain("交付工作区");
       run(delivery, "jj", "new", feature);
+      const missing = spawn(delivery, ...flow);
+      expect(missing.exitCode).not.toBe(0);
+      expect(missing.stderr.toString()).toContain("installer-fixture");
+      expect(run(main, "git", "ls-remote", "origin", "refs/tags/v2026.11.78")).toBe("");
+      expect(existsSync(join(main, "tmp/fixture-remote-release.json"))).toBe(false);
+
+      const dependency = join(temp, "build/node_modules/installer-fixture");
+      mkdirSync(dependency, { recursive: true });
+      writeFileSync(join(dependency, "index.js"), 'console.log("installer from build root");');
       const interrupted = spawn(delivery, ...flow);
       expect(interrupted.exitCode).not.toBe(0);
       expect(interrupted.stderr.toString()).toContain("模拟服务端包上传中断");
@@ -244,6 +269,15 @@ if (endpoint === releases && method === "GET") {
       const receipt = join(main, "tmp/release", release, "report.json");
       expect(existsSync(deployed)).toBe(false);
 
+      rmSync(dependency, { recursive: true });
+      const installer = join(main, "tmp/release", release, "deploy-server.js");
+      const original = readFileSync(installer);
+      writeFileSync(installer, "changed");
+      const modified = spawn(delivery, ...flow);
+      expect(modified.exitCode).not.toBe(0);
+      expect(modified.stderr.toString()).toContain(`交付前资产内容发生变化:${installer}`);
+      expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(1);
+      writeFileSync(installer, original);
       writeFileSync(publicVersion, "2026.11.77");
       const stillOld = spawn(delivery, ...flow);
       expect(stillOld.exitCode).not.toBe(0);
