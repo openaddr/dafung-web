@@ -5,7 +5,7 @@ import {
   type SeatIntent,
   type SeatIntentResult,
 } from "@dafung/core/protocol/seat-interaction";
-import { SeatReplica } from "@dafung/core/protocol/seat-replica";
+import { SeatReactionClock, SeatReplica } from "@dafung/core/protocol/seat-replica";
 import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import type { GameArchiveIdentity, GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
@@ -23,7 +23,6 @@ import type {
   EventBatchMsg,
   GameLogMsg,
   PlayerCommand,
-  ReactionTiming,
   SeatDecision,
   ServerMsg,
   SnapshotMsg,
@@ -221,7 +220,7 @@ export abstract class GameController {
     const sameGame = before !== null && before.gameId === msg.gameId;
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     this.replica = new SeatReplica(msg);
-    this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
+    this.reactionClock.observe(this.replica, receivedAt);
     if (reconnect || !sameGame) {
       useFxStore.getState().resetCashBaseline();
       restoreMarch(this.replica.snapshot, this.map.board, sameGame ? knownMarch : null);
@@ -244,7 +243,7 @@ export abstract class GameController {
     const foldStarted = performance.now();
     this.replica.apply(msg);
     recordFrameWork(before.gameId, "fold", foldStarted);
-    this.observeReactionTiming(this.replica.reactionTiming, receivedAt);
+    this.reactionClock.observe(this.replica, receivedAt);
     if (msg.events.length > 0) {
       const stageStarted = performance.now();
       useNetStore.getState().pushEventBatch(msg.events);
@@ -334,7 +333,7 @@ export abstract class GameController {
   protected releaseSeat(): void {
     this.replica = null;
     this.interaction = new SeatInteraction<GameSnapshot>(this.submitIntent);
-    this.reactionDeadline = null;
+    this.reactionClock = new SeatReactionClock();
   }
 
   /** 离开或恢复前台时，客户端从当前局面继续演出。 */
@@ -584,8 +583,8 @@ export abstract class GameController {
       const state = reactionSeatState(pr, this.mySeat);
       if (state === "unasked") return "这次不需要你应答";
       if (state === "answered") return "你已应答";
-      if (this.reactionDeadline && performance.now() >= this.reactionDeadline.deadlineAt)
-        return "应答已截止";
+      const { deadlineAt } = this.reactionClock;
+      if (deadlineAt !== null && performance.now() >= deadlineAt) return "应答已截止";
       return this.decisionPoint === null ? "现在无法应答" : null;
     }
     if (snapshot.turnPhase === "AwaitingRoundSkillDraft") {
@@ -629,26 +628,7 @@ export abstract class GameController {
     this.prevMyRollWait = myRollWait;
   }
 
-  private reactionDeadline: { gameId: string; seq: number; deadlineAt: number } | null = null;
-
-  /** 到达时投影为本机单调时刻。同局同窗的后续消息（包括重连摘要）只能收紧时限。 */
-  private observeReactionTiming(
-    timing: ReactionTiming | null | undefined,
-    receivedAt: number,
-  ): void {
-    const { gameId, pendingReaction } = this.requireSeatSnapshot();
-    if (timing == null || timing.seq !== pendingReaction?.seq) return;
-    const current = this.reactionDeadline;
-    const deadlineAt = receivedAt + timing.remainingMs;
-    this.reactionDeadline = {
-      gameId,
-      seq: timing.seq,
-      deadlineAt:
-        current?.gameId === gameId && current.seq === timing.seq
-          ? Math.min(current.deadlineAt, deadlineAt)
-          : deadlineAt,
-    };
-  }
+  private reactionClock = new SeatReactionClock();
 
   /** 一次发布同一拍的局面、操作权和本座位行军状态。 */
   sync({ reconnect = false } = {}): void {
@@ -665,14 +645,7 @@ export abstract class GameController {
       return;
     }
     const { snapshot, decision } = replica;
-    const deadline = this.reactionDeadline;
-    if (
-      snapshot.turnPhase !== "AwaitingReaction" ||
-      deadline === null ||
-      deadline.gameId !== snapshot.gameId ||
-      deadline.seq !== snapshot.pendingReaction?.seq
-    )
-      this.reactionDeadline = null;
+    const reactionDeadlineAt = this.reactionClock.deadlineAt;
     const publishStarted = performance.now();
     const seatView = this.interaction.publish(
       {
@@ -683,14 +656,14 @@ export abstract class GameController {
         autopilotInteractive:
           this.commandBlockReason({ type: "setAutoPilot", on: !this.autoPilotOn }) === null,
         interactive: this.interactive,
-        reactionDeadlineAt: this.reactionDeadline?.deadlineAt ?? null,
+        reactionDeadlineAt,
       },
       { reconnect, acceptedSaleMode: this.outbox.acceptedSaleMode },
     );
     useGameStore.setState({
       snapshot: seatView.snapshot,
       seatView,
-      reactionDeadlineAt: this.reactionDeadline?.deadlineAt ?? null,
+      reactionDeadlineAt,
       viewSeat: this.mySeat,
       interactive: seatView.interactive,
       selfPresenting: this.selfPresenting,
