@@ -30,8 +30,16 @@ interface AudioCtxValue {
 }
 
 const AudioCtx = createContext<AudioCtxValue | null>(null);
+const SFX_MUTED_KEY = "dafung.matchSfxMuted";
 
-/** 音效开关与本机的背景音乐设置。控制器的音效仍走 getAudio()。 */
+function readSfxMuted(): boolean {
+  const saved = localStorage.getItem(SFX_MUTED_KEY);
+  if (saved === null) return false;
+  if (saved !== "true" && saved !== "false") throw new Error("音效开关设置无效");
+  return saved === "true";
+}
+
+/** 本机的音效开关与背景音乐设置。控制器的音效仍走 getAudio()。 */
 export function useAudio(): AudioCtxValue | null {
   return useContext(AudioCtx);
 }
@@ -43,7 +51,7 @@ export function AudioProvider({
   children: ReactNode;
   musicTracks?: BackgroundMusicTracks;
 }) {
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(readSfxMuted);
   const [music, setMusic] = useState(() =>
     musicTracks === undefined ? DEFAULT_BACKGROUND_MUSIC : readBackgroundMusicPreference(),
   );
@@ -54,6 +62,7 @@ export function AudioProvider({
 
   useLayoutEffect(() => {
     const audio = new MediaAudioPlayer();
+    audio.setMuted(muted);
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") audio.stop("all");
     };
@@ -70,6 +79,7 @@ export function AudioProvider({
       muted,
       toggleMuted: () => {
         const nextMuted = !muted;
+        localStorage.setItem(SFX_MUTED_KEY, String(nextMuted));
         getAudio().setMuted(nextMuted);
         setMuted(nextMuted);
       },

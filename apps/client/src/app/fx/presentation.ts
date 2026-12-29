@@ -473,6 +473,8 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
 export interface FxSink {
   /** 播放独立音效。带声音的演出由各自的播放方法发声。 */
   playSound(event: SoundEvent): void;
+  /** 扣防时预备碎石声，等破防结果揭晓。静音或切后台后失效。 */
+  deferBreach(): () => void;
   showHandDraw(event: HandDrawEvent): void;
   /** 轮末收益与立即对齐的攻城奖励在席位归账。 */
   playCoin(payment: CityIncome | StrikeGroup | StrikeLoss): void;
@@ -511,6 +513,8 @@ export interface FxSink {
   cashFly(ev: CashFlyEvent, signal?: PlaybackSignal): void | Promise<void>;
   /** 轮末另批到达时，只交接本回合仍在途的补给。 */
   waitForSupply(turn: number, signal: PlaybackSignal): Promise<void> | undefined;
+  /** 本回合的补给是否已在当前拍响过归账声。 */
+  supplyPlayedThisBeat(turn: number): boolean;
   /** 单拍城况同步交接，避免把同拍归账误拆成两次。 */
   settleIncome(income: CityIncome): void;
   showStrike(frame: StrikeFrame, holdMs: number, signal: PlaybackSignal): void | Promise<void>;

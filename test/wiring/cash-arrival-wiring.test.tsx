@@ -1,12 +1,11 @@
 import { afterAll, afterEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { computeBoardLayout, type CityCenters } from "@app/components/board/board-viewport";
-import { MediaAudioPlayer, setAudio } from "@app/fx/audio";
+import { getAudio, MediaAudioPlayer, setAudio, type SoundEvent } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
 import { pendingStrikeCash } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
-import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "@app/fx/timings";
 import {
   installMotionPreference,
@@ -40,6 +39,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import mapData from "../../packages/core/maps/guanzhong.json";
 import { unownedRoute } from "../city-route";
+import { finishTurnAndDraft } from "../turn-end";
+import { soundEventOf } from "./record-audio";
 import { seatEventBatch, seatSummary } from "./seat-summary";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
@@ -87,12 +88,12 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     },
     () => null,
   );
-  const played: Array<string | null> = [];
+  const sources: Array<string | null> = [];
   const active = new Set<HTMLMediaElement>();
   const play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
     this: HTMLMediaElement,
   ) {
-    played.push(this.getAttribute("src"));
+    sources.push(this.getAttribute("src"));
     active.add(this);
     return Promise.resolve();
   });
@@ -131,7 +132,12 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
       centers[tileIndex] = { x: 120, y: 310 };
       act(() => render(centers));
     },
-    played,
+    get played() {
+      return sources.map(soundEventOf);
+    },
+    recordings(event: SoundEvent) {
+      return sources.filter((src) => soundEventOf(src) === event);
+    },
     active,
     advance: clock.advance,
     async present(events: GameEvent[], previousReaction: SeatSummary["pendingReaction"] = null) {
@@ -212,7 +218,7 @@ it("掷金和深沟高垒同拨归账，各席依次显示自身技名，三席�
 
   engine.submitCommand({ type: "rollAndMove" });
   await view.present(engine.snapshot().events);
-  const coins = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin));
+  const coins = () => view.recordings("coin");
   expect(coins()).toHaveLength(0);
   finishCashFly(cashFly(1));
   expect(coins()).toHaveLength(1);
@@ -265,7 +271,7 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
     expect(engine.players[recipient].cash - before).toBe(
       income.reduce((sum, value) => sum + value),
     );
-    cues.push(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin)).length);
+    cues.push(view.recordings("coin").length);
   };
   const expectReceipt = (seat: number) =>
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
@@ -316,7 +322,7 @@ it.each(modes)("纯岁俸静默，各席仍各自收到技名和实收（%s）",
       cash: 2,
     });
   }
-  expect(view.played).not.toContain(soundClipUrl(SOUND_CLIPS.coin));
+  expect(view.played).not.toContain("coin");
 });
 
 it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时按剩余收入归账", async (mode) => {
@@ -341,7 +347,7 @@ it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时�
   expect(supply.isConnected).toBe(mode === "在途");
   finishCashFly(cashFly(next));
   expect(useFxStore.getState().seatSkills.get(next)).toMatchObject({ skillId: "suifeng" });
-  const expected = mode === "在途" ? [soundClipUrl(SOUND_CLIPS.coin)] : [];
+  const expected: SoundEvent[] = mode === "在途" ? ["coin"] : [];
   expect(view.played).toEqual(expected);
   finishCashFly(supply);
   expect(view.played).toEqual(expected);
@@ -368,7 +374,7 @@ it("跨回合的攻陷分银和岁俸各 2 两，同拨时先到的岁俸仍带�
     { kind: "skillFired", ...salary, skillId: "suifeng", moment: "TurnStart" },
   ]);
   finishCashFly(cashFly(1));
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
+  expect(view.played).toEqual(["coin"]);
   finishCashFly(cashFly(0));
   expect(view.played).toHaveLength(1);
 });
@@ -397,6 +403,31 @@ it("同一笔横征只让实付席随汇总款交接，零现金席只参加指�
   expect(receipt.levy?.payers).toEqual(new Set([2]));
   finishCashFly(cashFly(0));
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
+});
+
+it("连续横征遇途中静音，恢复后只响新交接且换一条录音", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
+  giveJinnang(engine, 0, ["横征暴敛", "横征暴敛", "横征暴敛"]);
+  using view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+  for (const mute of [false, true, false]) {
+    engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+    await view.present(seatEventBatch(engine, 0).events);
+    await view.advance(cardImpactMs(true));
+    const payment = cashFly(0);
+    if (mute) {
+      getAudio().setMuted(true);
+      getAudio().setMuted(false);
+    }
+    finishCashFly(payment);
+    if (mute) expect(view.played).toEqual(["cashTransfer"]);
+  }
+  expect(view.played).toEqual(["cashTransfer", "cashTransfer"]);
+  const [first, last] = view.recordings("cashTransfer");
+  expect(last).not.toBe(first);
 });
 
 it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利仍有回执（%s）", async (motion) => {
@@ -428,7 +459,7 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({ skillId: "yuli" });
   }
   expect(useFxStore.getState().seatSkills.get(0)?.cash).toBe(20);
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
+  expect(view.played).toEqual(["cashTransfer"]);
 });
 
 it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途中停下并只交割一次", async () => {
@@ -468,7 +499,7 @@ it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途�
   expect(document.documentElement.hasAttribute("data-reduced-motion")).toBe(true);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
   expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 20 });
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
+  expect(view.played).toEqual(["cashTransfer"]);
   // 后台期间漏过系统通知。页面恢复时先重读，再交还下一次动作。
   reduced = false;
   act(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -533,13 +564,67 @@ it("吸附让已响的归账短声渐出，同时丢掉过时的归账", async (
   expect(coin.volume).toBeLessThan(startVolume);
   await view.advance(150);
   expect(view.active.has(coin)).toBe(false);
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.coin)]);
+  expect(view.played).toEqual(["coin"]);
 });
 
 function castFireWall(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [tileIndex] });
 }
+
+it.each<[string, SoundEvent[], SoundEvent[]]>([
+  ["合批", ["coin"], ["coin", "cityBreach"]],
+  ["分批", ["coin"], ["coin", "cityBreach"]],
+  ["撤回", ["cityBreach"], ["cityBreach"]],
+  ["在途关再开", ["cityBreach"], ["cityBreach"]],
+  ["静音抵达", [], []],
+  ["补给响后关再开", ["coin"], ["coin"]],
+])(
+  "回都补给与燃烧破防相接，碎石只在补给响过时让出扣防拍（%s）",
+  async (delivery, atDefense, atLowered) => {
+    const engine = startPlaying();
+    const seat = engine.activeIndex;
+    const owner = (seat + 1) % engine.players.length;
+    // 两侧无主，只有这一城在第三个后续回合的回都补给后烧至降级。
+    const [, city] = unownedRoute(engine, 3);
+    grantProperty(engine, owner, city.propertyId, 2);
+    setDefense(engine, owner, city.propertyId, 4);
+    giveJinnang(engine, seat, ["火烧连营"]);
+    armPhase(engine, { turnPhase: "AwaitingJinnang" });
+    castFireWall(engine, city.index);
+    for (let i = 0; i < 3; i++) finishTurnAndDraft(engine);
+    const { capitalIndex } = engine.players[seat];
+    placePlayer(engine, seat, (capitalIndex + engine.board.count - 1) % engine.board.count);
+    armPhase(engine, { turnPhase: "Roll" });
+    pinDice(engine, "march", [1]);
+    using view = mountPresentation({
+      board: engine.board,
+      read: () => projectSeatSummary(engine, seat),
+    });
+    engine.submitCommand({ type: "rollAndMove" });
+    const { events } = seatEventBatch(engine, seat);
+    const supply = events.findIndex((e) => e.kind === "cashChanged" && e.reason === "supply");
+    if (delivery === "分批") {
+      await view.present(events.slice(supply, supply + 1));
+      await view.present(events.slice(supply + 1));
+    } else await view.present(events.slice(supply));
+    const coin = cashFly(seat);
+    const audio = getAudio();
+    if (delivery === "在途关再开" || delivery === "静音抵达") audio.setMuted(true);
+    if (delivery === "在途关再开") audio.setMuted(false);
+    await act(async () => {
+      if (delivery === "撤回") view.alignSupplies();
+      finishCashFly(coin);
+    });
+    expect(useFxStore.getState().strike.frame?.stage).toBe("defense");
+    expect(view.played).toEqual(atDefense);
+    if (delivery === "补给响后关再开") audio.setMuted(true);
+    if (delivery === "静音抵达" || delivery === "补给响后关再开") audio.setMuted(false);
+    await view.advance(CITY_STRIKE.breachMs);
+    expect(useFxStore.getState().strike.frame?.stage).toBe("lowered");
+    expect(view.played).toEqual(atLowered);
+  },
+);
 
 it.each(["合批", "分批"])(
   "县城燃烧攻陷后同席还领守城收益，%s两次增量不互相覆盖",
@@ -576,7 +661,7 @@ it.each(["合批", "分批"])(
       const held = pendingStrikeCash(useFxStore.getState().strike, 0);
       return held === null ? engine.players[0].cash : held;
     };
-    const coins = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin));
+    const coins = () => view.recordings("coin");
     for (const ms of [CITY_STRIKE.breachMs, CITY_STRIKE.vacateMs, CITY_STRIKE.takeoverMs])
       await view.advance(ms);
     expect(balance()).toBe(3500);
@@ -587,11 +672,12 @@ it.each(["合批", "分批"])(
     await view.advance(FX.cashGlowMs);
     expect(balance()).toBe(3805);
     expect(coins()).toHaveLength(2);
+    expect(coins()[1]).not.toBe(coins()[0]);
   },
 );
 
 async function reachFireWallHit(view: ReturnType<typeof mountPresentation>) {
-  const hits = () => view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.cityHit));
+  const hits = () => view.recordings("cityHit");
   await view.advance(CITY_STRIKE.source(false));
   await view.advance(CITY_STRIKE.card(false));
   expect(hits()).toHaveLength(0);
@@ -617,7 +703,7 @@ it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一�
   finishCashFly(cashFly(1));
   finishCashFly(cashFly(0));
   await view.advance(0);
-  expect(view.played.filter((sound) => sound === soundClipUrl(SOUND_CLIPS.coin))).toHaveLength(1);
+  expect(view.recordings("coin")).toHaveLength(1);
 });
 
 it("火烧连营两城合计先响，稍后抵达的处变不惊只亮技名和实收", async () => {
@@ -636,7 +722,7 @@ it("火烧连营两城合计先响，稍后抵达的处变不惊只亮技名和�
   await view.present(seatEventBatch(engine, 0).events);
   await reachFireWallHit(view);
   await view.advance(CITY_STRIKE.breachMs);
-  const expected = [soundClipUrl(SOUND_CLIPS.cityHit), soundClipUrl(SOUND_CLIPS.coin)];
+  const expected: SoundEvent[] = ["cityHit", "coin"];
   expect(view.played).toEqual(expected);
   await view.advance(FX.cashFlyMs - CITY_STRIKE.breachMs);
   finishCashFly(cashFly(1));
@@ -660,8 +746,7 @@ it("处变不惊在等答时独立发声，连续两批识破的收益让出恢�
   await view.present(seatEventBatch(engine, 2).events);
   await view.advance(FX.cashFlyMs);
   finishCashFly(cashFly(1));
-  const coin = soundClipUrl(SOUND_CLIPS.coin);
-  expect(view.played).toEqual([coin]);
+  expect(view.played).toEqual(["coin"]);
 
   for (const seat of [1, 0]) {
     const { pendingReaction } = read();
@@ -673,7 +758,7 @@ it("处变不惊在等答时独立发声，连续两批识破的收益让出恢�
   finishCashFly(cashFly(0));
   await view.advance(PUBLIC_CARDS.enterMs);
   finishCashFly(cashFly(1));
-  expect(view.played).toEqual([coin, soundClipUrl(SOUND_CLIPS.jinnangRestored)]);
+  expect(view.played).toEqual(["coin", "jinnangRestored"]);
 });
 
 it("放行另批到达，处变不惊正赶上同一座城破防时留白", async () => {
@@ -698,7 +783,7 @@ it("放行另批到达，处变不惊正赶上同一座城破防时留白", asyn
   await view.present(seatEventBatch(engine, 2).events, pendingReaction);
   await view.advance(100);
   finishCashFly(cashFly(1));
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cityBreach)]);
+  expect(view.played).toEqual(["cityBreach"]);
 });
 
 it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新归账声", async () => {
@@ -730,8 +815,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
     replica.apply(frame);
     await view.present(frame.events, pendingReaction);
   };
-  const coinSound = soundClipUrl(SOUND_CLIPS.coin);
-  const sounds = () => view.played.filter((sound) => sound === coinSound);
+  const sounds = () => view.recordings("coin");
 
   castFireWall(authority, first.index);
   await deliver();
@@ -804,7 +888,7 @@ it.each(["起飞前", "飞行中"])("成交卖家%s滚出左翼，立即交接�
   expect(heldCash()).toBeNull();
   expect(rail.scrollTop).toBe(40);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.cashTransfer)]);
+  expect(view.played).toEqual(["cashTransfer"]);
 });
 
 it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）", async (motion) => {
@@ -837,7 +921,7 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
   });
   await view.present(engine.snapshot().events);
   expect(engine.turnPhase).toBe("AwaitingBankruptcySettle");
-  expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.upgrade)]);
+  expect(view.played).toEqual(["upgrade"]);
 
   engine.submitCommand({
     type: "confirmBankruptcySettle",
@@ -847,9 +931,9 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
   expect(engine.players[buyer].treasures.map((held) => held.id)).toEqual([treasure.id]);
   expect(engine.players[seller].cash).toBe(sellerCash + 100);
   if (motion === "no-preference") {
-    expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.upgrade)]);
+    expect(view.played).toEqual(["upgrade"]);
     finishCashFly(cashFly(buyer));
-    expect(view.played).toEqual([soundClipUrl(SOUND_CLIPS.upgrade)]);
+    expect(view.played).toEqual(["upgrade"]);
     expect(useFxStore.getState().cashFlies).toMatchObject([
       { playerId: engine.players[seller].id, amount: 100, from: { tileIndex: city.index } },
     ]);
@@ -885,8 +969,5 @@ it.each(modes)("珍宝托管先升级，清偿后卖家响一次交接（%s）",
     finishCashFly(payment);
   }
   expect(useFxStore.getState().cashFlies).toEqual([]);
-  expect(view.played).toEqual([
-    soundClipUrl(SOUND_CLIPS.upgrade),
-    soundClipUrl(SOUND_CLIPS.cashTransfer),
-  ]);
+  expect(view.played).toEqual(["upgrade", "cashTransfer"]);
 });

@@ -23,6 +23,46 @@
     "review_required": false,
     "source": "https://commons.wikimedia.org/wiki/File:Coin_dropped_on_wooden_floor.ogg"
   },
+  "audio:item-coins-01": {
+    "path": "assets/audio/item_coins_01.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:item-coins-03": {
+    "path": "assets/audio/item_coins_03.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:item-coins-04": {
+    "path": "assets/audio/item_coins_04.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:handle-coins": {
+    "path": "assets/audio/handleCoins.ogg",
+    "source": "https://kenney.nl/assets/rpg-audio",
+    "license": "CC0 1.0",
+    "author": "Kenney Vleugels",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:handle-coins-2": {
+    "path": "assets/audio/handleCoins2.ogg",
+    "source": "https://kenney.nl/assets/rpg-audio",
+    "license": "CC0 1.0",
+    "author": "Kenney Vleugels",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
   "audio:drum": {
     "path": "assets/audio/drum-roll.ogg",
     "license": "CC0",
@@ -53,6 +93,30 @@
     "retired": true,
     "retired_at": "2026-11-26",
     "retired_reason": "#1639 胜利角句与起兵共用项目合成的主题"
+  },
+  "audio:impact-wood-light-000": {
+    "path": "assets/audio/impactWood_light_000.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:impact-wood-light-001": {
+    "path": "assets/audio/impactWood_light_001.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:impact-wood-light-002": {
+    "path": "assets/audio/impactWood_light_002.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
   },
   "audio:woodblock": {
     "path": "assets/audio/woodblock-hit.ogg",
@@ -95,6 +159,30 @@
     "license": "CC0",
     "author": "Cerise_Virtuelle (Freesound, lq ogg 预览直链)",
     "fetched_at": "2026-08-30",
+    "review_required": false
+  },
+  "audio:card-slide-5": {
+    "path": "assets/audio/card-slide-5.ogg",
+    "source": "https://kenney.nl/assets/casino-audio",
+    "license": "CC0 1.0",
+    "author": "Kenney Vleugels",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:card-slide-7": {
+    "path": "assets/audio/card-slide-7.ogg",
+    "source": "https://kenney.nl/assets/casino-audio",
+    "license": "CC0 1.0",
+    "author": "Kenney Vleugels",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:card-fan-1": {
+    "path": "assets/audio/card-fan-1.ogg",
+    "source": "https://kenney.nl/assets/casino-audio",
+    "license": "CC0 1.0",
+    "author": "Kenney Vleugels",
+    "fetched_at": "2026-12-29",
     "review_required": false
   },
   "audio:scroll-unroll": {
@@ -433,6 +521,30 @@
     "fetched_at": "2026-11-07",
     "review_required": true
   },
+  "audio:stones-01": {
+    "path": "assets/audio/stones_01.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:stones-02": {
+    "path": "assets/audio/stones_02.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:stones-03": {
+    "path": "assets/audio/stones_03.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
   "audio:stone-impact": {
     "path": "assets/audio/audio-stone-impact.ogg",
     "source": "https://freesound.org/s/431019/",
@@ -475,6 +587,30 @@
     "retired": true,
     "retired_at": "2026-12-10",
     "retired_reason": "行军起步留白"
+  },
+  "audio:wood-misc-01": {
+    "path": "assets/audio/wood_misc_01.ogg",
+    "source": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:wood-falling-02": {
+    "path": "assets/audio/wood_falling_02.ogg",
+    "source": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:wood-falling-04": {
+    "path": "assets/audio/wood_falling_04.ogg",
+    "source": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
   },
   "audio:wood-latch": {
     "path": "assets/audio/audio-wood-latch.ogg",

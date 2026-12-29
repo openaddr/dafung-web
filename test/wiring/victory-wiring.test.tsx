@@ -5,7 +5,7 @@ import { MediaAudioPlayer, setAudio, subscribeAudioPlayback, type SoundEvent } f
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
-import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
+import { soundEventOf } from "./record-audio";
 import {
   cardImpactMs,
   CEREMONY,
@@ -243,19 +243,10 @@ async function expectRestart(restart: HTMLButtonElement, back: ReturnType<typeof
 
 function observeSounds(): SoundEvent[] {
   const sounds: SoundEvent[] = [];
-  const soundsByUrl = new Map(
-    (Object.keys(SOUND_CLIPS) as SoundEvent[]).map((event) => [
-      soundClipUrl(SOUND_CLIPS[event]),
-      event,
-    ]),
-  );
   const play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
     this: HTMLMediaElement,
   ) {
-    const src = this.getAttribute("src");
-    const event = src === null ? undefined : soundsByUrl.get(src);
-    if (event === undefined) throw new Error(`未知音效素材 ${src}`);
-    sounds.push(event);
+    sounds.push(soundEventOf(this.getAttribute("src")));
     return Promise.resolve();
   });
   restoreMediaPlay = () => play.mockRestore();

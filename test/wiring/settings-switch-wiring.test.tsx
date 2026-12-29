@@ -1,7 +1,8 @@
 import { afterAll, aroundEach, beforeAll, expect, it, spyOn } from "bun:test";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
-import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
+import { getAudio } from "@app/fx/audio";
+import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { setSnapPin } from "@app/fx/catchup";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
@@ -74,8 +75,11 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
+  const mutedKey = "dafung.matchSfxMuted";
+  const previousMuted = localStorage.getItem(mutedKey);
   setSnapPin(true);
   try {
+    localStorage.removeItem(mutedKey);
     const controller = new LocalController(
       loadMap(rawMap),
       {
@@ -229,6 +233,8 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
   } finally {
     localStorage.removeItem("dafung.warlordCategory");
     await act(async () => root.unmount());
+    if (previousMuted === null) localStorage.removeItem(mutedKey);
+    else localStorage.setItem(mutedKey, previousMuted);
     container.remove();
     setController(null);
     useGameStore.getState().reset();
@@ -239,7 +245,7 @@ it("对局菜单、玩家详情和战报首触可用，托管交接、暂收和�
   }
 });
 
-it("滑动音量不误开玩家详情，音量和开关随重开应用保留", async () => {
+it("起兵时滑动音量不误开玩家详情，短号收声与重开应用都保留新设定", async () => {
   const { SettingsDialog } = await import("@app/screens/game/SettingsDialog");
   const host = document.createElement("div");
   document.body.append(host);
@@ -247,14 +253,14 @@ it("滑动音量不误开玩家详情，音量和开关随重开应用保留", a
   const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
   const preferenceKey = "dafung.matchMusic";
   const previousPreference = localStorage.getItem(preferenceKey);
-  const track = soundClipUrl(SOUND_CLIPS.diceLand);
+  const clock = installControlledClock({ monotonic: true });
   const noop = () => {};
   let inspections = 0;
 
   const render = (active: boolean, providerKey = "match") => {
     act(() =>
       root.render(
-        <AudioProvider key={providerKey} musicTracks={{ home: null, room: null, match: track }}>
+        <AudioProvider key={providerKey} musicTracks={BACKGROUND_MUSIC_TRACKS}>
           <BackgroundMusic scene="match" active={active} />
           <SettingsDialog
             targetNetWorth={rawMap.targetNetWorth}
@@ -273,6 +279,10 @@ it("滑动音量不误开玩家详情，音量和开关随重开应用保留", a
     if (audio === null) throw new Error("已配置的背景音乐缺少播放器");
     return audio;
   };
+  const sliderValue = () =>
+    document.querySelector<HTMLInputElement>(
+      `[data-testid="${TESTIDS.settingsMusicVolume}"] input[type="range"]`,
+    )!.valueAsNumber;
   const setVisibility = (value: DocumentVisibilityState) => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -283,9 +293,9 @@ it("滑动音量不误开玩家详情，音量和开关随重开应用保留", a
     setVisibility("visible");
     render(false);
     const audio = media();
-    expect(audio.getAttribute("src")).toBe(track);
+    expect(audio.getAttribute("src")).toBe(BACKGROUND_MUSIC_TRACKS.match);
     expect(audio.loop).toBe(true);
-    expect(audio.volume).toBe(0.1);
+    expect(sliderValue()).toBe(10);
     expect(audio.paused).toBe(true);
 
     render(true);
@@ -300,12 +310,30 @@ it("滑动音量不误开玩家详情，音量和开关随重开应用保留", a
     const overview = document.querySelector<HTMLElement>(
       `[data-testid="${TESTIDS.settingsOverview}"]`,
     )!;
+    point(slider, "pointerdown", 511, 281);
+    point(slider, "pointerup", 511, 281);
+    expect(audio.paused).toBe(false);
+    expect(audio.volume).toBeCloseTo(0.31623, 5);
+
+    getAudio().play("gameStart");
+    await clock.settle();
+    await clock.advance(64);
+    point(slider, "pointerdown", 271, 281);
+    point(slider, "pointerup", 271, 281);
+    expect(audio.volume).toBe(0);
+    expect(audio.paused).toBe(true);
     // WebView 只把首尾交给滑杆，再向松手落点补发一次 click。
     point(slider, "pointerdown", 451, 292);
     point(slider, "pointerup", 451, 114);
     point(overview, "click", 451, 114);
-    expect(audio.volume).toBe(0.75);
+    expect(sliderValue()).toBe(75);
+    expect(audio.paused).toBe(false);
+    expect(audio.volume).toBeCloseTo(0.15157, 5);
     expect(inspections).toBe(0);
+    getAudio().stop("presentation");
+    await clock.advance(300);
+    const restoredVolume = audio.volume;
+    expect(restoredVolume).toBeCloseTo(0.26954, 5);
 
     using hit = spyOn(document, "elementFromPoint").mockReturnValue(slider);
     point(overview, "pointerdown", 395, 128);
@@ -331,7 +359,8 @@ it("滑动音量不误开玩家详情，音量和开关随重开应用保留", a
     expect(findSwitch(TESTIDS.settingsSfx).getAttribute("aria-checked")).toBe("true");
     expect(audio.paused).toBe(true);
     render(true, "reopened");
-    expect(media().volume).toBe(0.75);
+    expect(sliderValue()).toBe(75);
+    expect(media().volume).toBe(restoredVolume);
     expect(media().paused).toBe(true);
     expect(findSwitch(TESTIDS.settingsMusic).getAttribute("aria-checked")).toBe("false");
 
@@ -346,5 +375,6 @@ it("滑动音量不误开玩家详情，音量和开关随重开应用保留", a
     else Object.defineProperty(document, "visibilityState", visibility);
     if (previousPreference === null) localStorage.removeItem(preferenceKey);
     else localStorage.setItem(preferenceKey, previousPreference);
+    clock.restore();
   }
 });

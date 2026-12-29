@@ -2,7 +2,14 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import sources from "../apps/client/public/assets/manifest.json";
-import { SOUND_CLIPS, type SoundEvent } from "../apps/client/src/app/fx/sound-clips";
+import {
+  ORIGINAL_CLIPS,
+  SOUND_CLIPS,
+  SOUND_EVENTS,
+  soundClipsFor,
+  type SoundClip,
+  type SoundEvent,
+} from "../apps/client/src/app/fx/sound-clips";
 
 type RecordingId = Extract<keyof typeof sources, `audio:${string}`>;
 type Recording = { path: string; source?: string; review_required?: boolean };
@@ -248,7 +255,7 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
       mixRecording(out, "audio:bass-drum", 0.063, 0.183, 0.09, { speed: 0.91, lowPassHz: 810 });
     }),
   cityConquest: () =>
-    render(0.6, (out) => {
+    render(0.548, (out) => {
       mixRecording(out, "audio:wood-latch", 0.002, 0.158, 0.33, {
         speed: 0.76,
         highPassHz: 125,
@@ -263,12 +270,13 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
         highPassHz: 150,
         lowPassHz: 5600,
       });
-      // 旗帛与断木错开，滤去录音中压住碎裂细节的低频风声。
-      mixRecording(out, "audio:flag-flaps", 1.364, 0.45, 1.05, {
-        offset: 0.15,
-        highPassHz: 200,
-        lowPassHz: 5400,
-        releaseMs: 82,
+      // 断木后接录音开头的两次布帛拍动，滤掉低频风声，收尾让出归账声。
+      mixRecording(out, "audio:flag-flaps", 0.043, 0.36, 3.3, {
+        offset: 0.188,
+        speed: 0.8,
+        highPassHz: 335,
+        lowPassHz: 6400,
+        releaseMs: 60,
       });
     }),
   ledgerClose: () =>
@@ -347,16 +355,21 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     }),
   reactionTick: () =>
     render(0.135, (out) => {
-      mixRecording(out, "audio:ceramic-tap", 0.018, 0.135, 0.13, {
-        speed: 0.73,
-        lowPassHz: 2900,
-        releaseMs: 85,
-        decay: "qua",
+      // 末段在一条成品内同音高连叩，先轻后重，区别于开窗单叩和重连下行双音。
+      const tap = { speed: 0.73, lowPassHz: 2900, decay: "qua" } as const;
+      mixRecording(out, "audio:ceramic-tap", 0.027, 0.061, 0.11, { ...tap, releaseMs: 35 });
+      mixRecording(out, "audio:ceramic-tap", 0.027, 0.074, 0.13, {
+        ...tap,
+        offset: 0.061,
+        releaseMs: 46,
       });
     }),
 };
 
-function encode(file: string, input: string[], pcm?: Float32Array) {
+// 锣鼓只突出原录音的中频击头。均衡后按局内最响的 100 ms 分别配回旧版响度。
+const strikeGain: Partial<Record<SoundEvent, number>> = { bankrupt: 0.847, victoryDrum: 0.895 };
+
+function encode(file: string, input: string[], filters: string[], pcm?: Float32Array) {
   if (pcm?.some((sample) => !Number.isFinite(sample) || Math.abs(sample) > 1))
     throw new Error(`混制音效 ${file} 超出满幅`);
   const result = Bun.spawnSync(
@@ -367,6 +380,7 @@ function encode(file: string, input: string[], pcm?: Float32Array) {
       "error",
       "-y",
       ...input,
+      ...(filters.length ? ["-af", filters.join(",")] : []),
       "-map_metadata",
       "-1",
       "-c:a",
@@ -380,40 +394,47 @@ function encode(file: string, input: string[], pcm?: Float32Array) {
   if (result.exitCode !== 0) throw new Error(`生成 ${file} 失败`);
 }
 
-const requested = Bun.argv.slice(2);
-for (const event of requested) {
-  if (!Object.hasOwn(SOUND_CLIPS, event)) throw new Error(`未知音效事件 ${event}`);
-}
-const events = (requested.length ? requested : Object.keys(SOUND_CLIPS)) as SoundEvent[];
-mkdirSync(playbackDir, { recursive: true });
 const encoded = new Set<string>();
-for (const event of events) {
-  const clip = SOUND_CLIPS[event];
-  if (encoded.has(clip.file)) continue;
+function buildClip(event: SoundEvent, clip: SoundClip, eq: string[]) {
+  if (encoded.has(clip.file)) return;
   encoded.add(clip.file);
   if (clip.kind === "mix") {
     const generate = mixes[event];
     if (!generate) throw new Error(`缺少 ${event} 的录音混制配方`);
-    encode(clip.file, ["-f", "f32le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0"], generate());
-    continue;
+    encode(
+      clip.file,
+      ["-f", "f32le", "-ar", String(rate), "-ac", "1", "-i", "pipe:0"],
+      eq,
+      generate(),
+    );
+    return;
   }
 
-  const asset = Object.values(sources).find(({ path }) => path === `assets/audio/${clip.file}`);
-  const sourcePath = recordingPath(asset, clip.file);
-  if (!clip.trim) continue;
-  const { startAt = 0, stopAt, releaseMs } = clip.trim;
+  const { sourceFile = clip.file } = clip;
+  const asset = Object.values(sources).find(({ path }) => path === `assets/audio/${sourceFile}`);
+  const sourcePath = recordingPath(asset, sourceFile);
+  if (!clip.trim) return;
+  const { startAt = 0, stopAt, releaseMs, gain = 1 } = clip.trim;
   const duration = stopAt - startAt;
   const release = releaseMs / 1000;
-  encode(clip.file, [
-    "-ss",
-    String(startAt),
-    "-i",
-    sourcePath,
-    "-ac",
-    "1",
-    "-t",
-    String(duration),
-    "-af",
-    `afade=t=out:st=${duration - release}:d=${release}:curve=exp`,
-  ]);
+  encode(
+    clip.file,
+    ["-ss", String(startAt), "-i", sourcePath, "-ac", "1", "-t", String(duration)],
+    [`volume=${gain}`, `afade=t=out:st=${duration - release}:d=${release}:curve=exp`, ...eq],
+  );
+}
+
+const requested = Bun.argv.slice(2);
+for (const event of requested) {
+  if (!Object.hasOwn(SOUND_CLIPS, event)) throw new Error(`未知音效事件 ${event}`);
+}
+const events = requested.length ? (requested as SoundEvent[]) : SOUND_EVENTS;
+mkdirSync(playbackDir, { recursive: true });
+const originals: Partial<Record<SoundEvent, SoundClip>> = ORIGINAL_CLIPS;
+for (const event of events) {
+  const level = strikeGain[event];
+  const eq = level === undefined ? [] : ["equalizer=f=750:t=q:w=0.75:g=6", `volume=${level}`];
+  for (const clip of soundClipsFor(event)) buildClip(event, clip, eq);
+  const original = originals[event];
+  if (original) buildClip(event, original, []);
 }

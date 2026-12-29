@@ -1,6 +1,11 @@
 import { cpSync, rmSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { SOUND_CLIPS, soundClipUrl, soundAssetUrl } from "../apps/client/src/app/fx/sound-clips";
+import {
+  SOUND_EVENTS,
+  soundClipsFor,
+  soundClipUrl,
+  soundAssetUrl,
+} from "../apps/client/src/app/fx/sound-clips";
 import { auditionRecordingFiles } from "../apps/client/src/app/screens/sound/sound-catalog";
 import clientAssets from "../apps/client/asset-plugin";
 import { CLIENT_DIR } from "./dist-freshness";
@@ -17,7 +22,7 @@ cpSync(assets, outdir, {
   filter: (path) => path !== entry && !(path.startsWith(audio) && path.endsWith(".ogg")),
 });
 const sounds = new Set([
-  ...Object.values(SOUND_CLIPS).map(soundClipUrl),
+  ...SOUND_EVENTS.flatMap(soundClipsFor).map(soundClipUrl),
   ...auditionRecordingFiles().map(soundAssetUrl),
 ]);
 for (const url of sounds) cpSync(join(assets, url), join(outdir, url));

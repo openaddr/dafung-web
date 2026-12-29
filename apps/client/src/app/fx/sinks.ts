@@ -8,7 +8,7 @@ import type { BoardAnchor } from "@app/components/board/board-viewport";
 import type { CardLine, CityIncome, StrikeFrame } from "./city-strike";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { CashArrivalSound, CashWave } from "./cash-arrival";
-import { getAudio, type SoundEvent } from "./audio";
+import { getAudio, type DeferredSound, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { refreshHandDraws } from "./hand-draw";
@@ -32,7 +32,7 @@ import type {
 } from "./presentation";
 
 interface CashFlight {
-  readonly cues: Map<CashArrivalCue, () => void>;
+  readonly cues: Map<CashArrivalCue, DeferredSound>;
   withdraw?(): void;
   release?: () => void;
 }
@@ -99,7 +99,7 @@ export function createEngineSink(): EngineSink {
   }
   // 每笔都要在真实抵达时结清跨批身份和等候的演出，即使同拨已有其他铜钱发声。
   const claimArrival = (flight: CashFlight) => {
-    const sounds: Partial<Record<CashArrivalCue["event"], () => void>> = {};
+    const sounds: Partial<Record<CashArrivalCue["event"], DeferredSound>> = {};
     for (const [cue, play] of flight.cues) {
       if (arrived.has(cue)) continue;
       arrived.add(cue);
@@ -142,8 +142,11 @@ export function createEngineSink(): EngineSink {
         () => cashSound.playedThisBeat,
       );
     },
+    deferBreach() {
+      return getAudio().defer("cityBreach");
+    },
     playCoin(payment) {
-      cashSound.settle(payment, () => getAudio().play("coin"));
+      cashSound.settle(payment, getAudio().defer("coin"));
     },
     deferStrikeCoin(payment) {
       const coin = getAudio().defer("coin");
@@ -262,6 +265,9 @@ export function createEngineSink(): EngineSink {
       if (pending === undefined || signal.aborted) return;
       return pending.arrival.then(() => holdBeforeIncome(pending.cue, signal));
     },
+    supplyPlayedThisBeat(turn) {
+      return cashSound.supplyPlayedThisBeat(turn);
+    },
     settleIncome(income) {
       useFxStore.setState(({ strike }) => ({
         strike: {
@@ -377,6 +383,9 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     playSound(event) {
       calls.push({ op: "sound", event });
     },
+    deferBreach() {
+      return () => this.playSound("cityBreach");
+    },
     playCoin() {
       calls.push({ op: "sound", event: "coin" });
     },
@@ -432,6 +441,10 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     waitForSupply() {
       return undefined;
+    },
+    supplyPlayedThisBeat() {
+      // 记录器只记起飞，不触发抵达回调。
+      return false;
     },
     settleIncome(income) {
       calls.push({ op: "income", income });

@@ -1,4 +1,4 @@
-import type { SoundEvent } from "@app/fx/sound-clips";
+import { ORIGINAL_CLIPS, soundClipFile, soundClipGain, type SoundEvent } from "@app/fx/sound-clips";
 
 const groups = [
   ["opening", "界面与开局"],
@@ -14,7 +14,7 @@ type Group = (typeof groups)[number][0];
 interface SoundRecording {
   readonly label: string;
   readonly file: string;
-  /** 原录音的绝对试听音量，按最响的 100 ms 与对局成品配平。 */
+  /** 对照版本的绝对试听音量，按最响的 100 ms 与对局成品配平。 */
   readonly volume: number;
 }
 
@@ -23,6 +23,11 @@ export interface SoundRow {
   label: string;
   when: string;
   recordings?: readonly SoundRecording[];
+}
+
+function original(event: keyof typeof ORIGINAL_CLIPS, label: string): SoundRecording {
+  const clip = ORIGINAL_CLIPS[event];
+  return { label, file: soundClipFile(clip), volume: soundClipGain(clip) };
 }
 
 /** 手机导入的录音保留各条目原有试听音量，独立于成品的裁剪、混制与调音。 */
@@ -46,7 +51,12 @@ const rows: Record<SoundEvent, SoundRow> = {
   reconnectFailure: { group: "opening", label: "重连提示", when: "连接恢复失败，出现恢复操作" },
   stamp: { group: "opening", label: "石印", when: "定都「筑」章、探宝成功「得」印及通用印章" },
   gameStart: { group: "opening", label: "起兵短号", when: "全员定都正式起兵，配乐暂时放轻" },
-  diceLand: { group: "movement", label: "骰签落定", when: "骰签定面，或拼点签面依次落定" },
+  diceLand: {
+    group: "movement",
+    label: "骰签落定",
+    when: "骰签定面，或拼点签面依次落定",
+    recordings: [original("diceLand", "旧版木块敲击")],
+  },
   verdictChime: {
     group: "movement",
     label: "拼点音效·旁观或平局",
@@ -63,12 +73,20 @@ const rows: Record<SoundEvent, SoundRow> = {
     when: "你输掉拼点时，印章落下响两声，先高后低",
   },
   buy: { group: "cities", label: "购地成交", when: "购地成功，盖上「据」印" },
-  upgrade: { group: "cities", label: "城防升级", when: "城防升级或公道买卖实际提升城池等级" },
+  upgrade: {
+    group: "cities",
+    label: "城防升级",
+    when: "城防升级或公道买卖实际提升城池等级，木榫连扣两记",
+    recordings: [original("upgrade", "旧版木榫扣合")],
+  },
   cityHit: {
     group: "cities",
     label: "城池受击",
-    when: "火攻降低防御值。火烧连营只在受损最重的城池响一次",
-    recordings: [{ label: "石击录音", file: "audio-stone-impact.ogg", volume: 0.2 }],
+    when: "冲车、投石或火攻扣防但未破防。火烧连营只响最重的一档",
+    recordings: [
+      original("cityHit", "旧版短石击"),
+      { label: "石击录音", file: "audio-stone-impact.ogg", volume: 0.137 },
+    ],
   },
   cityBreach: { group: "cities", label: "破防", when: "城池被打至降级，或都城防御打空" },
   cityConquest: { group: "cities", label: "攻陷", when: "非都城被攻陷，城池易主或变为无主" },
@@ -76,13 +94,17 @@ const rows: Record<SoundEvent, SoundRow> = {
     group: "cash",
     label: "银两归账",
     when: "同一批收入在首枚铜钱抵达时只响一次，守城收益每轮只响一次",
-    recordings: [{ label: "硬币落木地板录音", file: "coin-drop.ogg", volume: 0.035 }],
+    recordings: [
+      original("coin", "旧版铜钱落木"),
+      { label: "硬币落木地板录音", file: "coin-drop.ogg", volume: 0.035 },
+    ],
   },
   pay: { group: "cash", label: "失去银子", when: "独立扣掉银两，负向金额出现" },
   cashTransfer: {
     group: "cash",
     label: "铜钱交接",
     when: "玩家转账或珍宝交割，收款方的铜钱抵达席位",
+    recordings: [original("cashTransfer", "旧版铜钱交接")],
   },
   ledgerClose: {
     group: "cash",
@@ -93,15 +115,28 @@ const rows: Record<SoundEvent, SoundRow> = {
     group: "cards",
     label: "锦囊入手",
     when: "你的回合开始时摸到锦囊，一次摸牌只响一声",
-    recordings: [{ label: "卷纸录音", file: "scroll-unroll.ogg", volume: 1 }],
+    recordings: [
+      original("jinnangDraw", "旧版纸擦"),
+      { label: "卷纸录音", file: "scroll-unroll.ogg", volume: 1 },
+    ],
   },
   jinnangCountered: { group: "cards", label: "识破铜扣", when: "识破的结果确定生效" },
   jinnangRestored: { group: "cards", label: "反识破回音", when: "反识破后，原来的锦囊恢复生效" },
   reactionOpen: { group: "cards", label: "应答提示", when: "首次提示你可以应答" },
   reactionTick: { group: "cards", label: "倒计时提醒", when: "还剩 3 秒，你仍可应答" },
-  bankrupt: { group: "finale", label: "倒旗起锣", when: "确认破产出局，旗帜开始倒下" },
+  bankrupt: {
+    group: "finale",
+    label: "倒旗起锣",
+    when: "确认破产出局，旗帜开始倒下",
+    recordings: [original("bankrupt", "旧版倒旗锣声")],
+  },
   coinsBox: { group: "finale", label: "铜钱散落", when: "破产出局时，铜钱散落" },
-  victoryDrum: { group: "finale", label: "终局单鼓", when: "正常终局的胜利卷轴登场" },
+  victoryDrum: {
+    group: "finale",
+    label: "终局单鼓",
+    when: "正常终局的胜利卷轴登场",
+    recordings: [original("victoryDrum", "旧版终局单鼓")],
+  },
   victory: {
     group: "finale",
     label: "称帝落印与短号",
@@ -116,7 +151,7 @@ export const soundGroups = groups.map(([key, label]) => ({
   rows: entries.filter(([, row]) => row.group === key),
 }));
 
-/** 客户端随包提供的试听原录音。 */
+/** 客户端随包提供的对照录音。 */
 export function auditionRecordingFiles() {
   return entries.flatMap(([, { recordings }]) =>
     recordings ? recordings.map(({ file }) => file) : [],
