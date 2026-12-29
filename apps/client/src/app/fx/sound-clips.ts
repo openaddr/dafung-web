@@ -1,43 +1,109 @@
 // 对局音效的素材、响度与收尾。裁剪和混制在打包前生成，播放侧直接读成品。
-type SoundClip =
-  | {
-      kind: "recording";
-      file: string;
-      volume?: number;
-      trim?: { startAt?: number; stopAt: number; releaseMs: number };
-    }
-  | { kind: "mix"; file: string };
+interface Recording {
+  kind: "recording";
+  file: string;
+  /** 同一录音制作多版时，指定与成品异名的原片。 */
+  sourceFile?: string;
+  volume: number;
+  trim?: { startAt?: number; stopAt: number; releaseMs: number; gain?: number };
+}
+
+export type SoundClip = Recording | { kind: "mix"; file: string };
+type SoundEntry = SoundClip & { alternatives?: readonly Recording[] };
+
+function woodTap(file: string, gain: number): Recording {
+  // 原始 Vorbis 解码峰值超过满幅，在转码前配平，保留第一毫秒的起音。
+  return { kind: "recording", file, volume: 1, trim: { stopAt: 0.122, releaseMs: 32, gain } };
+}
+
+function recordingRecipe(durationSec: number, releaseMs: number) {
+  return (file: string, startAt: number, gain: number): Recording => ({
+    kind: "recording",
+    file,
+    volume: 1,
+    trim: { startAt, stopAt: startAt + durationSec, releaseMs, gain },
+  });
+}
+
+// 两次滑牌和扇牌末尾的一次纸擦，把重音对齐在开播后约 50 毫秒。
+const cardEdge = recordingRecipe(0.124, 24);
+// 只留首次落下和轻弹，下一拍的摸牌与守城收入另起一声。
+const coinDrop = recordingRecipe(0.148, 28);
+// 掌心短促的连续轻碰，避开原录音中最尖的一下。
+const coinHandoff = recordingRecipe(0.2, 35);
+// 只留一记短碰，滚落的余音留给破防。
+const stoneHit = recordingRecipe(0.122, 36);
+
+function woodLatch(file: string, gain: number): Recording {
+  // 保留原声中相隔约 100 毫秒的两记扣合，一次升级只播一条。
+  return {
+    kind: "recording",
+    file,
+    volume: 1,
+    trim: { startAt: 0.004, stopAt: 0.224, releaseMs: 38, gain },
+  };
+}
 
 const clips = {
   diceLand: {
-    kind: "recording",
-    file: "woodblock-hit.ogg",
-    volume: 0.21,
-    trim: { startAt: 0.008, stopAt: 0.13, releaseMs: 32 },
+    ...woodTap("impactWood_light_000.ogg", 0.1726),
+    alternatives: [
+      woodTap("impactWood_light_001.ogg", 0.2109),
+      woodTap("impactWood_light_002.ogg", 0.17),
+    ],
   },
-  coin: { kind: "mix", file: "coin-drop.ogg" },
+  coin: {
+    ...coinDrop("item_coins_01.ogg", 0.008, 0.135),
+    alternatives: [
+      coinDrop("item_coins_03.ogg", 0.01, 0.1133),
+      coinDrop("item_coins_04.ogg", 0.051, 0.1064),
+    ],
+  },
   pay: { kind: "mix", file: "pay.ogg" },
   stamp: {
     kind: "recording",
     file: "stamp-seal.ogg",
+    volume: 0.3,
     trim: { startAt: 0.284, stopAt: 0.57, releaseMs: 100 },
   },
   buy: { kind: "mix", file: "property-purchase.ogg" },
-  cashTransfer: { kind: "mix", file: "cash-transfer.ogg" },
-  upgrade: { kind: "mix", file: "property-upgrade.ogg" },
-  cityHit: { kind: "mix", file: "city-hit.ogg" },
+  cashTransfer: {
+    ...coinHandoff("handleCoins.ogg", 0.215, 0.3605),
+    alternatives: [coinHandoff("handleCoins2.ogg", 0.067, 0.3777)],
+  },
+  upgrade: {
+    ...woodLatch("wood_misc_01.ogg", 0.1422),
+    alternatives: [
+      woodLatch("wood_falling_02.ogg", 0.196),
+      woodLatch("wood_falling_04.ogg", 0.1626),
+    ],
+  },
+  cityHit: {
+    ...stoneHit("stones_01.ogg", 0.035, 0.2188),
+    alternatives: [
+      stoneHit("stones_02.ogg", 0.285, 0.1746),
+      stoneHit("stones_03.ogg", 0.085, 0.1496),
+    ],
+  },
   cityBreach: { kind: "mix", file: "city-breach.ogg" },
   cityConquest: { kind: "mix", file: "city-conquest.ogg" },
   ledgerClose: { kind: "mix", file: "ledger-close.ogg" },
   bankrupt: {
     kind: "recording",
     file: "gong-long.ogg",
+    volume: 0.3,
     trim: { stopAt: 2.35, releaseMs: 620 },
   },
   gameStart: { kind: "mix", file: "game-start.ogg" },
   victoryDrum: { kind: "mix", file: "victory-drum.ogg" },
   victory: { kind: "mix", file: "victory-theme.ogg" },
-  jinnangDraw: { kind: "mix", file: "jinnang-draw.ogg" },
+  jinnangDraw: {
+    ...cardEdge("card-slide-5.ogg", 0.076, 0.152),
+    alternatives: [
+      cardEdge("card-slide-7.ogg", 0.28, 0.167),
+      cardEdge("card-fan-1.ogg", 0.538, 0.152),
+    ],
+  },
   jinnangCountered: { kind: "mix", file: "jinnang-countered.ogg" },
   jinnangRestored: { kind: "mix", file: "jinnang-restored.ogg" },
   reconnectFailure: { kind: "mix", file: "reconnect-failure.ogg" },
@@ -47,20 +113,48 @@ const clips = {
   verdictChimeLose: { kind: "mix", file: "verdict-chime-lose.ogg" },
   reactionOpen: { kind: "mix", file: "reaction-open.ogg" },
   reactionTick: { kind: "mix", file: "reaction-tick.ogg" },
-} satisfies Record<string, SoundClip>;
+} satisfies Record<string, SoundEntry>;
 
 export type SoundEvent = keyof typeof clips;
-export const SOUND_CLIPS: Readonly<Record<SoundEvent, SoundClip>> = clips;
+export const SOUND_CLIPS: Readonly<Record<SoundEvent, SoundEntry>> = clips;
+export const SOUND_EVENTS = Object.keys(SOUND_CLIPS) as SoundEvent[];
+
+/** 仅供试听和重建的旧版。锣鼓沿用同一段录音，保留均衡前的版本。 */
+export const ORIGINAL_CLIPS = {
+  diceLand: {
+    kind: "recording",
+    file: "woodblock-hit.ogg",
+    volume: 0.21,
+    trim: { startAt: 0.008, stopAt: 0.13, releaseMs: 32 },
+  },
+  jinnangDraw: { kind: "mix", file: "jinnang-draw.ogg" },
+  coin: { kind: "mix", file: "coin-drop.ogg" },
+  cashTransfer: { kind: "mix", file: "cash-transfer.ogg" },
+  upgrade: { kind: "mix", file: "property-upgrade.ogg" },
+  cityHit: { kind: "mix", file: "city-hit.ogg" },
+  bankrupt: { ...clips.bankrupt, sourceFile: clips.bankrupt.file, file: "gong-long-original.ogg" },
+  victoryDrum: { ...clips.victoryDrum, file: "victory-drum-original.ogg" },
+} satisfies Partial<Record<SoundEvent, SoundClip>>;
+
+/** 转码、打包、预热、实播和逐条试听共用完整清单。 */
+export function soundClipsFor(event: SoundEvent): readonly SoundClip[] {
+  const first = SOUND_CLIPS[event];
+  return first.alternatives ? [first, ...first.alternatives] : [first];
+}
 
 export function soundClipGain(clip: SoundClip): number {
-  return clip.kind === "recording" ? (clip.volume ?? 0.3) : 1;
+  return clip.kind === "recording" ? clip.volume : 1;
 }
 
 export function soundAssetUrl(file: string): string {
   return `/assets/audio/${file}`;
 }
 
-export function soundClipUrl(clip: SoundClip): string {
+export function soundClipFile(clip: SoundClip): string {
   const directory = clip.kind !== "recording" || clip.trim ? "playback/" : "";
-  return soundAssetUrl(directory + clip.file);
+  return directory + clip.file;
+}
+
+export function soundClipUrl(clip: SoundClip): string {
+  return soundAssetUrl(soundClipFile(clip));
 }

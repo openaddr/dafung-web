@@ -1,4 +1,10 @@
-import { SOUND_CLIPS, soundClipGain, soundClipUrl, type SoundEvent } from "./sound-clips";
+import {
+  SOUND_EVENTS,
+  soundClipGain,
+  soundClipsFor,
+  soundClipUrl,
+  type SoundEvent,
+} from "./sound-clips";
 
 export type { SoundEvent } from "./sound-clips";
 
@@ -53,11 +59,14 @@ type ActivePlayback = {
   release?: GainRamp & { reason: FadeReason };
 };
 
+/** 同步返回是否提交了播放请求。实际开播由媒体另行通知。 */
+export type DeferredSound = () => boolean;
+
 interface AudioPlayer {
   /** 可选的交棒时限从开播拍起算。主线程恢复后，已响的声音继续渐出。 */
   play(event: SoundEvent, endWithinMs?: number): void;
   /** 捕获当前演出。作废或静音后，延迟发声失效。 */
-  defer(event: SoundEvent, endWithinMs?: number): () => void;
+  defer(event: SoundEvent, endWithinMs?: number): DeferredSound;
   stop(scope: PlaybackScope, mode?: PlaybackStopMode): void;
   setMuted(muted: boolean): void;
   dispose(): void;
@@ -99,6 +108,7 @@ function releaseAudio(audio: HTMLAudioElement): void {
 // (#1556)，同一进程内 HTMLAudioElement 仍可出声。
 export class MediaAudioPlayer implements AudioPlayer {
   private muted = false;
+  private readonly lastClip = new Map<SoundEvent, number>();
   private readonly idle = new Map<string, HTMLAudioElement>();
   private readonly active = new Map<HTMLAudioElement, ActivePlayback>();
   private reaction: HTMLAudioElement | null = null;
@@ -107,10 +117,26 @@ export class MediaAudioPlayer implements AudioPlayer {
 
   constructor({ preload = true }: { preload?: boolean } = {}) {
     if (!preload) return;
-    for (const clip of Object.values(SOUND_CLIPS)) {
+    for (const clip of SOUND_EVENTS.flatMap(soundClipsFor)) {
       const url = soundClipUrl(clip);
-      if (!this.idle.has(url)) this.idle.set(url, new Audio(url));
+      if (this.idle.has(url)) continue;
+      const audio = new Audio(url);
+      audio.onerror = () => {
+        console.warn(`[audio] 预热失败 ${url}`, audio.error);
+        this.idle.delete(url);
+        releaseAudio(audio);
+      };
+      this.idle.set(url, audio);
     }
+  }
+
+  /** 只在本机请求实播时，从除上次以外的录音中等概率抽一次。 */
+  private nextClipIndex(event: SoundEvent, count: number): number {
+    const last = this.lastClip.get(event);
+    const pick = Math.floor(Math.random() * (last === undefined ? count : count - 1));
+    const next = last !== undefined && pick >= last ? pick + 1 : pick;
+    this.lastClip.set(event, next);
+    return next;
   }
 
   play(event: SoundEvent, endWithinMs?: number): void {
@@ -132,11 +158,13 @@ export class MediaAudioPlayer implements AudioPlayer {
     endWithinMs?: number,
     onAuditionComplete?: (played: boolean) => void,
     auditionSource?: AuditionSource,
-  ): void {
-    if (endWithinMs === 0 || this.muted || document.visibilityState === "hidden") return;
+  ): boolean {
+    if (endWithinMs === 0 || this.muted || document.visibilityState === "hidden") return false;
 
     const auditioning = onAuditionComplete !== undefined;
-    const clip = SOUND_CLIPS[event];
+    const clips = soundClipsFor(event);
+    const rotate = !auditioning && clips.length > 1;
+    const clip = clips[rotate ? this.nextClipIndex(event, clips.length) : 0];
     const isReaction = !auditioning && (event === "reactionOpen" || event === "reactionTick");
     if (isReaction && this.reaction !== null) {
       this.fadeOut(this.active.get(this.reaction)!, "replaced");
@@ -167,14 +195,14 @@ export class MediaAudioPlayer implements AudioPlayer {
 
     audio.currentTime = 0;
     audio.muted = false;
-    // 原声拟音轻微变调。预混成品保留已编排的音高关系。
+    // 单条原声沿用轻微变调。轮换录音、判词等预混成品和试听均保持原速。
     audio.preservesPitch = false;
     audio.playbackRate =
-      clip.kind === "recording" && !auditioning ? 0.92 + Math.random() * 0.16 : 1;
+      clip.kind === "recording" && !auditioning && !rotate ? 0.92 + Math.random() * 0.16 : 1;
 
     const fail = (error: unknown) => {
       if (!this.finish(audio, playback, "failed")) return;
-      console.warn(`[audio] ${event} 播放失败`, error);
+      console.warn(`[audio] ${event} 播放失败 ${url}`, error);
       onAuditionComplete?.(false);
     };
     audio.onended = () => {
@@ -193,14 +221,13 @@ export class MediaAudioPlayer implements AudioPlayer {
     void audio.play().then(() => {
       if (this.active.get(audio) === playback) reportPlayback(playback.instance, { kind: "start" });
     }, fail);
+    return true;
   }
 
-  defer(event: SoundEvent, endWithinMs?: number): () => void {
+  defer(event: SoundEvent, endWithinMs?: number): DeferredSound {
     const generation = this.generation;
     const enabled = !this.muted && document.visibilityState !== "hidden";
-    return () => {
-      if (enabled && generation === this.generation) this.play(event, endWithinMs);
-    };
+    return () => enabled && generation === this.generation && this.playClip(event, endWithinMs);
   }
 
   private finish(
@@ -308,7 +335,7 @@ export class MediaAudioPlayer implements AudioPlayer {
 // 控制器与 React 组件共用当前路由宿主的播放器。
 const NOOP: AudioPlayer = {
   play: () => {},
-  defer: () => () => {},
+  defer: () => () => false,
   stop: () => {},
   setMuted: () => {},
   dispose: () => {},

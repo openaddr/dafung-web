@@ -354,15 +354,18 @@ export async function present(
           );
           if (!strikeCurrent()) break;
         }
-        // 恢复与扣防同拍时，把碎石留给降级或都城见底。退盾已隔开两声，多城原本就按城揭晓。
+        // 同拍已响恢复回音或回都补给时，碎石随降级或都城见底揭晓。退盾已隔开两声。
         const card = useFxStore.getState().publicCards;
+        const restored =
+          card?.table.stage === "restored" &&
+          (card.strike === strike ||
+            (strike.fireSource !== undefined &&
+              card.strike?.tileIndex === strike.fireSource.tileIndex));
+        const supplied = loss.origin === "burning" && sink.supplyPlayedThisBeat(ev.turn);
         const breachAtResult =
-          group !== undefined ||
-          (!shield &&
-            card?.table.stage === "restored" &&
-            (card.strike === strike ||
-              (strike.fireSource !== undefined &&
-                card.strike?.tileIndex === strike.fireSource.tileIndex)));
+          group !== undefined || (!shield && (restored || supplied))
+            ? sink.deferBreach()
+            : undefined;
         if (cities.some(({ loss }) => loss.defenseLoss > 0)) {
           const breach = cities.some(({ loss }) => loss.impact !== null && loss.impact !== "hit");
           if (!breachAtResult && loss.sound === "cityBreach") sink.playSound(loss.sound);
@@ -375,8 +378,8 @@ export async function present(
           if (!strikeCurrent()) break;
         }
         for (const { strike, loss } of cities) {
-          const breachHere = breachAtResult && loss.sound === "cityBreach";
-          if (breachHere) sink.playSound("cityBreach");
+          const breachHere = loss.sound === "cityBreach" ? breachAtResult : undefined;
+          breachHere?.();
           if (loss.impact === "demolished") {
             await sink.showStrike(
               { strike, loss, group, stage: "lowered" },

@@ -1,4 +1,5 @@
 import type { CashArrivalCue, JinnangSettlement, MarchRoll } from "./presentation";
+import type { DeferredSound } from "./audio";
 import type { CityIncome, StrikeGroup, StrikeLoss } from "./city-strike";
 import { useFxStore } from "./fxStore";
 
@@ -35,7 +36,7 @@ function yieldsToJinnang({ gameId, rootSeq, city }: JinnangSettlement): boolean 
 export class CashWave {
   private receipts: { playerId: string; cue: CashArrivalCue }[] = [];
   /** 减少动态效果时先就地结清各枚，到本拨收齐时一并决定是否发声。 */
-  staticCoin?: () => void;
+  staticCoin?: DeferredSound;
 
   /** 不同枚可能共用同一笔结算。撤回时只剔除本枚，正常抵达仍参与整拨判断。 */
   add(playerId: string, cues: readonly CashArrivalCue[]): () => void {
@@ -44,6 +45,10 @@ export class CashWave {
     return () => {
       this.receipts = this.receipts.filter((receipt) => !flight.includes(receipt));
     };
+  }
+
+  includesSupply(turn: number): boolean {
+    return this.receipts.some(({ cue }) => cue.supply?.turn === turn);
   }
 
   claim(promptedOwners: WeakMap<MarchRoll, Set<string>>): boolean {
@@ -77,14 +82,19 @@ type Payment = CashWave | CityIncome | StrikeGroup | StrikeLoss;
 export class CashArrivalSound {
   private readonly settled = new WeakSet<Payment>();
   private readonly promptedOwners = new WeakMap<MarchRoll, Set<string>>();
-  private beat: ReturnType<typeof setTimeout> | undefined;
+  private beat: { timer: ReturnType<typeof setTimeout>; payment: Payment } | undefined;
   private round: number | undefined;
 
   get playedThisBeat(): boolean {
     return this.beat !== undefined;
   }
 
-  settle(payment: Payment, play: () => void): void {
+  supplyPlayedThisBeat(turn: number): boolean {
+    const payment = this.beat?.payment;
+    return payment instanceof CashWave && payment.includesSupply(turn);
+  }
+
+  settle(payment: Payment, play: DeferredSound): void {
     if (this.settled.has(payment)) return;
     this.settled.add(payment);
     if ("round" in payment) {
@@ -94,12 +104,11 @@ export class CashArrivalSound {
     }
     if (this.beat !== undefined) return;
     if (payment instanceof CashWave && !payment.claim(this.promptedOwners)) return;
-    this.beat = setTimeout(() => this.reset(), 0);
-    play();
+    if (play()) this.beat = { timer: setTimeout(() => this.reset(), 0), payment };
   }
 
   reset(): void {
-    clearTimeout(this.beat);
+    clearTimeout(this.beat?.timer);
     this.beat = undefined;
     this.round = undefined;
   }

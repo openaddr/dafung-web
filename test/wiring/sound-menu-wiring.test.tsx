@@ -5,7 +5,13 @@ import type { MapSource } from "@dafung/core/engine/map-source";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
 import { MediaAudioPlayer, getAudio, setAudio } from "@app/fx/audio";
-import { SOUND_CLIPS, soundClipUrl, type SoundEvent } from "@app/fx/sound-clips";
+import {
+  SOUND_CLIPS,
+  soundClipGain,
+  soundClipsFor,
+  soundClipUrl,
+  type SoundEvent,
+} from "@app/fx/sound-clips";
 import { HOME_TID } from "@app/screens/home/testids";
 import * as soundCandidates from "@app/screens/sound/sound-candidates";
 import { TID } from "@app/screens/setup/testids";
@@ -128,7 +134,7 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
 
     await click(SOUND_TID.candidates("jinnangDraw"));
     expect(paused).toContain(played[2].player);
-    const match = SOUND_TID.candidatePlay("match");
+    const match = SOUND_TID.candidatePlay("match-1");
     const recording = SOUND_TID.candidatePlay("scroll-unroll.ogg");
     await click(match);
     expect(played.at(-1)?.src).toBe(soundClipUrl(SOUND_CLIPS.jinnangDraw));
@@ -154,6 +160,51 @@ it("首页列出每条游戏音效的触发说明，换声和关闭会停止试�
   }
 });
 
+it.each([
+  { event: "diceLand", old: "playback/woodblock-hit.ogg", volume: 0.21 },
+  { event: "jinnangDraw", old: "playback/jinnang-draw.ogg", volume: 1 },
+  { event: "coin", old: "playback/coin-drop.ogg", volume: 1 },
+  { event: "cashTransfer", old: "playback/cash-transfer.ogg", volume: 1 },
+  { event: "upgrade", old: "playback/property-upgrade.ogg", volume: 1 },
+  { event: "cityHit", old: "playback/city-hit.ogg", volume: 1 },
+  { event: "bankrupt", old: "playback/gong-long-original.ogg", volume: 0.3 },
+  { event: "victoryDrum", old: "playback/victory-drum-original.ogg", volume: 1 },
+] as const)("$event 候选可逐条原速重听实播成品，再切到旧版对照", async ({ event, old, volume }) => {
+  const { root, unmount } = createSoundMenuRoot();
+  const played: HTMLMediaElement[] = [];
+  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    played.push(this);
+    return Promise.resolve();
+  });
+  try {
+    await act(async () => root.render(<HomeWithSoundMenu />));
+    await click(HOME_TID.soundAudition);
+    await click(SOUND_TID.candidates(event));
+    const clips = soundClipsFor(event);
+    for (const [index, clip] of clips.entries()) {
+      const choose = SOUND_TID.candidatePlay("match-" + (index + 1));
+      await click(choose);
+      if (index > 0) expect(played.at(-2)!.hasAttribute("src")).toBe(false);
+      const media = played.at(-1)!;
+      expect(media.getAttribute("src")).toBe(soundClipUrl(clip));
+      expect(media.volume).toBe(soundClipGain(clip));
+      expect(media.playbackRate).toBe(1);
+    }
+    await act(async () => played.at(-1)!.dispatchEvent(new Event("ended")));
+    await click(SOUND_TID.candidatePlay("match-" + clips.length));
+    expect(played.at(-1)!.getAttribute("src")).toBe(soundClipUrl(clips.at(-1)!));
+    await click(SOUND_TID.candidatePlay(old));
+    expect(played.at(-2)!.hasAttribute("src")).toBe(false);
+    expect(played.at(-1)!.getAttribute("src")).toBe("/assets/audio/" + old);
+    expect(played.at(-1)!.volume).toBe(volume);
+    expect(played.at(-1)!.playbackRate).toBe(1);
+  } finally {
+    await unmount();
+  }
+});
+
 it("首页切到硬币和石击原录音时降低试听增益，对局仍按成品播放", async () => {
   const { root, unmount } = createSoundMenuRoot();
   const played: { src: string | null; volume: number }[] = [];
@@ -172,7 +223,7 @@ it("首页切到硬币和石击原录音时降低试听增益，对局仍按成�
       ["cityHit", "audio-stone-impact.ogg"],
     ] as const) {
       await click(SOUND_TID.candidates(event));
-      await click(SOUND_TID.candidatePlay("match"));
+      await click(SOUND_TID.candidatePlay("match-1"));
       const match = played.at(-1)!;
       await click(SOUND_TID.candidatePlay(file));
       const recording = played.at(-1)!;
@@ -181,7 +232,11 @@ it("首页切到硬币和石击原录音时降低试听增益，对局仍按成�
       expect(recording.volume).toBeLessThan(match.volume / 2);
       await click(SOUND_TID.candidatesClose);
       gameAudio.play(event);
-      expect(played.at(-1)).toEqual(match);
+      const recordings: typeof played = soundClipsFor(event).map((clip) => ({
+        src: soundClipUrl(clip),
+        volume: soundClipGain(clip),
+      }));
+      expect(recordings).toContainEqual(played.at(-1)!);
     }
   } finally {
     gameAudio.dispose();

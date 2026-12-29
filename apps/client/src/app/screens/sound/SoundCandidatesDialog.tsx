@@ -3,7 +3,13 @@ import { Button } from "@base-ui/react/button";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { soundAssetUrl, type SoundEvent } from "@app/fx/sound-clips";
+import {
+  soundAssetUrl,
+  soundClipGain,
+  soundClipsFor,
+  soundClipUrl,
+  type SoundEvent,
+} from "@app/fx/sound-clips";
 import { DialogDragHandle } from "@app/hooks/use-dialog-drag";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
@@ -73,7 +79,11 @@ export function SoundCandidatesDialog({
   }
 
   const choices = [
-    { key: "match", label: "对局成品", source: undefined },
+    ...soundClipsFor(event).map((clip, index, clips) => ({
+      key: "match-" + (index + 1),
+      label: clips.length > 1 ? "对局成品 " + (index + 1) : "对局成品",
+      source: { media: soundClipUrl(clip), volume: soundClipGain(clip) },
+    })),
     ...(row.recordings ?? []).map(({ file, label, volume }) => ({
       key: file,
       label,
@@ -98,7 +108,7 @@ export function SoundCandidatesDialog({
           <ul className="sound-candidate-rows">
             {choices.map(({ key, label, source }) => {
               const active = audition.playing === key;
-              const localFile = source !== undefined && "bytes" in source;
+              const localFile = "bytes" in source;
               return (
                 <li key={key} className="sound-audition-entry">
                   <Button

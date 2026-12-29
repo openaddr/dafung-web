@@ -3159,6 +3159,7 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   expect(played.map(({ src }) => src)).toEqual([BACKGROUND_MUSIC_TRACKS.room]);
   const roomMusic = played[0].element;
   expect(roomMusic.loop).toBe(true);
+  expect(roomMusic.volume).toBeCloseTo(0.07943, 5);
   using pauseRoomMusic = spyOn(roomMusic, "pause");
 
   act(() => sockets[0]!.disconnect());
@@ -3171,6 +3172,8 @@ it("入房校准后播放房间配乐，断线停音乐并提示重连失败", a
   const previousScreenCue = played.at(-1)!.element;
   await act(async () => useGameStore.getState().setScreen("solo-setup"));
   expect(previousScreenCue.getAttribute("src")).toBeNull();
+  expect(played.at(-1)!.src).toBe(BACKGROUND_MUSIC_TRACKS.home);
+  expect(played.at(-1)!.element.volume).toBe(0.1);
 });
 
 it("来宾从入座回包核对房间目标，离线期间换图后归座仍使用自定义目标", async () => {

@@ -2,6 +2,7 @@
 // 不镜像标记内部结构。真实类型检查、打包与进程中断按进程类判据入慢池;
 // 默认池不启动打包夹具,修改本文件时由慢池 canary 定向守住。
 import { afterEach, expect, test } from "bun:test";
+import { SOUND_EVENTS, soundClipsFor, soundClipUrl } from "@app/fx/sound-clips";
 import {
   cpSync,
   mkdirSync,
@@ -148,7 +149,10 @@ testBuild(
     const audio = join(root, DIST, "assets/audio");
     expect(readdirSync(audio)).not.toContain("source-only.ogg");
     expect(readdirSync(audio)).toContain("scroll-unroll.ogg");
-    expect(readdirSync(join(audio, "playback"))).toContain("coin-drop.ogg");
+    for (const clip of SOUND_EVENTS.flatMap(soundClipsFor)) {
+      const url = soundClipUrl(clip);
+      expect(readFileSync(join(root, DIST, url)).toString("ascii", 0, 4), url).toBe("OggS");
+    }
     expect(fresh(root)).toBe(true);
     const second = run(root, "build:client");
     expect(second.code, second.output).toBe(0);

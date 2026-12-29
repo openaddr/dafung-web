@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
-import type { BackgroundMusicScene } from "./background-music-tracks";
+import { backgroundMusicVolume, type BackgroundMusicScene } from "./background-music-tracks";
 import { useAudio } from "./AudioProvider";
 import { subscribeOpeningMusicGain } from "./opening-music-duck";
 
@@ -21,20 +21,23 @@ export const BackgroundMusic = memo(function BackgroundMusic({
 
   useLayoutEffect(() => {
     if (ref.current === null || volume === undefined) return;
-    mix.current.volume = volume / 100;
+    mix.current.volume = backgroundMusicVolume(scene, volume);
     ref.current.volume = mix.current.volume * mix.current.gain;
-  }, [track, volume]);
+  }, [scene, track, volume]);
+
+  // 滑到零或关掉配乐只暂停媒体，起兵短号仍按实际开播和结束调节增益。
+  useLayoutEffect(() => {
+    const media = ref.current;
+    if (scene !== "match" || media === null) return;
+    return subscribeOpeningMusicGain((gain) => {
+      mix.current.gain = gain;
+      media.volume = mix.current.volume * gain;
+    });
+  }, [scene, track]);
 
   useLayoutEffect(() => {
     const media = ref.current;
     if (!playing || media === null) return;
-    const unsubscribeOpening =
-      scene === "match"
-        ? subscribeOpeningMusicGain((gain) => {
-            mix.current.gain = gain;
-            media.volume = mix.current.volume * gain;
-          })
-        : undefined;
     let disposed = false;
     let failed = false;
     const fail = (error: unknown) => {
@@ -69,7 +72,6 @@ export const BackgroundMusic = memo(function BackgroundMusic({
     start();
     return () => {
       disposed = true;
-      unsubscribeOpening?.();
       media.removeEventListener("error", onError);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       document.removeEventListener("pointerup", start, true);

@@ -16,6 +16,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { installControlledClock } from "./controlled-clock";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
+import { soundEventOf } from "./record-audio";
 
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
@@ -30,7 +31,13 @@ const income = () => ({
 });
 
 function listenForDraw() {
-  const play = spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const paper: string[] = [];
+  const play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (soundEventOf(this.getAttribute("src")) === "jinnangDraw") paper.push(this.src);
+    return Promise.resolve();
+  });
   const clock = installControlledClock({ monotonic: true });
   const heard: [string, number][] = [];
   const unsubscribe = subscribeAudioPlayback((event) => {
@@ -41,6 +48,7 @@ function listenForDraw() {
     sink: createEngineSink(),
     clock,
     heard,
+    paper,
     [Symbol.dispose]() {
       unsubscribe();
       setAudio(null);
@@ -51,9 +59,10 @@ function listenForDraw() {
   };
 }
 
-it("轮末归账不等摸牌，纸声随本席入手落定，单独摸牌仍在原拍", async () => {
+it("轮末归账与摸牌错拍，本席摸一张或两张各响一次，连续入手换一条纸声", async () => {
+  using _random = spyOn(Math, "random").mockReturnValue(0);
   using audio = listenForDraw();
-  const { sink, clock, heard } = audio;
+  const { sink, clock, heard, paper } = audio;
   await present([income(), draw], sink);
   await clock.settle();
   expect(heard).toEqual([["coin", 0]]);
@@ -64,9 +73,11 @@ it("轮末归账不等摸牌，纸声随本席入手落定，单独摸牌仍在�
   ]);
 
   await clock.advance(300);
-  await present([draw], sink);
+  await present([{ ...draw, count: 1 }], sink);
   await clock.settle();
   expect(heard.at(-1)).toEqual(["jinnangDraw", 475]);
+  expect(paper).toHaveLength(2);
+  expect(paper[1]).not.toBe(paper[0]);
 
   // 摸牌演出先出队、末笔守城收益已入队时，仍在本拍交接。
   await clock.advance(300);
@@ -311,14 +322,14 @@ it("AudioContext 时钟停零时仍用网页媒体播放，反应提醒平滑压
   try {
     act(() => root.render(<AudioProvider>{null}</AudioProvider>));
 
-    getAudio().play("diceLand");
-    getAudio().play("diceLand");
+    getAudio().play("buy");
+    getAudio().play("buy");
     const tails = [...played];
     const originalVolumes = tails.map((element) => element.volume);
     getAudio().play("reactionTick");
     expect(played.map((element) => element.getAttribute("src"))).toEqual([
-      "/assets/audio/playback/woodblock-hit.ogg",
-      "/assets/audio/playback/woodblock-hit.ogg",
+      "/assets/audio/playback/property-purchase.ogg",
+      "/assets/audio/playback/property-purchase.ogg",
       "/assets/audio/playback/reaction-tick.ogg",
     ]);
     expect(played[0]).not.toBe(played[1]);
@@ -331,7 +342,7 @@ it("AudioContext 时钟停零时仍用网页媒体播放，反应提醒平滑压
     expect(lowered.every((volume, i) => volume < lowering[i])).toBe(true);
     played[2].dispatchEvent(new Event("ended"));
     expect(tails.map((element) => element.volume)).toEqual(lowered);
-    getAudio().play("diceLand");
+    getAudio().play("buy");
     expect(played[3].volume).toBe(originalVolumes[0]);
     await clock.advance(48);
     expect(tails.every(({ volume }, i) => volume > lowered[i] && volume < originalVolumes[i])).toBe(
@@ -447,25 +458,30 @@ it("起兵号声实际播放时压低对局音乐，收声后继续同一播放�
     const music = host.querySelector("audio");
     if (music === null) throw new Error("缺少背景音乐播放器");
     music.currentTime = 12;
-    expect(music.volume).toBe(0.1);
+    const initialVolume = music.volume;
+    expect(initialVolume).toBeCloseTo(0.05012, 5);
 
     getAudio().play("gameStart");
     await clock.advance(80);
-    expect(music.volume).toBe(0.1);
+    expect(music.volume).toBe(initialVolume);
     hornReady.resolve();
     await clock.settle();
     await clock.advance(64);
     const ducked = music.volume;
-    expect(ducked).toBeCloseTo(0.056, 3);
+    expect(ducked).toBeCloseTo(0.02818, 5);
 
     const horn = started.find((element) => element.getAttribute("src") === hornUrl);
     if (horn === undefined) throw new Error("缺少起兵短号播放器");
     horn.dispatchEvent(new Event("ended"));
     await clock.advance(144);
     expect(music.volume).toBeGreaterThan(ducked);
-    expect(music.volume).toBeLessThan(0.1);
+    expect(music.volume).toBeLessThan(initialVolume);
     await clock.advance(156);
-    expect(music.volume).toBe(0.1);
+    expect(music.volume).toBe(initialVolume);
+    getAudio().play("coin");
+    await clock.settle();
+    await clock.advance(64);
+    expect(music.volume).toBe(initialVolume);
     expect(music.currentTime).toBe(12);
     expect(started.filter((element) => element === music)).toHaveLength(1);
   } finally {
