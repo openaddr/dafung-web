@@ -23,6 +23,7 @@ TypeScript + Bun + React 三国大富翁：公共逻辑在 `packages/core/`，�
 - 代码文件职责速查:[代码地图](./docs/reference/代码地图.md)
 - 探索领域或变更决策前：[领域文档](./docs/agents/domain.md)、[docs/adr/](./docs/adr/)
 - 视觉/交互设计(改 UI 前必读):[DESIGN.md](./docs/design/DESIGN.md)
+- 新增或更换音效前查[选材与制作](./docs/design/音效设计.md#选材与制作)。
 - 文档落点与同步见[文档规约](./docs/how-to/文档规约.md)。
 - 联机架构:[联机架构](./docs/explanation/联机架构.md)
 - 部署:[部署服务器](./docs/how-to/部署服务器.md)

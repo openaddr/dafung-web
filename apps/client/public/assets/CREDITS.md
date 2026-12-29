@@ -1,12 +1,12 @@
 # 素材来源与授权(CREDITS)
 
-这里记录客户端素材的来源与授权，机器可读字段见[素材清单](manifest.json)。外部素材由[素材工具](../../../../scripts/fetch-asset.ts)追加记录，项目生成素材的登记见[纹理素材](textures/README.md)。
+这里记录客户端素材的来源与授权，机器可读字段见[素材清单](manifest.json)。[素材工具](../../../../scripts/fetch-asset.ts)导入时自动追加记录。音效包的登记见[音效维护](audio/README.md#维护)，项目生成素材的登记见[纹理素材](textures/README.md)。
 各试听条目使用的录音见[音效素材表](audio/README.md#试听条目与录音来源)。
 已下架素材的历史授权和来源见上一发布版的[素材登记](https://github.com/openaddr/dafung-web/blob/v2026.12.5/apps/client/public/assets/CREDITS.md)和[清单](https://github.com/openaddr/dafung-web/blob/v2026.12.5/apps/client/public/assets/manifest.json)。
 
 ## 授权纪律
 
-- 外部素材优先取 **Wikimedia Commons**(CC-BY / CC-BY-SA / CC0 / Public Domain 居多),并记录 license + author。
+- 音效按[选材与制作](../../../../docs/design/音效设计.md#选材与制作)选取，其他外部素材优先取 **Wikimedia Commons**。均记录授权和作者。
 - 推断不出授权的条目在 manifest 标 `review_required: true`,**APK 公开发布前必须人工复核**。
 - 矢量 SVG 优先(体积小、与水墨风格统一、授权清晰)。
 
