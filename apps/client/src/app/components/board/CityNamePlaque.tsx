@@ -1,7 +1,7 @@
 import { useId, type CSSProperties } from "react";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
-import { CITY_PLAQUE, cityPlaqueSize } from "./city-plaque-geometry";
+import { CITY_PLAQUE, cityPlaqueSize, plaqueBottom } from "./city-plaque-geometry";
 import type { CityHighlight, TileVisualState } from "./city-scene";
 
 const colors = Theme.cityArt.nameplate;
@@ -41,18 +41,17 @@ export function CityNamePlaque({
   highlight,
   maxWidth = CITY_PLAQUE.width,
   transition,
-  lowered = false,
 }: {
   name: string;
   state: TileVisualState;
   highlight: CityHighlight;
   maxWidth?: number;
   transition?: PlaqueTransition;
-  lowered?: boolean;
 }) {
   const { level, defense, shieldPoints, isCityPicked } = state;
   const seat = state.ownerColorIndex === null ? null : playerSealPaint(state.ownerColorIndex);
   const owned = seat !== null && level !== null && defense !== null;
+  const lowered = state.defenseReadout === "result" && level === state.loweredLevel;
   const { width, gradeWidth, textLength } = cityPlaqueSize(name, maxWidth, owned);
   const { y, height, nameY, nameFontSize, barHeight } = CITY_PLAQUE;
   const frame = { x: -width / 2, y, width, height: owned ? height + barHeight : height, rx: 3.5 };
@@ -63,6 +62,8 @@ export function CityNamePlaque({
   // 起点也可能受击。角框和深底标出起点，外沿仍要表达实际受击和误伤。
   const hit = highlight === "affected" || highlight === "own";
   const accent = isCityPicked && !hit ? Theme.goldBright : highlightEdge;
+  // 定位只换名下城池的城名底色，候选、草选和受击保留各自的标记。
+  const located = highlight === "focus" && !state.isCityTarget && !isCityPicked;
   const paper = state.isCityTarget ? Theme.seatCandidateSurface : colors.neutralFill;
   // 误伤纹向两侧多露一截，下沿不再下探到城防数字。
   const side = highlight === "own" ? 2 : 0;
@@ -124,7 +125,7 @@ export function CityNamePlaque({
         width={width - 3}
         height={height - 3}
         rx={2}
-        fill={rgba(isCityPicked ? Theme.lacquer : paper)}
+        fill={located ? "var(--bv-location-surface)" : rgba(isCityPicked ? Theme.lacquer : paper)}
       />
       {owned && (
         <>
@@ -185,7 +186,7 @@ export function CityNamePlaque({
         textLength={textLength}
         lengthAdjust="spacingAndGlyphs"
         fontWeight={400}
-        fill={rgba(isCityPicked ? Theme.goldBright : colors.ink)}
+        fill={rgba(isCityPicked ? Theme.goldBright : located ? Theme.paper : colors.ink)}
       >
         {name}
       </text>
@@ -359,38 +360,54 @@ function CityDefenseReadout({
     textLength: size * scale,
     lengthAdjust: "spacingAndGlyphs",
   });
+  // 「19→20」等操作预览保留墨字纸边。当前值在薄条下共用墨底，收口不超过原有留位。
+  const changePreview = typeof value === "string";
+  const top = CITY_PLAQUE.y + CITY_PLAQUE.height + CITY_PLAQUE.barHeight - 0.7;
   return (
-    <text
-      y={CITY_PLAQUE.readoutY}
-      dominantBaseline="central"
-      fontFamily="monospace"
-      fontSize={CITY_PLAQUE.readoutSize}
-      fontWeight={700}
-      fill={rgba(colors.ink)}
-      stroke={rgba(colors.readoutStroke)}
-      strokeWidth={4}
-      strokeLinejoin="round"
-      paintOrder="stroke"
-    >
-      <tspan
-        {...slot(-reserve / 2, digits(value))}
-        data-city-hit={highlight === "defense" || undefined}
-      >
-        {value}
-      </tspan>
-      {shieldPoints > 0 && (
-        <>
-          <tspan {...slot(edge + 9, 18)} fontSize={18}>
-            ＋
-          </tspan>
-          <tspan
-            {...slot(edge + 18 + digits(shieldPoints) / 2, digits(shieldPoints))}
-            data-city-hit={highlight === "shield" || undefined}
-          >
-            {shieldPoints}
-          </tspan>
-        </>
+    <>
+      {!changePreview && (
+        <rect
+          x={-width / 2}
+          y={top}
+          width={width}
+          height={plaqueBottom(1) - top}
+          rx={3.5}
+          fill={rgba(colors.empty)}
+        />
       )}
-    </text>
+      <text
+        y={CITY_PLAQUE.readoutY}
+        dominantBaseline="central"
+        fontFamily="monospace"
+        fontSize={CITY_PLAQUE.readoutSize}
+        fontWeight={700}
+        fill={rgba(changePreview ? colors.ink : colors.defenseLight)}
+        stroke={changePreview ? rgba(colors.readoutStroke) : undefined}
+        strokeWidth={4}
+        strokeLinejoin="round"
+        paintOrder="stroke"
+      >
+        <tspan
+          {...slot(-reserve / 2, digits(value))}
+          data-city-hit={highlight === "defense" || undefined}
+        >
+          {value}
+        </tspan>
+        {shieldPoints > 0 && (
+          <>
+            <tspan {...slot(edge + 9, 18)} fontSize={18} fill={rgba(Theme.paperDim)}>
+              ＋
+            </tspan>
+            <tspan
+              {...slot(edge + 18 + digits(shieldPoints) / 2, digits(shieldPoints))}
+              fill={rgba(colors.shield)}
+              data-city-hit={highlight === "shield" || undefined}
+            >
+              {shieldPoints}
+            </tspan>
+          </>
+        )}
+      </text>
+    </>
   );
 }

@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import type { Board } from "@dafung/core/engine/board";
 import { fireWallSplashTiles } from "@dafung/core/engine/choices";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
+import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { Sym } from "@app/screens/shared/Sym";
 import { AmbientLayer } from "./AmbientLayer";
@@ -35,6 +36,26 @@ import { marchPos, useMarchSteps } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
 
 export type BoardPlayer = BoardSeat;
+
+function LocationSeal({
+  seat,
+  pawn = false,
+}: {
+  seat: Pick<BoardSeat, "guohao" | "colorIndex">;
+  pawn?: boolean;
+}) {
+  const { fill, ink } = playerSealPaint(seat.colorIndex);
+  return (
+    <span
+      className="bv-location-seal"
+      data-pawn={pawn || undefined}
+      data-long={seat.guohao.length > 1 || undefined}
+      style={{ backgroundColor: rgba(fill), color: rgba(ink) }}
+    >
+      {seat.guohao}
+    </span>
+  );
+}
 
 interface BoardViewProps {
   board: Board;
@@ -279,6 +300,7 @@ export const BoardView = memo(function BoardView({
             tile: strike.tileIndex,
             shieldLoss: shielding && loss.shieldLoss === 0 ? undefined : loss.shieldLoss,
             defenseLoss: shielding && loss.defenseLoss > 0 ? undefined : loss.defenseLoss,
+            loweredLevel: loss.impact === "demolished" ? loss.level : undefined,
           },
         ];
       });
@@ -330,6 +352,7 @@ export const BoardView = memo(function BoardView({
         defenseReadout: preview ? "preview" : result ? "result" : null,
         shieldLoss: result?.shieldLoss,
         defenseLoss: result?.defenseLoss,
+        loweredLevel: result?.loweredLevel,
         cityChangePreview: cityPickedTileIndex === tile.index ? cityChangePreview : undefined,
         isCityPicked:
           cityPickedTileIndex === tile.index ||
@@ -377,22 +400,32 @@ export const BoardView = memo(function BoardView({
   function locationAt(tileIndex: number) {
     // 城匾按公开交接逐城换主，不能提前读出座位副本的批末归属。
     const { tile, state } = cities[tileIndex];
-    const { guohao } = locatedPlayer!;
-    if (waiting) return `${guohao}暂驻${tile.name}`;
+    if (waiting) return { position: `暂驻${tile.name}`, owner: null };
     // 续行的第零格可能是刚离开的拦检城。只把整次行军的起点和本段末格当作停留。
     if (moving && tileIndex !== moving.origin && tileIndex !== timeline?.stops.at(-1)!.tileIndex)
-      return `${guohao}经过${tile.name}`;
-    const position = `${guohao}在${tile.name}`;
-    return state.ownerGuohao === null ? position : `${position} · 城主为${state.ownerGuohao}`;
+      return { position: `经过${tile.name}`, owner: null };
+    return {
+      position: `在${tile.name}`,
+      owner:
+        state.ownerGuohao === null
+          ? null
+          : { guohao: state.ownerGuohao, colorIndex: state.ownerColorIndex! },
+    };
   }
   const location = locatedTile === undefined ? null : locationAt(locatedTile);
   // 逐格文字也只生成到当前步，不能把前方拦停城预先排进可见行下方。
   const locationSteps = moving?.timeline?.stops
     .slice(0, moving.walked - moving.approach.length + 1)
-    .map(({ tileIndex }) => locationAt(tileIndex))
+    .map(({ tileIndex }) => locationAt(tileIndex).position)
     .join("\n");
 
   const viewport = layout.projection?.viewport;
+  // 关中图首排靠近左上定位提示。同城时收紧提示与上折角，棋子仍按原槽位放置。
+  const tightLocation =
+    mapId === "guanzhong" &&
+    locatedTile !== undefined &&
+    cities[locatedTile].state.occupantCount > 1 &&
+    layout.centers.every(({ y }) => y >= layout.centers[locatedTile].y);
   // 只在本席攻城草选时指向实际指定格。即便火烧范围全免伤，指定格也不变。
   const draftLine =
     cityPickedTileIndex != null && cityReadoutTiles !== undefined
@@ -427,7 +460,12 @@ export const BoardView = memo(function BoardView({
   const targetsOnly = marchChoiceScope != null;
   const groupScope = targetsOnly ? marchChoiceScope : pawnTargets ? pawnTargets.scope : "browse";
   const stack = (
-    <div className={`bv-stack ${className ?? ""}`} style={matrix} inert={inert}>
+    <div
+      className={`bv-stack ${className ?? ""}`}
+      style={matrix}
+      inert={inert}
+      data-location-tight={tightLocation || undefined}
+    >
       <CanvasBoard
         svgRef={svgRef}
         pixelRatio={area?.dpr}
@@ -509,21 +547,32 @@ export const BoardView = memo(function BoardView({
         data-map-id={mapId}
         role="status"
       >
-        {location !== null && <Sym name="watch" size={12} />}
-        {timeline ? (
+        {location !== null && (
           <>
-            <span className="sr-only">{location}</span>
-            <span className="bv-location-window">
-              <span
-                ref={cityLabel}
-                aria-hidden="true"
-                className="march-step-strip"
-                data-steps={locationSteps}
-              />
+            <span className="bv-location-position">
+              <Sym name="watch" size={12} />
+              <LocationSeal seat={locatedPlayer!} pawn />
+              {timeline ? (
+                <span className="bv-location-window">
+                  <span className="bv-location-current">{location.position}</span>
+                  <span
+                    ref={cityLabel}
+                    aria-hidden="true"
+                    className="march-step-strip"
+                    data-steps={locationSteps}
+                  />
+                </span>
+              ) : (
+                location.position
+              )}
             </span>
+            {location.owner && (
+              <span className="bv-location-owner">
+                {" · 城主为"}
+                <LocationSeal seat={location.owner} />
+              </span>
+            )}
           </>
-        ) : (
-          location
         )}
       </p>
     </div>

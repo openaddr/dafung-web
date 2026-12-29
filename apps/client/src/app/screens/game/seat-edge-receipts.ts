@@ -1,12 +1,39 @@
+import { useSyncExternalStore } from "react";
 import {
   boardReadouts,
   readBoardOccupancy,
   type BoardRect,
 } from "@app/components/board/board-occupancy";
 import { marchStepEnd } from "@app/fx/useMarch";
+import type { StrikeCashReceipt } from "@app/fx/city-strike";
+
+type CapitalLoss = NonNullable<StrikeCashReceipt["capitalLoss"]>;
+// 扣银浮字可以比城上读数留得更久。保留原回执的显示记录，随最后一处引用一起释放。
+const shown = new WeakSet<CapitalLoss>();
+const listeners = new Set<() => void>();
+
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => listeners.delete(notify);
+}
+
+export function markCapitalLossShown(debit: CapitalLoss) {
+  if (shown.has(debit)) return;
+  shown.add(debit);
+  for (const notify of listeners) notify();
+}
+
+export function seatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
+  if (!receipt || (receipt.capitalLoss && shown.has(receipt.capitalLoss))) return undefined;
+  return receipt.delta;
+}
+
+export function useSeatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
+  return useSyncExternalStore(subscribe, () => seatEdgeDelta(receipt));
+}
 
 const GAP = 2;
-const strikeMarks = ".fx-city-delta, .fx-city-closeup, .strike-receipt";
+const strikeMarks = ".fx-city-delta, .strike-receipt";
 
 /** 已画出的路迹由沙盘占位记录。另给棋子到本格落位前经过上下沿的那一截留位。 */
 function reserveMarch(board: Element, rows: HTMLElement[][], obstacles: BoardRect[]) {

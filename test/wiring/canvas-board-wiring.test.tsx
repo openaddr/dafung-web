@@ -40,18 +40,20 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 beforeEach(ensureHappyDom);
 afterEach(releaseHappyDom);
 
-function setSvgSize(width: number, height: number) {
-  Object.defineProperties(SVGSVGElement.prototype, {
-    clientWidth: { get: () => width, configurable: true },
-    clientHeight: { get: () => height, configurable: true },
-    getBoundingClientRect: { value: () => new DOMRect(0, 0, width, height), configurable: true },
+/** 只给沙盘测量入口设尺寸，圆棋折角、落点环等局部 SVG 不能占满整盘。 */
+function measureBoard(size: () => DOMRect) {
+  const rect = SVGSVGElement.prototype.getBoundingClientRect;
+  return spyOn(SVGSVGElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: SVGSVGElement,
+  ) {
+    return this.id === "board" ? size() : rect.call(this);
   });
 }
 
 it("公开范围显示火烧连营实际受击城与拦检暂驻城，收窗后撤下", async () => {
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
-  setSvgSize(844, 390);
+  using _board = measureBoard(() => new DOMRect(0, 0, 844, 390));
   const { createRoot } = await import("react-dom/client");
   const map = loadMap(mapData);
   const { board, catalog } = map;
@@ -289,7 +291,7 @@ it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面"
   const notice = `[data-testid="${TESTIDS.treasureExploration}"]`;
   try {
     let width = 330;
-    setSvgSize(width, 320);
+    using _board = measureBoard(() => new DOMRect(0, 0, width, 320));
     using resize = observeResize("#board");
     const getRect = HTMLElement.prototype.getBoundingClientRect;
     using _measure = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
@@ -324,11 +326,9 @@ it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面"
     expect(shown).not.toBeNull();
     expect(shown!.closest(".public-card-slot")!.getAttribute("data-edge")).toBe("inside");
     width = 340;
-    setSvgSize(width, 320);
     resize.notify();
     expect(host.querySelector(notice)).toBe(shown);
     width = 495;
-    setSvgSize(width, 320);
     resize.notify();
     expect(host.querySelector(notice)).toBe(shown);
   } finally {
@@ -339,7 +339,6 @@ it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面"
 
 it("关中图可用宽高变化后，城格触区、同城选人入口和草选棋子跟随都城旗", async () => {
   resetFxOrchestration();
-  setSvgSize(0, 0);
   const { BoardView } = await import("@app/components/board/BoardView");
   const { createRoot } = await import("react-dom/client");
   const map = loadMap(guanzhong);

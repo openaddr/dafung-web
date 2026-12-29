@@ -1731,8 +1731,10 @@ describe("右栏珍宝交易", () => {
     expect(el.querySelector(TESTIDS.cityTargetPicked(inspection.tileIndex))).toBeNull();
     expect(docQ(TESTIDS.duelOverlay)).toBeNull();
     const tradePanel = docQ(TESTIDS.treasureTrade)!;
-    expect(tradePanel.querySelector(`[aria-label="访客 ${mover.guohao}"]`)).not.toBeNull();
-    expect(tradePanel.textContent).toContain(`至${city.name}`);
+    const offer = tradePanel.querySelector("footer")!;
+    expect(offer.textContent).toContain(mover.guohao);
+    expect(offer.textContent).toContain(formatMoney(mover.cash));
+    expect(q(tradePanel, T.cityLevels(city.index))?.textContent).toContain(city.name);
     expect(el.querySelector('[aria-label="事件播报"]')?.textContent).toBeUndefined();
     expect(docQ(TESTIDS.treasureExploration)).toBeNull();
     click(el.querySelector(TESTIDS.city(10))!);

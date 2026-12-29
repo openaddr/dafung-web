@@ -9,7 +9,8 @@ export interface BoardOccupancy {
 
 const cityFocus =
   "[data-city-target], [data-city-fire], [data-city-reaction-target], [data-city-seat-location], [data-city-readout]";
-const boardControls = ".bv-token-target, .bv-pawn-group-trigger, .bv-city-group, .bv-seat-location";
+const boardControls =
+  ".bv-token-target, .bv-pawn-group-trigger, .bv-city-group, .bv-seat-location, .bv-location-chevron";
 
 /** 首次亮牌和链中新增的操作、定位与城防确数共用同一组边界。 */
 export function boardTargets(board: Element) {

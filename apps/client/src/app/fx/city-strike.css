@@ -54,7 +54,6 @@
   0%,
   65% {
     fill: var(--color-gold-bright);
-    stroke: var(--color-lacquer);
   }
 }
 

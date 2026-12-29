@@ -1,6 +1,10 @@
 .treasure-trade-panel {
+  /* 至少露全一张最小牌和抬牌留白，也能放下三行城况。再矮由右栏正文滚动。 */
+  --trade-card-padding: 13px;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows:
+    minmax(calc(var(--touch-target) / (var(--match-card-aspect)) + var(--trade-card-padding)), 1fr)
+    auto;
   block-size: 100%;
   min-block-size: 0;
   gap: 4px;
@@ -11,43 +15,58 @@
   display: none;
 }
 
-.treasure-trade-context,
-.treasure-trade-location {
-  display: flex;
-  align-items: center;
-  font: 13px / 1.2 var(--font-wenkai);
-}
-
 .treasure-trade-context {
   position: sticky;
-  inset-block-start: 0;
+  inset-block-end: 0;
   z-index: 1;
   flex: none;
-  flex-wrap: wrap;
-  gap: 0 2px;
-  justify-content: space-between;
-  color: var(--color-paper-dim);
-  background: var(--color-match-wood-shade);
-  font-variant-numeric: tabular-nums;
-}
-
-.treasure-trade-location {
+  display: flex;
+  align-items: center;
   gap: 3px;
+  padding-inline-end: 6px;
+  background:
+    linear-gradient(90deg, transparent, var(--color-gold-wash), transparent) center bottom / 100%
+      1px no-repeat,
+    var(--color-match-wood-shade);
 }
 
-.treasure-trade-location .city-name-link {
-  font-size: 17px;
+.treasure-trade-context .city-name-link {
+  font-size: clamp(16px, 7.5cqi, 18px);
 }
 
-.treasure-trade-seal {
-  display: grid;
-  flex: none;
-  place-items: center;
-  inline-size: 19px;
-  block-size: 20px;
-  border: 1px solid var(--color-gold-wash);
-  border-radius: 3px;
-  font: 13px / 1 var(--font-brush);
+.treasure-trade-context .city-name-link svg {
+  inline-size: 12px;
+}
+
+.treasure-trade-quote {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--color-gold-wash);
+  font: clamp(12px, 5.9cqi, 13px) / 1.2 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 收起预览时，等级、防御与每轮增收仍各留原位，避免卷尾缩短带动牌架。 */
+.treasure-trade-level {
+  min-inline-size: 3.6em;
+}
+
+.treasure-trade-quote strong {
+  font-weight: inherit;
+}
+
+.treasure-trade-defense strong[aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.treasure-trade-income {
+  flex-basis: 100%;
+  min-block-size: 1lh;
+  color: var(--color-paper-dim);
 }
 
 .treasure-trade-shelf {
@@ -63,11 +82,15 @@
 }
 
 .treasure-trade-cards {
-  /* 城防换至第二行也能完整露出一排牌。上下另留 13px 给抬牌和描边。 */
-  --trade-context-space: 78px;
+  /* 城防换行时为三行读数留位。 */
+  --trade-context-space: 52px;
   --match-card-width: max(
     var(--touch-target),
-    min(74px, 29cqi, (100cqb - var(--trade-context-space) - 13px) * 0.75)
+    min(
+      74px,
+      29cqi,
+      (100cqb - var(--trade-context-space) - var(--trade-card-padding)) * var(--match-card-aspect)
+    )
   );
   flex: 1 0 auto;
   display: flex;
@@ -78,11 +101,10 @@
   padding: 9px 5px 4px;
 }
 
-/* 腾不出城防和一排牌时，城防跟牌同卷。题头、报价和操作在卷外。 */
-@container trade-shelf (height < 145px) {
+/* 腾不出城况和一排牌时先露全牌面，城况跟牌同卷。 */
+@container trade-shelf (height < 120px) {
   .treasure-trade-context {
     position: static;
-    background: transparent;
   }
 
   .treasure-trade-cards {
@@ -129,14 +151,53 @@
 
 .treasure-trade-footer {
   display: grid;
-  gap: 4px;
 }
 
-/* 先选方式时也留好宝名和单价的空间，首次选宝不挪动牌架与触区。 */
+/* 按两排按钮的实际触区留空，纸笺和漆木边框的内缩不计入。 */
+.treasure-trade-footer .match-decision-actions {
+  margin-block-start: 12px;
+}
+
+.treasure-trade-summary {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding-block-end: 4px;
+  white-space: nowrap;
+}
+
 .treasure-trade-selected {
-  min-block-size: 1lh;
-  font: 16px / 1.2 var(--font-wenkai);
-  text-align: center;
+  font: clamp(12px, 8cqi - 1px, 16px) / 1.2 var(--font-wenkai);
+}
+
+.treasure-trade-cash {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font: 13px / 1.2 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-paper);
+}
+
+.treasure-trade-cash .text-paper-dim {
+  font-size: min(1em, 12px);
+}
+
+.treasure-trade-cash .match-actor {
+  inline-size: 19px;
+  block-size: 20px;
+  font-size: 14px;
+}
+
+.treasure-trade-cash .match-actor[data-long] {
+  font-size: 10px;
+  writing-mode: vertical-rl;
+}
+
+.pile-head:has(> .treasure-trade-cash) {
+  flex-wrap: wrap;
 }
 
 .treasure-trade-modes .target-action-button {
@@ -210,33 +271,19 @@
     var(--ink-shadow-sm);
 }
 
-.treasure-trade-quote {
-  display: grid;
-  gap: 2px;
-  margin-inline-start: auto;
-  text-align: start;
-  white-space: nowrap;
-}
-
-/* 升后读数始终在右侧占位，固定两行原读数的起点。 */
-.treasure-trade-defense strong[aria-hidden="true"] {
-  visibility: hidden;
-}
-
-.treasure-trade-quote strong {
-  font-weight: inherit;
-}
-
 @container match-panel (width < 215px) {
-  .treasure-trade-context,
-  .treasure-trade-location {
-    font-size: 12px;
+  .treasure-trade-summary,
+  .treasure-trade-cash {
+    gap: 2px;
+  }
+
+  .treasure-trade-cash {
+    font-size: clamp(11px, 6cqi, 12px);
   }
 }
 
 @container match-panel (height < 255px) {
-  .treasure-trade-panel,
-  .treasure-trade-footer {
+  .treasure-trade-panel {
     gap: 0;
   }
 }
@@ -255,6 +302,28 @@
   color: var(--color-paper-dim);
 }
 
+/* 余银与保留的升级共用第二行，长城名或大额时整笔收款换行靠右。 */
+.broadcast-status:has(.treasure-trade-remainder) {
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: 4px;
+}
+
+.treasure-trade-remainder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.treasure-trade-remainder > span {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.treasure-trade-remainder .text-attr-cash {
+  font-size: clamp(12px, 5.5cqi, 13px);
+}
+
 .match-panel-broadcast-status .broadcast-detail {
   margin-inline-start: 4px;
   font: 13px / 1.35 var(--font-wenkai);
@@ -271,6 +340,8 @@
   display: flex;
   justify-content: space-between;
   gap: 3px;
+  /* 与待付及破产状态的 .broadcast-line 共用金额右沿。 */
+  padding-inline-end: 5px;
   color: var(--color-gold-bright);
   font: 13px / 18px var(--font-wenkai);
   font-variant-numeric: tabular-nums;

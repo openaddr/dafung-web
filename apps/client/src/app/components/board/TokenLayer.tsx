@@ -188,6 +188,7 @@ const Token = memo(function Token({
     alignMarchLayout(player.id, token.current!, centers, { x, y });
   }, [player.id, centers, marching, x, y]);
   const available = targets?.available.has(player.id) === true;
+  const together = groupSize > 1 && !lifted;
   const diameter = pawnDiameter(lifted ? 1 : groupSize);
   // 在途棋的触区随国号位移。副本可能早已到达，不能按批末的城格边界夹住它。
   const hit =
@@ -208,7 +209,7 @@ const Token = memo(function Token({
       data-march-yielding={yielding || undefined}
       data-march-stop={ring ?? undefined}
       data-pawn-tile={marching || opacity === 0 ? undefined : player.position}
-      data-pawn-together={(groupSize > 1 && !lifted) || undefined}
+      data-pawn-together={together || undefined}
       data-pawn-active={active || undefined}
       data-pawn-focused={focused || undefined}
       data-pawn-available={(available && !picked) || undefined}
@@ -225,6 +226,19 @@ const Token = memo(function Token({
     >
       <div className="bv-pawn" aria-hidden="true">
         <PawnFace player={player} />
+        {focused && together && (
+          <svg
+            className="bv-location-chevron"
+            data-stacked={groupSize > pawnColumns(groupSize) || undefined}
+            viewBox="-8 -7 16 10"
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M-5.2 -4.3 0 0 5.2 -4.3" stroke="var(--color-bg-deep)" strokeWidth={4.6} />
+            <path d="M-5.2 -4.3 0 0 5.2 -4.3" stroke="var(--color-paper)" strokeWidth={2.3} />
+          </svg>
+        )}
         {lifted && <span className="bv-token-ring-rotor" />}
         {ring !== null && (
           <svg className="bv-march-ring">

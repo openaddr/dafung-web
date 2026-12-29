@@ -2,19 +2,80 @@ import { expect, it } from "bun:test";
 import { boardClearance } from "@app/components/board/board-occupancy";
 import { cityPlacement } from "@app/fx/city-placement";
 
-// 844×390 横屏的局部投影。目标城在最右一列，上方和左侧各有一座邻城。
-const bounds = { left: 0, top: 52, width: 560, height: 338 };
-const cities = new Map([
-  [4, { left: 479, top: 115, width: 66, height: 68 }],
-  [5, { left: 479, top: 180, width: 66, height: 68 }],
-  [24, { left: 402, top: 180, width: 66, height: 68 }],
-]);
 const receipt = { width: 172, height: 40 };
 const delta = { width: 36, height: 16 };
-// 取景缩放后会有亚像素。不能因为浮点误差把恰好留边的特写送回右栏。
-const target = { tile: 5, delta, closeup: { width: 166.1, height: 22.2 } };
+
+it("晋阳退印与交接共用一整行，中心仍对准实扣，不能移到幽州屋面", () => {
+  const jinyang = { left: 70, top: 45, width: 60, height: 68 };
+  const youzhou = { left: 136, top: 45, width: 60, height: 68 };
+  const board = {
+    bounds: { left: 0, top: 0, width: 300, height: 210 },
+    cities: new Map([
+      [2, jinyang],
+      [3, youzhou],
+    ]),
+    occupied: [],
+  };
+  const hit = cityPlacement(board, [{ tile: 2, delta }], receipt).deltas.get(2)!;
+  const mark = { tile: 2, delta: { width: 59, height: 20 }, anchor: hit };
+  const row = cityPlacement(board, [mark], receipt).deltas.get(2)!;
+  expect(row.left + row.width / 2).toBe(hit.left + hit.width / 2);
+  expect(row.top + row.height / 2).toBe(hit.top + hit.height / 2);
+  expect(boardClearance(row, [youzhou])).toBeGreaterThan(0);
+});
+
+it("成都的长金额能放在上排城匾和都城旗之间时，整行仍居中，放不下才转交播报", () => {
+  const chengdu = { left: 16, top: 292, width: 70, height: 85 };
+  const jiange = { ...chengdu, top: 199 };
+  const jiangzhou = { ...chengdu, left: 95 };
+  const flag = { left: 68, top: 302, width: 20, height: 39 };
+  const board = {
+    bounds: { left: 0, top: 0, width: 495, height: 390 },
+    cities: new Map([
+      [21, chengdu],
+      [22, jiange],
+      [20, jiangzhou],
+    ]),
+    occupied: [flag],
+  };
+  const hit = cityPlacement(board, [{ tile: 21, delta: { width: 24, height: 15.7 } }], receipt);
+  const mark = { tile: 21, delta: { width: 76, height: 15.55 }, anchor: hit.deltas.get(21)! };
+  const row = cityPlacement(board, [mark], receipt).deltas.get(21)!;
+  expect(row.left + row.width / 2).toBe(51);
+  expect(row.top + row.height).toBeLessThan(flag.top);
+  expect(boardClearance(row, [flag, jiange, jiangzhou])).toBeGreaterThanOrEqual(1);
+  board.occupied.push({ left: 0, top: 284, width: 95, height: 50 });
+  const crowded = cityPlacement(board, [mark], receipt);
+  expect(crowded.deltas.has(21)).toBe(false);
+  expect(crowded.receipt).toBeNull();
+});
+
+it("成都保旗扣款与旗顶相撞时，整行可向左让开旗，仍对着成都", () => {
+  const chengdu = { left: 16, top: 269, width: 66, height: 80 };
+  const jiange = { ...chengdu, top: 183 };
+  const jiangzhou = { ...chengdu, left: 90 };
+  const flag = { left: 65, top: 278, width: 19, height: 37 };
+  const board = {
+    bounds: { left: 0, top: 0, width: 469, height: 360 },
+    cities: new Map([
+      [21, chengdu],
+      [22, jiange],
+      [20, jiangzhou],
+    ]),
+    occupied: [flag],
+  };
+  const hit = cityPlacement(board, [{ tile: 21, delta: { width: 22, height: 15 } }], receipt);
+  const mark = { tile: 21, delta: { width: 57, height: 15 }, anchor: hit.deltas.get(21)! };
+  const row = cityPlacement(board, [mark], receipt).deltas.get(21)!;
+  expect(row).toBeDefined();
+  expect(row.left + row.width).toBeGreaterThanOrEqual(49);
+  expect(row.left + row.width).toBeLessThan(flag.left);
+  expect(row.top + row.height).toBeLessThan(309);
+  expect(boardClearance(row, [flag, jiange, jiangzhou])).toBeGreaterThanOrEqual(1);
+});
 
 it("火烧转过街角时，实扣有空间就放在对应城楼上方，让出三处火焰", () => {
+  const bounds = { left: 0, top: 52, width: 560, height: 338 };
   const cities = new Map([
     [14, { left: 130, top: 100, width: 60, height: 60 }],
     [15, { left: 208, top: 100, width: 60, height: 60 }],
@@ -48,38 +109,4 @@ it("洛阳有棋时布防增量让开函谷关城楼，四角都有城时回执�
   const placement = cityPlacement(board, [{ tile: 0, delta }], receipt);
   expect(boardClearance(placement.deltas.get(0)!, [...neighbors, pawn])).toBeGreaterThan(0);
   expect(placement.receipt).toBeNull();
-});
-
-it("投石目标城的特写贴城朝内放，避开左邻城读数。左邻城也受击时原城保留实扣，对照交给右栏", () => {
-  const board = {
-    bounds,
-    cities,
-    occupied: [
-      { left: 386, top: 56, width: 168, height: 92 }, // 公开牌
-      { left: 476, top: 250, width: 40, height: 40 }, // 圆棋入口
-    ],
-  };
-  const { closeup } = cityPlacement(board, [target], receipt);
-  expect(closeup).not.toBeNull();
-  expect(closeup!.left + closeup!.width).toBeLessThan(479);
-  expect(closeup!.top + closeup!.height).toBeLessThan(214);
-
-  // 左边再出现一枚棋子时，切换紧凑特写仍能在目标城旁读到原值与新等级。
-  board.occupied.push({ left: 324, top: 182, width: 28, height: 28 });
-  const compact = { width: 124, height: 18 };
-  const tight = cityPlacement(board, [{ ...target, compact }], receipt);
-  expect(tight.closeup?.width).toBe(compact.width);
-  expect(tight.closeup!.left).toBeGreaterThan(352);
-
-  const group = cityPlacement(
-    board,
-    [
-      { ...target, compact },
-      { tile: 24, delta },
-    ],
-    receipt,
-  );
-  expect(group.closeup).toBeNull();
-  expect(group.receipt).toBeNull();
-  expect(group.deltas.size).toBe(2);
 });

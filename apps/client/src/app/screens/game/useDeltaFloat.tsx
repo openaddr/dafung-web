@@ -1,12 +1,12 @@
 // 席位格用跨快照现金差值显示上浮金额，动画时长取 --dur-fx。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Motion } from "@dafung/core/engine/theme";
+import type { StrikeCashReceipt } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 
 /** 一条浮标:跨快照差值 + 自增 id(列表 key 与定时移除用)。 */
-interface DeltaFloat {
+interface DeltaFloat extends StrikeCashReceipt {
   id: number;
-  delta: number;
   still: boolean;
 }
 
@@ -16,7 +16,7 @@ interface DeltaFloat {
  */
 export function useDeltaFloat(
   value: number | null,
-  receipt: number | null,
+  receipt: StrikeCashReceipt | null,
   reduced: boolean,
 ): DeltaFloat[] {
   const baseline = useFxStore((s) => s.cashBaselineId);
@@ -39,10 +39,10 @@ export function useDeltaFloat(
       return;
     }
     // 单独显示本次归账实收，避免把另一次都城失守或得银技能抵进同一拨。
-    const delta = receipt === null ? value - prev.value : receipt;
-    if (delta === 0) return;
+    const change = receipt === null ? { delta: value - prev.value } : receipt;
+    if (change.delta === 0) return;
     const id = ++idRef.current;
-    setFloats([{ id, delta, still: reduced }]);
+    setFloats([{ id, ...change, still: reduced }]);
   }, [value, receipt, baseline, reduced]);
   useEffect(() => {
     if (floats.length === 0) return;

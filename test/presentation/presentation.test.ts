@@ -32,6 +32,8 @@ import {
   marchStartTile,
 } from "../../apps/client/src/app/fx/useMarch";
 import { useFxStore } from "../../apps/client/src/app/fx/fxStore";
+import { finalStrikeFrame, strikeCashReceipt } from "@app/fx/city-strike";
+import { markCapitalLossShown, seatEdgeDelta } from "@app/screens/game/seat-edge-receipts";
 import {
   isBlowout,
   type MarchSegmentFrames,
@@ -47,6 +49,7 @@ import {
   pinDice,
   placePlayer,
   setCash,
+  setDefense,
 } from "@dafung/core/engine/planter";
 import { armUnopposedJinnang } from "../jinnang-hand";
 
@@ -67,6 +70,32 @@ beforeEach(() => {
 
 // ─────────────── 事件批直译:引擎真实转移批 ───────────────
 describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
+  it("城上已显示的都城扣银不在屏外补显，同笔分奖和另一次同额扣款仍显示", () => {
+    const breach = () => {
+      const e = makeEngine(7);
+      finishSetup(e);
+      armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+      e.gainSkill(0, "huogong");
+      const tile = e.players[1].capitalIndex;
+      placePlayer(e, 0, tile);
+      setCash(e, 1, 101);
+      setDefense(e, 1, e.board.at(tile).propertyId!, 2);
+      const play = { type: "useSkill", skillId: "huogong" } as const;
+      e.submitCommand(play);
+      const events = stepEvents(e, () => e.submitCommand({ ...play, targets: [tile] }));
+      return finalStrikeFrame(events.find((event) => event.kind === "strikeResult")!);
+    };
+    const frame = breach();
+    const debit = strikeCashReceipt(frame, 1, 51, false);
+    expect(seatEdgeDelta(debit)).toBe(-50);
+    markCapitalLossShown(frame.loss!.capitalLoss!);
+    expect(seatEdgeDelta(debit)).toBeUndefined();
+    expect(debit?.delta).toBe(-50);
+    const reward = frame.loss!.rewards[0];
+    expect(seatEdgeDelta(strikeCashReceipt(frame, 0, reward.cashAfter, false))).toBe(60);
+    expect(seatEdgeDelta(strikeCashReceipt(breach(), 1, 51, true))).toBe(-50);
+  });
+
   it.each([
     { result: "出牌止步", use: true },
     { result: "不出续走", use: false },

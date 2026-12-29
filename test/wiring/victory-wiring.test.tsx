@@ -825,7 +825,7 @@ it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和�
     controller.playDuelBatch(0);
   });
   const verdict = host.querySelector('[aria-label="事件播报"]')?.textContent;
-  expect(verdict).toMatch(/魏破产.*胡饼未成交.*蜀收余银 40 两/);
+  expect(verdict).toMatch(/魏破产.*胡饼未成交.*蜀收余银 \+40 两/);
   expect(verdict).toContain(`${city.name}保留三级`);
   const receipt = [
     ...host.querySelectorAll<HTMLButtonElement>(

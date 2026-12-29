@@ -1,6 +1,7 @@
 /* 棋盘的关键帧、SVG 子选择器和伪元素样式。 */
 
 .bv-stack {
+  --bv-location-surface: color-mix(in srgb, var(--color-pawn-picked-edge) 50%, var(--color-panel));
   position: relative;
   width: 100%;
   height: 100%;
@@ -51,12 +52,14 @@
   inset: auto auto 4px 5px;
   display: flex;
   align-items: center;
-  gap: 3px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 10px);
+  gap: 2px 0;
   padding: 2px 5px;
   border: 1px solid var(--color-pawn-picked-ring);
   border-radius: 4px;
   margin: 0;
-  background: color-mix(in srgb, var(--color-pawn-picked-edge) 50%, var(--color-panel));
+  background: var(--bv-location-surface);
   color: var(--color-paper);
   font: 13px / 1.2 var(--font-wenkai);
   pointer-events: none;
@@ -65,9 +68,56 @@
 .bv-seat-location[data-map-id="guanzhong"] {
   inset-block: 4px auto;
 }
+.bv-location-position,
+.bv-location-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  white-space: pre;
+}
+.bv-location-position {
+  min-width: 0;
+}
+.bv-location-seal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--color-paper);
+  border-radius: 2px;
+  font: 13.5px/1 var(--font-brush);
+}
+.bv-location-seal[data-pawn] {
+  border-radius: 50%;
+}
+.bv-location-seal[data-long] {
+  width: 24px;
+  height: 24px;
+  font-size: 10.5px;
+}
+.bv-stack[data-location-tight] .bv-seat-location {
+  inset-block-start: 1px;
+  padding-block: 0;
+}
+.bv-stack[data-location-tight] .bv-location-seal[data-long] {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
 .bv-location-window {
   display: block;
+  position: relative;
   overflow: clip;
+}
+/* 当前格原文供读屏和测宽，已经过的长城名不再挤占亮牌或收支的位置。 */
+.bv-location-current {
+  opacity: 0;
+}
+.bv-location-window .march-step-strip {
+  position: absolute;
+  inset: 0 auto auto 0;
+  text-align: start;
 }
 .bv-march-location {
   position: absolute;
@@ -366,6 +416,22 @@
   box-shadow:
     0 0 0 4px var(--color-paper),
     0 0 0 8px var(--color-bg-deep);
+}
+.bv-location-chevron {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px + 1px / var(--bv-world-scale));
+  translate: -50% 0;
+  width: min(80%, 16px / var(--bv-world-scale));
+}
+/* 两排时把折角收在双环上沿，给上一排的国号留白。 */
+.bv-location-chevron[data-stacked] {
+  bottom: calc(100% + 4px);
+  width: 42%;
+}
+.bv-stack[data-location-tight] .bv-location-chevron {
+  bottom: 100%;
+  width: 42%;
 }
 .bv-token[data-pawn-together][data-pawn-picked] .bv-pawn-disc {
   box-shadow:
