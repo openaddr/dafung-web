@@ -12,7 +12,7 @@ import { getAudio, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { refreshHandDraws } from "./hand-draw";
-import { CEREMONY, FX, getCatchupScale, holdReadout } from "./timings";
+import { CEREMONY, FX, getCatchupScale, holdReadout, type PlaybackSignal } from "./timings";
 import { animateMove, beginMarch } from "./useMarch";
 import type {
   BankruptcyExitEvent,
@@ -68,7 +68,7 @@ export function createEngineSink(): EngineSink {
   // 无轮末回执的普通补给独立飞行。到期燃烧、守城收益可能在飞钱期间才另批到达。
   const flyingSupplies = new Map<number, { cue: CashArrivalCue; arrival: Promise<void> }>();
   // 同一席紧接着收守城收益时，先让上一笔金额完成回弹。主动交还的铜钱不再等待。
-  function holdBeforeIncome(cue: CashArrivalCue, signal: AbortSignal) {
+  function holdBeforeIncome(cue: CashArrivalCue, signal: PlaybackSignal) {
     if (!arrived.has(cue)) return;
     const { sellerCash, supply } = cue;
     const next = useFxStore
@@ -277,7 +277,7 @@ export function createEngineSink(): EngineSink {
       useFxStore.getState().showStrike(frame);
       return holdReadout(holdMs, signal);
     },
-    cashFly(ev: CashFlyEvent, signal?: AbortSignal) {
+    cashFly(ev: CashFlyEvent, signal?: PlaybackSignal) {
       if (signal?.aborted) return;
       const reduced = prefersReducedMotion();
       // 攻城发奖只等本枚抵达，收齐时才响。所有铜钱共用撤回和释放路径。
@@ -326,7 +326,7 @@ export function createEngineSink(): EngineSink {
           signal?.removeEventListener("abort", discard);
           resolve();
         };
-        signal?.addEventListener("abort", discard, { once: true });
+        signal?.addEventListener("abort", discard);
       });
       if (signal === undefined) {
         if (cue && supply) flyingSupplies.set(supply.turn, { cue, arrival });

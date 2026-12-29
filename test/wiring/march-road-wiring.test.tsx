@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from "bun:test";
+import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { TokenLayer } from "@app/components/board/TokenLayer";
@@ -24,6 +24,7 @@ import {
   grantProperty,
   pinDice,
   placePlayer,
+  setCash,
 } from "@dafung/core/engine/planter";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import zhongyuan from "../../packages/core/maps/zhongyuan.json";
@@ -140,6 +141,77 @@ function captureFrames() {
   const frames = startFrameDiag(readEffectCounts);
   return { collect: frames.collect, [Symbol.dispose]: frames.stop };
 }
+
+it("WebView 没有 AbortSignal.any 时照常亮牌，从下邳走到长安后额外回合再到汉中", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(engine, 0, 6);
+  setCash(engine, 0, 1360);
+  giveJinnang(engine, 0, ["挟天子以令诸侯"]);
+  pinDice(engine, "march", [4, 1]);
+  using view = mountMarch(map, engine);
+  const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any")!;
+  Reflect.deleteProperty(AbortSignal, "any");
+  try {
+    await view.submit({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+    expect(useFxStore.getState().publicCards?.table).toMatchObject({
+      root: { cardId: "挟天子以令诸侯" },
+    });
+    await view.clock.frames(3000);
+    await view.submit({ type: "rollAndMove" });
+    expect(engine.players[0].position).toBe(10);
+    await act(nextFrame);
+    const pawn = view.host.querySelector<HTMLElement>(
+      `[data-token-player="${engine.players[0].id}"]`,
+    )!;
+    await view.clock.frames(MARCH.maxSegMs);
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      stage: "moving",
+      walked: 1,
+      totalSteps: 4,
+    });
+    expect(Number(pawn.getAnimations()[0].currentTime)).toBeGreaterThan(0);
+    await view.clock.frames(3 * MARCH.maxSegMs);
+    expect(pawn.dataset.pawnTile).toBe("10");
+    await view.submit({ type: "useJinnang", cardId: null });
+    await view.submit({ type: "rollAndMove" });
+    await act(nextFrame);
+    await view.clock.frames(MARCH.maxSegMs);
+    expect(pawn.dataset.pawnTile).toBe("11");
+    expect(view.effects.playing).toBe(false);
+  } finally {
+    Object.defineProperty(AbortSignal, "any", descriptor);
+  }
+});
+
+it("棋子启动位移报错时交还已确认的落点，下一席仍能行军", async () => {
+  const { map, engine } = guanzhong();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(engine, 0, 4);
+  placePlayer(engine, 1, 6);
+  pinDice(engine, "march", [2, 1]);
+  using view = mountMarch(map, engine);
+  view.relayout(view.centers);
+  const pawn = view.host.querySelector<HTMLElement>(
+    `[data-token-player="${engine.players[0].id}"]`,
+  )!;
+  const failure = new Error("无法启动棋子位移");
+  pawn.animate = () => {
+    throw failure;
+  };
+  using report = spyOn(console, "error").mockImplementation(() => {});
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledWith(expect.any(String), failure);
+  expect(pawn.dataset.pawnTile).toBe("6");
+  expect(useFxStore.getState().marching.size).toBe(0);
+  await view.submit({ type: "endDecision" });
+  await view.submit({ type: "rollAndMove" });
+  await act(nextFrame);
+  await view.clock.frames(MARCH.maxSegMs);
+  expect(useFxStore.getState().marchArrival).toMatchObject({ seat: 1, walked: 1 });
+});
 
 it("卧龙岗定位后，就绪至第一帧和下一帧各长停一次也不跳过首格", async () => {
   const { map, engine } = guanzhong();

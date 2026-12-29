@@ -26,7 +26,7 @@ import type {
   StrikeLoss,
   StrikeResult,
 } from "./city-strike";
-import { DUEL } from "./timings";
+import { DUEL, type PlaybackSignal } from "./timings";
 
 /** 一格一段。提取时定格实际经过的城与末格槽位，播放时只按显示城心投影。
  *  路迹始终连两座城的城心，棋子从上一落点（首段用出发槽）走到本段终点。 */
@@ -509,10 +509,10 @@ export interface FxSink {
   showBurningPulse(tileIndex: number, actualDamage: number): void;
   /** 从实际来源飞到收款席。传入 signal 时等本枚抵达或撤回。
    *  攻城发奖的声音由 deferStrikeCoin 统一交接，每枚自身不带声音。 */
-  cashFly(ev: CashFlyEvent, signal?: AbortSignal): void | Promise<void>;
+  cashFly(ev: CashFlyEvent, signal?: PlaybackSignal): void | Promise<void>;
   /** 轮末另批到达时，只交接本回合仍在途的补给。 */
-  waitForSupply(turn: number, signal: AbortSignal): Promise<void> | undefined;
+  waitForSupply(turn: number, signal: PlaybackSignal): Promise<void> | undefined;
   /** 单拍城况同步交接，避免把同拍归账误拆成两次。 */
   settleIncome(income: CityIncome): void;
-  showStrike(frame: StrikeFrame, holdMs: number, signal: AbortSignal): void | Promise<void>;
+  showStrike(frame: StrikeFrame, holdMs: number, signal: PlaybackSignal): void | Promise<void>;
 }

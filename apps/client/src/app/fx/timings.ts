@@ -383,10 +383,33 @@ export const CEREMONY = {
   coinCount: 10, // 撒币枚数(8–12 档中值,#492 决议)
 } as const;
 
+/** 演出只观察中断和解除监听，单个 AbortSignal 也可以直接传入。 */
+export interface PlaybackSignal {
+  readonly aborted: boolean;
+  addEventListener(type: "abort", cancel: () => void): void;
+  removeEventListener(type: "abort", cancel: () => void): void;
+}
+
+/** 队列、回合和单笔回执都能中断当前等待。只在实际等待时订阅，结束时一起解除，
+ * 不让整局存活的队列信号持有每个已播事件，也不要求 WebView 实现 AbortSignal.any。 */
+export function playbackSignal(...sources: PlaybackSignal[]): PlaybackSignal {
+  return {
+    get aborted() {
+      return sources.some((source) => source.aborted);
+    },
+    addEventListener(type, cancel) {
+      for (const source of sources) source.addEventListener(type, cancel);
+    },
+    removeEventListener(type, cancel) {
+      for (const source of sources) source.removeEventListener(type, cancel);
+    },
+  };
+}
+
 /** 只等演出。首触交还或取消会话时，同拍释放队列，不等下一格或下一帧。 */
 export function waitForPlayback(
   schedule: (finish: () => void) => () => void,
-  signal?: AbortSignal,
+  signal?: PlaybackSignal,
   motion?: EventTarget | null,
 ): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
@@ -401,13 +424,13 @@ export function waitForPlayback(
       finish();
     };
     const stop = schedule(finish);
-    signal?.addEventListener("abort", cancel, { once: true });
+    signal?.addEventListener("abort", cancel);
     motion?.addEventListener("change", cancel);
   });
 }
 
 /** 读牌、城况、归账与行军的停顿。已在减动时直接显示，途中开启也撤销原计时。 */
-export function holdReadout(ms: number, signal?: AbortSignal): Promise<void> | void {
+export function holdReadout(ms: number, signal?: PlaybackSignal): Promise<void> | void {
   if (ms <= 0 || signal?.aborted) return;
   const motion = motionPreference();
   if (motion?.matches) return;
