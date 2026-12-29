@@ -45,6 +45,7 @@ import { reactionChoicesForSeat } from "./reaction-decisions";
 import { publicPlayerRecordOf } from "../engine/player-record";
 import type {
   SeatDecisionDetails,
+  SeatPlayer,
   SeatProgress,
   SeatReaction,
   SeatSummary,
@@ -301,15 +302,36 @@ export function seatDecisionDetailsOf(
   return { ...hand, ...skills, choices };
 }
 
-/** 逐席列出可观察事实。私有抉择只给决策席，窥探牌面在当次事件送达。 */
-export function projectSeatSummary(e: GameEngine, seat: number): SeatSummary {
-  return projectSeatSummaryWithLog(e, seat, projectGameLog(e.log));
+/** 只保留公开事实，生命周期限于本次同步装配。对手手牌始终为空。 */
+function publicSummaryOf(e: GameEngine) {
+  const rawOffset = e.log.length;
+  const log = projectGameLog(e.log, 0, rawOffset);
+  const players = e.players.map((player): SeatPlayer => ({
+    ...publicPlayerRecordOf(player),
+    jinnangHand: [],
+    jinnangHandCount: player.jinnangHandCount,
+  }));
+  return {
+    log,
+    logCursor: { rawOffset, publicOffset: log.length },
+    players,
+    trend: publicTrend(e.trend),
+    contestPrize: structuredClone(e.contestPrize),
+    draftOrder: [...e.draftOrder],
+    takenCapitalIndices: [...e.takenCapitalIndices],
+    jinnangDiscard: [...e.jinnangDiscard],
+  };
 }
 
-function projectSeatSummaryWithLog(
+/** 逐席列出可观察事实。私有抉择只给决策席，窥探牌面在当次事件送达。 */
+export function projectSeatSummary(e: GameEngine, seat: number): SeatSummary {
+  return summaryForSeat(e, seat, publicSummaryOf(e));
+}
+
+function summaryForSeat(
   e: GameEngine,
   seat: number,
-  log: LogEvent[],
+  shared: ReturnType<typeof publicSummaryOf>,
   progress = seatProgressOf(e),
   details = seatDecisionDetailsOf(e, seat),
 ): SeatSummary {
@@ -325,8 +347,8 @@ function projectSeatSummaryWithLog(
     turnNumber: e.turnNumber,
     round: e.round,
     roundAnchor: e.roundAnchor,
-    trend: publicTrend(e.trend),
-    contestPrize: structuredClone(e.contestPrize),
+    trend: shared.trend,
+    contestPrize: shared.contestPrize,
     trendContest: structuredClone(
       e.trendContest?.name === "奇谋百出"
         ? {
@@ -343,13 +365,11 @@ function projectSeatSummaryWithLog(
     winner: e.winner === null ? null : e.winner.id,
     winReason: e.winReason,
     statistics: e.matchStatistics.finished,
-    draftOrder: [...e.draftOrder],
-    takenCapitalIndices: [...e.takenCapitalIndices],
-    players: e.players.map((p, i) => ({
-      ...publicPlayerRecordOf(p),
-      jinnangHand: i === seat ? [...p.jinnangHand] : [],
-      jinnangHandCount: p.jinnangHandCount,
-    })),
+    draftOrder: shared.draftOrder,
+    takenCapitalIndices: shared.takenCapitalIndices,
+    players: shared.players.map((player, index) =>
+      index === seat ? { ...player, jinnangHand: [...e.players[index].jinnangHand] } : player,
+    ),
     lastRoll: e.presentation.lastRoll,
     lastExploration: e.lastExploration,
     lastMove:
@@ -361,9 +381,9 @@ function projectSeatSummaryWithLog(
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
     marchTargetTileIndex: decision?.use ? decision.targetTileIndex : null,
     jinnangDeckCount: e.jinnangDeckCount,
-    jinnangDiscard: [...e.jinnangDiscard],
-    log,
-    logCount: log.length,
+    jinnangDiscard: shared.jinnangDiscard,
+    log: shared.log,
+    logCount: shared.log.length,
   };
 }
 
@@ -372,20 +392,19 @@ export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: numbe
   return prepareClientView(r, onlineSeats).viewForSeat(seat);
 }
 
-/** 同拍的座位摘要共用公开战报与行号锚。手牌、反应窗和抉择仍逐席投影。 */
+/** 同拍共用公开记录。手牌、竞赛计分牌名、反应窗和抉择仍逐席投影。 */
 function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
   const lobby = lobbyView(r, onlineSeats);
   const engine = r.engine;
   if (engine === null) return { viewForSeat: () => lobby, logCursor: INITIAL_GAME_LOG_CURSOR };
-  const rawOffset = engine.log.length;
-  const log = projectGameLog(engine.log, 0, rawOffset);
+  const shared = publicSummaryOf(engine);
   return {
     viewForSeat: (seat: number, progress?: SeatProgress, details?: SeatDecisionDetails) => ({
       ...lobby,
       type: "snapshot" as const,
-      ...projectSeatSummaryWithLog(engine, seat, log, progress, details),
+      ...summaryForSeat(engine, seat, shared, progress, details),
     }),
-    logCursor: { rawOffset, publicOffset: log.length },
+    logCursor: shared.logCursor,
   };
 }
 
@@ -553,8 +572,11 @@ export function autopilotDecisionOf(r: RoomSession, seat: number): AutopilotDeci
 }
 
 /** 落格授权从本席选项集派生。清算则由授权的可变卖资产决定选项可用性。 */
-function projectSeatState(e: GameEngine, seat: number, decisionPoint: string | null) {
-  const progress = seatProgressOf(e);
+function projectSeatState(
+  { engine: e, progress }: { engine: GameEngine; progress: SeatProgress },
+  seat: number,
+  decisionPoint: string | null,
+) {
   if (decisionPoint !== null && e.turnPhase === "AwaitingDecision") {
     const decisionDetails = seatDecisionDetailsOf(e, seat);
     return {
@@ -632,62 +654,54 @@ export function prepareDownlinkShot(
   withSnapshot: boolean,
 ) {
   const summary = withSnapshot ? prepareClientView(r, onlineSeats) : null;
-  return (viewerSeat: number, previousDecision?: SeatDecisionCursor): DownlinkShot =>
-    assembleSeatDownlinkShot(r, viewerSeat, batch, summary, previousDecision);
-}
-
-function assembleSeatDownlinkShot(
-  r: RoomSession,
-  viewerSeat: number,
-  batch: readonly GameEvent[],
-  summary: ReturnType<typeof prepareClientView> | null,
-  previousDecision?: SeatDecisionCursor,
-): DownlinkShot {
-  const e = r.engine;
-  const view = e?.turnPhase === "AwaitingReaction" ? e.pendingReaction?.view : null;
-  const reactionTiming =
-    view != null && reactionQueriesSeat(view, viewerSeat) ? reactionTimingOf(r) : undefined;
-  const decisionPoint = seatDecisionPointOf(r, viewerSeat);
-  const state = e === null ? null : projectSeatState(e, viewerSeat, decisionPoint);
-  const autopilot = autopilotDecisionOf(r, viewerSeat);
-  const decisionCursor = {
-    decisionPoint,
-    autopilotDecisionPoint: autopilot?.decisionPoint ?? null,
-  };
-  const visibleEvents = redactEvents(batch, viewerSeat);
-  // 房间元数据可单独改变本席的操作权，例如在原反应窗内收回托管。
-  const decisionChanged =
-    summary === null &&
-    previousDecision !== undefined &&
-    (decisionPoint !== previousDecision.decisionPoint ||
-      decisionCursor.autopilotDecisionPoint !== previousDecision.autopilotDecisionPoint);
-  const hasEvents = visibleEvents.length > 0 || decisionChanged;
-  if (hasEvents && state === null) throw new Error("未开始的房间不能发送对局事件");
-  const decision = {
-    reactionTiming,
-    decisionPoint,
-    decisionOptions: state?.decisionOptions,
-    autopilot,
-  };
-  const events =
-    state !== null && hasEvents
-      ? encodeDownlink({
-          type: "events",
-          events: visibleEvents,
-          progress: state.progress,
-          decisionDetails: state.decisionDetails,
-          ...decision,
-        })
-      : null;
-  if (summary === null) return { events, decisionCursor, snapshot: null, logCursor: null };
-  const snapshot = summary.viewForSeat(viewerSeat, state?.progress, state?.decisionDetails);
-  return {
-    events,
-    decisionCursor,
-    snapshot: encodeDownlink(
-      snapshot.type === "snapshot" ? { ...snapshot, ...decision } : snapshot,
-    ),
-    logCursor: summary.logCursor,
+  const engine = r.engine;
+  const game = engine === null ? null : { engine, progress: seatProgressOf(engine) };
+  const view = engine?.turnPhase === "AwaitingReaction" ? engine.pendingReaction?.view : null;
+  return (viewerSeat: number, previousDecision?: SeatDecisionCursor): DownlinkShot => {
+    const reactionTiming =
+      view != null && reactionQueriesSeat(view, viewerSeat) ? reactionTimingOf(r) : undefined;
+    const decisionPoint = seatDecisionPointOf(r, viewerSeat);
+    const state = game === null ? null : projectSeatState(game, viewerSeat, decisionPoint);
+    const autopilot = autopilotDecisionOf(r, viewerSeat);
+    const decisionCursor = {
+      decisionPoint,
+      autopilotDecisionPoint: autopilot?.decisionPoint ?? null,
+    };
+    const visibleEvents = redactEvents(batch, viewerSeat);
+    // 房间元数据可单独改变本席的操作权，例如在原反应窗内收回托管。
+    const decisionChanged =
+      summary === null &&
+      previousDecision !== undefined &&
+      (decisionPoint !== previousDecision.decisionPoint ||
+        decisionCursor.autopilotDecisionPoint !== previousDecision.autopilotDecisionPoint);
+    const hasEvents = visibleEvents.length > 0 || decisionChanged;
+    if (hasEvents && state === null) throw new Error("未开始的房间不能发送对局事件");
+    const decision = {
+      reactionTiming,
+      decisionPoint,
+      decisionOptions: state?.decisionOptions,
+      autopilot,
+    };
+    const events =
+      state !== null && hasEvents
+        ? encodeDownlink({
+            type: "events",
+            events: visibleEvents,
+            progress: state.progress,
+            decisionDetails: state.decisionDetails,
+            ...decision,
+          })
+        : null;
+    if (summary === null) return { events, decisionCursor, snapshot: null, logCursor: null };
+    const snapshot = summary.viewForSeat(viewerSeat, state?.progress, state?.decisionDetails);
+    return {
+      events,
+      decisionCursor,
+      snapshot: encodeDownlink(
+        snapshot.type === "snapshot" ? { ...snapshot, ...decision } : snapshot,
+      ),
+      logCursor: summary.logCursor,
+    };
   };
 }
 
