@@ -99,12 +99,12 @@ it("用右侧净化当投石攻远城，目标段只给本人，双席同步原�
   }
 });
 
-it("冲车妙计短断保留两格内选城，回执丢失后重发只扣一次，识破不退机会", async () => {
+it("冲车妙计短断保留第三格选城，回执丢失后重发只扣一次，识破不退机会", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
     armPhase(engine, { round: 13 });
     armStratagem(engine, "冲车");
     giveJinnang(engine, 0, ["净化", "急行令"]);
-    const [far, near, , origin] = unownedRoute(engine, 4);
+    const [far, near, , , origin] = unownedRoute(engine, 5);
     placePlayer(engine, 0, origin.index);
     grantProperty(engine, 1, near.propertyId, 1);
     grantProperty(engine, 1, far.propertyId, 1);
@@ -513,6 +513,7 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["火烧连营"]);
     const [source, own, enemy] = unownedRoute(engine, 3);
+    placePlayer(engine, 0, engine.board.at(source.index - 1).index);
     grantProperty(engine, 0, own.propertyId, 2);
     setDefense(engine, 0, own.propertyId, 12);
     grantProperty(engine, 1, enemy.propertyId, 2);
@@ -537,7 +538,11 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
         }),
       ]),
     });
+    expect(actor.act({ type: "toggleTarget", id: own.index }).status).toBe("unavailable");
     expect(actor.act({ type: "toggleTarget", id: source.index })).toEqual({ status: "draft" });
+    await room.connect(actor);
+    expect(actor.view.jinnang?.targets?.selected).toEqual([source.index]);
+    expect(actor.act({ type: "toggleTarget", id: own.index }).status).toBe("unavailable");
     expect(actor.act({ type: "confirm" })).toEqual({ status: "submitted" });
     expect(await actor.readUntil(isReceipt, "火烧连营出牌回执")).toMatchObject({
       outcome: "accepted",
@@ -558,11 +563,11 @@ it("在真实房间确认火源城格，两席观察相邻两座有主城各受�
   }
 });
 
-it("冲车只接受两格内的敌城，两席从事件折叠降级与实际扣防奖励", async () => {
+it("冲车只接受三格内的敌城，两席从事件折叠降级与实际扣防奖励", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["冲车"]);
-    // 从行人身后第三格起排布，前方两格也保持无主。
-    const [far, enemy, own, origin] = unownedRoute(engine, 6);
+    // 从行人身后第四格起排布，前方三格也保持无主。
+    const [far, enemy, own, , origin] = unownedRoute(engine, 8);
     placePlayer(engine, 0, origin.index);
     placePlayer(engine, 1, far.index);
     grantProperty(engine, 0, own.propertyId, 1);

@@ -882,6 +882,11 @@ function fireWallBattle(leader: "陇" | "梁" | "梁先达到" | "全无主") {
   const [source, first, second] = unownedRoute(engine, 3, ([, a, b]) =>
     [a, b].every(({ propertyId }) => engine.catalog.get(propertyId)!.tier === "县"),
   );
+  applyPlant(engine, {
+    kind: "placePlayer",
+    seat: 1,
+    position: engine.board.at(source.index + 3).index,
+  });
   const cards = leader === "全无主" ? ["投石", "火烧连营"] : ["火烧连营"];
   for (const seat of engine.players.keys())
     applyPlant(engine, {
@@ -976,6 +981,7 @@ it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州�
       expect(engine.submitCommand(command)).toBeUndefined();
   applyCityDamage(engine, engine.players[2], jinyang.propertyId, 4, null);
   applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  applyPlant(engine, { kind: "placePlayer", seat: 1, position: youzhou.index });
   applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["火烧连营", "净化"] });
   const { controller, el } = mountBattle(engine);
   const sounds = recordAudio();
@@ -1067,6 +1073,7 @@ it.each(["减动分批", "吸附合批"])(
     for (const op of [
       { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
       { kind: "giveJinnang", seat: 1, cards: ["火烧连营"] },
+      { kind: "placePlayer", seat: 1, position: chengdu.index },
       { kind: "setDefense", seat: 2, propertyId: changsha.propertyId, defense: 0 },
       { kind: "grantProperty", seat: 1, propertyId: chengdu.propertyId, level: 4 },
       { kind: "setDefense", seat: 1, propertyId: chengdu.propertyId, defense: 8 },
@@ -1115,7 +1122,7 @@ it.each([
     // 临淄、辽东两城相邻。幽打魏城先得 15 两，随后误伤己都，按得银后的现金实扣。
     for (const op of [
       { kind: "armPhase", activeIndex: 1 },
-      { kind: "placePlayer", seat: 1, position: engine.board.at(target - 3).index },
+      { kind: "placePlayer", seat: 1, position: engine.board.at(target + 3).index },
       { kind: "giveJinnang", seat: 0, cards: [] },
       { kind: "giveJinnang", seat: 1, cards: ["火烧连营"] },
       { kind: "setDefense", seat: 1, propertyId: engine.board.at(capital).propertyId, defense: 1 },

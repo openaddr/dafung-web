@@ -980,6 +980,7 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     finishSetup(e);
     const victimSeat = 1 - e.activeIndex;
     const city = giveCity(e, victimSeat, 3);
+    placePlayer(e, e.activeIndex, city.tileIndex);
     stripForwardOwners(e, city.tileIndex); // 前方 1、2 格清成无主(免于火焰,不扰「恰一条」断言)
     setDefense(e, victimSeat, city.propertyId, 1);
     armJinnang(e, ["火烧连营"]);
@@ -999,6 +1000,7 @@ describe("时机框架:事件化第二批·资产域(#457)", () => {
     finishSetup(e2);
     const victimSeat2 = 1 - e2.activeIndex;
     const city2 = giveCity(e2, victimSeat2, 1);
+    placePlayer(e2, e2.activeIndex, city2.tileIndex);
     stripForwardOwners(e2, city2.tileIndex);
     setDefense(e2, victimSeat2, city2.propertyId, 1);
     armJinnang(e2, ["火烧连营"]);

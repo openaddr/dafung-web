@@ -39,7 +39,7 @@ it("猛攻时刻从第 8 轮实扣计分，冲车扣盾 6 点、扣防 3 点，�
   const g = announceOnslaught();
   grantProperty(g, 2, g.board.at(0).propertyId, 1);
   grantProperty(g, 1, g.board.at(4).propertyId, 1);
-  placePlayer(g, 0, 4);
+  placePlayer(g, 0, 2);
   play(g, "火烧连营", 0);
   finishTurn(g);
   play(g, "布防", 4);

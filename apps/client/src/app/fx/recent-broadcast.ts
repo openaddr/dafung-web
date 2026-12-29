@@ -673,18 +673,18 @@ class BroadcastWindow {
         break;
       case "contestPrizeGranted":
       case "jinnangDrawn":
-        // 领奖独立于守城收益。奖励摸牌和逐件得宝触发的技能都归获奖席这次领奖。
-        if (event.kind === "jinnangDrawn" && event.origin === "contest-prize") break;
-        // 百业兴旺的卖方补牌和后续清偿、技能都归本次成交。
-        if (event.kind === "jinnangDrawn" && event.origin === "trend-trade" && current === "trade")
-          break;
-        // 制衡的弃置与补牌共用一次行动，洗回不产生新的播报行。
-        if (
-          event.kind === "jinnangDrawn" &&
-          this.previousEvent?.kind === "skillActivated" &&
-          this.previousEvent.skillKind === "exchange"
-        )
-          break;
+        if (event.kind === "jinnangDrawn") {
+          // 领奖和净化的补牌都接回原行动。
+          if (event.origin === "contest-prize" || event.origin === "purify") break;
+          // 百业兴旺的卖方补牌和后续清偿、技能都归本次成交。
+          if (event.origin === "trend-trade" && current === "trade") break;
+          // 制衡的弃置与补牌共用一次行动，洗回不产生新的播报行。
+          if (
+            this.previousEvent?.kind === "skillActivated" &&
+            this.previousEvent.skillKind === "exchange"
+          )
+            break;
+        }
         this.openAction({ kind: "settlement", seat: seat() });
         break;
       case "skillActivated":

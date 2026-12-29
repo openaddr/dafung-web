@@ -171,6 +171,7 @@ it("第 8 轮起风，火烧连营确认后丢回执，重启归座时含己城�
     game.submitCommand({ type: "endDecision" });
     answerRoundSkillDraft(game);
     const cities = unownedRoute(game, 3);
+    placePlayer(game, game.roundAnchor, cities[0].index);
     for (const [seat, city] of cities.entries()) {
       grantProperty(game, seat, city.propertyId, 1);
       giveJinnang(game, seat, seat === game.roundAnchor ? ["火烧连营"] : []);

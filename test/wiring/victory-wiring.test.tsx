@@ -506,9 +506,9 @@ it("归座终榜可查同轮结束的富甲天下，系统返回后仍是整局�
   expect(find(TESTIDS.worldTrend, find(T.victoryScreen)!)).not.toBeNull();
   press(TESTIDS.worldTrend);
   expect(find(TESTIDS.trendStandings, document)?.querySelector("li")?.textContent).toContain("蜀");
-  expect(find(TESTIDS.trendStandings, document)?.textContent).toContain("蜀 已领锦囊 7 张");
+  expect(find(TESTIDS.trendStandings, document)?.textContent).toContain("蜀 已领锦囊 10 张");
   expect(prizeReceipts(controller)).toMatchObject([
-    { kind: "notice", seat: 1, figure: { kind: "cards", count: 7 } },
+    { kind: "notice", seat: 1, figure: { kind: "cards", count: 10 } },
   ]);
   back.press();
   expect(find(TESTIDS.trendStandings, document)).toBeNull();
@@ -985,7 +985,7 @@ it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签�
   setCash(engine, 1, engine.targetNetWorth);
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, []);
-  pinDice(engine, "duel", [4, 5, 6, 2]);
+  pinDice(engine, "duel", [3, 5, 6, 2]);
   finishTurn(engine);
   engine.submitCommand({
     type: "respondReaction",
@@ -999,7 +999,7 @@ it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签�
   const sounds = observeSounds();
   mount(restored);
   expect(find(T.victoryRankSeat(0))?.textContent).toContain("守城 +75 两");
-  expect(find(T.victoryInfo)?.textContent).toContain("魏 4 + 1 = 5");
+  expect(find(T.victoryInfo)?.textContent).toContain("魏 3 + 2 = 5");
   expect(find(T.victoryInfo)?.textContent).toContain("魏 6 点");
   expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
   expect(sounds).toEqual([]);
@@ -1288,7 +1288,7 @@ it("决胜反应立即可答，判词不重响上一批的守城收益", async (
     {
       kind: "duelResolved",
       sides: [
-        { seat: 0, roll: 5, bonus: 1 },
+        { seat: 0, roll: 5, bonus: 2 },
         { seat: 1, roll: 5 },
       ],
       winnerSeat: 0,
@@ -1306,7 +1306,7 @@ it("决胜反应立即可答，判词不重响上一批的守城收益", async (
   expect(face()).toBe("魏五");
   expect(host.textContent?.includes("决胜拼点胜出")).toBe(false);
   await readDuel(DUEL.landMs);
-  expect(face()).toBe("魏五+1 = 6");
+  expect(face()).toBe("魏五+2 = 7");
   expect(host.textContent?.includes("决胜拼点胜出")).toBe(false);
   await readDuel(DUEL.verdictMs - DUEL.landMs);
   expect(host.textContent?.includes("决胜拼点胜出")).toBe(true);
@@ -1347,7 +1347,7 @@ it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确�
   using commands = spyOn(engine, "submitCommand");
   expect(find<HTMLButtonElement>(T.contestPrizeConfirm)!.disabled).toBe(true);
   const cards = find(T.contestPrizeOption(1))!;
-  expect(cards.textContent).toContain("7 张");
+  expect(cards.textContent).toContain("10 张");
   expect(cards.textContent).not.toContain("投石");
   const treasures = controller.seatView.contestPrize!.candidates[2].treasures;
   const preview = () => find(T.contestPrizeOption(2))!.textContent;
@@ -1470,7 +1470,7 @@ async function closeThreeSeatDuel() {
     setCash(engine, seat, engine.targetNetWorth);
     giveJinnang(engine, seat, seat === 1 ? ["略胜一筹"] : ["修缮"]);
   }
-  pinDice(engine, "duel", [5, 4, 2, 6, 3]);
+  pinDice(engine, "duel", [6, 4, 2, 6, 3]);
   const controller = mount(engine);
   const sounds = observeSounds();
   const sign = (seat: number) => find(TESTIDS.duelSign(seat), document.body);
@@ -1511,7 +1511,7 @@ it("决胜长帧期间原骰、加点和判词各自留到可读，切为减动�
   frameMs = 16;
   await clock.advance(33);
   await clock.advance(DUEL.landMs);
-  expect(reading(1)).toContain("加 1，拼点值 5 点");
+  expect(reading(1)).toContain("加 2，拼点值 6 点");
   expect(sounds).not.toContain("verdictChime");
   await clock.advance(32);
   frameMs = 3523;
@@ -1523,7 +1523,7 @@ it("决胜长帧期间原骰、加点和判词各自留到可读，切为减动�
   changeMotion("reduce");
   await clock.settle();
   expect(find(TESTIDS.duelOverlay, document)).toBeNull();
-  expect(find(T.victoryInfo)?.textContent).toContain("青 4 + 1 = 5 点，重掷");
+  expect(find(T.victoryInfo)?.textContent).toContain("青 4 + 2 = 6 点，重掷");
   expect(find(T.victoryInfo)?.textContent).toContain("滇 2 点");
   expect(find(T.victoryInfo)?.textContent).toContain("魏 6 点，获胜");
   expect(sounds).not.toContain("verdictChimeWin");
@@ -1537,7 +1537,7 @@ it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重�
   await clock.advance(DUEL.curtainMs);
   expect(reading(1)).toBe("青，原骰 4 点");
   await readDuel(DUEL.landMs);
-  expect(reading(1)).toBe("青，原骰 4 点，加 1，拼点值 5 点");
+  expect(reading(1)).toBe("青，原骰 4 点，加 2，拼点值 6 点");
   expect(verdict()).not.toContain("重掷");
   await readDuel(DUEL.verdictMs - DUEL.landMs);
   expect(verdict()).toContain("魏、青重掷");
@@ -1564,7 +1564,7 @@ it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重�
   await clock.advance(DUEL.holdMs);
   expect(find(TESTIDS.duelOverlay, document.body)).toBeNull();
   const history = find(T.victoryInfo)!;
-  expect(history.textContent).toContain("青 4 + 1 = 5 点，重掷");
+  expect(history.textContent).toContain("青 4 + 2 = 6 点，重掷");
   expect(history.textContent).toContain("魏 6 点，获胜");
   finishVictorySeal();
   expect(sounds).toEqual(played);
@@ -1577,7 +1577,7 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, ["略胜一筹"]);
   giveJinnang(engine, 2, []);
-  pinDice(engine, "duel", [5, 4, 2, 4, 4, 4, 3]);
+  pinDice(engine, "duel", [6, 4, 2, 4, 4, 4, 3]);
   const controller = mount(engine);
   changeMotion("reduce");
   const sounds = observeSounds();
@@ -1588,7 +1588,7 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   });
   const first = controller.seatView.reaction!;
   expect(first.canRespond).toBe(true);
-  expect([points(0), points(1), points(2)]).toEqual(["魏五", "蜀四", "吴二"]);
+  expect([points(0), points(1), points(2)]).toEqual(["魏六", "蜀四", "吴二"]);
   await act(async () => find<HTMLButtonElement>(TESTIDS.reactionDecline)!.click());
   await act(async () => {
     engine.submitCommand({
@@ -1614,7 +1614,7 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   expect([points(0), points(1), points(2)]).toEqual(["魏四", "蜀三", "吴二"]);
   const history = host.querySelector('[aria-label="决胜拼点记录"]')!;
   expect(history.querySelectorAll("li")).toHaveLength(2);
-  expect(history.textContent).toContain("蜀 4 + 1 = 5 点，重掷");
+  expect(history.textContent).toContain("蜀 4 + 2 = 6 点，重掷");
   expect(history.closest("[inert]")).toBeNull();
   expect(controller.seatView.reaction?.deadlineAt).toBe(last.deadlineAt);
   changeMotion("no-preference");
@@ -1634,8 +1634,8 @@ it("略胜一筹追平后只给领先席重掷，独立截止立即可答，减�
   changeMotion("reduce");
   await clock.advance(DUEL.curtainMs + DUEL.verdictMs);
   expect(find(T.victoryTitle)?.textContent).toBe("魏获胜");
-  expect(find(T.victoryInfo)?.textContent).toContain("蜀 4 + 1 = 5");
-  expect(find(T.victoryInfo)?.textContent).toContain("魏 4 + 1 = 5");
+  expect(find(T.victoryInfo)?.textContent).toContain("蜀 4 + 2 = 6");
+  expect(find(T.victoryInfo)?.textContent).toContain("魏 4 + 2 = 6");
   expect(sounds.filter((sound) => sound === "reactionOpen")).toHaveLength(3);
   expect(sounds).not.toContain("diceLand");
   expect(sounds).not.toContain("verdictChimeWin");

@@ -222,6 +222,7 @@ describe("OnlineController 原座恢复", () => {
     armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     giveJinnang(engine, 0, ["火烧连营", "识破诡计", "火烧连营"]);
     giveJinnang(engine, 1, ["识破诡计"]);
+    placePlayer(engine, 0, source.index);
     grantProperty(engine, 1, source.propertyId, 3);
     grantProperty(engine, 1, neighbor.propertyId, 3);
     serveRoom(roomFields(true));

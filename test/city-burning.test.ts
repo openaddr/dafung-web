@@ -10,9 +10,11 @@ import {
   grantProperty,
   placePlayer,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { MAP } from "../scripts/engine-helpers";
 import { makeThreeSeatGame as makeEngine } from "./guanzhong-opening";
+import { recordMomentCtx } from "./moment-trace";
 
 import type { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { holdingRecordOf } from "@dafung/core/engine/player-record";
@@ -31,7 +33,7 @@ function reconnect(authority: GameEngine): SeatReplica {
 }
 
 function submit(authority: GameEngine, replica: SeatReplica, cmd: GameCommand): void {
-  authority.submitCommand(cmd);
+  expect(authority.submitCommand(cmd)).toBeUndefined();
   applySeatEventsForTest(replica, authority, VIEW_SEAT);
 }
 
@@ -90,6 +92,7 @@ it("火攻被护盾全挡仍点燃，火烧连营续火并换源，城防升级�
   snapshot.turnNumber = 4;
   authority.restoreFromSnapshot(snapshot);
   armPhase(authority, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  placePlayer(authority, 1, TILE);
   giveJinnang(authority, 1, ["火烧连营"]);
   replica = reconnect(authority);
 
@@ -110,7 +113,6 @@ it("火攻被护盾全挡仍点燃，火烧连营续火并换源，城防升级�
     ),
   ).toMatchObject(refreshed);
 
-  placePlayer(authority, 1, TILE);
   armPhase(authority, { turnPhase: "AwaitingDecision" });
   armLanding(authority, { kind: "OwnProperty", propertyId: CITY });
   replica = reconnect(authority);
@@ -134,6 +136,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   setDefense(authority, 1, CITY, 3);
   grantProperty(authority, 2, MAP.board.at(TILE + 1).propertyId, 1);
   armPhase(authority, { activeIndex: 2, turnPhase: "AwaitingJinnang" });
+  placePlayer(authority, 2, TILE + 1);
   giveJinnang(authority, 2, ["布防", "火烧连营", "识破诡计"]);
   authority.submitCommand({ type: "useJinnang", cardId: "布防" });
   authority.submitCommand({ type: "useJinnang", cardId: "布防", targets: [TILE + 1] });
@@ -185,7 +188,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   });
 });
 
-it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续承伤", () => {
+it("净化他人满防城被识破不补牌，反识破后只给出牌人摸一张，补到净化仍须有火", () => {
   const authority = armFireBlast(1);
   grantProperty(authority, 1, MAP.board.at(TILE + 1).propertyId, 1);
   let replica = reconnect(authority);
@@ -200,8 +203,10 @@ it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续�
   armPhase(authority, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   setDefense(authority, 1, CITY, 40);
   authority.gainSkill(1, "chubianbujing");
-  giveJinnang(authority, 0, ["净化", "净化", "识破诡计", "投石"]);
+  giveJinnang(authority, 0, ["净化", "识破诡计", "投石"]);
   giveJinnang(authority, 1, ["识破诡计"]);
+  setJinnangPiles(authority, ["急行令", "净化"], []);
+  const moments = recordMomentCtx(authority);
   replica = reconnect(authority);
   const cash = authority.players[1].cash;
   const purify = { type: "useJinnang", cardId: "净化" } as const;
@@ -220,14 +225,22 @@ it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续�
   const cancelled = makeEngine();
   cancelled.restoreFromSnapshot(json(authority.snapshot()));
   cancelled.submitCommand({ type: "respondReaction", seat: 0, use: false });
+  expect(cancelled.players[0].jinnangHand).toEqual(["识破诡计", "投石"]);
+  expect(cancelled.jinnangDeck).toEqual(["急行令", "净化"]);
   expect(findHolding(cancelled.players[1], CITY)).toMatchObject({
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
     shield: [{ points: 6, expiresRound: 4 }],
   });
 
   submit(authority, replica, { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
+  expect(authority.players[0].jinnangHand).toEqual(["投石", "净化"]);
+  expect(moments.filter(({ moment }) => moment === "JinnangGained")).toEqual([
+    { moment: "JinnangGained", ctx: { subject: 0, count: 1 } },
+  ]);
   expect(findHolding(authority.players[1], CITY)).toMatchObject({
     burning: null,
+    defense: 40,
+    damageRanking: [{ seat: 0, damage: 10 }],
     shield: [{ points: 6, expiresRound: 4 }],
   });
   expect(

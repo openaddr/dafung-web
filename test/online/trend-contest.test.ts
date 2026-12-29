@@ -31,12 +31,12 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
   const room = await openHeadlessTestRoom([], (g) => {
     const last = prepareContestDuel(g);
     g.gainSkill(1, "yingzi");
-    pinDice(g, "duel", [6, 7, 5, 2, 5]);
+    pinDice(g, "duel", [5, 7, 4, 2, 5]);
     giveJinnang(g, 0, ["略胜一筹"]);
     giveJinnang(g, 1, ["略胜一筹"]);
     giveJinnang(g, 2, []);
-    // 蜀用掉一张略胜一筹后，可洗回的锦囊合计只有六张。
-    setJinnangPiles(g, Array(5).fill("投石"), []);
+    // 蜀用掉一张略胜一筹后，牌库和弃牌合计还差一张。
+    setJinnangPiles(g, Array(8).fill("投石"), []);
     return last;
   });
   try {
@@ -56,9 +56,9 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
       kind: "contest",
       name: "猛攻时刻",
       rolls: [
-        { seat: 0, roll: 6 },
+        { seat: 0, roll: 5 },
         { seat: 1, roll: 7 },
-        { seat: 2, roll: 5 },
+        { seat: 2, roll: 4 },
       ],
     };
     for (const p of players) {
@@ -162,12 +162,12 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
   }
 });
 
-it("竞赛领满七张锦囊，只向获奖席交付牌面，重启归座保留牌序与原余额", async () => {
+it("竞赛领满十张锦囊，只向获奖席交付牌面，重启归座保留牌序与原余额", async () => {
   const room = await openHeadlessTestRoom([], (g) => {
     prepareContestDuel(g);
     pinDice(g, "duel", [1, 2, 6]);
     setCash(g, 2, 14000);
-    setJinnangPiles(g, ["冲车", "急行令"], Array(5).fill("布防"));
+    setJinnangPiles(g, ["冲车", "急行令"], Array(8).fill("布防"));
     g.submitCommand({ type: "endDecision" });
   });
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
@@ -176,7 +176,7 @@ it("竞赛领满七张锦囊，只向获奖席交付牌面，重启归座保留�
     const wires = await Promise.all(players.map(room.connect));
     expect(winner.view.contestPrize!.candidates[1]).toEqual({
       kind: "jinnang",
-      count: 7,
+      count: 10,
       unavailableReason: null,
     });
     expect(JSON.stringify(wires[2].frames)).not.toContain("冲车");
@@ -184,12 +184,12 @@ it("竞赛领满七张锦囊，只向获奖席交付牌面，重启归座保留�
     const replicas = wires.map((wire) => new SeatReplica(wire.snapshot!));
     expect(winner.act({ type: "selectContestPrize", index: 1 }).status).toBe("draft");
     expect(winner.act({ type: "confirm" }).status).toBe("submitted");
-    const hand = ["急行令", "冲车", ...Array(5).fill("布防")];
+    const hand = ["急行令", "冲车", ...Array(8).fill("布防")];
     for (const player of players) {
       const frame = await player.readUntil(eventFrame("contestPrizeGranted"), "公布锦囊奖项");
       replicas[player.seat].apply(frame);
       const draw = frame.events.find((e) => e.kind === "jinnangDrawn")!;
-      expect(draw).toMatchObject({ origin: "contest-prize", seat: 2, count: 7 });
+      expect(draw).toMatchObject({ origin: "contest-prize", seat: 2, count: 10 });
       if (player === winner) expect(draw.cardIds).toEqual(hand);
       else {
         expect(draw).not.toHaveProperty("cardIds");
@@ -200,10 +200,10 @@ it("竞赛领满七张锦囊，只向获奖席交付牌面，重启归座保留�
     await Promise.all(players.map(room.connect));
     for (const player of players) {
       for (const { snapshot } of [replicas[player.seat], player.view]) {
-        expect(snapshot.contestPrize).toEqual({ kind: "jinnang", seat: 2, count: 7 });
+        expect(snapshot.contestPrize).toEqual({ kind: "jinnang", seat: 2, count: 10 });
         expect(snapshot.players[2]).toMatchObject({
           cash: 14000,
-          jinnangHandCount: 7,
+          jinnangHandCount: 10,
           jinnangHand: player === winner ? hand : [],
         });
         expect(snapshot.jinnangDeckCount).toBe(0);
@@ -269,12 +269,17 @@ function prepareOnslaught(g: GameEngine) {
     armPhase(g, { turnPhase: "AwaitingDecision" });
     g.submitCommand({ type: "endDecision" });
   }
-  const [start, weak, far, land] = unownedRoute(g, 4);
+  const capital = g.players[foe].capitalIndex;
+  // 出牌者站在敌都，火烧都城后方连续三城，再用冲车攻都。
+  const [land, start, weak, far] = unownedRoute(
+    g,
+    4,
+    ([, , , end]) => g.board.at(end.index + 1).index === capital,
+  );
   grantProperty(g, user, start.propertyId, 1);
   grantProperty(g, foe, weak.propertyId, 1);
   setDefense(g, foe, weak.propertyId, 2);
   grantProperty(g, last, far.propertyId, 1);
-  const capital = g.players[foe].capitalIndex;
   placePlayer(g, user, capital);
   giveJinnang(g, user, ["火烧连营", "冲车"]);
   giveJinnang(g, foe, []);

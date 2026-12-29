@@ -10,6 +10,7 @@ import {
   giveJinnang,
   grantProperty,
   placePlayer,
+  setDefense,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { MAP } from "../scripts/engine-helpers";
@@ -40,25 +41,31 @@ it("兵荒马乱从预告到结束，临淄的冲车只在第 8、9 轮含额外
   setJinnangPiles(g, Array(24).fill("冲车"), []);
   placePlayer(g, 0, 4); // 临淄
   grantProperty(g, 0, g.board.at(5).propertyId, 1);
-  for (const tile of [0, 6, 8, 9]) grantProperty(g, 1, g.board.at(tile).propertyId, 1);
+  for (const tile of [0, 7, 8, 9]) {
+    const { propertyId } = g.board.at(tile);
+    grantProperty(g, 1, propertyId, 1);
+    setDefense(g, 1, propertyId, 20);
+  }
   giveJinnang(g, 0, ["冲车"]);
-  function targets() {
-    play(g, "冲车");
+  function targets(cardId = "冲车") {
+    play(g, cardId);
     const cities = g
       .choicesFor()
       .filter((o) => o.targetTileIndex !== undefined)
       .map((o) => o.label);
-    g.submitCommand({ type: "useJinnang", cardId: "冲车", cancel: true });
+    g.submitCommand({ type: "useJinnang", cardId, cancel: true });
     return cities;
   }
   function nextRound() {
     for (const _ of g.players) finishTurnAndDraft(g);
   }
   expect(g.trend?.phase).toBe("announced");
-  expect(targets()).toEqual(["下邳"]);
+  expect(targets()).toEqual(["许昌"]);
   nextRound();
   // 洛阳、凉州在两个方向的第 4 格，函谷关在第 5 格。
-  const expanded = ["凉州", "下邳", "洛阳"];
+  const expanded = ["凉州", "许昌", "洛阳"];
+  giveJinnang(g, 0, ["冲车", "修缮"]);
+  expect(targets("修缮")).toEqual(["许昌"]);
   expect(targets()).toEqual(expanded);
   nextRound();
   expect(targets()).toEqual(expanded);
@@ -69,13 +76,14 @@ it("兵荒马乱从预告到结束，临淄的冲车只在第 8、9 轮含额外
   expect(targets()).toEqual(expanded);
   nextRound();
   expect(g.round).toBe(10);
-  expect(targets()).toEqual(["下邳"]);
+  expect(targets()).toEqual(["许昌"]);
 });
 
 it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣防仍消耗标记", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
+  placePlayer(g, 0, TILE);
   giveJinnang(g, 0, ["火烧连营"]);
   play(g, "火烧连营", TILE);
   finishTurnAndDraft(g);
@@ -133,6 +141,7 @@ it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣�
 it("临阵磨枪在本回合的每笔城池伤害中生效，额外回合开始时清除", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(g, 0, TILE);
   const secondCity = g.board.at(TILE + 1).propertyId;
   grantProperty(g, 1, CITY, 1);
   grantProperty(g, 2, secondCity, 1);

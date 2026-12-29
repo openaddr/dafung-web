@@ -322,6 +322,7 @@ it.each([
 ] as const)("火烧连营%s，出牌者、应答者和旁观者按权威结果同步", async (_description, restore) => {
   const room = await openHeadlessTestRoom(["识破诡计"], (game) => {
     const [source, middle, own] = unownedRoute(game, 3);
+    placePlayer(game, 0, own.index);
     grantProperty(game, 1, source.propertyId, 1);
     grantProperty(game, 2, middle.propertyId, 1);
     grantProperty(game, 0, own.propertyId, 1);
