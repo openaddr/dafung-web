@@ -191,8 +191,8 @@ export class LocalController extends GameController {
       this.acceptSubmissionResult(msg, receivedAtMonotonic);
       return;
     }
-    this.observeCommandResult(msg, receivedAtMonotonic);
-    this.outbox.discardFailed(msg.requestId);
+    const failed = this.outbox.discardFailed(msg.requestId);
+    if (failed !== null) this.observeCommandResult(failed, msg, receivedAtMonotonic);
     useGameStore.getState().pushHint(msg.error);
     this.sync();
   }

@@ -54,8 +54,6 @@ type CommandObservation = DiagnosticRequest & { kind: "command"; at: number } & 
 
 export type GameControllerDiagnosticEvent = CommandObservation | AuthorityLogObservation;
 
-const MAX_COMMAND_REQUESTS = 128;
-
 /** 续牌和落地选项立即可用，等玩家实际操作时才揭晓已经确认的城况与收支。 */
 export function alignOnInput({ decisionOptions }: SeatDecision): boolean {
   return decisionOptions?.kind === "playJinnang" || decisionOptions?.kind === "landDecision";
@@ -121,7 +119,7 @@ export abstract class GameController {
   protected acceptSubmissionResult(msg: SubmissionResultMsg, at: number): void {
     const submission = this.outbox.acknowledge(msg);
     if (submission === null) return;
-    this.observeCommandResult(msg, at);
+    this.observeCommandResult(submission, msg, at);
     if (
       msg.outcome === "rejected" &&
       (submission.command !== "respondReaction" || submission.point === this.decisionPoint)
@@ -326,7 +324,6 @@ export abstract class GameController {
     this.fx.broadcasts.clear();
     this.outbox = new PlayerCommandOutbox();
     this.authorityLogAnchor = null;
-    this.forgetCommandRequests();
   }
 
   /** 解散尾段日志交付完毕后，再释放本席私有局面和草选。 */
@@ -367,7 +364,6 @@ export abstract class GameController {
   }
 
   private readonly diagnosticListeners = new Set<(event: GameControllerDiagnosticEvent) => void>();
-  private readonly commandRequests = new Map<number, DiagnosticRequest>();
   private nextRequestId = 0;
   private authorityLogAnchor: AuthorityLogObservation | null = null;
 
@@ -434,51 +430,32 @@ export abstract class GameController {
     const request = this.diagnosticRequest(command.type);
     const at = performance.now();
     socket.send(this.outbox.encode(command, roomId, this.mySeat, decisionPoint, request.id));
-    if (this.commandRequests.size === MAX_COMMAND_REQUESTS) {
-      this.commandRequests.delete(this.commandRequests.keys().next().value!);
-    }
-    this.commandRequests.set(request.id, request);
     this.publishDiagnostic({ kind: "command", stage: "sent", at, ...request });
     this.sync();
   }
 
-  /** 原座重发时保留待确认提交的诊断配对，其余记录随连接结束。 */
-  protected forgetCommandRequests(...keepIds: number[]): void {
-    for (const id of this.commandRequests.keys())
-      if (!keepIds.includes(id)) this.commandRequests.delete(id);
-  }
-
+  /** 发件箱已按提交编号配对。请求号只关联当次诊断，不能用来确认别的操作。 */
   protected observeCommandResult(
+    submission: { command: DiagnosticCommand; requestId: number | undefined },
     msg: Extract<ServerMsg, { type: "error" | "submissionResult" }>,
     at: number,
   ): void {
-    const { requestId } = msg;
-    if (requestId === undefined) return;
-    const request = this.commandRequests.get(requestId);
-    if (request === undefined) return;
-    this.commandRequests.delete(requestId);
-    const event = { kind: "command", stage: "result", at, ...request } as const;
-    if (msg.type === "error") {
+    const { requestId: id, command } = submission;
+    if (id === undefined || id !== msg.requestId) return;
+    const gameId = this.requireSeatSnapshot().gameId;
+    const event = { kind: "command", stage: "result", at, gameId, id, command } as const;
+    if (msg.type === "submissionResult" && msg.outcome === "accepted") {
       this.publishDiagnostic({
         ...event,
-        outcome: "rejected",
-        reason: this.redactDiagnosticCredentials(msg.error),
-      });
-      return;
-    }
-    const { outcome } = msg;
-    if (outcome === "accepted") {
-      this.publishDiagnostic({
-        ...event,
-        outcome,
+        outcome: "accepted",
         ...("logOffset" in msg && { logOffset: msg.logOffset }),
       });
       return;
     }
     this.publishDiagnostic({
       ...event,
-      outcome,
-      reason: this.redactDiagnosticCredentials(msg.reason),
+      outcome: "rejected",
+      reason: this.redactDiagnosticCredentials(msg.type === "error" ? msg.error : msg.reason),
     });
   }
 

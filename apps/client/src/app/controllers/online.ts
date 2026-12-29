@@ -210,7 +210,6 @@ export class OnlineController extends GameController {
   private suspendSession(): void {
     // 只在有效连接断开时记一次。退避和再次拨号期间，旧演出已经撤下。
     if (this.sessionReady) this.disconnectedMarch = this.fx.latestMarch();
-    this.forgetCommandRequests(...this.outbox.requestIds);
     this.fx.dropStalledBatch();
   }
 
@@ -401,7 +400,6 @@ export class OnlineController extends GameController {
       this.failCalibration(msg.error);
       return;
     }
-    this.observeCommandResult(msg, receivedAtMonotonic);
     // 恢复时收到明确拒绝即终止本次尝试;普通局内命令错误仍沿提示通路。
     if (!this.sessionReady) {
       this.failCalibration(msg.error);

@@ -29,12 +29,6 @@ export class PlayerCommandOutbox {
     return [...this.pending.values()].map(({ frame }) => frame);
   }
 
-  get requestIds(): number[] {
-    return [...this.pending.values()]
-      .map(({ requestId }) => requestId)
-      .filter((id) => id !== undefined);
-  }
-
   /** 新决策点不等旧回执。托管仍按独立授权串行切换。 */
   waitingFor(point: string | null, scope: SubmissionScope = "decision"): boolean {
     if (scope === "decision") return point !== null && this.decisionReceiptAt(point) !== null;
@@ -78,26 +72,32 @@ export class PlayerCommandOutbox {
     return frame;
   }
 
+  private pendingRequest(requestId: number | undefined) {
+    if (requestId !== undefined) {
+      for (const entry of this.pending.values()) {
+        if (entry.requestId === requestId) return entry;
+      }
+    }
+    return null;
+  }
+
   matchesRequest(requestId: number | undefined): boolean {
-    return requestId !== undefined && this.requestIds.includes(requestId);
+    return this.pendingRequest(requestId) !== null;
   }
 
-  /** 内存通路会直接提示失败，释放相应提交以允许玩家重试。 */
-  discardFailed(requestId: number | undefined): void {
-    if (requestId === undefined) return;
-    for (const entry of this.pending.values())
-      if (entry.requestId === requestId) this.finish(entry, false);
+  /** 内存通路明确失败时解除提交锁，返回这笔请求供诊断。 */
+  discardFailed(requestId: number | undefined) {
+    const entry = this.pendingRequest(requestId);
+    return entry === null ? null : this.finish(entry, false);
   }
 
-  /** 按提交编号消费一次，交还发出时的命令和决策点。重复或已离局的回执不匹配。 */
-  acknowledge(result: SubmissionResultMsg): Pick<PendingSubmission, "command" | "point"> | null {
+  /** 按提交编号消费一次。重复或已离局的回执不匹配。 */
+  acknowledge(result: SubmissionResultMsg) {
     const entry = this.pending.get(result.submissionId);
-    if (entry === undefined) return null;
-    this.finish(entry, result.outcome === "accepted");
-    return { command: entry.command, point: entry.point };
+    return entry === undefined ? null : this.finish(entry, result.outcome === "accepted");
   }
 
-  private finish(entry: PendingSubmission, accepted: boolean): void {
+  private finish(entry: PendingSubmission, accepted: boolean) {
     this.pending.delete(entry.id);
     // 原座重发可能比下一笔更晚拿到回执，按提交顺序记住最近获受理的一笔。
     if (
@@ -108,5 +108,7 @@ export class PlayerCommandOutbox {
       this.acceptedSale = entry.sale;
     // 回执先到时保留原步的锁。迟到的回执只结束自己的重发，不能改写后一步。
     if (!accepted && this.latest.get(entry.scope) === entry) this.latest.delete(entry.scope);
+    const { command, point, requestId } = entry;
+    return { command, point, requestId };
   }
 }
