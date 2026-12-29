@@ -2,7 +2,9 @@
 .match-panel-content:has(
   > :not([hidden]) :is(.stacked-hand, .treasure-panel, .skill-resource-panel):not([hidden])
 ) {
-  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
   padding-block: 0;
 }
 
@@ -204,7 +206,6 @@
   scroll-margin-block: var(--hand-start) var(--hand-end);
   touch-action: pan-y;
   user-select: none;
-  -webkit-touch-callout: none;
 }
 
 /* 牌面与触区一起就位。交替点按下沿时，位移过渡会让两张牌同时离开触点。 */

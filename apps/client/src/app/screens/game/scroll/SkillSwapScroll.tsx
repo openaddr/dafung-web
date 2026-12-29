@@ -96,22 +96,24 @@ export function SkillSwapScroll({
       }
     >
       <div className="skill-swap-comparison" data-paired={pair !== null || undefined}>
-        <section aria-label="已有技能">
+        <div>
           <SkillCandidateCards
+            label="已有技能"
             cards={heldSkills.map((held) => heldSkillCardState(held, round))}
             selectedSkillId={heldId}
             interactive={interactive}
             onSelect={selectHeld}
           />
-        </section>
-        <section aria-label="新技能">
+        </div>
+        <div>
           <SkillCandidateCards
+            label="新技能"
             cards={view.candidates.map(({ id }) => ({ skill: skillById(id) }))}
             selectedSkillId={newSkillId}
             interactive={interactive}
             onSelect={selectNew}
           />
-        </section>
+        </div>
       </div>
     </BannerShell>
   );

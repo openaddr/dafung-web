@@ -434,7 +434,9 @@ it.each(modes)("横征暴敛和三席渔利同拨只响交接，先到的渔利�
 it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途中停下并只交割一次", async () => {
   device().prefersReducedMotion = "reduce";
   let reduced = true;
-  using _preference = installMotionPreference({ current: () => (reduced ? "0" : "unset") });
+  using _preference = {
+    [Symbol.dispose]: installMotionPreference({ current: () => (reduced ? "0" : "unset") }),
+  };
   expect(readMotion()).toEqual({ host: "android", animator: 0, media: true, reduced: true });
   expect(holdReadout(100)).toBeUndefined();
   reduced = false;

@@ -105,15 +105,13 @@ export function installMotionPreference(android: Window["DafungMotion"] | null) 
   document.addEventListener("visibilitychange", resume);
   preference = motion;
   sync();
-  return {
-    [Symbol.dispose]() {
-      media.removeEventListener("change", sync);
-      if (android !== null) window.removeEventListener("dafung-motion", sync);
-      document.removeEventListener("visibilitychange", resume);
-      document.documentElement.removeAttribute("data-reduced-motion");
-      preference = null;
-      reading = null;
-    },
+  return () => {
+    media.removeEventListener("change", sync);
+    if (android !== null) window.removeEventListener("dafung-motion", sync);
+    document.removeEventListener("visibilitychange", resume);
+    document.documentElement.removeAttribute("data-reduced-motion");
+    preference = null;
+    reading = null;
   };
 }
 

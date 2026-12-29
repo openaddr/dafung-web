@@ -227,13 +227,9 @@ button:not(:disabled):where(:active:not([data-tap-target]), [data-pressing]) {
   }
 }
 
-/* ── S14(#47) 内滚区细滚动条:全项目集中定义一处,所有内滚区(卷轴/面板/列表)统一。
-   系统灰条在宣纸底上突兀 → 6px 金 thumb、track 透明,窄窗目视融入纸色。
-   Firefox 走 scrollbar-width/scrollbar-color(可继承,:root 设一次全生效);
-   Chromium/Safari 走 ::-webkit-scrollbar(通用选择器,天然全局)。── */
+/* WebView 114 通过滚动条伪元素设置尺寸和颜色，面板按需减淡滑块。 */
 :root {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-gold) transparent;
+  --scroll-thumb: var(--color-gold);
 }
 ::-webkit-scrollbar {
   width: 6px;
@@ -243,7 +239,7 @@ button:not(:disabled):where(:active:not([data-tap-target]), [data-pressing]) {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-gold);
+  background: var(--scroll-thumb);
   border-radius: 3px;
 }
 

@@ -520,7 +520,7 @@ function StrikeFacts({
       {groupStage === "paid" &&
         loss.impact === "hit" &&
         loss.rewards.map(({ seat, amount }) => (
-          <span className="text-money float-end" key={seat}>
+          <span className="text-money float-right" key={seat}>
             +{formatMoney(amount)}
           </span>
         ))}

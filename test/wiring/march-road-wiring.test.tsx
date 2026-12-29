@@ -247,7 +247,7 @@ it("卧龙岗定位后，就绪至第一帧和下一帧各长停一次也不跳�
 });
 
 it("减动从江州直达剑阁，行军交接期间棋子始终有位置", async () => {
-  using _preference = installMotionPreference({ current: () => "0" });
+  using _preference = { [Symbol.dispose]: installMotionPreference({ current: () => "0" }) };
   const { map, engine } = guanzhong();
   armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "Roll" });
   placePlayer(engine, 0, 20);

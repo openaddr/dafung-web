@@ -7,7 +7,6 @@
   min-block-size: calc(var(--match-progress-height) + 7px);
   max-block-size: min(28cqb, 96px);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 .match-panel .land-march-status > .broadcast-status {
@@ -40,7 +39,6 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 .land-decision-comparison {

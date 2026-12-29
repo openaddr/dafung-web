@@ -41,8 +41,7 @@
   min-block-size: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-gold-wash) transparent;
+  --scroll-thumb: var(--color-gold-wash);
 }
 
 /* 只量普通锦囊选读扣完牌架后的余高，技能和应答沿用各自的阅读区。 */
@@ -123,7 +122,7 @@
   padding: 2px 5px 4px;
   color: var(--color-gold-bright);
   font: 14px / 1.4 var(--font-wenkai);
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 /* 单城把算式放在城名旁。范围先保留受击数与己城提醒，再给每城伤害。 */

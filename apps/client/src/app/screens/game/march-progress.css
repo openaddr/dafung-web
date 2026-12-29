@@ -57,7 +57,7 @@
 .broadcast-status:has(.march-progress) .broadcast-secondary {
   color: var(--color-paper);
   font-size: 13px;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 /* 双枪合拢时只照亮原有进度和止步回执，不影响后续升级与成交。 */

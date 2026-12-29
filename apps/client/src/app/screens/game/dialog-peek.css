@@ -89,6 +89,7 @@
 }
 
 .banner-shell[data-peek-available] .contents > [data-slot="dialog-title"] {
+  display: grid;
   min-height: var(--touch-dialog-control);
   align-content: center;
   padding-inline: var(--touch-dialog-control);

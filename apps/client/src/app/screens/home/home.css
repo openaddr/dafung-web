@@ -129,7 +129,9 @@
   gap: 7px;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
   scroll-snap-type: x proximity;
 }
 
