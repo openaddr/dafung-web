@@ -385,16 +385,17 @@ export type SkillActivatedBody = {
   | { skillKind: "fireBlast"; targetPropertyId: string; targetTileIndex: number }
   | ({ skillKind: "exchange" } & ExchangeDiscard)
 );
-export const TREND_DRAW_NAME = {
+export const BONUS_DRAW_NAME = {
   "trend-rest": "休养生息",
   "trend-trade": "百业兴旺",
   "trend-pursuit": "文和乱武",
-} as const satisfies Record<string, TrendName>;
+  purify: "净化",
+} as const satisfies Record<string, TrendName | "净化">;
 
-/** 摸牌、领奖、活动补牌或制衡时实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
+/** 摸牌、领奖、补牌或制衡时实际入手的锦囊。座位、来源和张数公开，牌面只交给该座位。起手另随开局交付。 */
 export interface JinnangDrawnBody {
   kind: "jinnangDrawn";
-  origin?: "contest-prize" | keyof typeof TREND_DRAW_NAME;
+  origin?: "contest-prize" | keyof typeof BONUS_DRAW_NAME;
   count: number;
   cardIds?: string[];
 }

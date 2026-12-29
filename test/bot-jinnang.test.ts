@@ -67,10 +67,10 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e.jinnangDiscard).toEqual(["急行令"]);
   });
 
-  it("电脑用冲车攻陷两格内的敌城，棋子靠近的城主仍受城格距离限制", () => {
+  it("电脑用冲车攻陷第三格的敌城，城主棋子靠近也打不到第四格的城", () => {
     const e = makeEngine();
-    const near = e.board.at(14);
-    const far = e.board.at(13);
+    const near = e.board.at(13);
+    const far = e.board.at(12);
     armPhase(e, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
     placePlayer(e, 1, 16);
     placePlayer(e, 0, 16);
@@ -182,60 +182,28 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("火烧连营(#1389 溅射化):中心=有效命中最多→受击等级和最高→tileIndex 小;无主中心可当锚;无有效命中则不出", () => {
-    const e = prepared(42, SEATS3);
-    e.activeIndex = 0; // 钉决策者=seat 0(bot 打分排除自城)
-    const user = e.players[0];
-    // 三都城防御打空=火焰免疫(#1386):命中面只看种植的受击城,开局都城不掺打分
-    for (let seat = 0; seat < 3; seat++) {
-      const capId = e.board.at(e.players[seat].capitalIndex).propertyId!;
-      setDefense(e, seat, capId, 0);
-    }
-    const n = e.board.count;
-    const at = (i: number) => e.board.at(((i % n) + n) % n);
-    const freeSet = new Set(
-      e.board.tiles
-        .filter((t) => t.propertyId && e.findOwner(t.propertyId) == null)
-        .map((t) => t.index),
-    );
-    const isFree = (i: number) => freeSet.has(((i % n) + n) % n);
-    // 中心 A:连续三格无主,前方 1、2 格种 seat1 的 Lv3 城(2 命中,等级和 6;无主中心=锚)
-    const centerA = e.board.tiles
-      .map((t) => t.index)
-      .find((i) => isFree(i) && isFree(i + 1) && isFree(i + 2))!;
-    for (const off of [1, 2]) grantProperty(e, 1, at(centerA + off).propertyId!, 3); // 满防 20
-    // 中心 B/C:各前方 1 格一座城(1 命中)——C 的城等级更高(等级和序在 B 前)
-    const far = e.board.tiles
-      .map((t) => t.index)
-      .filter((i) => isFree(i) && isFree(i + 1) && Math.abs(i - centerA) > 4);
-    const centerC = far[0]!;
-    const centerB = far.find((i) => Math.abs(i - centerC) > 4)!;
-    grantProperty(e, 2, at(centerC + 1).propertyId!, 3);
-    grantProperty(e, 1, at(centerB + 1).propertyId!, 2);
-    const intent = jinnangIntent(e, "火烧连营");
-    expect(intent.use).toBe(true);
-    expect(intent.targets![0]).toBe(centerA); // 命中数最多(2 > 1)
-    // 同 1 命中的中心:受击等级和 2(C 族)全排在等级和 1(B 族)之前
-    expect(intent.targets!.indexOf(centerC)).toBeLessThan(intent.targets!.indexOf(centerB));
-    // 端到端:bot 择中心 A 出牌,两座受击城各扣防(等级不动),牌耗收卷
+  it("火烧连营只比较整段合法的火源，依次按命中敌城数、等级和与格序选择", () => {
+    const e = makeEngine(42, SEATS3);
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
+    const city = (i: number) => e.board.at(i).propertyId;
+    grantProperty(e, 1, city(2), 2);
+    grantProperty(e, 1, city(5), 3);
+    grantProperty(e, 1, city(6), 3);
+    grantProperty(e, 2, city(9), 4);
     armJinnang(e, ["火烧连营"]);
-    botAct(e);
-    expect(
-      e.players[1].properties.find((h) => h.propertyId === at(centerA + 1).propertyId),
-    ).toMatchObject({ level: 3, defense: 17 });
-    expect(
-      e.players[1].properties.find((h) => h.propertyId === at(centerA + 2).propertyId),
-    ).toMatchObject({ level: 3, defense: 17 });
-    expect(user.jinnangHand).toEqual([]);
-    expect(e.turnPhase).toBe("Roll");
+    placePlayer(e, 0, 15);
+    expect(jinnangIntent(e, "火烧连营")).toEqual({ use: false, targets: [] });
 
-    // 无有效命中(溅射全为无主/免疫)则不出:全场有主城=三都城,防御全打空=免疫
-    const e2 = prepared(42, SEATS3);
-    for (let seat = 0; seat < 3; seat++) {
-      const capId = e2.board.at(e2.players[seat].capitalIndex).propertyId!;
-      setDefense(e2, seat, capId, 0); // 1 级都城打空=火焰免疫(#1386)
-    }
-    expect(jinnangIntent(e2, "火烧连营")).toEqual({ use: false, targets: [] });
+    placePlayer(e, 0, 5);
+    expect(jinnangIntent(e, "火烧连营")).toEqual({ use: true, targets: [4, 5, 3, 6, 2] });
+    botAct(e);
+    expect(e.players[1].properties).toMatchObject([
+      { propertyId: city(2), defense: 30 },
+      { propertyId: city(5), defense: 17 },
+      { propertyId: city(6), defense: 17 },
+    ]);
+    expect(e.activePlayer.jinnangHand).toEqual([]);
+    expect(e.turnPhase).toBe("Roll");
   });
 
   it("军情密探:自己手牌 ≥2 才用(bot 拿信息无用)", () => {

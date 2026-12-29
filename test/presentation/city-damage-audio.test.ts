@@ -169,6 +169,7 @@ it.each(["点燃", "到期"])("单城%s遇空城计且零实扣，火焰标记�
   grantProperty(engine, 1, JINYANG, 1);
   setDefense(engine, 1, JINYANG, step === "点燃" ? 1 : 4);
   engine.gainSkill(1, "kongchengji");
+  placePlayer(engine, 0, jinyangIndex);
   giveJinnang(engine, 0, ["火烧连营"]);
   const { submit } = watchJinyang(engine);
   const card = { type: "useJinnang", cardId: "火烧连营" } as const;
@@ -390,6 +391,7 @@ it("火烧连营攻陷都城时，结算与战报显示实扣、即时奖励和�
   engine.submitCommand({ type: "useJinnang", cardId: "投石", targets: [capitalIndex] });
 
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  placePlayer(engine, 0, capitalIndex);
   giveJinnang(engine, 0, ["火烧连营"]);
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   const replica = seatReplicaForTest(engine, 2);
@@ -1098,6 +1100,7 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
   setDefense(engine, 1, JINYANG, 5);
   grantProperty(engine, 2, neighbor.propertyId, 1);
   setDefense(engine, 2, neighbor.propertyId, 6);
+  placePlayer(engine, 0, jinyangIndex);
   giveJinnang(engine, 0, ["火烧连营"]);
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [jinyangIndex] });

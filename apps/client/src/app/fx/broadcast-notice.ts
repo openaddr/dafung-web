@@ -3,7 +3,7 @@ import { borrowedCardOf, formatBorrowedCard } from "@dafung/core/engine/borrow-a
 import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
-import { TREND_DRAW_NAME, type GameEvent } from "@dafung/core/engine/game-events";
+import { BONUS_DRAW_NAME, type GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatExchangeDiscard } from "@dafung/core/engine/jinnang-exchange";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -257,9 +257,9 @@ export function formatBroadcastNotice(
       const { origin, count } = event;
       const figure = { kind: "cards", count } as const;
       if (origin !== undefined && origin !== "contest-prize") {
-        const trend = TREND_DRAW_NAME[origin];
+        const source = BONUS_DRAW_NAME[origin];
         return {
-          ...notice(`${trend} · 补牌`, seat, `${name(seat)} 因「${trend}」摸到 ${count} 张锦囊`),
+          ...notice(`${source} · 补牌`, seat, `${name(seat)} 因「${source}」摸到 ${count} 张锦囊`),
           figure,
         };
       }

@@ -58,7 +58,7 @@ function deal(game: GameEngine, activeIndex: number, cards: string[]) {
 
 const counter = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
 
-it("两席先后把净化当冲车，识破首张后收下第二张，城主能用它清除燃烧", () => {
+it("净化当冲车不补牌，识破首张后借来第二张，城主用它灭火并洗回弃牌摸一张", () => {
   const { game, owner, capital } = openGame();
   const city = findHolding(owner, capital.propertyId)!;
   armPhase(game, { round: 13 });
@@ -82,6 +82,7 @@ it("两席先后把净化当冲车，识破首张后收下第二张，城主能�
   finishTurnAndDraft(game);
   play(game, "净化", capital.index, "冲车");
   expect(city.defense).toBe(31);
+  expect(game.gameEvents.some(({ kind }) => kind === "jinnangDrawn")).toBe(false);
   expect(owner.jinnangHand).toEqual(["净化"]);
   expect(game.trend?.stratagem?.usedSeats).toEqual([5, 0]);
   play(game, "冲车", capital.index);
@@ -94,7 +95,11 @@ it("两席先后把净化当冲车，识破首张后收下第二张，城主能�
   play(game, "净化", capital.index);
   expect(city.burning).toBeNull();
   expect(game.attackJinnangPlayed).toBe(0);
-  expect(game.jinnangDiscard).toEqual(["净化", "识破诡计", "冲车", "火烧连营", "净化"]);
+  expect(game.jinnangDiscard).toBeEmpty();
+  expect(owner.jinnangHand).toHaveLength(3);
+  expect([...game.jinnangDeck, owner.jinnangHand.at(-1)].sort()).toEqual(
+    ["净化", "识破诡计", "冲车", "火烧连营", "净化"].sort(),
+  );
 });
 
 it.each([

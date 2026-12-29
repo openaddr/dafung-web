@@ -126,12 +126,12 @@ it("两席轮首同时获得选项，先确认的席位等待且另一席可持�
     const guest = room.join();
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
-    // 首动席四张牌都是冲车。两都相距超过两格时，没有可用目标，直接进入行军。
+    // 首动席四张牌都是冲车。两都相距超过三格时，没有可用目标，直接进入行军。
     await pickCapitals(
       room,
       [host, guest],
       (seat, index, capitals) =>
-        seat === guest.seat || MAP.board.distance(index, capitals[guest.seat]) > 2,
+        seat === guest.seat || MAP.board.distance(index, capitals[guest.seat]) > 3,
     );
     await room.advance(clockToken, AUTO_ROLL_DELAY_MS + 1);
     await act(room, guest, { type: "chooseLand", command: "endDecision" });

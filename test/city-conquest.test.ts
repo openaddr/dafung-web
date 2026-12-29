@@ -39,6 +39,7 @@ function playCityCard(e: GameEngine, seat: number, cardId: string, tileIndex: nu
 }
 
 function burnCity(e: GameEngine, seat: number): void {
+  placePlayer(e, seat, TILE);
   armPhase(e, { phase: "Playing", activeIndex: seat, turnPhase: "AwaitingJinnang" });
   giveJinnang(e, seat, ["火烧连营"]);
   e.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
@@ -288,6 +289,7 @@ it("火烧连营误伤己城，无合格接城者时回到无主且无人领赏"
   grantProperty(e, 2, CITY, 1);
   setDefense(e, 2, CITY, 1);
   armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "AwaitingJinnang" });
+  placePlayer(e, 2, TILE);
   giveJinnang(e, 2, ["火烧连营"]);
   e.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   const replica = seatReplicaForTest(e, 1);

@@ -365,7 +365,7 @@ _Avoid_: 攻坚令(已废)
 一次**拼点**中用于判定结果的点数，等于实际骰点加上本次加点。
 
 **略胜一筹**  
-在自己参与的拼点亮出骰点后打出，令自己的本次拼点值 +1。[拼点响应窗](./docs/reference/rules/06-锦囊.md#拼点响应窗)
+在自己参与的拼点中，亮出骰点后、判定结果前打出，提高自己的本次拼点值。见[拼点响应窗](./docs/reference/rules/06-锦囊.md#拼点响应窗)。
 
 **寻宝**  
 出牌阶段发动一次探宝的锦囊。[探宝结算](./docs/reference/rules/05-珍宝.md#探宝结算)
@@ -553,7 +553,7 @@ _Avoid_: 技卡、大招卡(已废)
 同一时机内部的技能结算次序，见[时机框架](./docs/explanation/时机框架.md)。
 
 **得锦囊进手(JinnangGained)**:
-发放起手锦囊、摸牌阶段摸牌或制衡换牌时，按本次实际入手的总张数派发一次。未拿到牌时不派发。见[摸牌结算](./packages/core/src/engine/jinnang-execution.ts)的 `drawJinnangCards`。
+发放起手锦囊、摸牌阶段摸牌、制衡换牌、竞赛领奖、活动补牌或净化成功补牌时，按本次实际入手的总张数派发一次。未拿到牌时不派发。见[摸牌结算](./packages/core/src/engine/jinnang-draw.ts)的 `dealJinnang`。
 _Avoid_: 抽卡、摸牌(已废)
 
 **窥探生效(PeekApplied)**:

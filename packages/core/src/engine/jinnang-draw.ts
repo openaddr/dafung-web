@@ -1,5 +1,5 @@
 import type { GameEngine } from "./authority";
-import { emitGameEvent, TREND_DRAW_NAME, type JinnangDrawnBody } from "./game-events";
+import { emitGameEvent, BONUS_DRAW_NAME, type JinnangDrawnBody } from "./game-events";
 import { diceShuffle } from "./jinnang";
 
 /** 起手随开局交付，只返回实际入手张数。 */
@@ -7,7 +7,7 @@ export function drawJinnang(g: GameEngine, seat: number, count: number): number 
   return dealJinnang(g, seat, count).length;
 }
 
-/** 回合摸牌、制衡、竞赛领奖和活动补牌共用一次入手事件，牌面只交给本席。 */
+/** 回合摸牌、制衡、竞赛领奖和补牌共用一次入手事件，牌面只交给本席。 */
 export function drawJinnangWithEvent(
   g: GameEngine,
   seat: number,
@@ -30,7 +30,7 @@ function dealJinnang(
   g: GameEngine,
   seat: number,
   count: number,
-  origin?: keyof typeof TREND_DRAW_NAME,
+  origin?: keyof typeof BONUS_DRAW_NAME,
 ): string[] {
   const p = g.players[seat];
   if (!p || p.isBankrupt) return [];
@@ -55,7 +55,7 @@ function dealJinnang(
       );
   }
   if (origin !== undefined) {
-    const name = TREND_DRAW_NAME[origin];
+    const name = BONUS_DRAW_NAME[origin];
     g.logEvent(
       "system",
       p.guohao,

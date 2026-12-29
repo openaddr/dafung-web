@@ -1,4 +1,4 @@
-import { BASE_RAM_RANGE, ramText, recoveryText, type JinnangCardDef } from "./jinnang";
+import { CITY_JINNANG_RANGE, ramText, recoveryText, type JinnangCardDef } from "./jinnang";
 import { recoveryAmount } from "./trend-recovery";
 import { WORLD_TRENDS, type WorldTrend } from "./world-trend";
 
@@ -8,7 +8,7 @@ type CurrentTrend = Pick<WorldTrend, "name" | "phase"> | null;
 export function ramRange(trend: CurrentTrend): number {
   return trend !== null && trend.phase === "active" && trend.name === "兵荒马乱"
     ? WORLD_TRENDS.兵荒马乱.range
-    : BASE_RAM_RANGE;
+    : CITY_JINNANG_RANGE;
 }
 
 export function jinnangText(card: JinnangCardDef, trend: CurrentTrend): string {

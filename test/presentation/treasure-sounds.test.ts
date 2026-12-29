@@ -119,7 +119,7 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   expect(observer.snapshot.lastExploration).toMatchObject({
     seat: 0,
     treasureCount: 1,
-    outcome: { kind: "gained", die: 6, bonus: 1, treasure: { level: 7 } },
+    outcome: { kind: "gained", die: 6, bonus: 2, treasure: { level: 7 } },
   });
   const resumed = seatReplicaForTest(engine, 1);
   expect(resumed.snapshot.lastExploration).toEqual(observer.snapshot.lastExploration);
@@ -145,7 +145,7 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   expect(explorations).toMatchObject([
     {
       source: { kind: "jinnang", cardId: "寻宝" },
-      exploration: { treasureCount: 1, outcome: { kind: "gained", die: 6, bonus: 1 } },
+      exploration: { treasureCount: 1, outcome: { kind: "gained", die: 6, bonus: 2 } },
     },
   ]);
 });

@@ -1042,12 +1042,12 @@ it("两次磨枪后投石草选区分空城计可用和已用，改选盾城保�
   expect(el.textContent).toContain("3＋2＝5");
 });
 
-it("选牌先比较可攻击城，冲车仅含驿道两格内敌城，切页和取消撤掉预览", () => {
+it("选牌先比较可攻击城，冲车仅含驿道三格内敌城，切页和取消撤掉预览", () => {
   let route: TileDef[];
   const { el, engine } = startGame((e) => {
-    route = unownedRoute(e, 4);
+    route = unownedRoute(e, 5);
     const [far, near] = route;
-    placePlayer(e, 0, route[3].index);
+    placePlayer(e, 0, route[4].index);
     grantProperty(e, 1, near.propertyId, 1);
     grantProperty(e, 2, far.propertyId, 1);
     for (const [seat, player] of e.players.entries()) {
@@ -1131,8 +1131,8 @@ it("坚壁清野时改选修缮目标，取消后增援远城，预览与快查�
   let route: TileDef[];
   const hand = ["修缮", "增援"];
   const { el, snap } = startGame((e) => {
-    route = unownedRoute(e, 4);
-    const [origin, own, near, far] = route;
+    route = unownedRoute(e, 5);
+    const [origin, own, , near, far] = route;
     armPhase(e, { round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
     armFirstTrend(e, "坚壁清野");
     placePlayer(e, 0, origin.index);
@@ -1145,7 +1145,7 @@ it("坚壁清野时改选修缮目标，取消后增援远城，预览与快查�
     giveJinnang(e, 0, hand);
     giveJinnang(e, 1, []);
   });
-  const [, own, near, far] = route!;
+  const [, own, , near, far] = route!;
   const tap = (id: string) => click(q(el, id)!);
   const target = (tile: TileDef) => el.querySelector(TESTIDS.cityTarget(tile.index))!;
   const choose = (tile: TileDef, preview: string) => {
@@ -2070,7 +2070,10 @@ it("联机响应窗只消耗混排手牌中选中的那张识破", async () => {
 it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦原牌位", async () => {
   using back = androidBack();
   const hand = ["火烧连营", "兵粮寸断", "火烧连营"];
-  const room = await openJinnangRoom([], (engine) => giveJinnang(engine, 0, hand));
+  const room = await openJinnangRoom([], (engine) => {
+    placePlayer(engine, 0, 12);
+    giveJinnang(engine, 0, hand);
+  });
   using sends = spyOn(NativeWebSocket.prototype, "send");
   const el = await mountOnlineJinnang(room);
   const state = () => useGameStore.getState();
@@ -2097,9 +2100,8 @@ it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦�
   const targetPoint = state().seatView!.decisionPoint;
   expect(targetPoint).not.toBe(handPoint);
   click(el.querySelector(TESTIDS.cityTarget(12))!);
-  const hanzhong = 13;
-  click(el.querySelector(TESTIDS.cityTarget(hanzhong))!);
-  expect(state().seatView?.jinnang?.targets?.selected).toEqual([hanzhong]);
+  click(el.querySelector(TESTIDS.cityTarget(13))!);
+  expect(state().seatView?.jinnang?.targets?.selected).toEqual([13]);
   expect(q(el, TESTIDS.actionbarTarget)?.hasAttribute("disabled")).toBe(false);
   back.press();
   expect(lastFrame()).toMatchObject({
@@ -2118,7 +2120,12 @@ it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦�
 it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受击时也保留指定城", async () => {
   let route: TileDef[];
   const { el, engine } = startGame((e) => {
-    route = unownedRoute(e, 5);
+    route = unownedRoute(
+      e,
+      5,
+      ([first]) => first.index === e.board.next(e.players[1].capitalIndex),
+    );
+    placePlayer(e, 0, route[2].index);
     grantProperty(e, 0, route[3].propertyId, 1);
     grantProperty(e, 1, route[4].propertyId, 1);
     setDefense(e, 1, e.board.at(e.players[1].capitalIndex).propertyId, 0);
@@ -2136,6 +2143,7 @@ it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受�
   expect(attackPreviews(el)).toEqual([]);
   click(q(el, TESTIDS.actionbarPlay)!);
   expect(attackPreviews(el)).toEqual([]);
+  expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(5);
   pick(source.index);
   expect(attackPreviews(el)).toEqual([own.index, enemy.index].sort((a, b) => a - b));
   expect(preview().textContent).toContain(`${source.name}起 · 2 城受击，含己城${own.name}`);
@@ -2168,6 +2176,7 @@ it.each([
       armPhase(e, { round: 13, activeIndex: 0, turnPhase: "AwaitingJinnang" });
       armStratagem(e, "火烧连营");
       route = unownedRoute(e, 3);
+      placePlayer(e, 0, e.board.at(route[0].index - 1).index);
       grantProperty(e, 0, route[1].propertyId, 1);
       grantProperty(e, 1, route[2].propertyId, 1);
       setBot(e, 1, false);
@@ -2179,6 +2188,7 @@ it.each([
     click(q(el, TESTIDS.jinnangCard("布防"))!);
     click(q(el, TESTIDS.stratagemToggle)!);
     click(q(el, TESTIDS.actionbarPlay)!);
+    expect(el.querySelector(TESTIDS.cityTarget(own.index))).toBeNull();
     click(el.querySelector(TESTIDS.cityTarget(source.index))!);
     const summary = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
     expect(document.getElementById(summary)!.textContent).toContain(
@@ -2659,14 +2669,14 @@ describe("手牌架内容与临时显隐", () => {
     await presentCommandFx(engine);
     await clock.advance(700);
     expect(notice()).toContain("原骰 6 点");
-    expect(notice()).toContain("略胜一筹 +1 → 7 点");
+    expect(notice()).toContain("略胜一筹 +2 → 8 点");
     expect(notice()).toContain("获得");
     expect(flying()).toBe(true);
     expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-selected")).toBe("true");
     click(q(el, TESTIDS.jinnangCard("急行令"))!);
     expect(flying()).toBe(false);
     expect(notice()).toContain("原骰 6 点");
-    expect(notice()).toContain("略胜一筹 +1 → 7 点");
+    expect(notice()).toContain("略胜一筹 +2 → 8 点");
     play();
     expect(engine.players[0].jinnangHand).toEqual([]);
     expect(notice()).not.toContain("传国玉玺");

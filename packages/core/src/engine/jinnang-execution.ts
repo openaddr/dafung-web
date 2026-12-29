@@ -641,6 +641,7 @@ export function executeJinnang(
         `${user.guohao} 使用锦囊【${def.id}】，清除 ${owner.guohao} 的「${tile.name}」异常状态`,
         `jinnangUse player=${user.id} card=${def.id} prop=${tile.propertyId} tile=${tile.index}`,
       );
+      drawJinnangWithEvent(g, userSeat, def.effect.drawCount, "purify");
       break;
     }
     case "cityDamage": {

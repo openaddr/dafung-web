@@ -32,9 +32,9 @@ function beforeSettlement(cash: number, dice = createDice(7)) {
   return g;
 }
 
-it("六张锦囊与最高三件合计 900 两时只发一次银两，到账后原轮胜出，净增榜已锁定", () => {
+it("九张锦囊与最高三件合计 900 两时只发一次银两，到账后原轮胜出，净增榜已锁定", () => {
   const g = beforeSettlement(14000);
-  setJinnangPiles(g, ["投石", "冲车"], Array(4).fill("急行令"));
+  setJinnangPiles(g, ["投石", "冲车"], Array(7).fill("布防"));
   const deck = createTreasureDeck();
   setTreasureDeck(
     g,
@@ -50,21 +50,21 @@ it("六张锦囊与最高三件合计 900 两时只发一次银两，到账后�
   expect(g.players[1].cash).toBe(15000);
 });
 
-it("兵粮寸断不拦领奖，确认后才将牌库两张和弃牌五张摸进手，估值不入账", () => {
+it("兵粮寸断不拦领奖，确认后才将牌库两张和弃牌八张摸进手，估值不入账", () => {
   const g = beforeSettlement(14000);
-  setJinnangPiles(g, ["投石", "冲车"], ["急行令", "急行令", "急行令", "急行令"]);
+  setJinnangPiles(g, ["投石", "冲车"], Array(7).fill("布防"));
   giveJinnang(g, 2, ["兵粮寸断"]);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
   g.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
   g.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1] });
   finishTurn(g);
-  expect(g.contestPrizes?.[1]).toEqual({ kind: "jinnang", count: 7, unavailableReason: null });
+  expect(g.contestPrizes?.[1]).toEqual({ kind: "jinnang", count: 10, unavailableReason: null });
   expect(g.jinnangDeckCount).toBe(2);
-  expect(g.jinnangDiscard).toHaveLength(5);
+  expect(g.jinnangDiscard).toHaveLength(8);
   expect(g.players[1].jinnangHand).toHaveLength(0);
   expect(g.submitCommand({ type: "chooseContestPrize", index: 1 })).toBeUndefined();
-  expect(g.contestPrize).toEqual({ kind: "jinnang", count: 7, seat: 1 });
-  expect(g.players[1]).toMatchObject({ cash: 14000, skipNextDraw: true, jinnangHandCount: 7 });
+  expect(g.contestPrize).toEqual({ kind: "jinnang", count: 10, seat: 1 });
+  expect(g.players[1]).toMatchObject({ cash: 14000, skipNextDraw: true, jinnangHandCount: 10 });
   expect(g.players[1].jinnangHand.slice(0, 2)).toEqual(["冲车", "投石"]);
   expect(g.players[1].jinnangHand).toContain("兵粮寸断");
   expect(g.matchStatistics.seats[1].cards.drawn).toBe(0);
@@ -80,7 +80,7 @@ it("兵粮寸断不拦领奖，确认后才将牌库两张和弃牌五张摸进�
 it("锦囊差一张不可选，珍宝指导价 600、300、100 恰好可领，得陇望蜀逐件触发后同轮胜出", () => {
   const g = beforeSettlement(14940);
   g.gainSkill(1, "delongwangshu");
-  setJinnangPiles(g, ["投石", "冲车"], Array(4).fill("急行令"));
+  setJinnangPiles(g, ["投石", "冲车"], Array(7).fill("布防"));
   const deck = createTreasureDeck();
   setTreasureDeck(
     g,
@@ -95,7 +95,7 @@ it("锦囊差一张不可选，珍宝指导价 600、300、100 恰好可领，�
     unavailableReason: null,
   });
   expect(pending.treasureDeck).toEqual(treasures);
-  expect(g.submitCommand({ type: "chooseContestPrize", index: 1 })).toMatch(/不足/);
+  expect(g.submitCommand({ type: "chooseContestPrize", index: 1 })).toMatch(/不足 10 张/);
   expect(g.contestPrizes).toEqual(pending.contestPrizes);
   expect(g.players[1].jinnangHand).toHaveLength(0);
   expect(g.submitCommand({ type: "chooseContestPrize", index: 2 })).toBeUndefined();
@@ -145,7 +145,7 @@ it("仅含玉玺的三组达标，同名不同件各自按等宽区间抽取，�
 it("恢复待领奖时核对候选及两类牌堆余量，不准重复实例、虚报可领或改写三项", () => {
   const g = beforeSettlement(14000);
   setTreasureDeck(g, createTreasureDeck());
-  setJinnangPiles(g, Array(7).fill("投石"), []);
+  setJinnangPiles(g, Array(10).fill("投石"), []);
   finishTurn(g);
   const pending = g.snapshot();
   const [cash, cards, prize] = pending.contestPrizes!;
@@ -155,10 +155,10 @@ it("恢复待领奖时核对候选及两类牌堆余量，不准重复实例、�
     { contestPrizes: [cash, cards, { ...prize, treasures: [{ ...a, cardIds: ["占位"] }, b, c] }] },
     { contestPrizes: [cash, cards, { ...prize, treasures: [a, b, a] }] },
     { contestPrizes: [{ ...cash, cash: 1 }, cards, prize] },
-    { contestPrizes: [cash, { ...cards, count: 6 }, prize] },
+    { contestPrizes: [cash, { ...cards, count: 7 }, prize] },
     { contestPrizes: [cash, cards, { ...prize, treasures: [], unavailableReason: "不可选" }] },
     { treasureDeck: pending.treasureDeck.filter((t) => t.id !== a.id) },
-    { jinnangDeck: [], jinnangDeckCount: 0 },
+    { jinnangDeck: pending.jinnangDeck.slice(1), jinnangDeckCount: 9 },
   ]) {
     const saved = JSON.parse(JSON.stringify({ ...pending, ...patch }));
     expect(() => restored.restoreFromSnapshot(saved)).toThrow(/竞赛领奖/);
@@ -174,7 +174,7 @@ it("恢复待领奖时核对候选及两类牌堆余量，不准重复实例、�
 it("珍宝不足时，恢复仍拒绝在不可领候选中夹带锦囊牌面", () => {
   const g = beforeSettlement(14000);
   setTreasureDeck(g, []);
-  setJinnangPiles(g, Array(7).fill("投石"), []);
+  setJinnangPiles(g, Array(10).fill("投石"), []);
   finishTurn(g);
   const pending = JSON.parse(JSON.stringify(g.snapshot()));
   const restored = makeContest();

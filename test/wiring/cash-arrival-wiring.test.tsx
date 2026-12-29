@@ -589,6 +589,7 @@ it.each<[string, SoundEvent[], SoundEvent[]]>([
     const [, city] = unownedRoute(engine, 3);
     grantProperty(engine, owner, city.propertyId, 2);
     setDefense(engine, owner, city.propertyId, 4);
+    placePlayer(engine, seat, city.index);
     giveJinnang(engine, seat, ["火烧连营"]);
     armPhase(engine, { turnPhase: "AwaitingJinnang" });
     castFireWall(engine, city.index);
@@ -638,6 +639,7 @@ it.each(["合批", "分批"])(
     );
     grantProperty(engine, 1, city.propertyId, 1);
     setDefense(engine, 1, city.propertyId, 4);
+    placePlayer(engine, 0, city.index);
     giveJinnang(engine, 0, ["火烧连营"]);
     castFireWall(engine, city.index);
     const endTurn = () => {
@@ -793,6 +795,7 @@ it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新�
   giveJinnang(authority, 0, ["火烧连营", "火烧连营"]);
   // 首张只命中一城，隔开两格，第二张才会同时命中三城。
   const [first, , , second, neighbor, last] = unownedRoute(authority, 6);
+  placePlayer(authority, 0, second.index);
   grantProperty(authority, 1, first.propertyId, 1);
   for (const city of [second, neighbor]) {
     grantProperty(authority, 1, city.propertyId, 1);

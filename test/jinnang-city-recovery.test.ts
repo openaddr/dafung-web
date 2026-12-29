@@ -116,15 +116,25 @@ it.each(["修缮", "增援"])(
   },
 );
 
-it("超过两格的未满防城池可用增援，修缮不可用", () => {
+it("冲车和修缮可选驿道第三格，拒绝第四格且保牌，投石和增援仍可全图选城", () => {
   const engine = makeEngine(7);
   armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  const { index, propertyId } = engine.board.at(3);
-  grantProperty(engine, 1, propertyId, 1);
-  setDefense(engine, 1, propertyId, 10);
-  giveJinnang(engine, 0, ["修缮", "增援"]);
+  const near = engine.board.at(-3);
+  const far = engine.board.at(4);
+  for (const { propertyId } of [near, far]) {
+    grantProperty(engine, 1, propertyId, 1);
+    setDefense(engine, 1, propertyId, 20);
+  }
+  giveJinnang(engine, 0, ["冲车", "修缮", "投石", "增援"]);
 
-  expect(engine.choicesFor().find(({ id }) => id === "修缮")?.available).toBe(false);
-  playCityCard(engine, "增援", index);
-  expect(engine.players[1].properties).toMatchObject([{ propertyId, defense: 13 }]);
+  for (const cardId of ["冲车", "修缮"]) {
+    const command = { type: "useJinnang", cardId } as const;
+    expect(engine.submitCommand(command)).toBeUndefined();
+    expect(engine.submitCommand({ ...command, targets: [far.index] })).toBe("所选目标不可用");
+    expect(engine.activePlayer.jinnangHand).toContain(cardId);
+    expect(engine.submitCommand({ ...command, targets: [near.index] })).toBeUndefined();
+  }
+  playCityCard(engine, "投石", far.index);
+  playCityCard(engine, "增援", far.index);
+  expect(engine.players[1].properties).toMatchObject([{ defense: 20 }, { defense: 20 }]);
 });

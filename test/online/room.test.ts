@@ -25,6 +25,7 @@ import {
   giveJinnang,
   giveTreasure,
   grantProperty,
+  placePlayer,
   setDefense,
 } from "@dafung/core/engine/planter";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
@@ -801,6 +802,7 @@ describe("RoomRegistry · 提交者座位校验", () => {
     giveJinnang(e, victimSeat, ["识破诡计"]);
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     const center = e.players[victimSeat].capitalIndex;
+    placePlayer(e, userSeat, center);
     const capital = e.board.at(center).propertyId;
     if (capital === null) throw new Error("测试预期受影响座位已定都");
     grantProperty(e, victimSeat, capital, 3);

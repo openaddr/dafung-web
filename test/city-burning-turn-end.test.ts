@@ -31,12 +31,17 @@ import { SKILLS, type TriggerSkill } from "@dafung/core/engine/skills";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 
 const { board } = MAP;
-const makeEngine = () => makeFactionGame(["魏", "蜀", "吴", "汉"]);
 const CITY = "prop-jinyang";
 const TILE = tileIndexOfProperty(board, CITY);
 const later = board.at(TILE + 1);
 const LATER_CITY = later.propertyId;
 const last = board.at(TILE + 2);
+
+function makeEngine() {
+  const game = makeFactionGame(["魏", "蜀", "吴", "汉"]);
+  for (const seat of game.players.keys()) placePlayer(game, seat, TILE);
+  return game;
+}
 
 const temporarySkills: TriggerSkill[] = [];
 
@@ -83,7 +88,7 @@ function burnPayments(events: GameEvent[]) {
 }
 
 function submit(g: GameEngine, command: GameCommand): void {
-  g.submitCommand(command);
+  expect(g.submitCommand(command)).toBeUndefined();
 }
 
 function playJinnang(g: GameEngine, cardId: string, target?: number): void {
@@ -282,7 +287,6 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 1);
   g.gainSkill(0, "huogong");
-  placePlayer(g, 0, TILE);
   submit(g, { type: "useSkill", skillId: "huogong" });
   submit(g, { type: "useSkill", skillId: "huogong", targets: [TILE] });
   armBankrupt(g, 2);
@@ -361,6 +365,7 @@ it("预告时点燃，起风后逐次增伤，末席额外回合结清才停风�
   ]);
 
   // 新火在第 10 轮到期，旧火的最后一枚标记恰逢第 9 轮额外回合收尾。
+  placePlayer(g, g.activeIndex, other.index);
   playJinnang(g, "火烧连营", other.index);
   finishTurnAndDraft(g);
   playJinnang(g, "挟天子以令诸侯");
@@ -393,7 +398,6 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
   g.gainSkill(0, "kongchengji");
   g.gainSkill(2, "kongchengji");
   g.gainSkill(1, "huogong");
-  placePlayer(g, 1, TILE);
   playJinnang(g, "火烧连营", TILE);
   finishTurnAndDraft(g);
   playJinnang(g, "布防", TILE);

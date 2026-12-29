@@ -41,7 +41,7 @@ export type JinnangEffect =
   | { kind: "cityDefenseRecovery"; amount: number; maxDistance: number | null }
   | { kind: "cityDamageBonus"; amount: number }
   | { kind: "fortify"; amount: number }
-  | { kind: "purify" }
+  | { kind: "purify"; drawCount: number }
   | { kind: "skipDraw" }
   | { kind: "dismantle" }
   | { kind: "extraTurn" } // 挟天子以令诸侯:结束出牌阶段，本回合收尾后接续额外回合
@@ -60,20 +60,19 @@ export interface JinnangCardDef {
 
 const LEVY_CASH = 20;
 const FIRE_WALL_DAMAGE = 3;
-export const FIRE_WALL_RANGE = 2;
-const fireWallSteps = Array.from({ length: FIRE_WALL_RANGE }, (_, i) => i + 1).join("、");
+export const FIRE_WALL_FORWARD_STEPS = 2;
 const STONE_SHOT_DAMAGE = 3;
 const RAM_DAMAGE = 9;
-export const BASE_RAM_RANGE = 2;
+export const CITY_JINNANG_RANGE = 3;
 const MARCH_ORDER_STEPS = 1;
 const SHARPEN_SPEAR_BONUS = 1;
 const CITY_SHIELD_POINTS = 6;
 export const CITY_MEND_DEFENSE = 9;
-const CITY_MEND_RANGE = 2;
 export const REINFORCE_DEFENSE = 3;
+const PURIFY_DRAW_COUNT = 1;
 export const PINDIAN_BONUS_CARD = "略胜一筹";
 
-const PINDIAN_BONUS = 1;
+const PINDIAN_BONUS = 2;
 
 export function ramText(range: number): string {
   return `指定驿道 ${range} 格内一座仍有防御值的敌城，造成 ${RAM_DAMAGE} 点伤害。`;
@@ -123,7 +122,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 10,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: `指定任意一座城，对此城及其前方第 ${fireWallSteps} 格上的有主城池各造成 ${FIRE_WALL_DAMAGE} 点火焰伤害，并施加燃烧效果。`,
+    text: `指定一座城为火源。火源及其前方 ${FIRE_WALL_FORWARD_STEPS} 格沿驿道距你都不得超过 ${CITY_JINNANG_RANGE} 格。对其中每座有主城池造成 ${FIRE_WALL_DAMAGE} 点火焰伤害并施加燃烧。`,
     effect: { kind: "fireWall", damage: FIRE_WALL_DAMAGE },
   },
   {
@@ -171,7 +170,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 16,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: ramText(BASE_RAM_RANGE),
+    text: ramText(CITY_JINNANG_RANGE),
     effect: { kind: "cityDamage", damage: RAM_DAMAGE, range: "ram" },
   },
   {
@@ -203,11 +202,11 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["守"],
     targetDomain: "one-city",
-    text: recoveryText(CITY_MEND_DEFENSE, CITY_MEND_RANGE),
+    text: recoveryText(CITY_MEND_DEFENSE, CITY_JINNANG_RANGE),
     effect: {
       kind: "cityDefenseRecovery",
       amount: CITY_MEND_DEFENSE,
-      maxDistance: CITY_MEND_RANGE,
+      maxDistance: CITY_JINNANG_RANGE,
     },
   },
   {
@@ -223,8 +222,8 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 4,
     tags: ["守"],
     targetDomain: "one-city",
-    text: "指定一座城池，移除其所有异常状态。",
-    effect: { kind: "purify" },
+    text: `从全图指定一座燃烧中的有主城池。清除其全部火焰标记后，你随机摸 ${PURIFY_DRAW_COUNT} 张锦囊。`,
+    effect: { kind: "purify", drawCount: PURIFY_DRAW_COUNT },
   },
   {
     id: PINDIAN_BONUS_CARD,

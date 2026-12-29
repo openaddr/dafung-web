@@ -498,6 +498,7 @@ import {
   armPhase,
   giveJinnang,
   grantProperty,
+  placePlayer,
   setCash,
   setDefense,
   setJinnangPiles,
@@ -590,30 +591,20 @@ describe("锦囊目标段(T3)", () => {
     expect(victim.treasures.length).toBe(1);
   });
 
-  it("火烧连营目标段(#1389 城指向):候选=全图任意城(含无主城标注「作火源自身免伤」/含己城),出牌窗恒可达", () => {
+  it("火烧连营整段须在三格内，末格无主也不能越界，跨首尾可从己城起火", () => {
     const e = makeEngine(42);
-    finishSetup(e);
-    e.resolveJinnang(null);
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
+    grantProperty(e, 0, e.board.at(23).propertyId, 1);
+    grantProperty(e, 1, e.board.at(2).propertyId, 1);
     armJinnang(e, ["火烧连营"]);
-    expect(e.choicesFor().find((o) => o.id === "火烧连营")?.available).toBe(true); // 目标段无候选=牌不可出;全城池制恒有候选
-    e.resolveJinnang("火烧连营"); // 入目标段
-    expect(e.pendingJinnang).toMatchObject({ cardId: "火烧连营" });
+    const command = { type: "useJinnang", cardId: "火烧连营" } as const;
+    expect(e.submitCommand(command)).toBeUndefined();
     const opts = e.choicesFor().filter((o) => o.targetTileIndex != null);
-    expect(opts.length).toBe(e.board.count); // 全城池制(#826):每格都是城,无距离限制
-    expect(opts.every((o) => o.available)).toBe(true);
-    // 无主城候选带「作火源自身免伤」语义标注;有主城(含己城)照城名
-    const unowned = opts.find(
-      (o) => o.targetPropertyId != null && e.findOwner(o.targetPropertyId) == null,
-    );
-    expect(unowned?.label).toContain("（无主，可作目标，本城免伤）");
-    const owned = opts.find(
-      (o) => o.targetPropertyId != null && e.findOwner(o.targetPropertyId) != null,
-    );
-    expect(owned?.label).not.toContain("无主");
-    // 作罢:牌保留回卡牌段(既有目标段口径不因域而变)
-    e.resolveJinnang("火烧连营", undefined, true);
-    expect(e.pendingJinnang).toBeNull();
-    expect(e.activePlayer.jinnangHand).toContain("火烧连营");
+    expect(opts.map((o) => o.targetTileIndex)).toEqual([0, 1, 21, 22, 23]);
+    expect(e.submitCommand({ ...command, targets: [2] })).toBe("所选目标不可用");
+    expect(e.activePlayer.jinnangHand).toEqual(["火烧连营"]);
+    expect(e.submitCommand({ ...command, targets: [23] })).toBeUndefined();
+    expect(e.activePlayer.properties).toMatchObject([{ defense: 37, burning: { marks: 3 } }]);
   });
 
   it("无主城作火源，前方 1、2 格有主城各受 3 点火焰伤害并燃烧", () => {
@@ -625,6 +616,7 @@ describe("锦囊目标段(T3)", () => {
     const centerTile = e.board.tiles.find(
       (t) => t.propertyId && e.findOwner(t.propertyId) == null,
     )!;
+    placePlayer(e, e.activeIndex, centerTile.index);
     const at = (off: number) => e.board.at((centerTile.index + off) % e.board.count);
     // 前方 1、2 格清走既有持仓(选都落点不确定),种 victim 的 3 级城（满防 20）
     for (const off of [1, 2]) {
@@ -659,6 +651,7 @@ describe("锦囊目标段(T3)", () => {
     e.resolveJinnang(null);
     const victimSeat = e.players.indexOf(e.activePlayer) === 0 ? 1 : 0;
     const victim = e.players[victimSeat];
+    placePlayer(e, e.activeIndex, victim.capitalIndex);
     const capId = e.board.at(victim.capitalIndex).propertyId!;
     // 火源=受害者都城(打空前最后一点:防御 1);前方 1 格=1 级非都城(防御 1,烧毁失城);
     // 前方 2 格清成无主(免于火焰,不扰时机断言)
@@ -719,6 +712,7 @@ describe("锦囊目标段(T3)", () => {
     const userSeat = e.players.indexOf(user);
     const victimSeat = userSeat === 0 ? 1 : 0;
     const victim = e.players[victimSeat];
+    placePlayer(e, e.activeIndex, victim.capitalIndex);
     const capId = e.board.at(victim.capitalIndex).propertyId!;
     grantProperty(e, victimSeat, capId, 3); // 都城 3 级（满防 20）——都城可降不可失(#226)
     setDefense(e, victimSeat, capId, 1); // 再挨 1 点即归零降级
@@ -860,14 +854,20 @@ describe("锦囊目标与牌位校验", () => {
     expect(() => invalid.restoreFromSnapshot(saved)).toThrow("缺有效牌位");
   });
 
-  it("两人局火烧连营目标段候选恒在(城指向域,#1389:全图任意城为火源,无席位域「无可毁之城」门)", () => {
+  it("火烧连营不能让第四格的零防都城越界，整段免伤仍可用", () => {
     const e = makeEngine(42);
     finishSetup(e);
-    e.resolveJinnang(null);
+    const capital = e.players[1].capitalIndex;
+    setDefense(e, 1, e.board.at(capital).propertyId, 0);
+    placePlayer(e, 0, e.board.at(capital - 4).index);
     armJinnang(e, ["火烧连营"]);
-    const opt = e.choicesFor().find((o) => o.id === "火烧连营");
-    expect(opt?.available).toBe(true);
-    expect(opt?.reason).toBeUndefined();
+    const command = { type: "useJinnang", cardId: "火烧连营" } as const;
+    expect(e.submitCommand(command)).toBeUndefined();
+    expect(e.submitCommand({ ...command, targets: [capital - 2] })).toBe("所选目标不可用");
+    expect(e.submitCommand({ ...command, targets: [capital - 3] })).toBeUndefined();
+    expect(e.gameEvents.find(({ kind }) => kind === "jinnangAnnounced")).toMatchObject({
+      targetTiles: [],
+    });
   });
 
   it("两人局窃玉偷香灰置「无珍宝」(对手无珍宝,#477)", () => {

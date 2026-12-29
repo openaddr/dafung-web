@@ -114,12 +114,12 @@ it.each([
   },
 );
 
-it("修缮按双向两格选受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
+it("修缮可选身后第三格的受损城，识破取消恢复，反识破后对侧只收到实补的 1 点", async () => {
   const room = await openHeadlessTestRoom(["识破诡计", "识破诡计"], (engine) => {
     armPhase(engine, { round: 9 });
     armFirstTrend(engine, "坚壁清野");
     giveJinnang(engine, 0, ["修缮", "修缮", "识破诡计"]);
-    const [far, target, full, origin] = unownedRoute(engine, 4);
+    const [far, target, full, , origin] = unownedRoute(engine, 5);
     const { propertyId } = target;
     placePlayer(engine, 0, origin.index);
     placePlayer(engine, 1, far.index);

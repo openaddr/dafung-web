@@ -17,7 +17,8 @@ import { fullDefenseOf } from "./defense";
 import type { Player, PropertyHolding } from "./model";
 import { heldSkillOf, type HeldSkill } from "./held-skills";
 import {
-  FIRE_WALL_RANGE,
+  CITY_JINNANG_RANGE,
+  FIRE_WALL_FORWARD_STEPS,
   jinnangCardOf,
   playedCardId,
   isReactionCard,
@@ -269,8 +270,9 @@ export function ownedJinnangCityTargets(
 }
 
 function jinnangCityTargets(e: GameEngine, userSeat: number, effect: JinnangEffect) {
-  // 火源涵盖所有城格。只有列出具体目标时才需要查城主。
-  return effect.kind === "fireWall" ? e.board.tiles : ownedJinnangCityTargets(e, userSeat, effect);
+  return effect.kind === "fireWall"
+    ? fireWallSources(e, userSeat)
+    : ownedJinnangCityTargets(e, userSeat, effect);
 }
 
 function cityTargetChoice(e: GameEngine, city: TileDef | OwnedJinnangCityTarget): ChoiceOption {
@@ -293,10 +295,18 @@ function cityTargetChoice(e: GameEngine, city: TileDef | OwnedJinnangCityTarget)
 
 /** 火源与前方溅射按统一规则给出，沙盘预览和实际结算沿相同城格顺序。 */
 export function fireWallSplashTiles(board: Board, centerTileIndex: number) {
-  const forward = (tile: TileDef) => board.forwardDistance(centerTileIndex, tile.index);
-  return board.tiles
-    .filter((tile) => forward(tile) <= FIRE_WALL_RANGE)
-    .sort((a, b) => forward(a) - forward(b) || a.index - b.index);
+  const length = Math.min(board.count, FIRE_WALL_FORWARD_STEPS + 1);
+  return Array.from({ length }, (_, step) => board.at(centerTileIndex + step));
+}
+
+/** 先检查整段的距离，再按城况判断受击。无主或免伤城格同样计入射程。 */
+export function fireWallSources({ board, players }: CityTargetBoard, userSeat: number) {
+  const from = players[userSeat].position;
+  return board.tiles.filter(({ index }) =>
+    fireWallSplashTiles(board, index).every(
+      (tile) => board.distance(from, tile.index) <= CITY_JINNANG_RANGE,
+    ),
+  );
 }
 
 /** 宣布席按座位序包含免伤都城的城主。受击城与城主按驿道顺序列出，供草选、识破和电脑选城。 */

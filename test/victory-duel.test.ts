@@ -63,7 +63,7 @@ it("最高现金并列者拼点，只有最高同点者重掷并公开全部签�
 it("决胜拼点等加点应答，平局只让调整后的最高点重掷", () => {
   const engine = atTurnEnd([32000, 32000, 32000]);
   giveJinnang(engine, 1, ["略胜一筹"]);
-  pinDice(engine, "duel", [6, 5, 4, 1, 3]);
+  pinDice(engine, "duel", [6, 4, 4, 1, 3]);
 
   engine.endTurn();
   expect(engine.turnPhase).toBe("AwaitingReaction");
@@ -84,7 +84,7 @@ it("决胜拼点等加点应答，平局只让调整后的最高点重掷", () =
     {
       sides: [
         { seat: 0, roll: 6 },
-        { seat: 1, roll: 5, bonus: 1 },
+        { seat: 1, roll: 4, bonus: 2 },
         { seat: 2, roll: 4 },
       ],
       winnerSeat: null,

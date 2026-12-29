@@ -1094,6 +1094,8 @@ it.each(["合批", "跨批切页", "减动", "追平"])(
     }
     expect([game.round, game.turnNumber, game.activeIndex]).toEqual([7, 41, 4]);
     grantProperty(game, 1, "prop-wancheng", 1);
+    placePlayer(game, 4, 3);
+    placePlayer(game, 5, 0);
     for (const seat of game.players.keys()) {
       giveJinnang(game, seat, seat >= 4 ? ["火烧连营"] : []);
       setCash(game, seat, 10000);

@@ -10,7 +10,7 @@ import type { ServerMsg } from "@dafung/core/protocol/wire";
 import { MemoryRoomPersistence } from "@dafung/core/room/room-persistence";
 import type { LoadedMap } from "@dafung/core/engine/board-loader";
 import { MAP } from "../scripts/engine-helpers";
-import { armPhase, giveJinnang } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, placePlayer } from "@dafung/core/engine/planter";
 
 /** 测试用最小地图清单与 provider(同 test/online/room.test.ts 口径:零 fs,所有 id 返同一图)。 */
 const VALID_MAP_IDS = new Set(["guanzhong", "zhongyuan"]);
@@ -172,7 +172,7 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
         !e.players.some((p) => p.properties.some((h) => h.propertyId === t.propertyId)),
     )!;
     const lot = lotTile.propertyId!;
-    for (const p of e.players) p.position = p.capitalIndex; // 全员挪回都城,免开局链余波
+    placePlayer(e, 2, lotTile.index);
     // 清空两位人类城主的珍宝，避免续走后触发交涉，干扰本例对响应超时的判断。
     e.players[0].treasures = [];
     e.players[1].treasures = [];

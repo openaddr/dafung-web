@@ -51,6 +51,7 @@ function prepareCapitalFire(e = prepared()) {
   const victimSeat = userSeat === 0 ? 1 : 0;
   const victim = e.players[victimSeat];
   const capTile = victim.capitalIndex;
+  placePlayer(e, userSeat, capTile);
   grantProperty(e, victimSeat, e.board.at(capTile).propertyId!, 3);
   return { e, user: e.activePlayer, userSeat, victimSeat, victim, capTile };
 }
@@ -280,13 +281,13 @@ describe("识破诡计(JinnangAnnounced 响应窗)", () => {
 });
 
 describe("拼点响应窗", () => {
-  it("寻宝挂起后恢复快照，六点加一取得七级珍宝并回到出牌", () => {
+  it("寻宝挂起后恢复快照，五点加二取得七级珍宝并回到出牌", () => {
     const e = prepared();
     const seat = e.activeIndex;
     armPhase(e, { turnPhase: "AwaitingJinnang" });
     giveJinnang(e, seat, ["寻宝", "略胜一筹", "急行令"]);
     const [seal, kept] = setSealPair(e);
-    e.dice.setRngState(45);
+    e.dice.setRngState(28);
     e.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
 
     expect(e.turnPhase).toBe("AwaitingReaction");
@@ -295,7 +296,7 @@ describe("拼点响应窗", () => {
       kind: "pindian",
       preview: {
         kind: "treasure",
-        rolls: [{ seat, roll: 6 }],
+        rolls: [{ seat, roll: 5 }],
         treasure: { id: seal.id, level: 7 },
       },
     });
@@ -319,7 +320,7 @@ describe("拼点响应窗", () => {
     expect(
       restored.snapshot().events.find((event) => event.kind === "treasureExplored"),
     ).toMatchObject({
-      outcome: { kind: "gained", treasure: { id: seal.id }, die: 6, bonus: 1 },
+      outcome: { kind: "gained", treasure: { id: seal.id }, die: 5, bonus: 2 },
     });
     expect(restored.activePlayer.jinnangHand).toEqual(["急行令"]);
     expect(restored.pendingReaction).toBeNull();

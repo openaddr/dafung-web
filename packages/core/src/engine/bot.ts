@@ -18,6 +18,7 @@ import {
 import {
   activeSkillOf,
   fireWallArea,
+  fireWallSources,
   skillCityTargets,
   isSkillOption,
   ownedJinnangCityTargets,
@@ -94,8 +95,8 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
       return { use: ranked.length > 0, targets: ranked.map(({ seat }) => seat) };
     }
     case "fireWall": {
-      // 任意城都能作火源。优先命中更多敌城，再比敌城等级和、火源格序。
-      const targets = engine.board.tiles
+      // 优先命中更多敌城，再比敌城等级和、火源格序。
+      const targets = fireWallSources(engine, mySeat)
         .map(({ index: tileIndex }) => {
           const { enemyLevels } = fireWallArea(engine, mySeat, tileIndex);
           return {
