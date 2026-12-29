@@ -10,7 +10,11 @@ import type { SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import type { GameArchiveIdentity, GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { archiveGameLog, archiveGameLogTail } from "@app/gameLogArchive";
 import { recordFrameWork } from "@app/frameDiag";
-import { finishGameDiagnostics, observeGameDiagnosticState } from "@app/game-diagnostics";
+import {
+  finishGameDiagnostics,
+  observeGameDiagnosticState,
+  recordGameDiagnosticError,
+} from "@app/game-diagnostics";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
@@ -472,6 +476,10 @@ export abstract class GameController {
     () => this.mySeat,
     // 全局队列排空只改变诊断时间线的忙闲读数，操作权由本席行军会话交接。
     () => observeGameDiagnosticState(this),
+    (gameId, message) => {
+      recordGameDiagnosticError(this, gameId, message);
+      useGameStore.getState().pushHint("动画播放中断，已同步当前局面", "info");
+    },
   );
   /** 上一拍是否处于「我的 Roll 等待态」(起签印的转入沿检测基准)。 */
   private prevMyRollWait = false;

@@ -15,6 +15,8 @@ import {
   FX,
   getCatchupScale,
   holdReadout,
+  playbackSignal,
+  type PlaybackSignal,
   siegeWeapon,
   PUBLIC_CARDS,
 } from "./timings";
@@ -78,7 +80,7 @@ export function dismissInFlightPresentation(snap?: {
 type CashFlights = Map<string, { amount: number; from: BoardAnchor; cues: Set<CashArrivalCue> }>;
 
 /** 只有下一张公开牌要等探宝让位。沿用探宝自身的退场和提前收束，连探中途不抢牌。 */
-function waitForExploration(signal: AbortSignal) {
+function waitForExploration(signal: PlaybackSignal) {
   const reading = ({
     treasureExploration,
     pendingExplorations,
@@ -150,7 +152,7 @@ export async function present(
 ): Promise<void> {
   const canPlay = () => isCurrent() && (forVictory || !sealed);
   const flyPend: CashFlights = new Map();
-  const waitForCardBeat = (stop = queueSignal) => {
+  const waitForCardBeat = (stop: PlaybackSignal = queueSignal) => {
     // 下一次主行动才交接，留给同组渔利与汇总款并发。跨批共用这次抵达或撤回。
     const { levyArrival } = publicCardsTiming;
     if (levyArrival) {
@@ -158,7 +160,7 @@ export async function present(
       return levyArrival;
     }
     const reading = useFxStore.getState().publicCards?.reading;
-    const signal = reading ? AbortSignal.any([stop, reading.signal]) : stop;
+    const signal = reading ? playbackSignal(stop, reading.signal) : stop;
     return holdReadout(publicCardsTiming.readUntil - performance.now(), signal);
   };
   // 同批后面还有拼点时，暂存可能被遮住的短演出，等最后一轮拼点结束再按序补发。
@@ -224,8 +226,8 @@ export async function present(
     const { strike } = ev;
     const local = settlementSignal(ev);
     if (local?.aborted) continue;
-    const actionSignal = local ? AbortSignal.any([queueSignal, local]) : queueSignal;
-    const strikeSignal = stop ? AbortSignal.any([actionSignal, stop]) : actionSignal;
+    const actionSignal = local ? playbackSignal(queueSignal, local) : queueSignal;
+    const strikeSignal = stop ? playbackSignal(actionSignal, stop) : actionSignal;
     // 城况吸附后只静显技能，不补响。减少动态效果仍由归账出口同拍交接。
     if (
       strikeSignal.aborted &&

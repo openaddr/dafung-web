@@ -2,7 +2,13 @@ import { recordAttack } from "@app/frameDiag";
 import { motionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
 import { getAudio } from "./audio";
 import type { CityStrike, StrikeFrame, StrikePlayback } from "./city-strike";
-import { CITY_STRIKE, fireTravelMs, siegeWeapon, waitForPlayback } from "./timings";
+import {
+  CITY_STRIKE,
+  fireTravelMs,
+  siegeWeapon,
+  waitForPlayback,
+  type PlaybackSignal,
+} from "./timings";
 
 type Contact = Pick<StrikeFrame, "strike" | "group" | "loss">;
 type StopReason = "减动" | "追帧吸附" | "重新同步" | "查阅或应答";
@@ -43,7 +49,7 @@ export class AttackMotion {
   }
 
   /** 只让表现队列等前一次命中。新授权、限时应答、归账和输入不经过这里。 */
-  beforeNext(signal: AbortSignal) {
+  beforeNext(signal: PlaybackSignal) {
     if (this.timer === null || prefersReducedMotion()) return;
     return waitForPlayback(
       (finish) => {

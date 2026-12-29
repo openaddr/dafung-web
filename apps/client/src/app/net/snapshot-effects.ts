@@ -113,6 +113,7 @@ export class SnapshotEffects {
     private readonly getPresentationState: () => SeatPresentationState,
     private readonly getSelfSeat: () => number | null,
     onIdle?: () => void,
+    private readonly onPlaybackError?: (gameId: string, message: string) => void,
   ) {
     this.onIdle = onIdle ?? null;
   }
@@ -553,7 +554,7 @@ export class SnapshotEffects {
     // 后一轮原骰已随活窗亮出，之前的平局留在签下，不让演出盖住应答。
     if (finale === null && duels.length && lastWindow?.kind !== "reactionOpened")
       useFxStore.setState({ pendingDuels: fx.pendingDuels.concat(duels) });
-    const settle = (completed: boolean) => {
+    const settle = () => {
       if (!this.queued.delete(chunk)) return;
       // 提前交还的攻城可能跳过了命中拍。
       chunk.impact?.release();
@@ -569,7 +570,7 @@ export class SnapshotEffects {
           pendingExplorations: fx.pendingExplorations.filter((row) => !explorations.includes(row)),
         });
       if (finale !== null && fx.victoryPresentation === finale.pending)
-        fx.setVictoryPresentation(completed ? finale.scroll() : null);
+        fx.setVictoryPresentation(finale.scroll());
       if (!this.playing) {
         const { progress, pendingSeatChanges } = useFxStore.getState();
         if (progress !== null || pendingSeatChanges.length > 0)
@@ -624,15 +625,16 @@ export class SnapshotEffects {
           }
         }
       })
-      .then(
-        () => settle(true),
-        (err) => {
-          // 表现层异常必须暴露(零兜底):响亮记错并照常收队——任由拒绝传播会毒化队列
-          // (后续所有批次不再播放、interactive 永锁),静默吞掉更是掩 bug。
-          settle(false);
-          console.error("[SnapshotEffects] 表现播放异常:", err);
-        },
-      );
+      .then(settle, (error: unknown) => {
+        console.error("[SnapshotEffects] 表现播放异常:", error);
+        // 恢复或换局已交还旧批，迟到的异常不能碰新棋盘。当前批失败时必须一并
+        // 交还提前锚定的棋子和待揭晓的收支，否则队列虽空，棋子却永久停在起点。
+        if (!this.queued.has(chunk)) return;
+        const action = chunk.nextEvent === 0 ? "准备" : chunk.events[chunk.nextEvent - 1].kind;
+        this.snapQueue();
+        this.onPlaybackError?.(gameId, `演出中断 · ${action} · ${String(error)}`);
+        this.onIdle?.();
+      });
     // 行军锚定可同步触发局面发布，先登记同批探宝。
     anchorMarches(presentation, this.fxSink);
   }
