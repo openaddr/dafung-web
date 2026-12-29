@@ -60,17 +60,17 @@
   min-block-size: 0;
 }
 
+/* 正文占满四签上方的空间，手牌下只有一行提示时四签也贴底。 */
 .match-panel-body {
-  display: contents;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
 }
 
 /* 题头下不足以同时放下活动、双排手牌、牌文和四签时，前三项一起滚动。
    净高 171 时，题头 44 和四签 45 仍固定，余下 82 全给滚动区。 */
 .match-panel-body[data-peek-scroll] {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-block-size: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
 
