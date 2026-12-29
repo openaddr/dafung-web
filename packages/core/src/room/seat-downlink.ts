@@ -1,4 +1,4 @@
-import type { TurnPhase } from "../engine/authority";
+import type { GameEngine, TurnPhase } from "../engine/authority";
 import { encodeDownlink } from "../protocol/wire";
 import { EventBatchChannel } from "./event-batch";
 import type { RoomSession } from "./room";
@@ -26,6 +26,21 @@ interface SeatCursor {
   decisions: SeatDecisionCursor;
   log: GameLogCursor;
   meta: string | null;
+}
+
+/** 同一次下发中，只有权威行号和公开行号都相同的连接才能共用已编码的战报。 */
+function prepareLogFrames(engine: GameEngine) {
+  const capturedAt = Date.now();
+  const frames = new Map<string, { frame: string | null; next: GameLogCursor }>();
+  return (cursor: GameLogCursor) => {
+    const key = `${cursor.rawOffset}/${cursor.publicOffset}`;
+    const cached = frames.get(key);
+    if (cached !== undefined) return cached;
+    const { message, next } = assembleGameLogDelta(engine, cursor, capturedAt);
+    const result = { frame: message === null ? null : encodeDownlink(message), next };
+    frames.set(key, result);
+    return result;
+  };
 }
 
 class RoomDelivery {
@@ -132,7 +147,7 @@ export class SeatDownlink<Endpoint extends object> {
     const online = this.onlineSeats(room);
     if (online.size === 0) return;
     const meta = encodeDownlink(lobbyView(room, online));
-    const capturedAt = Date.now();
+    const logFor = engine !== null && !calibrate ? prepareLogFrames(engine) : null;
     const assemble = prepareDownlinkShot(room, online, batch, calibrate);
     // 内存接收方能同步换座或改变局面。本拍所有席位都必须读到回调前的同一个局面。
     for (const seat of online) {
@@ -166,12 +181,12 @@ export class SeatDownlink<Endpoint extends object> {
         enqueue("lobby", meta, () => {
           cursor.meta = meta;
         });
-      if (engine !== null) {
-        const log = assembleGameLogDelta(engine, cursor.log, capturedAt);
-        if (log.message === null) cursor.log = log.next;
+      if (logFor !== null) {
+        const { frame, next } = logFor(cursor.log);
+        if (frame === null) cursor.log = next;
         else
-          enqueue("gameLog", encodeDownlink(log.message), () => {
-            cursor.log = log.next;
+          enqueue("gameLog", frame, () => {
+            cursor.log = next;
           });
       }
     }
@@ -187,13 +202,13 @@ export class SeatDownlink<Endpoint extends object> {
     }
     this.rooms.delete(room);
     if (!endpoints || room.engine === null) return;
-    const capturedAt = Date.now();
+    const logFor = prepareLogFrames(room.engine);
     for (const ep of endpoints.values()) {
       if (!this.transport.isOpen(ep)) continue;
       const cursor = this.cursors.get(ep)!;
-      const { message, next } = assembleGameLogDelta(room.engine, cursor.log, capturedAt);
-      if (message !== null)
-        this.transport.send(ep, encodeDownlink(message), "gameLog", () => {
+      const { frame, next } = logFor(cursor.log);
+      if (frame !== null)
+        this.transport.send(ep, frame, "gameLog", () => {
           cursor.log = next;
         });
     }
