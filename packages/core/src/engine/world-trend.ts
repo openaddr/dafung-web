@@ -3,6 +3,7 @@ import type { MapCatalog } from "./board-loader";
 import type { CityDamageOrigin } from "./city-damage";
 import type { Dice } from "./dice";
 import { emitGameEvent } from "./game-events";
+import { CITY_MEND_DEFENSE, REINFORCE_DEFENSE } from "./jinnang";
 import type { GameSnapshot } from "./snapshot";
 import { drawStratagem, validateStratagem, type Stratagem } from "./trend-stratagem";
 
@@ -12,6 +13,9 @@ const REST_DRAW_COUNT = 3;
 const EXPANDED_RAM_RANGE = 4;
 const TRADE_DRAW_COUNT = 2;
 const EXPANSION_CASH = 500;
+const RECOVERY_MULTIPLIER = 2;
+const MARCH_BONUS = 1;
+const PURSUIT_DRAW_COUNT = 2;
 
 /** 需预告的活动提前一轮公布，也可作为首场。 */
 export const WORLD_TRENDS = {
@@ -81,6 +85,27 @@ export const WORLD_TRENDS = {
     effect: "可将一张手牌当作本轮妙计打出",
     description: "本轮每人可在自己的出牌阶段将一张手牌当作本轮公布的锦囊打出一次",
   },
+  坚壁清野: {
+    duration: 2,
+    announce: true,
+    multiplier: RECOVERY_MULTIPLIER,
+    effect: `修缮恢复 ${CITY_MEND_DEFENSE * RECOVERY_MULTIPLIER} 点，增援恢复 ${REINFORCE_DEFENSE * RECOVERY_MULTIPLIER} 点防御值`,
+    description: `修缮和增援的恢复量变为平时的 ${RECOVERY_MULTIPLIER} 倍，最多补到满防。己方或对手的受损城池都能选，零防御都城除外。护盾和累计伤害不变`,
+  },
+  急行千里: {
+    duration: 2,
+    announce: true,
+    bonus: MARCH_BONUS,
+    effect: `每次行军多走 ${MARCH_BONUS} 步`,
+    description: `每次行军自动多走 ${MARCH_BONUS} 步，与疾行和本回合的急行令叠加。额外回合也有效，拦停和回都必停照常`,
+  },
+  文和乱武: {
+    duration: 2,
+    announce: true,
+    drawCount: PURSUIT_DRAW_COUNT,
+    effect: `首攻或追击成功，立即摸最多 ${PURSUIT_DRAW_COUNT} 张锦囊`,
+    description: `用锦囊或技能直接扣掉敌城护盾或防御值，出手者成为追击目标。原先无人被追击或伤及原目标的城池，立即摸 ${PURSUIT_DRAW_COUNT} 张随机锦囊，余牌不足时摸完为止。一次出手只领一次，自动燃烧不算`,
+  },
 } as const;
 const FIRST_TREND_ROUND = 8;
 const MIN_GAP = 3;
@@ -96,6 +121,8 @@ interface TrendSchedule {
   readonly endRound: number;
   /** 休养生息期间，公开记录本轮已经主动进攻的座位。 */
   readonly restAttackers?: readonly number[];
+  /** 文和乱武生效时公开追击目标，null 表示可首攻。 */
+  readonly pursuitTarget?: number | null;
   /** 开疆拓土按座位保存生效时的城池，与本场首次获奖的城池。 */
   readonly expansion?: readonly {
     readonly openingCities: readonly string[];
@@ -117,13 +144,15 @@ export interface WorldTrend extends TrendSchedule {
 /** 摘要与事件共用公开字段，间隔期不下发排期。 */
 export function publicTrend(trend: WorldTrend | null): PublicTrend | null {
   if (trend === null || trend.phase === "scheduled") return null;
-  const { name, phase, startRound, endRound, stratagem, restAttackers, expansion } = trend;
+  const { name, phase, startRound, endRound, stratagem, restAttackers, expansion, pursuitTarget } =
+    trend;
   return {
     name,
     phase,
     startRound,
     endRound,
     ...(restAttackers === undefined ? {} : { restAttackers: [...restAttackers] }),
+    ...(pursuitTarget === undefined ? {} : { pursuitTarget }),
     ...(expansion === undefined ? {} : { expansion: structuredClone(expansion) }),
     ...(stratagem === undefined ? {} : { stratagem: structuredClone(stratagem) }),
   };
@@ -141,6 +170,7 @@ function phaseAtRound({ name, startRound }: TrendSchedule, round: number): World
 function openProgress(name: TrendName, phase: WorldTrend["phase"], players: GameEngine["players"]) {
   if (phase !== "active") return {};
   if (name === "休养生息") return { restAttackers: [] };
+  if (name === "文和乱武") return { pursuitTarget: null };
   if (name === "开疆拓土")
     return {
       expansion: players.map(({ properties }) => ({
@@ -232,6 +262,16 @@ export function validateTrendSnapshot(snapshot: GameSnapshot, catalog: MapCatalo
   )
     throw new Error("快照 trend 缺失或与活动轮次不符");
   validateStratagem(trend, snapshot.players.length);
+  const target = pursuitTargetOf(trend);
+  if (
+    target !== undefined &&
+    target !== null &&
+    (!Number.isSafeInteger(target) ||
+      target < 0 ||
+      target >= snapshot.players.length ||
+      snapshot.players[target].isBankrupt)
+  )
+    throw new Error("快照文和乱武追击目标须为在场座位");
   const expansion = expansionOf(trend);
   if (expansion !== null) {
     if (expansion.length !== snapshot.players.length) throw new Error("快照开疆拓土座位数不符");
@@ -291,6 +331,17 @@ export function restAttackersOf(trend: WorldTrend | PublicTrend): readonly numbe
   }
   if (!Array.isArray(restAttackers)) throw new Error("休养生息缺少进攻记录");
   return restAttackers;
+}
+
+/** 未生效时不记录进度；生效后无人被追击也是公开状态。 */
+export function pursuitTargetOf(trend: WorldTrend | PublicTrend): number | null | undefined {
+  const { pursuitTarget } = trend;
+  if (trend.name !== "文和乱武" || trend.phase !== "active") {
+    if (pursuitTarget !== undefined) throw new Error("文和乱武未生效却有追击目标");
+    return undefined;
+  }
+  if (pursuitTarget === undefined) throw new Error("文和乱武缺少追击目标状态");
+  return pursuitTarget;
 }
 
 export function expansionOf(

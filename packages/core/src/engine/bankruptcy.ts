@@ -12,6 +12,7 @@ import { drawJinnangWithEvent } from "./jinnang-draw";
 import { recordMatchCash } from "./match-statistics";
 import { treasureRecordOf } from "./player-record";
 import { fairTradeDrawCount } from "./trend-trade";
+import { clearBankruptTarget } from "./trend-pursuit";
 import type { Player } from "./model";
 
 type Escrow = NonNullable<GameEngine["escrowTreasure"]>;
@@ -200,12 +201,14 @@ function finalizeBankruptcy(
   g.jinnangDiscard.push(...discardedCardIds);
   // 原都城回到无主，出局时一并结束都城身份。
   p.capitalIndex = -1;
+  const seat = g.players.indexOf(p);
   g.dispatchMoment("PlayerBankrupt", {
-    subject: g.players.indexOf(p),
+    subject: seat,
     creditorSeat: creditor ? g.players.indexOf(creditor) : null,
     amount: sweptCash,
     discardedCardIds,
   }); // 时机·PlayerBankrupt：破产出局善后完成
+  clearBankruptTarget(g, seat);
 }
 
 /** 有序逐件明细:每项按实际城池或珍宝实例编号变卖。 */

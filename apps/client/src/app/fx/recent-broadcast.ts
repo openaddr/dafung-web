@@ -19,6 +19,7 @@ import {
 } from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
 import { recordHandChanges } from "./hand-draw";
+import { recordMarchBonus, type MarchBonus } from "./march-bonuses";
 import { marchLanding } from "./march-extract";
 import type { PublicCardsCue } from "./public-cards";
 import {
@@ -95,6 +96,7 @@ export interface BroadcastMarch {
   readonly beforeMove: CitySettlementReadout;
   readonly die: number | null;
   readonly totalSteps: number | null;
+  readonly bonuses?: readonly MarchBonus[];
   readonly arrival: BroadcastMarchArrival | null;
 }
 
@@ -358,6 +360,7 @@ class BroadcastWindow {
   private seq = -1;
   private lastTurn: { turn: number; seat: number; round: number; extra?: true } | null = null;
   private preparingMarch = false;
+  private marchBonuses: MarchBonus[] = [];
   private city = createCitySettlementCursor();
   private previousEvent: BroadcastEvent | undefined;
 
@@ -592,6 +595,7 @@ class BroadcastWindow {
   private moveTo(event: BroadcastEvent): void {
     if (event.turn > this.turn) {
       this.closeAction();
+      this.marchBonuses = [];
       this.city = createCitySettlementCursor();
       this.turn = event.turn;
       this.groupKind = "turn";
@@ -732,6 +736,7 @@ class BroadcastWindow {
   }
 
   private readMarch(state: SeatPresentationState, event: BroadcastEvent): BroadcastMarch | null {
+    recordMarchBonus(this.marchBonuses, event, state.players);
     const current = this.action?.march;
     if (
       current?.arrival &&
@@ -777,8 +782,16 @@ class BroadcastWindow {
       arrival: null,
     };
     switch (event.kind) {
-      case "diceRolled":
-        return { ...march, die: event.die, totalSteps: event.totalSteps };
+      case "diceRolled": {
+        const bonuses = this.marchBonuses;
+        this.marchBonuses = [];
+        return {
+          ...march,
+          die: event.die,
+          totalSteps: event.totalSteps,
+          ...(bonuses.length > 0 && { bonuses }),
+        };
+      }
       case "marchArrived":
       case "capitalHalt":
         return { ...march, arrival: marchLanding(state, event).arrival };

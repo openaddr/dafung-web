@@ -1,4 +1,5 @@
-import { BASE_RAM_RANGE, ramText, type JinnangCardDef } from "./jinnang";
+import { BASE_RAM_RANGE, ramText, recoveryText, type JinnangCardDef } from "./jinnang";
+import { recoveryAmount } from "./trend-recovery";
 import { WORLD_TRENDS, type WorldTrend } from "./world-trend";
 
 type CurrentTrend = Pick<WorldTrend, "name" | "phase"> | null;
@@ -11,7 +12,9 @@ export function ramRange(trend: CurrentTrend): number {
 }
 
 export function jinnangText(card: JinnangCardDef, trend: CurrentTrend): string {
-  return card.effect.kind === "cityDamage" && card.effect.range === "ram"
-    ? ramText(ramRange(trend))
-    : card.text;
+  const { effect } = card;
+  if (effect.kind === "cityDamage" && effect.range === "ram") return ramText(ramRange(trend));
+  if (effect.kind === "cityDefenseRecovery")
+    return recoveryText(recoveryAmount(effect.amount, trend), effect.maxDistance);
+  return card.text;
 }

@@ -19,6 +19,7 @@ import {
 import { SIGN_FACES } from "./constants";
 import { skillDieFaces } from "./skills";
 import { rewardExpansion } from "./trend-expansion";
+import { trendMarchBonus } from "./trend-march";
 import type { CommandWarningCode, Player } from "./model";
 import type { TileDef } from "./board";
 
@@ -87,7 +88,7 @@ export function rollAndMove(g: GameEngine): string | void {
   g.dispatchMoment("BeforeRoll", { subject: g.activeIndex }); // 时机·BeforeRoll:掷骰前、BeforeMarch 之后(骰子机制系技能挂点,与 BeforeMarch 的语义区分见 timing.ts)
   const roll = g.dice.roll(skillDieFaces(g, g.activeIndex)); // 面数查询口单源(#1390):持英姿者七面
   g.lastRoll = roll;
-  const bonus = g.takeMarchBonus();
+  const bonus = g.takeMarchBonus() + trendMarchBonus(g.trend);
   const steps = roll.die + bonus;
   g.dispatchMoment("DieRolled", { subject: g.activeIndex, die: roll.die, totalSteps: steps });
   const path = g.board.computePath(mover.position, steps, mover.capitalIndex);

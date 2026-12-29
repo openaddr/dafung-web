@@ -2,16 +2,14 @@
 import type { BoardPos, MovePath } from "@dafung/core/engine/board";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
-import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState, SeatReaction } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import { tokenAnchorOf } from "./city-strike";
+import { addMarchOrder, addMarchSkill, recordMarchBonus, type MarchBonus } from "./march-bonuses";
 import { lastMarchRoad } from "./presentation";
 import type {
   CapitalSupply,
   MarchArrival,
-  MarchBonus,
   MarchInspection,
   MarchMoving,
   MarchRoll,
@@ -89,12 +87,12 @@ export function createMarchExtractor(
   let arrivalReport: MarchArrival | null = null;
   const pre = (seat: number): number | null => prePositions?.[seat] ?? null;
   if (previousInspection !== null) {
-    const { seat, turn, tileIndex, die, totalSteps } = previousInspection;
+    const { seat, turn, tileIndex, die, totalSteps, bonuses } = previousInspection;
     const from = pre(seat);
     if (from === null) throw new Error("拦检摘要缺少本次行军起点");
     cursors.marchInspection = { seat, turn, tileIndex };
     if (cursors.marchRoll?.seat !== seat || cursors.marchRoll.turn !== turn) {
-      cursors.marchRoll = { seat, turn, die, totalSteps, from };
+      cursors.marchRoll = { seat, turn, die, totalSteps, bonuses, from };
     }
   }
   const tokens = state.players.map(({ id, position, isBankrupt }, seat) => ({
@@ -120,10 +118,8 @@ export function createMarchExtractor(
     return roll?.seat === seat && roll.turn === turn ? roll : null;
   };
   // 断线时可能错过 turnStarted。即使同席接续额外回合，也只认本次实际回合的来源。
-  const bonusesFor = (turn: number) => {
-    if (cursors.marchBonuses?.turn !== turn) cursors.marchBonuses = { turn, sources: [] };
-    return cursors.marchBonuses.sources;
-  };
+  const bonusesFor = (turn: number) =>
+    cursors.marchBonuses?.turn === turn ? cursors.marchBonuses.sources : [];
   const marchActor = ({ from, ...roll }: ExtractedMarch) => {
     const { guohao, colorIndex } = state.players[roll.seat];
     return { ...roll, guohao, colorIndex, origin: from };
@@ -170,6 +166,7 @@ export function createMarchExtractor(
     // 掷骰签单节拍(#927,统一原则):不再区分 bot/人类速度档,点数直译。
     const seat = eventSeat(state.players, ev);
     const bonuses = bonusesFor(ev.turn);
+    recordMarchBonus(bonuses, ev, state.players);
     cursors.marchBonuses = null;
     const roll: ExtractedMarch = {
       seat,
@@ -258,25 +255,17 @@ export function createMarchExtractor(
       });
   }
 
-  function announce(ev: Extract<GameEvent, { kind: "jinnangAnnounced" }>) {
-    // 自用的行军加成直接结算。只收公开出牌，不看手牌、弃牌堆或预选。
-    const { effect } = jinnangCardOf(ev.cardId);
-    if (effect.kind === "marchBonus") {
-      const bonuses = bonusesFor(ev.turn);
-      const order = bonuses.find((bonus) => bonus.kind === "jinnang" && bonus.cardId === ev.cardId);
-      if (order) order.steps += effect.steps;
-      else bonuses.push({ kind: "jinnang", cardId: ev.cardId, steps: effect.steps });
-    }
+  function announce({ turn, cardId }: Extract<GameEvent, { kind: "jinnangAnnounced" }>) {
+    const sources = bonusesFor(turn);
+    addMarchOrder(sources, cardId);
+    if (sources.length > 0) cursors.marchBonuses = { turn, sources };
   }
 
   function collectSkillBonus(ev: Extract<GameEvent, { kind: "skillFired" }>, seat: number) {
-    const { skillId } = ev;
-    const skill = skillById(skillId);
-    if (ev.moment !== "BeforeMarch" || !isTriggerSkill(skill) || skill.effect !== "moveBonus")
-      return false;
-    const steps = skill.params?.steps;
-    if (steps === undefined) throw new Error(`行军技能 ${skillId} 缺少增步`);
-    bonusesFor(ev.turn).push({ kind: "skill", seat, skillId, steps });
+    if (ev.moment !== "BeforeMarch") return false;
+    const sources = bonusesFor(ev.turn);
+    if (!addMarchSkill(sources, seat, ev.skillId)) return false;
+    cursors.marchBonuses = { turn: ev.turn, sources };
     return true;
   }
 

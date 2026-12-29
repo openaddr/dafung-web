@@ -17,6 +17,7 @@ import type { GameEngine, GameCommand, VictoryReason } from "./authority";
 import type { BankruptcyAsset } from "./bankruptcy";
 import type { ContestPrizeReceipt } from "./contest-prize";
 import type { PublicTrend, TrendName } from "./world-trend";
+import { trendMarchBonus } from "./trend-march";
 import type { TrendContest } from "./trend-contest";
 import { nextTrendContest } from "./contest-scoring";
 import { recordBroadcast } from "./broadcast-record";
@@ -117,11 +118,13 @@ export interface GameOverBody {
   reason: VictoryReason;
   statistics: MatchStatistics | null;
 }
-/** 原骰与含锦囊、技能加成的计划总步数。提前止步不改计划。 */
+/** 原骰与含锦囊、技能、大势加成的计划总步数。提前止步不改计划。 */
 export interface DiceRolledBody {
   kind: "diceRolled";
   die: number;
   totalSteps: number;
+  /** 掷骰当时生效的行军大势。回都后同批可能已经换轮。 */
+  trendBonus?: number;
 }
 /** 行军落格(落位/拦停止步;驻跸走 capitalHalt)。path=本次行军的
  *  MovePath 摘要(#385:纯数据序列化友好,随事件走——fx 按事件内路径播动画,合并
@@ -384,6 +387,7 @@ export type SkillActivatedBody = {
 export const TREND_DRAW_NAME = {
   "trend-rest": "休养生息",
   "trend-trade": "百业兴旺",
+  "trend-pursuit": "文和乱武",
 } as const satisfies Record<string, TrendName>;
 
 /** 摸牌、领奖、活动补牌或制衡时实际入手的锦囊。座位和张数公开，牌面只投影给该座位。起手另随开局交付。 */
@@ -659,11 +663,15 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     reason: g.winReason,
     statistics: g.matchStatistics.finished,
   }),
-  DieRolled: (_g, ctx) => ({
-    kind: "diceRolled",
-    die: requireMomentField(ctx.die, "DieRolled.die"),
-    totalSteps: requireMomentField(ctx.totalSteps, "DieRolled.totalSteps"),
-  }),
+  DieRolled: (g, ctx) => {
+    const trendBonus = trendMarchBonus(g.trend);
+    return {
+      kind: "diceRolled",
+      die: requireMomentField(ctx.die, "DieRolled.die"),
+      totalSteps: requireMomentField(ctx.totalSteps, "DieRolled.totalSteps"),
+      ...(trendBonus > 0 && { trendBonus }),
+    };
+  },
   CapitalHalt: (g, ctx) => ({
     kind: "capitalHalt",
     tileIndex: requireMomentField(ctx.tileIndex, "CapitalHalt.tileIndex"),

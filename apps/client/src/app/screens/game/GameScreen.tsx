@@ -588,7 +588,11 @@ function GameScreenLive({
           selfSeat={selfSeat}
           activeSeat={actingSeat}
           extraTurn={extraTurn}
-          marchOrder={marchOrder && { ...marchOrder, seat: snapshot.activeIndex }}
+          marchOrder={
+            marchOrder !== null && marchOrder.orderSteps > 0
+              ? { ...marchOrder, seat: snapshot.activeIndex }
+              : null
+          }
           winner={snapshot.isOver && !winnerPending ? snapshot.winner : null}
           locatedSeat={locatedSeat}
           onLocateSeat={locateSeat}

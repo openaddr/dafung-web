@@ -2,7 +2,12 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type { SeatView } from "@app/store/gameStore";
-import { expansionOf, restAttackersOf, WORLD_TRENDS } from "@dafung/core/engine/world-trend";
+import {
+  expansionOf,
+  pursuitTargetOf,
+  restAttackersOf,
+  WORLD_TRENDS,
+} from "@dafung/core/engine/world-trend";
 import type { ResourceTab } from "./PileButtons";
 import { TESTIDS } from "./testids";
 import { TrendStandings } from "./TrendStandings";
@@ -57,6 +62,16 @@ function TrendNotice({ view }: { view: TrendView }) {
   if (expansion !== null && expansion[view.seat].rewardedCity !== null) {
     effect = `本席已领 ${WORLD_TRENDS.开疆拓土.cash} 两`;
     description = `${effect}。${definition.description}`;
+  }
+  const target = pursuitTargetOf(trend);
+  if (target !== undefined) {
+    const status = target === null ? "无人被追击" : `追击目标 ${players[target].guohao}`;
+    const reward =
+      target === view.seat
+        ? "本席再攻不领牌"
+        : `${target === null ? "首攻" : "追击成功"}最多摸 ${WORLD_TRENDS.文和乱武.drawCount} 张`;
+    effect = `${status} · ${reward}`;
+    description = `${target === view.seat ? effect : status}。${definition.description}`;
   }
   if (trend.stratagem !== undefined) {
     const { cardId, usedSeats } = trend.stratagem;

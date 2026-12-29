@@ -22,6 +22,7 @@ import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
 import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import {
+  armFirstTrend,
   armPhase,
   giveJinnang,
   grantProperty,
@@ -36,7 +37,10 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
 
-function march(viewer: number, routeKind: "环尾" | "吴有两城" | "汉中直行" | "汉中拦检" = "环尾") {
+function march(
+  viewer: number,
+  routeKind: "环尾" | "吴有两城" | "汉中直行" | "汉中拦检" | "急行千里" = "环尾",
+) {
   const map = loadMap(mapData);
   const { board, catalog } = map;
   const engine = new GameEngine(board, catalog, createDice(7), {
@@ -66,7 +70,11 @@ function march(viewer: number, routeKind: "环尾" | "吴有两城" | "汉中直
     giveJinnang(engine, 1, ["半路杀出"]);
     giveJinnang(engine, 2, ["半路杀出"]);
   }
-  pinDice(engine, "march", [route.length - 1]);
+  if (routeKind === "急行千里") {
+    armPhase(engine, { round: 8, turnNumber: 29 });
+    armFirstTrend(engine, "急行千里");
+    pinDice(engine, "march", [5]);
+  } else pinDice(engine, "march", [route.length - 1]);
 
   resetFxOrchestration();
   let replica = seatReplicaForTest(engine, viewer);
@@ -245,12 +253,14 @@ it.each(["直行", "放行", "拦停"])("蜀从长安走两步，汉中%s时定�
   expect(run.status).toContain("2/2");
 });
 
-it("行军中重连后立即接收首座拦检城拦停，不等旧路段结束，也不再出现暂驻", async () => {
-  using run = march(2);
+it("急行千里途中重连后立即拦停，仍显示原骰与实走格数，不补走余步", async () => {
+  using run = march(2, "急行千里");
   await run.submit({ type: "rollAndMove" });
   await run.step();
+  expect(run.status).toMatch(/骰 5\+1.*1\/6.*急行千里\+1/);
   run.reconnect();
   expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "inspection", walked: 4 });
+  expect(run.status).toMatch(/骰 5\+1.*4\/6.*急行千里\+1/);
   expect(run.location).toBe(`魏暂驻${run.route[4].name}`);
   await run.submit({
     type: "respondReaction",
@@ -262,6 +272,7 @@ it("行军中重连后立即接收首座拦检城拦停，不等旧路段结束�
   });
   const arrived = useFxStore.getState().marchReadout;
   expect(run.location).toBe(`魏在${run.route[4].name} · 城主为蜀`);
+  expect(run.status).toContain("余 2 步作废");
   expect(arrived).toMatchObject({
     stage: "arrived",
     tileIndex: run.route[4].index,

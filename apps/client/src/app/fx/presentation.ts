@@ -16,6 +16,7 @@ import type {
   TreasureExploredBody,
 } from "@dafung/core/engine/game-events";
 import type { PublicCardsCue } from "./public-cards";
+import { currentMarchBonuses, type MarchBonus } from "./march-bonuses";
 import type {
   CardAim,
   CardLine,
@@ -39,16 +40,12 @@ export interface MarchSegmentFrames {
   marchOrder?: true;
 }
 
-export type MarchBonus =
-  | { kind: "jinnang"; cardId: string; steps: number }
-  | { kind: "skill"; seat: number; skillId: string; steps: number };
-
 export interface MarchRoll {
   seat: number;
   turn: number;
   die: number;
   totalSteps: number;
-  /** 此次掷骰前收到的公开来源。恢复时可能只有原骰和总步数。 */
+  /** 此次掷骰的公开加成来源。 */
   bonuses?: readonly MarchBonus[];
 }
 
@@ -63,11 +60,13 @@ export interface MarchInspection extends MarchRoll {
 export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): MarchInspection | null {
   const reaction = snapshot?.pendingReaction?.view;
   if (snapshot?.turnPhase !== "AwaitingReaction" || reaction?.kind !== "march") return null;
+  const bonuses = currentMarchBonuses(snapshot);
   return {
     seat: reaction.userSeat,
     turn: snapshot.turnNumber,
     die: reaction.die,
     totalSteps: reaction.totalSteps,
+    ...(bonuses.length > 0 && { bonuses }),
     walked: reaction.path.traversed.length,
     tileIndex: reaction.tileIndex,
     approach: reaction.path.traversed.slice(),

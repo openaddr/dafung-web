@@ -447,15 +447,18 @@ it("长停后点左席或在途国号按可见步定位", async () => {
   expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 1 张");
 });
 
-it("手动开架后按本回合已公开的急行令累计加成，结束出牌接原骰和疾行", async () => {
+it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结束出牌后按合计行军", async () => {
   const { rail, time, plant } = await startSixStepTurn();
   plant([
-    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
+    { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang", round: 8, turnNumber: 15 },
+    { kind: "armFirstTrend", name: "急行千里" },
     { kind: "armHeldSkill", seat: 0, skillId: "jixing" },
     { kind: "giveJinnang", seat: 0, cards: ["急行令", "急行令", "寻宝"] },
     { kind: "pinDice", channel: "march", values: [1] },
   ]);
   click(TESTIDS.pileBroadcast);
+  expect(liveBroadcast(rail)?.textContent).toMatch(/疾行\+1.*急行千里\+1/);
+  expect(host.querySelector(".seat-order")).toBeNull();
   click(TESTIDS.jinnangToggle);
   setSnapPin(false);
   const boardCard = () =>
@@ -471,6 +474,7 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
     expect(boardCard()).toContain("急行令");
     click(TESTIDS.pileBroadcast);
     expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
+    expect(host.querySelector(".seat-order")?.textContent).toBe(`+${count}`);
     click(TESTIDS.jinnangToggle);
   }
   click(TESTIDS.actionbarPass);
@@ -479,7 +483,7 @@ it("手动开架后按本回合已公开的急行令累计加成，结束出牌�
   expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   await act(nextFrame);
-  expect(rail.textContent).toMatch(/骰 1\+3.*0\/4/);
+  expect(rail.textContent).toMatch(/骰 1\+4.*0\/5/);
   expect(rail.textContent).not.toContain("急行令+2");
 });
 
