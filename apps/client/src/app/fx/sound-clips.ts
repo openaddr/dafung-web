@@ -33,6 +33,8 @@ const coinDrop = recordingRecipe(0.148, 28);
 const coinHandoff = recordingRecipe(0.2, 35);
 // 只留一记短碰，滚落的余音留给破防。
 const stoneHit = recordingRecipe(0.122, 36);
+// 撞门保留一记木响与短促共鸣，三倍追帧时也在归账前收尾。
+const ramBlow = recordingRecipe(0.148, 38);
 
 function woodLatch(file: string, gain: number): Recording {
   // 保留原声中相隔约 100 毫秒的两记扣合，一次升级只播一条。
@@ -51,6 +53,12 @@ const clips = {
       woodTap("impactWood_light_001.ogg", 0.2109),
       woodTap("impactWood_light_002.ogg", 0.17),
     ],
+  },
+  ambushClash: {
+    kind: "recording",
+    file: "metal-hammer-hit-01.ogg",
+    volume: 1,
+    trim: { startAt: 0.01, stopAt: 0.192, releaseMs: 60, gain: 0.07176 },
   },
   coin: {
     ...coinDrop("item_coins_01.ogg", 0.008, 0.135),
@@ -85,6 +93,50 @@ const clips = {
       stoneHit("stones_03.ogg", 0.085, 0.1496),
     ],
   },
+  ramHit: {
+    ...ramBlow("impactWood_medium_000.ogg", 0, 0.16),
+    alternatives: [
+      ramBlow("impactWood_medium_002.ogg", 0, 0.1604),
+      ramBlow("impactWood_medium_003.ogg", 0, 0.1626),
+    ],
+  },
+  fortify: {
+    kind: "recording",
+    file: "chainmail1.ogg",
+    volume: 1,
+    trim: { startAt: 0.017, stopAt: 0.187, releaseMs: 45, gain: 0.09 },
+  },
+  mend: {
+    kind: "recording",
+    file: "wood_hammer_01.ogg",
+    volume: 1,
+    trim: { stopAt: 0.159, releaseMs: 42, gain: 0.06582 },
+  },
+  reinforce: {
+    kind: "recording",
+    file: "221090_1282865-lq.ogg",
+    volume: 1,
+    trim: { startAt: 7.316, stopAt: 7.498, releaseMs: 65, gain: 0.24309 },
+  },
+  shieldHit: {
+    kind: "recording",
+    file: "impactPlate_heavy_000.ogg",
+    volume: 1,
+    trim: { stopAt: 0.157, releaseMs: 50, gain: 0.09314 },
+  },
+  fireSweep: {
+    kind: "recording",
+    file: "spell_fire_06.ogg",
+    volume: 1,
+    // 提前收掉第二次爆燃，让三倍追帧下的普通归账仍有独立起音。
+    trim: { stopAt: 0.106, releaseMs: 48, gain: 0.46131 },
+  },
+  purify: {
+    kind: "recording",
+    file: "splash_13.ogg",
+    volume: 1,
+    trim: { startAt: 0.023, stopAt: 0.27, releaseMs: 65, gain: 0.14376 },
+  },
   cityBreach: { kind: "mix", file: "city-breach.ogg" },
   cityConquest: { kind: "mix", file: "city-conquest.ogg" },
   ledgerClose: { kind: "mix", file: "ledger-close.ogg" },
@@ -97,6 +149,30 @@ const clips = {
   gameStart: { kind: "mix", file: "game-start.ogg" },
   victoryDrum: { kind: "mix", file: "victory-drum.ogg" },
   victory: { kind: "mix", file: "victory-theme.ogg" },
+  stealTreasure: {
+    kind: "recording",
+    file: "item_gem_01.ogg",
+    volume: 1,
+    trim: { startAt: 0, stopAt: 0.157, releaseMs: 53, gain: 0.10304 },
+  },
+  marchBonus: {
+    kind: "recording",
+    file: "swish-11.ogg",
+    volume: 1,
+    trim: { startAt: 0, stopAt: 0.1, releaseMs: 22, gain: 0.06107 },
+  },
+  cityDamageBonus: {
+    kind: "recording",
+    file: "354094_6544544-lq.ogg",
+    volume: 1,
+    trim: { startAt: 12.255, stopAt: 12.415, releaseMs: 35, gain: 0.15413 },
+  },
+  skipDraw: {
+    kind: "recording",
+    file: "93346_428447-lq.ogg",
+    volume: 1,
+    trim: { startAt: 0.11, stopAt: 0.338, releaseMs: 55, gain: 0.19887 },
+  },
   jinnangDraw: {
     ...cardEdge("card-slide-5.ogg", 0.076, 0.152),
     alternatives: [

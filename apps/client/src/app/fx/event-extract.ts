@@ -26,7 +26,7 @@ import {
   type CityStrike,
   type StrikeLoss,
 } from "./city-strike";
-import { createPublicCardReader } from "./public-cards";
+import { createPublicCardReader, pawnEffect, pawnSound } from "./public-cards";
 import { createMarchExtractor, type MarchCursors } from "./march-extract";
 import { openMarchBatch } from "./useMarch";
 import { duelSide, settledDuelSides } from "./presentation";
@@ -79,12 +79,18 @@ export function createExtractCursors(): ExtractCursors {
   };
 }
 
-const CITY_DAMAGE_SOUND: Record<CityDamageImpact, CityDamageSound> = {
-  hit: "cityHit",
-  capitalBreached: "cityBreach",
-  demolished: "cityBreach",
-  conquest: "cityConquest",
-};
+function cityDamageSound(impact: CityDamageImpact, strike: CityStrike): CityDamageSound {
+  switch (impact) {
+    case "hit":
+      // 「锦囊妙计」沿用公开用法。破防与攻陷各自独占重音。
+      return strike.cardId === "冲车" ? "ramHit" : "cityHit";
+    case "capitalBreached":
+    case "demolished":
+      return "cityBreach";
+    case "conquest":
+      return "cityConquest";
+  }
+}
 
 /** 归属与等级取本次城契，避免购地时提前显示同批后续的公道买卖升级。 */
 function propertyChangedEvent(
@@ -235,6 +241,10 @@ export function extractBatchEvents(
         cursors.strike = strikeOf(state, cardCue, cardCue.aim);
       }
       if (ev.kind !== "jinnangVoided") events_.push(cardCue);
+      // 自用牌跟单张终判走，累计加成在回合结束时清零也不出声。
+      const effect = pawnEffect(cardCue)?.kind;
+      if (effect === "cityDamageBonus" || effect === "marchBonus" || effect === "extraTurn")
+        events_.push(pawnSound(effect));
     }
     if (ev.kind === "jinnangPhaseResumed" && cursors.strike)
       throw new Error(`攻城缺少城损或作废判词：${cursors.strike.cardId}`);
@@ -341,10 +351,11 @@ export function extractBatchEvents(
           ev.origin === "fireWall" ||
           (ev.origin === "burning" && ev.impact === "hit")
             ? null
-            : CITY_DAMAGE_SOUND[ev.impact];
+            : cityDamageSound(ev.impact, action);
         // 攻陷的播报条目由易主回执创建，其余城损即时报出。
         const eventIndex = ev.impact === "conquest" ? nextReceiptIndex(events, i) : i;
         const loss = strikeLoss(state, action, ev, events, eventIndex, sound);
+        if (fromCard && ev.shieldLoss > 0 && ev.defenseLoss === 0) loss.sound = "shieldHit";
         if (loss.beforeShield > 0)
           loss.beforeShieldBatches = cityStatusBefore(
             state.previousPlayers,
@@ -419,7 +430,7 @@ export function extractBatchEvents(
           : first;
         if (!city || city.strike.tileIndex !== tile || city.loss.impact !== ev.impact)
           throw new Error("火烧连营重音与实际命中不符");
-        city.loss.sound = CITY_DAMAGE_SOUND[ev.impact];
+        city.loss.sound = cityDamageSound(ev.impact, city.strike);
         break;
       }
       case "cashChanged": {
@@ -558,7 +569,9 @@ export function extractBatchEvents(
         break;
       }
       case "jinnangRestored":
-        events_.push({ kind: "sound", event: "jinnangRestored" });
+        // 火烧连营由原牌恢复的公开判词带出回音，给实线走完后的火头留空。
+        if (strike?.cardId !== "火烧连营")
+          events_.push({ kind: "sound", event: "jinnangRestored" });
         break;
       case "peekApplied": {
         // 仅在提取时复制按席裁剪的手牌。空手牌也可窥探，弹层按窥方座位判断可见性。
@@ -622,6 +635,7 @@ export function extractBatchEvents(
         break;
       case "jinnangInflicted":
         events_.push({ kind: "drawStatus", seat: ev.targetSeat, skipNextDraw: true });
+        events_.push(pawnSound("skipDraw"));
         break;
       case "turnDrawSkipped":
         events_.push({
@@ -634,7 +648,9 @@ export function extractBatchEvents(
       case "dismantleResolved":
       case "reactionAnswered":
       case "skillActivated":
+        break;
       case "treasureStolen":
+        events_.push(pawnSound("stealTreasure"));
         break;
       case "turnStarted":
         cursors.lastTurnStart = firstCue;
@@ -652,7 +668,15 @@ export function extractBatchEvents(
       for (let j = firstCue; j < events_.length; j++) events_[j].strike = strike;
     }
   }
-  for (const { group } of groups.values()) {
+  for (const first of groups.values()) {
+    const { group } = first;
+    // 只退盾不产生 fireWallImpact。整张牌都没扣防，才把格挡交给第一座实扣的城。
+    if (first.loss.origin === "fireWall") {
+      const cities = group ? group.cities : [first];
+      const blocked = cities.find(({ loss }) => loss.shieldLoss > 0);
+      if (blocked && cities.every(({ loss }) => loss.defenseLoss === 0))
+        blocked.loss.sound = "shieldHit";
+    }
     if (group)
       for (const { loss } of group.cities)
         for (const reward of loss.rewards) addReward(group.rewards, reward);

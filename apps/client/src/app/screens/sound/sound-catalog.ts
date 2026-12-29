@@ -49,13 +49,22 @@ export function localCandidateVolume(event: SoundEvent): number {
 // 试听与对局共用 SoundEvent，新增声音时编译检查是否补齐了游戏触发说明。
 const rows: Record<SoundEvent, SoundRow> = {
   reconnectFailure: { group: "opening", label: "重连提示", when: "连接恢复失败，出现恢复操作" },
-  stamp: { group: "opening", label: "石印", when: "定都「筑」章、探宝成功「得」印及通用印章" },
+  stamp: {
+    group: "opening",
+    label: "石印",
+    when: "定都、探宝成功、挟天子以令诸侯回旋落印及普通起签",
+  },
   gameStart: { group: "opening", label: "起兵短号", when: "全员定都正式起兵，配乐暂时放轻" },
   diceLand: {
     group: "movement",
     label: "骰签落定",
     when: "骰签定面，或拼点签面依次落定",
     recordings: [original("diceLand", "旧版木块敲击")],
+  },
+  ambushClash: {
+    group: "movement",
+    label: "半路杀出",
+    when: "行人被拦停，路口交枪时响一声",
   },
   verdictChime: {
     group: "movement",
@@ -81,13 +90,28 @@ const rows: Record<SoundEvent, SoundRow> = {
   },
   cityHit: {
     group: "cities",
-    label: "城池受击",
-    when: "冲车、投石或火攻扣防但未破防。火烧连营只响最重的一档",
+    label: "投石落城",
+    when: "投石、火攻或火烧连营扣防但未破防时，响一记短石击",
     recordings: [
       original("cityHit", "旧版短石击"),
       { label: "石击录音", file: "audio-stone-impact.ogg", volume: 0.137 },
     ],
   },
+  ramHit: { group: "cities", label: "冲车撞门", when: "冲车扣防但未破防，撞木触门时响一声" },
+  mend: { group: "cities", label: "修缮合砖", when: "修缮补回防御值时，随砖块合拢响一锤" },
+  reinforce: { group: "cities", label: "增援入城", when: "增援补回防御值时，援旗短促一振" },
+  fortify: { group: "cities", label: "布防立盾", when: "布防增加护盾时，甲片扣合一声" },
+  shieldHit: {
+    group: "cities",
+    label: "护盾格挡",
+    when: "直接攻击只扣护盾时响一声，火烧连营整张牌只扣盾时合响一次",
+  },
+  fireSweep: {
+    group: "cities",
+    label: "火烧连营",
+    when: "至少一城扣盾或扣防，火头沿驿道展开时响一次",
+  },
+  purify: { group: "cities", label: "净化灭火", when: "净化清除燃烧时，随水浪响一声" },
   cityBreach: { group: "cities", label: "破防", when: "城池被打至降级，或都城防御打空" },
   cityConquest: { group: "cities", label: "攻陷", when: "非都城被攻陷，城池易主或变为无主" },
   coin: {
@@ -111,10 +135,22 @@ const rows: Record<SoundEvent, SoundRow> = {
     label: "账册合拢",
     when: "出售资产后清偿债务。同次珍宝交割由交接声承接",
   },
+  stealTreasure: { group: "cards", label: "窃玉偷香", when: "珍宝易手，玉佩飞回得主时轻碰一下" },
+  marchBonus: { group: "cards", label: "急行令", when: "每张增步生效，令箭向前掠过时响一次" },
+  cityDamageBonus: {
+    group: "cards",
+    label: "临阵磨枪",
+    when: "磨石沿刃划出火星，每张加成生效时响一次",
+  },
+  skipDraw: {
+    group: "cards",
+    label: "兵粮寸断",
+    when: "粮袋斩开、断粮生效时响一次，跳过摸牌时不响",
+  },
   jinnangDraw: {
     group: "cards",
     label: "锦囊入手",
-    when: "你的回合开始时摸到锦囊，一次摸牌只响一声",
+    when: "你摸到锦囊或用草船借箭收牌时，一次入手多张也只响一声",
     recordings: [
       original("jinnangDraw", "旧版纸擦"),
       { label: "卷纸录音", file: "scroll-unroll.ogg", volume: 1 },

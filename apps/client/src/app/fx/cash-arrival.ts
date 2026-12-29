@@ -85,6 +85,8 @@ export class CashArrivalSound {
   private beat: { timer: ReturnType<typeof setTimeout>; payment: Payment } | undefined;
   private round: number | undefined;
 
+  constructor(private readonly onCoin: () => void) {}
+
   get playedThisBeat(): boolean {
     return this.beat !== undefined;
   }
@@ -99,15 +101,17 @@ export class CashArrivalSound {
     this.settled.add(payment);
     if ("round" in payment) {
       // 新一轮的末笔是独立结算，即使两轮连续追平。
-      if (this.round !== undefined && this.round !== payment.round) this.reset();
+      if (this.round !== undefined && this.round !== payment.round) this.endBeat();
       this.round = payment.round;
     }
     if (this.beat !== undefined) return;
     if (payment instanceof CashWave && !payment.claim(this.promptedOwners)) return;
-    if (play()) this.beat = { timer: setTimeout(() => this.reset(), 0), payment };
+    if (!play()) return;
+    this.onCoin();
+    this.beat = { timer: setTimeout(() => this.endBeat(), 0), payment };
   }
 
-  reset(): void {
+  endBeat(): void {
     clearTimeout(this.beat?.timer);
     this.beat = undefined;
     this.round = undefined;

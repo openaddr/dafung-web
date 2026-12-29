@@ -3,7 +3,7 @@
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
-import { finalStrikeFrame } from "./city-strike";
+import { cityAidSound, finalStrikeFrame } from "./city-strike";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { settlementSignal } from "./settlement-reading";
 import { useFxStore } from "./fxStore";
@@ -139,7 +139,7 @@ export async function present(
     priorStrike?: Promise<void>;
     /** 开窗与判胜分批时，决胜回合的补给也必须等铜钱抵达。 */
     supplyBeforeDuel?: number;
-    alignedMarchTurns?: ReadonlySet<number>;
+    alignedMarchTurns?: ReadonlyMap<number, "read" | "trade">;
     alignedSupplies?: WeakSet<CapitalSupply>;
     alignedExplorations?: WeakSet<TreasureExplorationEvent>;
     strikeSignal?: AbortSignal;
@@ -294,10 +294,7 @@ export async function present(
           (ev.kind === "publicCards" && ev.enter === "root")))
     ) {
       // 本次守城归账随上一行动退场，后续银两回到同一余额也不能复领该回执。
-      if (!strikeSignal.aborted)
-        useFxStore.setState(({ strike }) => ({
-          strike: { pending: strike.pending, inspected: strike.inspected, frame: null },
-        }));
+      if (!strikeSignal.aborted) useFxStore.getState().retireStrike();
       else {
         const { frame } = useFxStore.getState().strike;
         if (frame && !ahead(i, (next) => next.strike === frame.strike))
@@ -337,21 +334,35 @@ export async function present(
             );
           const duration =
             strike.cardId === null ? CITY_STRIKE.barMs : CITY_STRIKE.improve(strike.cardId);
+          const sound = cityAidSound(ev);
           const hold = sink.showStrike(final, nextHit || nextAction ? duration : 0, strikeSignal);
+          if (sound) sink.playSound(sound);
           if (hold !== undefined) await hold;
           break;
         }
         const { group } = ev;
-        const cities = group ? group.cities : [{ strike, loss }];
-        const hit = cities.find(({ loss }) => loss.sound === "cityHit");
-        if (hit) sink.playSound("cityHit");
+        const cities = (group ? group.cities : [{ strike, loss }]).map((city) => ({
+          ...city,
+          play: sink.deferHit(city.loss),
+        }));
         const shield = cities.some(({ loss }) => loss.shieldLoss > 0);
+        const defense = cities.some(({ loss }) => loss.defenseLoss > 0);
+        const fire = loss.origin === "fireWall" && (shield || defense);
+        const hit = cities.find(
+          ({ loss }) =>
+            loss.sound === "shieldHit" || (loss.impact === "hit" && loss.sound !== null),
+        )?.play;
+        // 器械贴首次实扣。火头先展开，退盾结束时响格挡或石击，无盾的石击贴首段末。
+        if (fire) sink.playSound("fireSweep");
+        else hit?.();
         if (shield) {
-          await sink.showStrike(
+          const hold = sink.showStrike(
             { strike, loss, group, stage: "shield" },
             CITY_STRIKE.barMs,
             strikeSignal,
           );
+          if (fire && hit) sink.playFireHit(hit, true);
+          await hold;
           if (!strikeCurrent()) break;
         }
         // 同拍已响恢复回音或回都补给时，碎石随降级或都城见底揭晓。退盾已隔开两声。
@@ -362,23 +373,26 @@ export async function present(
             (strike.fireSource !== undefined &&
               card.strike?.tileIndex === strike.fireSource.tileIndex));
         const supplied = loss.origin === "burning" && sink.supplyPlayedThisBeat(ev.turn);
-        const breachAtResult =
-          group !== undefined || (!shield && (restored || supplied))
-            ? sink.deferBreach()
-            : undefined;
-        if (cities.some(({ loss }) => loss.defenseLoss > 0)) {
+        const breachAtResult = group !== undefined || (!shield && (restored || supplied));
+        if (defense) {
           const breach = cities.some(({ loss }) => loss.impact !== null && loss.impact !== "hit");
-          if (!breachAtResult && loss.sound === "cityBreach") sink.playSound(loss.sound);
+          const shatter =
+            !breachAtResult && loss.sound === "cityBreach" ? cities[0].play : undefined;
+          if (!fire || shield) shatter?.();
           const hold = sink.showStrike(
             { strike, loss, group, stage: "defense" },
             breach || group ? CITY_STRIKE.breachMs : 0,
             strikeSignal,
           );
+          if (fire && !shield) {
+            const impact = shatter ?? hit;
+            if (impact) sink.playFireHit(impact, false);
+          }
           if (hold !== undefined) await hold;
           if (!strikeCurrent()) break;
         }
-        for (const { strike, loss } of cities) {
-          const breachHere = loss.sound === "cityBreach" ? breachAtResult : undefined;
+        for (const { strike, loss, play } of cities) {
+          const breachHere = breachAtResult && loss.sound === "cityBreach" ? play : undefined;
           breachHere?.();
           if (loss.impact === "demolished") {
             await sink.showStrike(
@@ -402,7 +416,7 @@ export async function present(
             );
             if (!strikeCurrent()) break;
             const { ownerColorIndex, level } = loss.takeover;
-            if (loss.sound !== null) sink.playSound(loss.sound);
+            play?.();
             sink.announceTileChange({
               kind: "propertyChanged",
               tileIndex: strike.tileIndex,
@@ -506,7 +520,7 @@ export async function present(
       }
       case "marchReadout": {
         const { readout } = ev;
-        const aligned = alignedMarchTurns?.has(readout.turn);
+        const aligned = alignedMarchTurns?.get(readout.turn);
         // 走到这一格时若已放行或拦停，直接接续行或结算，避免再次显示「待拦检」。
         if (
           readout.stage === "inspection" &&
@@ -519,9 +533,14 @@ export async function present(
           )
         )
           break;
-        if (!aligned) sink.setMarchReadout(readout);
+        const stopped = readout.stage === "arrived" && readout.interceptedBy;
+        // 同批交涉只提前交还棋子。实际拦停仍经这次落点交枪，查阅和重连保持静显。
+        if (!aligned || (aligned === "trade" && stopped)) {
+          sink.setMarchReadout(readout);
+          if (stopped) sink.playSound("ambushClash");
+        }
         // 末次拦停与判胜合批时，先让落点、牌面和指示线一起可读，再交给轮末结算。
-        if (forVictory && readout.stage === "arrived" && readout.interceptedBy) {
+        if (forVictory && stopped) {
           const beat = waitForCardBeat();
           if (beat) await beat;
         }
@@ -589,6 +608,12 @@ export async function present(
             ev.table.stage === "restored" ||
             (ev.table.stage === "played" && siegeWeapon(strike.cardId))
           ) {
+            if (
+              strike.cardId === "火烧连营" &&
+              ev.verdict?.kind === "jinnangRestored" &&
+              !ev.reading?.signal.aborted
+            )
+              sink.playSound(ev.verdict.kind);
             // 恢复或放行后才有落石、冲车。实线走完，受击声与实扣同拍。
             await sink.showStrike(
               { strike, loss: null, stage: "target" },
@@ -751,7 +776,8 @@ export async function present(
         // 施加和跳过已经随本次公开进度交给席位条。
         break;
       case "handDraw": {
-        if (forVictory) break;
+        // 判胜可能另批到达，末回合已经在播的攻城仍会走到草船借箭的入手回执。
+        if (forVictory || useFxStore.getState().victoryPresentation !== null) break;
         if (!prefersReducedMotion()) sink.showHandDraw(ev);
         // 新窗可能已随本批或后续批到达，保留新窗的应答提示音。
         if (ev.self && !ahead(i, opensWindow)) sink.playSound("jinnangDraw");
@@ -769,17 +795,21 @@ export async function present(
         break;
       }
       case "sound":
+        if (ev.pawn !== undefined && (forVictory || strikeSignal.aborted || ahead(i, opensWindow)))
+          break;
         // 查过的终判可能仍排在前一张牌后面，到它时只交接静态牌面。
         if (
-          (ev.event === "jinnangCountered" || ev.event === "jinnangRestored") &&
+          (ev.pawn !== undefined ||
+            ev.event === "jinnangCountered" ||
+            ev.event === "jinnangRestored") &&
           useFxStore.getState().publicCards?.reading?.signal.aborted
         )
           break;
-        sink.playSound(ev.event);
+        sink.playSound(ev.event, ev.pawn);
         break;
       case "reactionOpened":
         // 降噪口或无需本席应答时也交还上一手，不靠开窗声触发清理。
-        useFxStore.getState().cancelHandDraw();
+        useFxStore.getState().cancelCardSounds();
         if (!queueSignal.aborted && !prefersReducedMotion() && !ahead(i, opensWindow))
           useFxStore.setState({ incomingReactionSeq: ev.seq });
         break;

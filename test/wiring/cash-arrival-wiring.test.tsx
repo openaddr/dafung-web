@@ -6,7 +6,15 @@ import { pendingStrikeCash } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
-import { cardImpactMs, CITY_STRIKE, FX, holdReadout, PUBLIC_CARDS } from "@app/fx/timings";
+import {
+  cardImpactMs,
+  CITY_STRIKE,
+  fireTravelMs,
+  FX,
+  holdReadout,
+  nextFrame,
+  PUBLIC_CARDS,
+} from "@app/fx/timings";
 import {
   installMotionPreference,
   prefersReducedMotion,
@@ -38,7 +46,7 @@ import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import mapData from "../../packages/core/maps/guanzhong.json";
-import { unownedRoute } from "../city-route";
+import { grantIncomeCity, unownedRoute } from "../city-route";
 import { finishTurnAndDraft } from "../turn-end";
 import { soundEventOf } from "./record-audio";
 import { seatEventBatch, seatSummary } from "./seat-summary";
@@ -77,7 +85,10 @@ function startPlaying() {
   return engine;
 }
 
-function mountPresentation(source: { board: GameEngine["board"]; read: () => SeatSummary }) {
+function mountPresentation(
+  source: { board: GameEngine["board"]; read: () => SeatSummary },
+  selfSeat: number | null = null,
+) {
   const clock = installControlledClock({ monotonic: true });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -86,7 +97,7 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
       const { gameId, players } = source.read();
       return { board: source.board, gameId, players };
     },
-    () => null,
+    () => selfSeat,
   );
   const sources: Array<string | null> = [];
   const active = new Set<HTMLMediaElement>();
@@ -157,6 +168,15 @@ function mountPresentation(source: { board: GameEngine["board"]; read: () => Sea
     },
     alignSupplies() {
       act(() => effects.alignSupplies());
+    },
+    selectNextCard() {
+      act(() => effects.alignStrikes("input"));
+    },
+    reduceMotion() {
+      act(() => {
+        changeMotion("reduce");
+        effects.alignStrikes("reduce");
+      });
     },
     swapBoard() {
       act(() => effects.voidQueuedForBoardSwap());
@@ -541,6 +561,80 @@ it.each(["断线", "吸附", "换图"] as const)(
   },
 );
 
+it("归账后本席摸牌，回都达标进入终局前序时撤下纸声，补给仍随抵达响起", async () => {
+  const engine = startPlaying();
+  const seat = engine.roundAnchor;
+  const last = (seat + engine.players.length - 1) % engine.players.length;
+  grantIncomeCity(engine, last, "县");
+  armPhase(engine, { activeIndex: last, turnPhase: "EndTurn" });
+  placePlayer(engine, seat, engine.board.at(engine.players[seat].capitalIndex - 1).index);
+  setCash(engine, seat, 29_000);
+  pinDice(engine, "march", [1]);
+  using view = mountPresentation(
+    { board: engine.board, read: () => projectSeatSummary(engine, seat) },
+    seat,
+  );
+  const events: GameEvent[] = [];
+  finishTurnAndDraft(engine, () => events.push(...seatEventBatch(engine, seat).events));
+  expect(events.some(({ kind }) => kind === "jinnangDrawn")).toBe(true);
+  await view.present(events);
+  await view.advance(50);
+  expect(view.played).toEqual(["coin"]);
+
+  expect(engine.submitCommand({ type: "useJinnang", cardId: null })).toBeUndefined();
+  await view.present(seatEventBatch(engine, seat).events);
+  expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  await view.present(seatEventBatch(engine, seat).events);
+  await act(() => nextFrame());
+  await view.advance(FX.drawAfterCoinMs);
+  expect(useFxStore.getState().victoryPresentation?.phase).toBe("prelude");
+  expect(view.played).toEqual(["coin", "diceLand"]);
+  finishCashFly(cashFly(seat));
+  expect(view.played).toEqual(["coin", "diceLand", "coin"]);
+});
+
+it("攻陷还在播放时回都判胜，排在城损后的草船借箭不再登记纸声", async () => {
+  const engine = startPlaying();
+  const seat = engine.activeIndex;
+  const owner = (seat + 1) % engine.players.length;
+  const city = grantIncomeCity(engine, owner, "县");
+  setDefense(engine, owner, city.propertyId, 1);
+  engine.gainSkill(owner, "caochuanjiejian");
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
+  for (const player of engine.players.keys())
+    giveJinnang(engine, player, player === seat ? ["投石"] : []);
+  const from = engine.board.at(engine.players[seat].capitalIndex - 1).index;
+  placePlayer(engine, seat, from);
+  setCash(engine, seat, 29_000);
+  pinDice(engine, "march", [1]);
+  using view = mountPresentation(
+    { board: engine.board, read: () => projectSeatSummary(engine, owner) },
+    owner,
+  );
+  const card = { type: "useJinnang", cardId: "投石" } as const;
+  expect(engine.submitCommand(card)).toBeUndefined();
+  expect(engine.submitCommand({ ...card, targets: [city.index] })).toBeUndefined();
+  expect(engine.players[owner].jinnangHand).toEqual(["投石"]);
+  await view.present(seatEventBatch(engine, owner).events);
+  const near = engine.board.distance(from, city.index) <= 1;
+  for (const ms of [
+    CITY_STRIKE.source(near, "投石"),
+    CITY_STRIKE.card(near, "投石"),
+    CITY_STRIKE.line(near, "投石"),
+  ])
+    await view.advance(ms);
+  expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  await view.present(seatEventBatch(engine, owner).events);
+  expect(useFxStore.getState().victoryPresentation?.phase).toBe("prelude");
+  for (const ms of [CITY_STRIKE.breachMs, CITY_STRIKE.vacateMs, CITY_STRIKE.takeoverMs])
+    await view.advance(ms);
+  finishCashFly(cashFly(seat));
+  await view.advance(0);
+  await view.advance(FX.drawAfterCoinMs);
+  expect(view.played).toContain("cityConquest");
+  expect(view.played).not.toContain("jinnangDraw");
+});
+
 it("吸附让已响的归账短声渐出，同时丢掉过时的归账", async () => {
   const engine = makeEngine();
   grantProperty(engine, 0, "prop-youzhou", 1);
@@ -571,6 +665,79 @@ function castFireWall(engine: GameEngine, tileIndex: number): void {
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营" });
   engine.submitCommand({ type: "useJinnang", cardId: "火烧连营", targets: [tileIndex] });
 }
+
+it("净化立即补摸，续选时先响水声，再响一次入手纸声", async () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  const [city] = unownedRoute(engine, 1);
+  placePlayer(engine, 0, city.index);
+  grantProperty(engine, 1, city.propertyId, 3);
+  giveJinnang(engine, 0, ["火烧连营", "净化"]);
+  castFireWall(engine, city.index);
+  using view = mountPresentation(
+    { board: engine.board, read: () => projectSeatSummary(engine, 0) },
+    0,
+  );
+  const card = { type: "useJinnang", cardId: "净化" } as const;
+  expect(engine.submitCommand(card)).toBeUndefined();
+  expect(engine.submitCommand({ ...card, targets: [city.index] })).toBeUndefined();
+  await view.present(seatEventBatch(engine, 0).events);
+  expect(engine.players[0].jinnangHand).toHaveLength(1);
+  view.selectNextCard();
+  await view.advance(FX.drawAfterCoinMs - 1);
+  expect(view.played).toEqual(["purify"]);
+  await view.advance(1);
+  expect(view.played).toEqual(["purify", "jinnangDraw"]);
+});
+
+it.each([
+  ["亮牌", false],
+  ["亮牌", true],
+  ["空城", false],
+  ["易主", false],
+  ["易主", true],
+] as const)(
+  "连营两城在%s时续选，实收立即交还，合响一次分银（切减动 %s）",
+  async (stage, reduce) => {
+    const engine = makeEngine();
+    armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    const [first, second] = unownedRoute(engine, 2);
+    placePlayer(engine, 0, first.index);
+    for (const city of [first, second]) grantProperty(engine, 1, city.propertyId, 1);
+    setDefense(engine, 1, second.propertyId, 1);
+    giveJinnang(engine, 0, ["火烧连营", "急行令"]);
+    using view = mountPresentation(
+      { board: engine.board, read: () => projectSeatSummary(engine, 0) },
+      0,
+    );
+    const before = engine.players[0].cash;
+    castFireWall(engine, first.index);
+    await view.present(seatEventBatch(engine, 0).events);
+    await view.advance(CITY_STRIKE.source(true));
+    if (stage !== "亮牌") {
+      for (const ms of [CITY_STRIKE.card(true), CITY_STRIKE.line(true), CITY_STRIKE.breachMs])
+        await view.advance(ms);
+      if (stage === "易主") await view.advance(CITY_STRIKE.vacateMs);
+    }
+    expect(engine.players[0].cash).toBeGreaterThan(before);
+    expect(pendingStrikeCash(useFxStore.getState().strike, 0)).toBe(before);
+    view.selectNextCard();
+    expect(pendingStrikeCash(useFxStore.getState().strike, 0)).toBeNull();
+    expect(view.played).not.toContain("coin");
+    const early = stage === "亮牌" && reduce;
+    if (early) {
+      await view.advance(50);
+      expect(view.played).toEqual(["fireSweep"]);
+    }
+    if (reduce) view.reduceMotion();
+    const expected: SoundEvent[] = early
+      ? ["fireSweep", "coin"]
+      : ["fireSweep", "cityConquest", "coin"];
+    if (early) expect(view.played).toEqual(expected);
+    await view.advance(CITY_STRIKE.readoutMs);
+    expect(view.played).toEqual(expected);
+  },
+);
 
 it.each<[string, SoundEvent[], SoundEvent[]]>([
   ["合批", ["coin"], ["coin", "cityBreach"]],
@@ -679,12 +846,13 @@ it.each(["合批", "分批"])(
 );
 
 async function reachFireWallHit(view: ReturnType<typeof mountPresentation>) {
-  const hits = () => view.recordings("cityHit");
   await view.advance(CITY_STRIKE.source(false));
   await view.advance(CITY_STRIKE.card(false));
-  expect(hits()).toHaveLength(0);
+  expect(view.played).toEqual([]);
   await view.advance(CITY_STRIKE.line(false));
-  expect(hits()).toHaveLength(1);
+  expect(view.played).toEqual(["fireSweep"]);
+  await view.advance(fireTravelMs(CITY_STRIKE.fireSweepMs) / 2);
+  expect(view.played).toEqual(["fireSweep", "cityHit"]);
 }
 
 it("同一拍的处变不惊和攻城奖励被城损演出隔开，仍只响一次普通归账", async () => {
@@ -723,8 +891,8 @@ it("火烧连营两城合计先响，稍后抵达的处变不惊只亮技名和�
   castFireWall(engine, source.index);
   await view.present(seatEventBatch(engine, 0).events);
   await reachFireWallHit(view);
-  await view.advance(CITY_STRIKE.breachMs);
-  const expected: SoundEvent[] = ["cityHit", "coin"];
+  await view.advance(CITY_STRIKE.breachMs - fireTravelMs(CITY_STRIKE.fireSweepMs) / 2);
+  const expected: SoundEvent[] = ["fireSweep", "cityHit", "coin"];
   expect(view.played).toEqual(expected);
   await view.advance(FX.cashFlyMs - CITY_STRIKE.breachMs);
   finishCashFly(cashFly(1));
@@ -785,7 +953,9 @@ it("放行另批到达，处变不惊正赶上同一座城破防时留白", asyn
   await view.present(seatEventBatch(engine, 2).events, pendingReaction);
   await view.advance(100);
   finishCashFly(cashFly(1));
-  expect(view.played).toEqual(["cityBreach"]);
+  expect(view.played).toEqual(["fireSweep"]);
+  await view.advance(CITY_STRIKE.breachMs - 100);
+  expect(view.played).toEqual(["fireSweep", "cityBreach"]);
 });
 
 it("第二张火烧连营的识破窗重连后放行，旁观席只听一次新归账声", async () => {

@@ -169,7 +169,7 @@ it("窃玉偷香同批缺少得宝回执时拒绝提取", () => {
   expect(() => extractBatchEvents(engine, events)).toThrow(`夺宝缺少得宝回执：${treasure.id}`);
 });
 
-it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {
+it("窃得珍宝只响玉佩，得印静音，被动得银沿用归账声", async () => {
   const { engine, treasure, play } = theftScene();
   expect(await playCommand(engine, play)).toEqual([]);
   const calls = await playCommand(engine, { ...play, targets: [1] });
@@ -183,5 +183,7 @@ it("窃得珍宝时得印静音，被动得银沿用归账声", async () => {
   expect(calls.filter((call) => call.op === "cashFly")).toMatchObject([
     { arrivalCues: [{ event: "coin" }] },
   ]);
-  expect(calls.filter((call) => call.op === "sound")).toEqual([]);
+  expect(calls.filter((call) => call.op === "sound")).toEqual([
+    { op: "sound", event: "stealTreasure" },
+  ]);
 });

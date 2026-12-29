@@ -118,6 +118,54 @@
     "fetched_at": "2026-12-29",
     "review_required": false
   },
+  "audio:impact-wood-medium-000": {
+    "path": "assets/audio/impactWood_medium_000.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:impact-wood-medium-002": {
+    "path": "assets/audio/impactWood_medium_002.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:impact-wood-medium-003": {
+    "path": "assets/audio/impactWood_medium_003.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:impact-plate-heavy-000": {
+    "path": "assets/audio/impactPlate_heavy_000.ogg",
+    "source": "https://kenney.nl/assets/impact-sounds",
+    "license": "CC0 1.0",
+    "author": "Kenney",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:chainmail1": {
+    "path": "assets/audio/chainmail1.ogg",
+    "source": "https://opengameart.org/content/rpg-sound-pack",
+    "license": "CC0 1.0",
+    "author": "artisticdude",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:metal-hammer-hit-01": {
+    "path": "assets/audio/metal-hammer-hit-01.ogg",
+    "source": "https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx",
+    "license": "CC0 1.0",
+    "author": "Vehicle (Jan Schupke)",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
   "audio:woodblock": {
     "path": "assets/audio/woodblock-hit.ogg",
     "source": "https://commons.wikimedia.org/wiki/File:Blok_music.ogg",
@@ -520,6 +568,70 @@
     "author": "The Metropolitan Museum of Art（原入库记录）",
     "fetched_at": "2026-11-07",
     "review_required": true
+  },
+  "audio:spell-fire-06": {
+    "path": "assets/audio/spell_fire_06.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:splash-13": {
+    "path": "assets/audio/splash_13.ogg",
+    "source": "https://opengameart.org/content/40-cc0-water-splash-slime-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:wood-hammer-01": {
+    "path": "assets/audio/wood_hammer_01.ogg",
+    "source": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:item-gem-01": {
+    "path": "assets/audio/item_gem_01.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:swish-11": {
+    "path": "assets/audio/swish-11.ogg",
+    "source": "https://opengameart.org/content/swishes-sound-pack",
+    "license": "CC0 1.0",
+    "author": "artisticdude",
+    "fetched_at": "2026-12-30",
+    "review_required": false
+  },
+  "audio:stone-scratch": {
+    "path": "assets/audio/354094_6544544-lq.ogg",
+    "source": "https://freesound.org/people/Bini_trns/sounds/354094/",
+    "license": "CC0 1.0",
+    "author": "Bini_trns",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:fabric-rip": {
+    "path": "assets/audio/93346_428447-lq.ogg",
+    "source": "https://freesound.org/people/fotoshop/sounds/93346/",
+    "license": "CC0 1.0",
+    "author": "fotoshop",
+    "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:waving-flag": {
+    "path": "assets/audio/221090_1282865-lq.ogg",
+    "source": "https://freesound.org/people/AlaskaRobotics/sounds/221090/",
+    "license": "CC0 1.0",
+    "author": "AlaskaRobotics",
+    "fetched_at": "2026-12-29",
+    "review_required": false
   },
   "audio:stones-01": {
     "path": "assets/audio/stones_01.ogg",

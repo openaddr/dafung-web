@@ -215,6 +215,7 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
     { op: "siege", frame: { stage: "source", strike: { seat: 0 }, loss: null } },
     { op: "siege", frame: { stage: "card", strike: { cardId: "火烧连营" }, loss: null } },
     { op: "siege", frame: { stage: "target", strike: { tileIndex: TILE }, loss: null } },
+    { op: "sound", event: "fireSweep" },
     {
       op: "siege",
       frame: {

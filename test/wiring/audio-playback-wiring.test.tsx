@@ -5,6 +5,7 @@ import { SOUND_CLIPS, soundClipUrl } from "@app/fx/sound-clips";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createEngineSink } from "@app/fx/sinks";
 import { useFxStore } from "@app/fx/fxStore";
+import { setCatchupScale } from "@app/fx/timings";
 import {
   getAudio,
   MediaAudioPlayer,
@@ -22,6 +23,19 @@ beforeAll(ensureHappyDom);
 afterAll(releaseHappyDom);
 
 const draw = { kind: "handDraw", seat: 0, count: 2, self: true } as const;
+const flight = {
+  kind: "cashDelta",
+  playerId: "p4",
+  from: { tileIndex: 4 },
+  amount: 20,
+  sound: { event: "coin" },
+} as const;
+
+function arriveCoin() {
+  const { cashFlies, removeCashFly } = useFxStore.getState();
+  removeCashFly(cashFlies[0].id)!.onArrival!();
+}
+
 const income = () => ({
   kind: "cityIncome" as const,
   turn: 2,
@@ -53,6 +67,7 @@ function listenForDraw() {
       unsubscribe();
       setAudio(null);
       resetFxOrchestration();
+      setCatchupScale(1);
       clock.restore();
       play.mockRestore();
     },
@@ -89,6 +104,50 @@ it("轮末归账与摸牌错拍，本席摸一张或两张各响一次，连续�
   expect(heard.slice(-2)).toEqual([
     ["coin", 775],
     ["jinnangDraw", 950],
+  ]);
+});
+
+it.each([
+  { scale: 1, arrival: 450, gap: 10, paper: 625 },
+  { scale: 3, arrival: 150, gap: 3, paper: 208 },
+])("$scale 倍速，跨拍摸牌只补足从铜钱抵达算起的间隔", async ({ scale, arrival, gap, paper }) => {
+  using audio = listenForDraw();
+  const { sink, clock, heard } = audio;
+  setCatchupScale(scale);
+  await present([flight], sink);
+  await clock.advance(arrival);
+  arriveCoin();
+  await clock.settle();
+  await clock.advance(gap);
+  await present([draw], sink);
+  await clock.advance(paper - arrival - gap - 1);
+  expect(heard).toEqual([["coin", arrival]]);
+  await clock.advance(1);
+  expect(heard).toEqual([
+    ["coin", arrival],
+    ["jinnangDraw", paper],
+  ]);
+});
+
+it("守城归账后等纸声时，技能铜钱才抵达，从这枚落币算起只补不足", async () => {
+  using audio = listenForDraw();
+  const { sink, clock, heard } = audio;
+  await present([flight], sink);
+  await clock.advance(370);
+  await present([income(), draw], sink);
+  await clock.advance(80);
+  arriveCoin();
+  await clock.settle();
+  await clock.advance(95);
+  expect(heard).toEqual([
+    ["coin", 370],
+    ["coin", 450],
+  ]);
+  await clock.advance(80);
+  expect(heard).toEqual([
+    ["coin", 370],
+    ["coin", 450],
+    ["jinnangDraw", 625],
   ]);
 });
 

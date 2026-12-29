@@ -8,16 +8,25 @@
 
 | 试听条目 | 使用的录音 |
 | --- | --- |
+| 急行令 | [令箭风声](https://opengameart.org/content/swishes-sound-pack)，见[令箭与回旋落印](#令箭与回旋落印) |
+| 临阵磨枪 | [砂岩摩擦](https://freesound.org/people/Bini_trns/sounds/354094/)随磨枪火星短响一次。见[临阵磨枪](#临阵磨枪) |
+| 窃玉偷香、兵粮寸断 | [宝石轻碰][rpg]与[布裂](https://freesound.org/people/fotoshop/sounds/93346/)，见[玉佩易手与斩袋断粮](#玉佩易手与斩袋断粮) |
 | 锦囊入手 | [两条滑牌和一条扇牌][cards]轮换，保留[展开卷纸][paper]和旧版纸擦供对照。见[锦囊入手](#锦囊入手) |
 | 城防升级 | [三条木声][wood]轮换，每条自带两记扣合。保留[木门把手][latch]制成的旧版。见[城防升级和城池受击](#城防升级和城池受击) |
 | 重连提示、末段提醒 | [轻叩陶杯][ceramic]。重连下行，末段[同音双叩](#应答与攻陷) |
 | 开窗轻叩 | [轻叩陶杯][ceramic]、[木块敲击][woodblock] |
-| 石印（含探得珍宝） | [钤印][seal] |
+| 石印（含探得珍宝和挟天子以令诸侯） | [钤印][seal] |
 | 起兵短号、称帝落印与短号 | [圆号实录][horn]。称帝时加[钤印][seal] |
 | 骰签落定 | [三条木击][impact]轮换，保留[旧版木块敲击][woodblock]供试听对照。见[骰签落定](#骰签落定) |
+| 半路杀出 | [金属相击][tinysized]，实际拦停时随路口交枪响一次。见[半路杀出](#半路杀出) |
 | 判词磬·中性、判词磬·己胜、判词磬·己败 | [敲击颂钵][bowl]、[木块敲击][woodblock] |
 | 购地成交 | [钤印][seal]、[掌中摇硬币][coinshake] |
-| 城池受击 | [三条短石击][rpg]轮换，保留旧版和[石击原录音][stone]。见[城防升级和城池受击](#城防升级和城池受击) |
+| 投石落城 | [三条短石击][rpg]轮换，保留旧版和[石击原录音][stone]。见[城防升级和城池受击](#城防升级和城池受击) |
+| 冲车撞门 | [三条木撞][impact]轮换，每条只留一次撞击。见[冲车撞门](#冲车撞门) |
+| 护盾格挡 | [短促的板响][impact]，直接攻击只扣盾时响一次。见[护盾格挡](#护盾格挡) |
+| 布防立盾、净化灭火 | [锁甲声][chainmail]随护盾增加响起，[水花声][splash]随净化清除燃烧响起。见[布防立盾与净化灭火](#布防立盾与净化灭火) |
+| 修缮合砖、增援入城 | 实补防御值时分别响一记[木锤][wood]和一声[旗布][aidflag]。见[修缮合砖与增援入城](#修缮合砖与增援入城) |
+| 火烧连营 | [掠火声][rpg]随火头展开响一次。见[火烧连营](#火烧连营) |
 | 破防 | [碎石][crash]、[大鼓][drum] |
 | 攻陷 | [断木][splinter]、[旗帛拍动][cloth]、[木门把手扣合][latch]、[大鼓][drum]。见[展旗](#应答与攻陷) |
 | 银两归账 | [三条落币][rpg]轮换。保留[硬币落到木地板][coin]和旧版落币加[木击][woodblock]供对照 |
@@ -35,6 +44,33 @@
 
 按局内增益解码到 48 kHz 单声道，旧版最响 100 毫秒为 −30.32 dBFS，新版依次为 −30.38、−30.30、−30.32 dBFS。新版用三次不同的木击替换同一录音的随机变调。按[拼点落签间隔](../../../src/app/fx/timings.ts)错开四席，常速下三条的余音均在下一拍前结束。木击主频从约 848 Hz 降至 307–349 Hz，安卓外放重点对照能否听清每支签面的落点。
 
+## 半路杀出
+
+原先拦停时只看得到交枪。现取 [Vehicle 的金属锤击][tinysized]，用一记短促的金属响标出止步。[原包与采用记录](../CREDITS.md)已核对。原件 `sfx-cc0/metal-hammer-hit-01.wav` 的余声长约两秒。取前 250 毫秒，按原采样率和双声道以 `ffmpeg -i metal-hammer-hit-01.wav -t 0.25 -map_metadata -1 -c:a libvorbis -q:a 9 -fflags +bitexact metal-hammer-hit-01.ogg` 转存。用 [`ambushClash`](../../../src/app/fx/sound-clips.ts) 的 10–192 毫秒片段，增益 0.07176，末 60 毫秒指数渐隐。运行 `bun scripts/build-sound-clips.ts ambushClash` 重建单声道成品。
+
+按局内增益原速解码到 48 kHz，最响 100 毫秒为 −34.02 dBFS，约 20 毫秒达峰，89 毫秒内释放九成能量。主频约 1.76 kHz，四阶 300 Hz 高通后仅减弱 1.36 dB。同包 `sword-clash-02.wav` 的能量大多在 7 kHz 以上，选中频更清楚的锤击。安卓外放重点对照开窗轻叩、路口交枪和落城后的铜钱声。
+
+## 令箭与回旋落印
+
+急行令原先只有令箭动作。取 [artisticdude 的原包](../CREDITS.md)中 `swishes/swish-11.wav`，用 `ffmpeg -i swish-11.wav -map_metadata -1 -c:a libvorbis -q:a 9 -fflags +bitexact swish-11.ogg` 转存整条。按[成品配置](../../../src/app/fx/sound-clips.ts)取前 100 毫秒，增益 0.06107，末 22 毫秒指数渐隐。运行 `bun scripts/build-sound-clips.ts marchBonus` 重建。风声约 33 毫秒达峰，对齐令箭前掠到 26% 的位置。相较同包第 9 条，选第 11 条保留更多中频。成品按 48 kHz 单声道解码，不足 100 毫秒的补静音，最响 100 毫秒为 −35.00 dBFS，四阶 300 Hz 高通后为 −35.75 dBFS。
+
+挟天子以令诸侯原先只有本席进入掷骰等待时响起签印。现在全桌听到同一条 `playback/stamp-seal.ogg`，随回旋动作到 78% 落印，本席保留起签画面。石印沿用增益 0.3，约 41 毫秒达峰，最响 100 毫秒为 −34.00 dBFS。直接复用，试听也只列一次。安卓外放和耳机重点听两张急行令连打、增步后拦停和回旋落印紧接骰签。
+
+## 临阵磨枪
+
+原先磨石沿枪刃划过时只见火星和加成。现在取 [Bini_trns 的砂岩实录](../CREDITS.md) `354094_6544544-lq.ogg` 的 12.255–12.415 秒，增益 0.15413，末 35 毫秒指数渐隐。按[成品配置](../../../src/app/fx/sound-clips.ts)运行 `bun scripts/build-sound-clips.ts cityDamageBonus`。成品约 70 毫秒达峰，对齐磨枪动作 41% 处的火星。
+
+按局内增益原速解码到 48 kHz 单声道，最响 100 毫秒为 −35.99 dBFS，约 122 毫秒释放九成能量。7 kHz 以上能量占 9.5%，低于[刀锋候选][rpg] `blade_01.ogg` 的约 23%。保留砂岩的摩擦感，缩短起音让三倍追帧时的重音也跟上火星。安卓外放和耳机对照连用两张后接冲车、骰签或开窗轻叩，检查高频是否刺耳、下一声是否清晰。
+
+## 玉佩易手与斩袋断粮
+
+原先两张锦囊只在棋边和席位条显示结果。现在各取单条原速录音，[来源及采用记录](../CREDITS.md)已登记。按[成品配方](../../../src/app/fx/sound-clips.ts)运行 `bun scripts/build-sound-clips.ts stealTreasure skipDraw`。以下取局内增益下最响 100 毫秒的均方根电平。
+
+- 玉佩取 `item_gem_01.ogg` 开头 157 毫秒，增益 0.10304，末 53 毫秒指数渐隐。−35.88 dBFS，5 毫秒达峰。频谱重心约 1.56 kHz，低于归账首条落币的 3.96 kHz。
+- 斩袋取 `93346_428447-lq.ogg` 的 110–338 毫秒，增益 0.19887，末 55 毫秒指数渐隐。−34.99 dBFS，约 73 毫秒达峰。只留第一下撕裂，频谱重心约 3.81 kHz，高于摸牌首条纸擦的 1.51 kHz。
+
+峰值对齐玉佩返程的 79% 和粮袋分离的 36%。续牌或掷骰提前收走原牌时随交接结清，新响应窗抢占时撤销待播声。安卓外放重点听夺宝连带得银、反识破后断粮和下一回合跳摸。
+
 ## 锦囊入手
 
 [Kenney 的纸声][cards]在「候选」中按 `card-slide-5`、`card-slide-7`、`card-fan-1` 的顺序逐条试听。[原包与游戏采用记录](../CREDITS.md)已核对。同包的滑牌 1、3 主要听到牌落桌，在短石击和木击之间不易辨认。滑牌 5、7 能先听到纸边擦过。扇牌只取末尾的一擦，避开前段的连续翻动。三条都按原速裁剪、调响度并渐隐，见 [`cardEdge`](../../../src/app/fx/sound-clips.ts)。
@@ -48,11 +84,43 @@
 | 事件 | 对局成品 1、2、3 | 新版（dBFS） | 旧版试听（dBFS） |
 | --- | --- | --- | --- |
 | 城防升级 | `wood_misc_01`、`wood_falling_02`、`wood_falling_04` | −30.26、−30.25、−30.26 | `playback/property-upgrade.ogg` −30.26 |
-| 城池受击 | `stones_01`、`stones_02`、`stones_03` | −34.42、−34.40、−34.39 | `playback/city-hit.ogg` −34.40 |
+| 投石落城 | `stones_01`、`stones_02`、`stones_03` | −34.42、−34.40、−34.39 | `playback/city-hit.ogg` −34.40 |
 
 升级的两记重音相隔约 100 毫秒，只触发一次播放。对照过同包的 `wood_hit_01`、`wood_hit_04` 和 `lock_open_01`，前两条只有一记，后一条有明显的金属刮擦。新版的第二记比旧版清亮，紧接受击时仍能听出先扣木、再碰石。
 
-普通受击只取石块相碰的一瞬，剪掉后续滚落。`stones_04` 的亮响与归账的 `item_coins_04` 相近，未采用。三次受击穿插归账时，旧版重复同一记闷响，新版从干脆的短碰到略带细碎声，都比破防更轻、更短。安卓外放和耳机重点听连续攻城是否刺耳，第三条石击紧接应答时能否分清末段双叩。
+投石只取石块相碰的一瞬，剪掉后续滚落。`stones_04` 的亮响与归账的 `item_coins_04` 相近，未采用。三次受击穿插归账时，旧版重复同一记闷响，新版从干脆的短碰到略带细碎声，都比破防更轻、更短。安卓外放和耳机重点听连续攻城是否刺耳，第三条石击紧接应答时能否分清末段双叩。
+
+## 冲车撞门
+
+原来冲车和投石共用上表的三条石击。投石保留原声，冲车改用 [Kenney 的木撞][impact]。[原包与采用记录](../CREDITS.md)已核对。首页按 `impactWood_medium_000`、`002`、`003` 的顺序试听。每条保留开头一记撞击和短促共鸣，与城防升级的两记扣合区分。按 [`ramBlow`](../../../src/app/fx/sound-clips.ts) 原速裁剪、配平和渐隐，用 `bun scripts/build-sound-clips.ts ramHit` 重建。
+
+按局内增益解码到 48 kHz 单声道，最响 100 毫秒依次为 −30.32、−30.32、−30.35 dBFS，接近骰签，比破防轻约 4 dB。用四阶 300 Hz 高通模拟手机低频衰减，三条损失 8–11 dB，同包 `impactWood_heavy` 的 000、002、004 损失 22–26 dB，故选中频更明显的前一组。三条起音峰值都在前 2 毫秒，三倍追帧时在归账前收声。安卓外放重点听同城连打冲车和投石，耳机复听撞木与反识破回音同拍。
+
+## 护盾格挡
+
+原先白盾回退时只有扣防才响撞击。现在直接攻击只扣盾时，用 [Kenney 的 `impactPlate_heavy_000.ogg`][impact] 提示格挡。取开头 157 毫秒，末 50 毫秒指数渐隐。转码前将增益降至 0.09314，保留原速和起音，转成单声道 Ogg。按 [`shieldHit`](../../../src/app/fx/sound-clips.ts) 配方运行 `bun scripts/build-sound-clips.ts shieldHit`。见[原包与游戏采用记录](../CREDITS.md)。
+
+按局内增益解码到 48 kHz，格挡最响 100 毫秒为 −33.44 dBFS，约 47 毫秒已释放九成能量。用同一组 300 Hz 高通模拟外放，格挡为 −39.62 dBFS，与冲车接近。格挡的频谱重心约 486 Hz，高于冲车的 187–231 Hz，低于识破铜扣的 2134 Hz 和第一条石击的 3368 Hz。安卓外放和耳机重点对照[投石打辽东](../../../../../docs/reference/rules/06-锦囊.md)与冲车穿盾，再听火烧连营全被挡住时能否听清掠火后的格挡。
+
+## 布防立盾与净化灭火
+
+原先银盾展开和水浪扫过只看画面。现在两次变化各用一条单独的录音，见[原包与游戏采用记录](../CREDITS.md)和[成品配方](../../../src/app/fx/sound-clips.ts)。运行 `bun scripts/build-sound-clips.ts fortify purify` 重建两条单声道成品。以下按局内增益原速解码到 48 kHz 测量。
+
+- 布防用 [artisticdude 的锁甲声][chainmail]。用 `ffmpeg -i chainmail1.wav -t 0.25 -map_metadata -1 -c:a libvorbis -q:a 9 -fflags +bitexact chainmail1.ogg` 转存开头 250 毫秒。取 17–187 毫秒，增益 0.09，末 45 毫秒指数渐隐。最响 100 毫秒为 −35.14 dBFS。甲片逐渐收紧，约 91 毫秒达峰，和开头就达峰的格挡、连扣两次的升级木榫区分。
+- 净化用 [rubberduck 的水花声][splash]。取 `splash_13.ogg` 的 23–270 毫秒，增益 0.14376，末 65 毫秒指数渐隐，收掉后一次水花。最响 100 毫秒为 −35.94 dBFS。反识破回音与水浪同拍时，回音约 26 毫秒达峰，水声到约 93 毫秒才最响。
+
+## 修缮合砖与增援入城
+
+原先两张牌只在城旁显示补量。现在各用一条原速录音。[来源与采用记录](../CREDITS.md)和[成品配方](../../../src/app/fx/sound-clips.ts)对应 `bun scripts/build-sound-clips.ts mend reinforce`。以下响度为局内增益下最响 100 毫秒的均方根电平。
+
+- 修缮用 [rubberduck 的木锤][wood]。取 `wood_hammer_01.ogg` 前 159 毫秒，增益 0.06582，末 42 毫秒指数渐隐。单记合砖为 −33.86 dBFS，约 19 毫秒达峰。升级保留两记木榫扣合。
+- 增援用 [AlaskaRobotics 的旗布][aidflag]。取 `221090_1282865-lq.ogg` 的 7316–7498 毫秒，增益 0.24309，末 65 毫秒指数渐隐，在下一拍前收住。单次旗响为 −34.43 dBFS，约 68 毫秒达峰。[攻陷的断木展旗](#应答与攻陷)另有鼓底和回摆。
+
+## 火烧连营
+
+原先只有城损声，现用 [rubberduck 的 `spell_fire_06.ogg`][rpg] 提示火头展开。取开头 106 毫秒，末 48 毫秒指数渐隐，增益 0.46131，原速转成单声道 Ogg。按 [`fireSweep`](../../../src/app/fx/sound-clips.ts) 配方运行 `bun scripts/build-sound-clips.ts fireSweep`。见[原包与游戏采用记录](../CREDITS.md)。
+
+解码到 48 kHz 单声道，原速最响 100 毫秒为 −36.44 dBFS，比普通石击轻约 2 dB。两城普通扣防在三倍追帧时，火头展开后 73 毫秒已到归账拍。与响度配平的 145 毫秒版相比，短版把峰值从第 69 毫秒提前至第 18 毫秒，前 63 毫秒已释放 99% 的能量。安卓外放和耳机重点听同城续火接冲车，以及反识破回音、掠火、碎石和分银能否分清。
 
 ## 银两与纸声的制作和试听
 
@@ -75,7 +143,9 @@
 
 开窗与末段都用[陶杯][ceramic]，靠节奏区分。开窗保留一记木声衬底的轻叩。末段的两下陶杯声同音高，相隔约 61 毫秒，第二下稍重。两下合成一条，与旧版单叩等长。最响 100 毫秒分别约为开窗 −35.77、末段 −35.73 dBFS。重连提示仍用下行双音。
 
-攻陷保留断木起音，随后接[旗帛录音][cloth]开头两次拍动。原片后段的布响容易听成第二次木击，过度放慢又会盖住追帧时的分银。成品把低频风声滤掉，断木后约 188 毫秒开始展旗，最响 100 毫秒维持 −22.9 dBFS。与破防的碎石尾声对照时，重点听追帧中多城奖励的第一记落币。
+攻陷保留断栓、碎木和鼓底，最响 100 毫秒为 −22.93 dBFS。[旗帛录音][cloth]仍按 0.8 倍速取开头两次拍动，滤掉低频风声。断栓后 130 毫秒起旗，第一拍逐渐收弱。250 毫秒时接上原片的回摆，增益比第一拍低约 12 dB。
+
+三倍追帧下，火烧连营最后一城易主后约 227 毫秒分银。用局内增益对比同一时段的均方根，三条[归账录音](#银两与纸声的制作和试听)的前 100 毫秒都比旗声高约 6 dB。常速复听时，断木后仍应听见旗帛展开和较轻的回摆。
 
 末段与攻陷均按重新混制计。[生成脚本](../../../../../scripts/build-sound-clips.ts)中的 `mixes.reactionTick` 和 `mixes.cityConquest` 定义两次叩击的间隔、旗帛起点与收尾。
 
@@ -147,6 +217,9 @@
 [horn]: https://freesound.org/s/373255/
 [woodblock]: https://commons.wikimedia.org/wiki/File:Blok_music.ogg
 [impact]: https://kenney.nl/assets/impact-sounds
+[tinysized]: https://opengameart.org/content/fantasy-sound-effects-tinysized-sfx
+[chainmail]: https://opengameart.org/content/rpg-sound-pack
+[splash]: https://opengameart.org/content/40-cc0-water-splash-slime-sfx
 [bowl]: https://freesound.org/s/271370/
 [wood]: https://opengameart.org/content/100-cc0-metal-and-wood-sfx
 [rpg]: https://opengameart.org/content/80-cc0-rpg-sfx
@@ -156,6 +229,7 @@
 [crash]: https://freesound.org/s/711657/
 [drum]: https://freesound.org/s/375259/
 [splinter]: https://freesound.org/s/774268/
+[aidflag]: https://freesound.org/people/AlaskaRobotics/sounds/221090/
 [cloth]: https://freesound.org/s/844390/
 [coin]: https://commons.wikimedia.org/wiki/File:Coin_dropped_on_wooden_floor.ogg
 [clasp]: https://freesound.org/s/822397/

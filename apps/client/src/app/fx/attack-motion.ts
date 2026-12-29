@@ -1,7 +1,13 @@
 import { recordAttack } from "@app/frameDiag";
 import { motionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
 import { getAudio } from "./audio";
-import type { CityStrike, StrikeFrame, StrikePlayback } from "./city-strike";
+import type {
+  CityStrike,
+  StrikeFrame,
+  StrikeGroup,
+  StrikeLoss,
+  StrikePlayback,
+} from "./city-strike";
 import {
   CITY_STRIKE,
   fireTravelMs,
@@ -12,6 +18,18 @@ import {
 
 type Contact = Pick<StrikeFrame, "strike" | "group" | "loss">;
 type StopReason = "减动" | "追帧吸附" | "重新同步" | "查阅或应答";
+
+interface HitSound {
+  pending: boolean;
+  play(): void;
+  playedAt?: number;
+}
+
+interface PendingReward {
+  turn: number;
+  coin(): void;
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 export type AttackBeat =
   | { stage: "flight"; strike: CityStrike; until: number }
@@ -31,8 +49,12 @@ function damaged({ strike, loss, group }: Contact) {
 export class AttackMotion {
   private current: AttackBeat | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private tail: ReturnType<typeof setTimeout> | null = null;
+  /** 火路内的重音和命中拍后的余焰不重叠，随当前器物一并撤回。 */
+  private fireTimer: ReturnType<typeof setTimeout> | null = null;
+  private hitAt = 0;
   private readonly resolved = new WeakSet<CityStrike>();
+  private readonly sounds = new WeakMap<StrikeLoss, HitSound>();
+  private readonly rewards = new Map<HitSound, PendingReward>();
   private continued: { strike: CityStrike; start: () => void }[] = [];
   private ready: (() => void) | null = null;
   private serial = 0;
@@ -41,9 +63,9 @@ export class AttackMotion {
 
   private show(beat: AttackBeat | null) {
     if (this.timer !== null) clearTimeout(this.timer);
-    if (this.tail !== null) clearTimeout(this.tail);
+    if (this.fireTimer !== null) clearTimeout(this.fireTimer);
     this.timer = null;
-    this.tail = null;
+    this.fireTimer = null;
     this.current = beat;
     this.render(beat);
   }
@@ -97,24 +119,94 @@ export class AttackMotion {
     }
     const life = strike.fireSource ? CITY_STRIKE.fireSweepMs : CITY_STRIKE.breachMs;
     const tiles = cities.map(({ strike }) => strike.tileIndex);
+    this.hitAt = performance.now();
     this.show({ stage: "hit", strike, tiles, duration: life, id: ++this.serial });
     // 末城已完整留过命中拍后，只有空闲时才让余焰自然收尽。
     const focus = strike.fireSource ? fireTravelMs(life) + CITY_STRIKE.breachMs : life;
     this.timer = setTimeout(() => {
       if (this.ready || this.continued.length || focus >= life) return this.release();
       this.timer = null;
-      this.tail = setTimeout(() => this.show(null), life - focus);
+      this.fireTimer = setTimeout(() => this.show(null), life - focus);
     }, focus);
     recordAttack(card, "命中");
+  }
+
+  afterFire(play: () => void, shield: boolean) {
+    if (prefersReducedMotion()) return play();
+    const gap = shield ? CITY_STRIKE.barMs : fireTravelMs(CITY_STRIKE.fireSweepMs) / 2;
+    const delay = Math.ceil(this.hitAt + gap - performance.now());
+    if (delay <= 0) return play();
+    if (this.fireTimer !== null) clearTimeout(this.fireTimer);
+    this.fireTimer = setTimeout(play, delay);
+  }
+
+  /** 首帧实扣只说明器物已命中。退盾、空城之后才揭晓的重音仍可由接选交接。 */
+  deferHit(loss: StrikeLoss) {
+    if (loss.sound === null) return;
+    const prior = this.sounds.get(loss);
+    if (prior) return prior.play;
+    const play = getAudio().defer(loss.sound);
+    const cue: HitSound = {
+      pending: true,
+      play: () => {
+        if (!cue.pending) return;
+        cue.pending = false;
+        if (play()) cue.playedAt = performance.now();
+        this.scheduleReward(cue, loss);
+      },
+    };
+    this.sounds.set(loss, cue);
+    return cue.play;
+  }
+
+  /** 余额已随操作交还。合计落币只补足与本张连营命中声之间尚缺的时间。 */
+  afterHit(group: StrikeGroup, coin: () => void) {
+    const city = group.cities.find(({ loss }) => loss.origin === "fireWall" && loss.sound !== null);
+    if (!city || prefersReducedMotion()) return coin();
+    const cue = this.sounds.get(city.loss);
+    if (!cue) throw new Error("连营分银缺少本次实扣的命中声");
+    this.rewards.set(cue, { turn: city.strike.turn, coin });
+    if (!cue.pending) this.scheduleReward(cue, city.loss);
+  }
+
+  private scheduleReward(cue: HitSound, loss: StrikeLoss) {
+    const reward = this.rewards.get(cue);
+    if (!reward) return;
+    const pay = () => {
+      this.rewards.delete(cue);
+      reward.coin();
+    };
+    if (cue.playedAt === undefined) return pay();
+    const gap =
+      loss.sound === "cityConquest" ? CITY_STRIKE.conquestCoinMs : CITY_STRIKE.breachMs / 2;
+    const delay = Math.ceil(cue.playedAt + gap - performance.now());
+    if (delay <= 0) return pay();
+    reward.timer = setTimeout(pay, delay);
   }
 
   /** 同一张牌已在飞行时不重启；前摇尚未结束时直接发射。旧结算队列已交还城防和金额。 */
   handoff(payments: StrikePlayback["pending"], reason: StopReason | "接续操作") {
     for (const payment of payments) {
       if (payment.kind !== "strikeResult") continue;
+      // 火攻没有在途器物，直接随交还的城况揭晓实扣。
+      if (payment.loss?.origin === "fireBlast") {
+        if (reason === "接续操作") this.deferHit(payment.loss)?.();
+        continue;
+      }
       const card = attackName(payment);
       if (!card) continue;
+      const hits = damaged(payment);
+      const result = hits.find(({ loss }) => loss.sound !== null)?.loss;
+      const play = reason === "接续操作" && result ? this.deferHit(result) : undefined;
       if (this.resolved.has(payment.strike)) {
+        if (play && (result?.sound === "cityConquest" || result?.sound === "cityBreach")) {
+          if (payment.strike.fireSource && this.current?.strike === payment.strike)
+            this.afterFire(
+              play,
+              hits.some(({ loss }) => loss.shieldLoss > 0),
+            );
+          else play();
+        }
         if (reason === "查阅或应答" && this.current?.strike === payment.strike) this.release();
         continue;
       }
@@ -122,19 +214,25 @@ export class AttackMotion {
         recordAttack(card, "识破作废");
         continue;
       }
-      const hits = damaged(payment);
       if (hits.length === 0 || reason !== "接续操作") {
         if (this.current?.strike === payment.strike) this.show(null);
         if (hits.length) recordAttack(card, reason);
         continue;
       }
       recordAttack(card, reason);
-      const sound = hits.find(({ loss }) => loss.sound !== null)?.loss.sound;
-      const play = sound && getAudio().defer(sound);
+      const sweep = payment.strike.fireSource && getAudio().defer("fireSweep");
       const start = () => {
         const land = () => {
           this.impact(payment);
-          if (play && !prefersReducedMotion()) play();
+          if (prefersReducedMotion()) return;
+          if (sweep) {
+            sweep();
+            if (play)
+              this.afterFire(
+                play,
+                hits.some(({ loss }) => loss.shieldLoss > 0),
+              );
+          } else if (play) play();
         };
         if (payment.strike.fireSource || prefersReducedMotion()) return land();
         if (this.current?.strike !== payment.strike) this.launch(payment.strike);
@@ -149,6 +247,11 @@ export class AttackMotion {
 
   /** 新回合接管沙盘时，同时撤掉上回合已交给器物层的余拍。 */
   finishBefore(turn: number) {
+    for (const [cue, reward] of this.rewards) {
+      if (reward.turn >= turn) continue;
+      clearTimeout(reward.timer);
+      this.rewards.delete(cue);
+    }
     this.continued = this.continued.filter(({ strike }) => strike.turn >= turn);
     if (this.current && this.current.strike.turn < turn) {
       if (this.current.stage === "flight") recordAttack(this.current.strike.cardId!, "跨回合选牌");
@@ -157,6 +260,13 @@ export class AttackMotion {
   }
 
   stop(reason: StopReason) {
+    // 切减动撤下当前和排队的器物。还在等命中的分银立即响，已响命中的保留原间隔。
+    for (const [cue, reward] of this.rewards) {
+      if (reason === "减动" && !cue.pending) continue;
+      clearTimeout(reward.timer);
+      this.rewards.delete(cue);
+      if (reason === "减动") reward.coin();
+    }
     this.continued.length = 0;
     if (this.current === null) return;
     if (this.current.stage === "flight") {

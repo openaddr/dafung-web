@@ -60,7 +60,7 @@ export function useReactionReminder(
     if (!watching || document.visibilityState === "hidden") interrupted.current = lastAnswer;
     if (scope !== (current.current?.scope ?? null)) {
       // 本席问询可先于排队中的公开牌面出现。
-      if (scope !== null) useFxStore.getState().cancelHandDraw();
+      if (scope !== null) useFxStore.getState().cancelCardSounds();
       audio.stop("reaction", "fade");
       current.current =
         scope === null ? null : { scope, opened: false, armed: false, warned: false };

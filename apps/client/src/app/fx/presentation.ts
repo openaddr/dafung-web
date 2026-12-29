@@ -15,7 +15,7 @@ import type {
   GameEvent,
   TreasureExploredBody,
 } from "@dafung/core/engine/game-events";
-import type { PublicCardsCue } from "./public-cards";
+import type { PawnSound, PublicCardsCue } from "./public-cards";
 import { currentMarchBonuses, type MarchBonus } from "./march-bonuses";
 import type {
   CardAim,
@@ -221,7 +221,7 @@ export interface CashArrivalCue {
   readonly passedCityMarch?: MarchRoll;
 }
 
-export type CityDamageSound = "cityHit" | "cityBreach" | "cityConquest";
+export type CityDamageSound = "cityHit" | "ramHit" | "shieldHit" | "cityBreach" | "cityConquest";
 
 export interface CashPresentationEvent {
   kind: "cashDelta" | "supplyRain";
@@ -399,8 +399,8 @@ type PresentationCue =
   /** 公开指示线的错位依据。本座提醒随可应答窗口发声。 */
   | { kind: "reactionOpened"; seq: number }
   | PeekRevealed
-  /** 不绑定视觉效果的独立音效。 */
-  | { kind: "sound"; event: SoundEvent }
+  /** 棋边音效按动作对拍，复用石印时不影响其他落印。 */
+  | { kind: "sound"; event: SoundEvent; pawn?: PawnSound }
   | { kind: "cityBurned"; tileIndex: number; actualDamage: number }
   /** 根据城池结算事件与座位视图提取等级和归属变化，驱动沙盘城池演出。 */
   | ({ kind: "propertyChanged"; sound?: "upgrade" | CityDamageSound | null } & PropertyChangeTrace);
@@ -472,14 +472,16 @@ export function isBlowout(aRoll: number, bRoll: number): boolean {
  */
 export interface FxSink {
   /** 播放独立音效。带声音的演出由各自的播放方法发声。 */
-  playSound(event: SoundEvent): void;
-  /** 扣防时预备碎石声，等破防结果揭晓。静音或切后台后失效。 */
-  deferBreach(): () => void;
+  playSound(event: SoundEvent, pawn?: PawnSound): void;
+  /** 火头已展开，普通命中随火路落下，接续操作不必等待。 */
+  playFireHit(play: () => void, shield: boolean): void;
+  /** 实扣、易主和接选共用同一次命中。静音或切后台后失效。 */
+  deferHit(loss: StrikeLoss): (() => void) | undefined;
   showHandDraw(event: HandDrawEvent): void;
   /** 轮末收益与立即对齐的攻城奖励在席位归账。 */
   playCoin(payment: CityIncome | StrikeGroup | StrikeLoss): void;
   /** 发奖时预备一声，所有收款席同时揭晓时调用。静音或切后台后失效。 */
-  deferStrikeCoin(payment: StrikeLoss | StrikeGroup): () => void;
+  deferStrikeCoin(payment: CityIncome | StrikeLoss | StrikeGroup): () => void;
   /** 同步把棋子锚在烤好的出发槽位，必须先于 React 渲染终态。 */
   marchBegin(playerId: string, keyframes: readonly MarchSegmentFrames[], start: MarchStart): void;
   /** 行军动画(异步):逐帧消费烤好的 keyframes 写 transform(哑渲染,零引擎读取)。 */

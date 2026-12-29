@@ -6,6 +6,21 @@ import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatSnapshot, SeatReaction } from "@dafung/core/protocol/seat-record";
 import type { CardAim, CityStrike } from "./city-strike";
 import type { TreasureExplorationEvent } from "./presentation";
+import type { SoundEvent } from "./sound-clips";
+
+// jinnang-motion.css 棋边动作的重音进度，峰值用成品开播后的毫秒数。
+export const pawnSoundTiming = {
+  marchBonus: { progress: 0.26, peakMs: 33 },
+  extraTurn: { progress: 0.78, peakMs: 41 },
+  stealTreasure: { progress: 0.79, peakMs: 5 },
+  cityDamageBonus: { progress: 0.41, peakMs: 70 },
+  skipDraw: { progress: 0.36, peakMs: 73 },
+} satisfies Partial<Record<SoundEvent | "extraTurn", { progress: number; peakMs: number }>>;
+export type PawnSound = keyof typeof pawnSoundTiming;
+
+export function pawnSound(pawn: PawnSound) {
+  return { kind: "sound", event: pawn === "extraTurn" ? "stamp" : pawn, pawn } as const;
+}
 
 export interface PublicCard {
   seat: number;

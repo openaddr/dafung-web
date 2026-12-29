@@ -35,6 +35,7 @@ import type {
   TreasureExplorationEvent,
 } from "./presentation";
 import {
+  cityAidSound,
   finalStrikeFrame,
   type CardLine,
   type CityIncome,
@@ -45,7 +46,14 @@ import {
   type StrikeResult,
   type StrikeFrame,
 } from "./city-strike";
-import { confirmedFireWall, directLevy, pawnEffect, type PublicCardsCue } from "./public-cards";
+import {
+  confirmedFireWall,
+  directLevy,
+  pawnEffect,
+  pawnSoundTiming,
+  type PawnSound,
+  type PublicCardsCue,
+} from "./public-cards";
 import { settlementSignal, settlePayments } from "./settlement-reading";
 
 /** 补给铜钱雨定数枚数(曾驻 FxLayer,#1140 散布烤产线后随迁——数量与散布同源)。 */
@@ -112,7 +120,12 @@ function pawnBeat(cue: PublicCardsCue) {
   const { table, aim } = cue;
   if (table.kind !== "jinnang" || !aim) return;
   const kind = pawnEffect(cue)?.kind;
-  if (kind === "skillSwap" || kind === "extraTurn" || kind === "marchBonus") {
+  if (
+    kind === "skillSwap" ||
+    kind === "extraTurn" ||
+    kind === "marchBonus" ||
+    kind === "cityDamageBonus"
+  ) {
     const lead =
       table.rootSeq === null && kind !== "skillSwap" ? CITY_STRIKE.source(aim.nearby) : 0;
     return { kind, at: performance.now() + lead, duration: cardMotionMs() };
@@ -184,7 +197,37 @@ function expireAfter(clear: () => void, ms: number) {
 
 let nextId = 1;
 let handDrawGeneration = 0;
-type AlignedPayment = CityIncome | StrikeGroup | StrikeLoss | "cashTransfer";
+/** 正常换手和原定落点只认领一次。过时或已撤销的计时器不能认领新动作。 */
+class PendingSound {
+  private play: (() => void) | null = null;
+
+  schedule(delay: number, play: () => void) {
+    this.play = play;
+    if (delay <= 0) return this.finish();
+    expireAfter(() => {
+      if (this.play === play) this.finish();
+    }, delay);
+  }
+
+  finish() {
+    const play = this.play;
+    this.clear();
+    play?.();
+  }
+
+  clear() {
+    this.play = null;
+  }
+}
+
+const pendingPawn = new PendingSound();
+const pendingRestore = new PendingSound();
+type AlignedPayment =
+  | CityIncome
+  | StrikeGroup
+  | StrikeLoss
+  | "cashTransfer"
+  | NonNullable<ReturnType<typeof cityAidSound>>;
 
 function spawnTimed<K extends keyof TimedFx>(
   set: StoreApi<FxState>["setState"],
@@ -214,13 +257,20 @@ interface FxState extends TimedQueues {
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
   resetCashBaseline(): void;
-  cueHandDraw(play: () => void, coinPlayed: () => boolean): void;
-  cancelHandDraw(): void;
+  cueHandDraw(
+    play: () => void,
+    coinThisBeat: boolean,
+    beforeDrawAt: () => number | undefined,
+  ): void;
+  cancelCardSounds(): void;
   strike: StrikePlayback;
   attack: AttackBeat | null;
   attacks: AttackMotion;
   strikeAbort: AbortController;
   showStrike(frame: StrikeFrame): void;
+  retireStrike(): void;
+  cuePawn(sound: PawnSound, play: () => void): void;
+  cueRestore(sound: "mend" | "reinforce", play: () => void): void;
   inspectPayments(payments: StrikePlayback["pending"]): AlignedPayment[];
   alignStrikes(
     mode?: "clear" | "align" | "input" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
@@ -300,6 +350,7 @@ interface FxState extends TimedQueues {
   addMarching(id: string): void;
   removeMarching(id: string): void;
   setMarchReadout(readout: MarchReadout | null): void;
+  cueAmbush(play: () => void): void;
   flashLevel(tileIndex: number): void;
   showBurningPulse(tileIndex: number, actualDamage: number): void;
   /** 易主流光(架构体检 B 批出底板):ownerChanged 时由 FxSink.announceTileChange
@@ -451,20 +502,34 @@ export const useFxStore = create<FxState>()(
     },
     bankruptcyExit: null,
 
-    cueHandDraw(play, coinPlayed) {
-      const generation = handDrawGeneration;
+    cueHandDraw(play, coinThisBeat, beforeDrawAt) {
+      // 下一次本席入手接替尚未响起的旧提示。间隔取摸牌时的追帧倍率。
+      const generation = ++handDrawGeneration;
+      const interval = FX.drawAfterCoinMs;
+      const remaining = () => {
+        const at = beforeDrawAt();
+        return at === undefined ? 0 : Math.max(0, Math.ceil(at + interval - performance.now()));
+      };
+      const finish = () => {
+        if (generation === handDrawGeneration) play();
+      };
+      const recheck = () => {
+        if (generation !== handDrawGeneration) return;
+        // 另一拨技能铜钱可能在等候中飞抵。只补一次，避免连续归账一直推迟纸声。
+        const delay = remaining();
+        if (delay === 0) finish();
+        else expireAfter(finish, delay);
+      };
       const reveal = () => {
         if (generation !== handDrawGeneration) return;
-        if (!coinPlayed()) return play();
-        // 同拍已有铜钱声时错开纸声，控制器和手牌触区不等待。
-        expireAfter(() => {
-          if (generation === handDrawGeneration) play();
-        }, FX.drawAfterCoinMs);
+        const delay = remaining();
+        if (delay === 0) return play();
+        expireAfter(recheck, delay);
       };
       // 末笔守城收入已入队时，在本拍末核对铜钱声。回都补给仍待飞抵时，守城归账还在下一拍。
       const { strike, pendingSupplies } = get();
       if (
-        !coinPlayed() &&
+        !coinThisBeat &&
         strike.pending.some(
           (row) =>
             row.kind === "cityIncome" &&
@@ -476,11 +541,43 @@ export const useFxStore = create<FxState>()(
       else reveal();
     },
 
-    cancelHandDraw() {
+    cancelCardSounds() {
       handDrawGeneration++;
+      // 开窗、吸附和重同步同时撤回待响的棋边结果。
+      pendingPawn.clear();
+    },
+
+    cuePawn(sound, play) {
+      const beat = get().publicCards?.pawnBeat;
+      if (beat?.kind !== sound) return;
+      const { progress, peakMs } = pawnSoundTiming[sound];
+      const delay = Math.round(beat.at + beat.duration * progress - peakMs - performance.now());
+      pendingPawn.schedule(delay, () => {
+        const card = get().publicCards;
+        if (card?.pawnBeat === beat && !card.reading?.signal.aborted) play();
+      });
+    },
+
+    cueRestore(sound, play) {
+      const { frame } = get().strike;
+      if (frame === null) throw new Error("补防声缺少城况回执");
+      if (frame.aligned) return play();
+      // city-aid.css 中锤落、援旗抵城都在动作约四成处，扣掉录音起音到峰值的时间。
+      const delay = Math.round(cardMotionMs() * 0.4) - (sound === "mend" ? 19 : 68);
+      pendingRestore.schedule(delay, () => {
+        if (get().strike.frame === frame) play();
+      });
+    },
+
+    retireStrike() {
+      pendingRestore.finish();
+      set(({ strike }) => ({
+        strike: { pending: strike.pending, inspected: strike.inspected, frame: null },
+      }));
     },
 
     showStrike(frame) {
+      pendingRestore.finish();
       const { attacks, publicCards } = get();
       if (
         frame.stage === "target" &&
@@ -558,7 +655,7 @@ export const useFxStore = create<FxState>()(
               : "查阅或应答";
       if (reason !== "接续操作" && reason !== "查阅或应答") get().attacks.stop(reason);
       if (clear || snap || mode === "reduce") {
-        get().cancelHandDraw();
+        get().cancelCardSounds();
         get().handDraws.clear();
       }
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
@@ -599,6 +696,8 @@ export const useFxStore = create<FxState>()(
         }
       }
       get().attacks.handoff(strike.pending, reason);
+      if (mode === "input" || mode === "reduce") pendingRestore.finish();
+      else pendingRestore.clear();
       strikeAbort.abort();
       // 守城收益与攻城终判各自留存，掷骰后跟着归账也不能复现前一张作废牌。
       const frame: StrikeFrame | null =
@@ -631,6 +730,14 @@ export const useFxStore = create<FxState>()(
       else if (publicCards?.strike && clear) get().dismissPublicCards();
       if (clear || snap) return [];
       const payments: AlignedPayment[] = [];
+      // 续选或减动时只交接未揭晓的实效，已落线的回执已由 showStrike 移出。
+      if (mode === "input" || mode === "reduce") {
+        for (const row of strike.pending) {
+          if (row.kind !== "strikeResult") continue;
+          const sound = cityAidSound(row);
+          if (sound) payments.push(sound);
+        }
+      }
       if (
         mode === "reduce" &&
         strike.pending.some((item) => item.kind === "treasureTraded" || item.kind === "levy")
@@ -682,6 +789,8 @@ export const useFxStore = create<FxState>()(
     },
 
     showPublicCards(cue) {
+      // 续牌或掷骰会提前收掉返程末段，在原牌交棒时结清这一次，不延长读牌。
+      pendingPawn.finish();
       const { gameId, table, enter, retire } = cue;
       const aligned = prefersReducedMotion() || cue.reading?.signal.aborted === true;
       const enterMs =
@@ -788,6 +897,7 @@ export const useFxStore = create<FxState>()(
     },
 
     dismissPublicCards() {
+      pendingPawn.finish();
       if (get().publicCards !== null || get().jinnangLines.length > 0)
         set({ publicCards: null, jinnangLines: [] });
     },
@@ -804,6 +914,7 @@ export const useFxStore = create<FxState>()(
     },
 
     showTreasureExploration(event, aligned = false) {
+      if (!aligned) pendingPawn.finish();
       // 得宝先落账后发探宝判词。只撤本次探宝的得印，保留同城后续的钤印。
       const seals = withoutExplorationSeal(get());
       const seal = seals.at(-1);
@@ -970,6 +1081,20 @@ export const useFxStore = create<FxState>()(
       }, FX.marchArrivalMs);
     },
 
+    cueAmbush(play) {
+      const { marchArrival } = get();
+      if (marchArrival?.stage !== "arrived" || !marchArrival.stopBeat)
+        throw new Error("交枪声缺少实际拦停的动作");
+      // 与 jinnang-motion.css 的 blade-block 同拍。换回合、减动或校准后不补旧声。
+      const { at, duration } = marchArrival.stopBeat;
+      expireAfter(
+        () => {
+          if (get().marchArrival === marchArrival && performance.now() < at + duration) play();
+        },
+        Math.round(at + duration * 0.34 - performance.now()),
+      );
+    },
+
     flashLevel(tileIndex) {
       set(({ levelChanges }) => ({
         levelChanges: new Map(levelChanges).set(tileIndex, (levelChanges.get(tileIndex) ?? 0) + 1),
@@ -996,6 +1121,8 @@ export const useFxStore = create<FxState>()(
       get().alignCapitals();
       for (const timer of expiryTimers) clearTimeout(timer);
       expiryTimers.clear();
+      pendingPawn.clear();
+      pendingRestore.clear();
       get().bankruptcyExit?.finish();
       get().strikeAbort.abort();
       set(emptyFx());
