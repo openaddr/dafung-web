@@ -10,14 +10,7 @@ export interface BroadcastLineSummary {
   figureColor?: "text-attr-cash" | "text-danger";
 }
 
-export function BroadcastLineCopy({
-  seat,
-  title,
-  secondary,
-  figure,
-  figureColor,
-  expandable,
-}: BroadcastLineSummary & { expandable?: boolean }) {
+export function BroadcastSeat({ seat }: Pick<BroadcastLineSummary, "seat">) {
   let colors: CSSProperties | undefined;
   if (seat !== undefined && seat !== "轮") {
     const { fill, ink } = playerSealPaint(seat.colorIndex);
@@ -27,10 +20,27 @@ export function BroadcastLineCopy({
     } as CSSProperties;
   }
   return (
+    <span className="broadcast-seat" style={colors}>
+      {seat === "轮" ? seat : seat?.guohao}
+    </span>
+  );
+}
+
+export function BroadcastChevron() {
+  return <span className="broadcast-chevron" aria-hidden="true" />;
+}
+
+export function BroadcastLineCopy({
+  seat,
+  title,
+  secondary,
+  figure,
+  figureColor,
+  expandable,
+}: BroadcastLineSummary & { expandable?: boolean }) {
+  return (
     <>
-      <span className="broadcast-seat" style={colors}>
-        {seat === "轮" ? seat : seat?.guohao}
-      </span>
+      <BroadcastSeat seat={seat} />
       <span className="broadcast-copy">
         <span>{title}</span>
         {secondary != null && <span className="broadcast-secondary">{secondary}</span>}
@@ -38,7 +48,7 @@ export function BroadcastLineCopy({
       {(figure != null || expandable) && (
         <span className="broadcast-edge">
           {figure != null && <span className={figureColor}>{figure}</span>}
-          {expandable && <span className="broadcast-chevron" aria-hidden="true" />}
+          {expandable && <BroadcastChevron />}
         </span>
       )}
     </>

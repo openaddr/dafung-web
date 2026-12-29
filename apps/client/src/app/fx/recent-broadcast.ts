@@ -131,7 +131,13 @@ export interface BroadcastAction {
   readonly refusedBy?: string;
   /** 公道买卖先升级，挂债后仍属于同一次交涉。 */
   readonly tradeUpgrade?: { completed: string; retained: string };
-  readonly bankruptcy?: { seat: number; title: string; secondary?: string };
+  readonly bankruptcy?: {
+    seat: number;
+    title: string;
+    secondary?: string;
+    creditorSeat: number | null;
+    sweptCash: number;
+  };
   readonly levy?: { first: GameEvent; before: CitySettlementReadout; seq: number };
   readonly march: BroadcastMarch | null;
   readonly exploration: TreasureExplorationEvent | null;
@@ -481,6 +487,8 @@ class BroadcastWindow {
               seat: eventSeat(state.players, event),
               title: notice!.title,
               secondary: notice!.secondary,
+              creditorSeat: event.creditorSeat,
+              sweptCash: event.sweptCash,
             },
           }),
           ...(event.kind === "treasureReturnedToDeck" &&

@@ -11,7 +11,7 @@ import {
 import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/CityNamePlaque";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
-import { CapitalLoss, CityCloseup, CityLevelChange, CitySeal } from "./CityCloseup";
+import { CityCloseup, CityLevelChange } from "./CityCloseup";
 import { FireEmbers } from "./FireWall";
 import { CityAidMotion } from "./CityAidMotion";
 import { FxViewport } from "./FxViewport";
@@ -92,9 +92,9 @@ export function CityStrikeMark({
       ? layout.fit
       : null;
   const retained = capital && (stage === "retained" || stage === "paid");
-  const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
-  // 交接或保旗时，城格放不下特写也只显示归属或实扣银两。
-  const owner = retained || stage === "vacated" ? loss : takeover;
+  const takeover =
+    loss.takeover !== null && (stage === "vacated" || stage === "taken" || stage === "paid");
+  const closeup = takeover ? "fx-city-takeover" : retained ? "fx-city-capital" : null;
   const scale = TILE_SCALE;
   const width =
     Math.max(HALF_WIDTH, (plaque.width / 2 + (strike.cardId === "修缮" ? 9 : 3)) * plaque.scale) *
@@ -170,9 +170,8 @@ export function CityStrikeMark({
                 state={city.state}
                 name={city.tile.name}
                 maxWidth={plaque.width}
-                highlight={null}
+                highlight={city.state.firePreview}
                 transition={transition}
-                lowered={stage === "lowered"}
               />
             </g>
           </g>
@@ -182,54 +181,45 @@ export function CityStrikeMark({
       {!still && (stage === "shield" || stage === "defense") && loss.origin === "fireBlast" && (
         <FireEmbers {...center} />
       )}
+      {/* 交接另起节点，撤掉实扣的引线和动画。退印与接城共用此节点。 */}
       <div
-        key={takeover || retained ? "owner" : "change"}
-        className="fx-city-delta"
+        key={closeup ? "closeup" : "delta"}
+        className={closeup ? `fx-city-delta fx-city-closeup ${closeup}` : "fx-city-delta"}
+        data-stage={closeup ? stage : undefined}
         data-aligned={still || undefined}
         data-fire={loss.origin === "fireWall" || loss.origin === "burning" || undefined}
         data-strike-tile={strike.tileIndex}
-        data-vacating={stage === "vacated" || undefined}
         style={style}
       >
-        {still && takeover && <span className="text-paper-dim">{loss.ownerGuohao}→</span>}
-        {owner &&
-          (owner.ownerColorIndex === null ? (
-            <span className="text-paper">无主</span>
-          ) : (
-            <CitySeal guohao={owner.ownerGuohao} color={owner.ownerColorIndex} />
-          ))}
-        {loss.origin === "fortify" && (
-          <CityGain
-            still={still}
-            label="盾"
-            gain={loss.shield - loss.beforeShield}
-            total={loss.shield}
-          />
+        {closeup ? (
+          <CityCloseup stage={stage} loss={loss} />
+        ) : (
+          <>
+            {loss.origin === "fortify" && (
+              <CityGain
+                still={still}
+                label="盾"
+                gain={loss.shield - loss.beforeShield}
+                total={loss.shield}
+              />
+            )}
+            {loss.origin === "expired" && (
+              <span className="text-paper">盾到期 −{loss.beforeShield}</span>
+            )}
+            {loss.origin === "purify" && <span className="text-paper">熄火</span>}
+            {damage > 0 && <span className="city-damage-total">−{damage}</span>}
+            {loss.restored > 0 &&
+              (loss.origin === "restore" &&
+              (strike.cardId === "修缮" || strike.cardId === "增援") ? (
+                <CityGain still={still} label="防" gain={loss.restored} total={loss.defense} />
+              ) : (
+                <span className="text-money">防 +{loss.restored}</span>
+              ))}
+            {loss.rankingCleared && <span className="text-paper">伤害榜已清空</span>}
+            {loss.origin === "upgrade" && <CityLevelChange loss={loss} stage={stage} />}
+          </>
         )}
-        {loss.origin === "expired" && (
-          <span className="text-paper">盾到期 −{loss.beforeShield}</span>
-        )}
-        {loss.origin === "purify" && <span className="text-paper">熄火</span>}
-        {!owner && damage > 0 && <span className="city-damage-total">−{damage}</span>}
-        <CapitalLoss stage={stage} loss={loss} />
-        {loss.restored > 0 &&
-          (loss.origin === "restore" && (strike.cardId === "修缮" || strike.cardId === "增援") ? (
-            <CityGain still={still} label="防" gain={loss.restored} total={loss.defense} />
-          ) : (
-            <span className="text-money">防 +{loss.restored}</span>
-          ))}
-        {loss.rankingCleared && <span className="text-paper">伤害榜已清空</span>}
-        {loss.origin === "upgrade" && <CityLevelChange loss={loss} stage={stage} />}
       </div>
-      {owner && focus && !still && stage !== "paid" && (
-        <CityCloseup
-          city={city}
-          stage={stage}
-          loss={loss}
-          source={loss.sourceSeat === null ? null : strike.guohao}
-          style={style}
-        />
-      )}
     </>
   );
 }

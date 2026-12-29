@@ -2,13 +2,14 @@
 // 左翼按座次展示国号、银两、城池数、锦囊张数和珍宝件数。
 import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
 import { formatCashChange } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
-import { pendingStrikeCash, strikeCashDelta, visibleCityCount } from "@app/fx/city-strike";
+import { pendingStrikeCash, strikeCashReceipt, visibleCityCount } from "@app/fx/city-strike";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { FX } from "@app/fx/timings";
@@ -17,7 +18,7 @@ import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
-import { observeSeatEdgeReceipts } from "./seat-edge-receipts";
+import { observeSeatEdgeReceipts, useSeatEdgeDelta } from "./seat-edge-receipts";
 import { cashChangeClass, useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
 
@@ -161,9 +162,12 @@ const SeatCell = memo(function SeatCell({
       "--card-delay": `${timing.delay}ms`,
     } as CSSProperties);
   const paying = useFxStore(({ cashFlies }) => cashFlies.some((fly) => fly.levy?.payers.has(seat)));
-  const receipt = useFxStore(({ strike: { frame } }) =>
-    income ? income.amount : strikeCashDelta(frame, seat, cash, reduced),
+  const change = useFxStore(
+    useShallow(({ strike: { frame } }) =>
+      income ? { delta: income.amount } : strikeCashReceipt(frame, seat, cash, reduced),
+    ),
   );
+  const receipt = change === null ? null : change.delta;
   const rolling = useFxStore(
     ({ strike: { frame }, victoryPresentation }) =>
       !reduced &&
@@ -187,9 +191,9 @@ const SeatCell = memo(function SeatCell({
     if (frame?.group) return "城池收支合计";
     return receipt < 0 ? "都城失守扣款" : "城池奖励";
   });
-  const cashFloats = useDeltaFloat(staticReceipt ? null : cash, receipt, reduced);
+  const cashFloats = useDeltaFloat(staticReceipt ? null : cash, change, reduced);
   // 屏外只转显席位已经揭晓的同一笔收支。查阅、减动和校准仍由原回执控制。
-  const delta = staticReceipt ? receipt : cashFloats[0]?.delta;
+  const delta = useSeatEdgeDelta(staticReceipt ? change : cashFloats[0]);
   const receiptDigits = staticReceipt
     ? String(Math.abs(receipt)).length
     : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));

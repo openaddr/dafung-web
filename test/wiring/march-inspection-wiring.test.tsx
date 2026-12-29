@@ -327,7 +327,7 @@ it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见�
   expect(run.location).toBe(temporary);
   await run.step(MARCH.minSegMs / 2);
   expect(run.location).toBe(`魏经过${run.route[4].name}`);
-  expect(run.locationStrip).toBe(run.location);
+  expect(run.locationStrip).toBe(`经过${run.route[4].name}`);
   expect(run.status).toContain("4/6");
   expect(useFxStore.getState().publicCards).toBeNull();
   expect(run.reportedStop).toBe(false);

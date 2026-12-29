@@ -58,9 +58,7 @@ export function BoardCapitalFlags({
     return (
       <FxViewport
         key={tile.index}
-        className={
-          founding ? "bv-capital-raise" : tile.index === returning ? "bv-capital-return" : ""
-        }
+        className={`bv-capital-flag ${founding ? "bv-capital-raise" : tile.index === returning ? "bv-capital-return" : ""}`}
         box={capitalFlagBox(center)}
         style={{
           transformOrigin: CAPITAL_FLAG_ORIGIN,

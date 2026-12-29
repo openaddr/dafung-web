@@ -790,34 +790,47 @@ export function pendingStrikeCash(
   return landing ? landing.cashBefore : null;
 }
 
+export interface StrikeCashReceipt {
+  delta: number;
+  /** 只有单独揭晓的实扣才与城上的扣银是同一笔。按席净额仍须另显。 */
+  capitalLoss?: NonNullable<StrikeLoss["capitalLoss"]>;
+}
+
+function capitalDebit(capitalLoss: NonNullable<StrikeLoss["capitalLoss"]>): StrikeCashReceipt {
+  return { delta: -capitalLoss.amount, capitalLoss };
+}
+
 /** 余额相同也可能既有分奖又有都城失银。按原城序核对本席最后一笔，只合计本拍揭晓的收支。 */
-export function strikeCashDelta(
+export function strikeCashReceipt(
   frame: StrikeFrame | null,
   seat: number,
   cash: number,
   reduced: boolean,
-) {
+): StrikeCashReceipt | null {
   if (!frame?.loss || (frame.stage !== "paid" && frame.stage !== "retained")) return null;
   const { group, loss } = frame;
   const rewards = group ? group.rewards : loss.rewards;
   const reward = frame.stage === "paid" && rewards.find((item) => item.seat === seat);
   if (group && frame.stage === "paid") {
     let after: number | null = null;
-    let debit = 0;
+    let debit: StrikeCashReceipt | null = null;
     for (const { loss } of group.cities) {
       if (loss.owner === seat && loss.capitalLoss !== null) {
         // 先失银再得奖时，正常播放已单独揭晓扣款。查阅、减动或先得奖时两笔一起揭晓。
-        if (!reward || after !== null || frame.aligned || reduced) debit = loss.capitalLoss.amount;
+        if (!reward || after !== null || frame.aligned || reduced)
+          debit = capitalDebit(loss.capitalLoss);
         after = loss.capitalLoss.cashAfter;
       }
       const paid = loss.rewards.find((item) => item.seat === seat);
       if (paid) after = paid.cashAfter;
     }
-    return after === cash ? (reward ? reward.amount : 0) - debit : null;
+    if (after !== cash) return null;
+    if (!reward) return debit;
+    return { delta: reward.amount + (debit ? debit.delta : 0) };
   }
-  if (reward && reward.cashAfter === cash) return reward.amount;
+  if (reward && reward.cashAfter === cash) return { delta: reward.amount };
   if (loss.owner === seat && loss.capitalLoss !== null && loss.capitalLoss.cashAfter === cash)
-    return -loss.capitalLoss.amount;
+    return capitalDebit(loss.capitalLoss);
   return null;
 }
 

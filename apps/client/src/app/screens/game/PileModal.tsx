@@ -10,12 +10,21 @@ interface PileShellProps {
   title: string;
   seal: string;
   sub: string;
+  headerAside?: ReactNode;
   testid: string;
   onClose: () => void;
   children: ReactNode;
 }
 
-export function PileShell({ title, seal, sub, testid, onClose, children }: PileShellProps) {
+export function PileShell({
+  title,
+  seal,
+  sub,
+  headerAside,
+  testid,
+  onClose,
+  children,
+}: PileShellProps) {
   return (
     <Dialog
       open
@@ -39,6 +48,7 @@ export function PileShell({ title, seal, sub, testid, onClose, children }: PileS
             </DialogTitle>
             <div className="pile-sub">{sub}</div>
           </div>
+          {headerAside}
           <RoundClose testid={TESTIDS.modalClose} />
         </DialogDragHandle>
         <ScrollArea className="pile-body" data-testid={TESTIDS.modalScrollBody}>

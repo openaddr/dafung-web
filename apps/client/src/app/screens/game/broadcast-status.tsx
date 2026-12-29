@@ -11,6 +11,7 @@ import {
 } from "@app/fx/recent-broadcast";
 import type { SeatView } from "@app/store/gameStore";
 import { BroadcastStatus } from "./BroadcastLine";
+import { signedMoney } from "./CitySettlementPanel";
 import { landReceipt } from "./LandDecisionPanel";
 import { MarchPanel, pendingMarchOrder } from "./MarchPanel";
 import type { useMatchPresentation } from "./match-presentation";
@@ -96,13 +97,13 @@ export function useBroadcastStatus(
   // 与最近回合列表共用同一个挂载条件，其他页面没有事件文字插槽。
   function broadcastHeader() {
     // 同一席只出局一次。下一席可能已经来访，退场时仍读这一席的原交易。
-    const exitReceipt =
+    const exitAction =
       exiting === undefined || liveWindow
         ? undefined
         : groups
             .flatMap((group) => group.actions)
-            .find(({ bankruptcy }) => bankruptcy && players[bankruptcy.seat].id === exiting)
-            ?.bankruptcy;
+            .find(({ bankruptcy }) => bankruptcy && players[bankruptcy.seat].id === exiting);
+    const exitReceipt = exitAction?.bankruptcy;
     const movingTurn = marchStage === "moving" ? marchTurn : undefined;
     const paidTrade =
       !liveWindow && visibleTurn !== null && !peeking && !exitReceipt
@@ -123,7 +124,21 @@ export function useBroadcastStatus(
             <BroadcastStatus
               seat={seatBoard.seats[exitReceipt.seat]}
               title={exitReceipt.title}
-              secondary={exitReceipt.secondary}
+              secondary={
+                exitAction.source.kind === "trade" &&
+                exitReceipt.creditorSeat !== null &&
+                exitReceipt.sweptCash > 0 ? (
+                  <span className="treasure-trade-remainder">
+                    {exitAction.tradeUpgrade?.retained}
+                    <span>
+                      {seatBoard.seats[exitReceipt.creditorSeat].guohao}收余银{" "}
+                      <span className="text-attr-cash">{signedMoney(exitReceipt.sweptCash)}</span>
+                    </span>
+                  </span>
+                ) : (
+                  exitReceipt.secondary
+                )
+              }
             />
           ) : (
             broadcastStatus(movingTurn)

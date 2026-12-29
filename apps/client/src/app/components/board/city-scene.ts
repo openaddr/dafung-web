@@ -19,6 +19,8 @@ export interface TileVisualState {
   /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
   shieldLoss?: number;
   defenseLoss?: number;
+  /** 本击降至的等级。城匾换到这一级才描金，随整次受击的余量一起撤下。 */
+  loweredLevel?: number;
   cityChangePreview?: string;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;

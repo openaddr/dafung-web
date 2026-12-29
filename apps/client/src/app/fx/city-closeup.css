@@ -1,6 +1,5 @@
 /* 同一拍量好实扣和特写。沙盘宿主统一缩放，位置在排好之前不可见。 */
-.fx-city-delta,
-.fx-city-closeup {
+.fx-city-delta {
   position: absolute;
   inset: 0 auto auto 0;
   visibility: hidden;
@@ -29,14 +28,8 @@
 }
 
 .fx-city-closeup {
-  padding: 0.14em 0.32em;
-  border-inline-start: calc(2px / var(--bv-world-scale)) solid var(--color-danger);
+  line-height: 1;
   color: var(--color-paper);
-  font-size: max(64px, calc(12px / var(--bv-world-scale)));
-}
-
-.fx-city-closeup[data-compact] {
-  padding-inline: 0.2em;
 }
 
 .fx-city-closeup .font-brush {
@@ -44,60 +37,82 @@
   border-radius: 0.12em;
 }
 
-/* 保旗亮原主，交接亮新主。 */
-.fx-city-capital,
-.fx-city-takeover[data-stage="taken"] {
-  border-color: var(--color-gold-bright);
-}
-
 .fx-city-capital .font-brush,
 .fx-city-takeover .city-successor .font-brush {
-  font-size: 1.16em;
   outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
 }
 
-/* 两行先看归属、再看原因。只有一行时并列最后一击和接城人。 */
+/* 保旗时收窄印边和底色，保留原字号的实扣银两。 */
+.fx-city-capital {
+  padding: 0.085em 0.18em;
+  font-size: max(64px, calc(12px / var(--bv-world-scale)));
+  border-radius: 0.18em;
+}
+
+.fx-city-capital .font-brush {
+  font-size: 0.94em;
+  padding: 0.025em;
+}
+
+/* 左端和整行高度固定。旧印先退色，交接时从原位向右展开。 */
 .fx-city-takeover {
-  flex-direction: column;
-  gap: 0.12em;
-  padding-block: 0.14em;
-  font-size: max(58px, calc(11px / var(--bv-world-scale)));
+  gap: 0;
+  padding: 0;
+  align-items: stretch;
+  background: transparent;
 }
 
-.fx-city-takeover[data-compact] {
-  flex-direction: row;
-  gap: 0.15em;
-}
-
-.fx-city-takeover .city-ownership {
+.fx-city-takeover > span {
   display: flex;
   align-items: center;
+  background: var(--color-panel);
+}
+
+.city-former {
+  padding: 0.14em 0.32em;
+  border-radius: 0.25em 0 0 0.25em;
+  border-inline-start: calc(2px / var(--bv-world-scale)) solid var(--color-gold-bright);
+}
+
+.city-successor {
   gap: 0.3em;
+  padding: 0.14em 0.32em 0.14em 0;
+  border-radius: 0 0.25em 0.25em 0;
 }
 
-.fx-city-takeover .city-successor {
-  display: flex;
-  color: var(--color-gold-bright);
+.city-successor .font-brush {
+  font-size: 1.16em;
 }
 
-/* 新主接手后才开始计算短留，排在后面的城也能完整读完新印。 */
-.fx-city-takeover:not([data-stage="taken"]) {
+.fx-city-takeover[data-stage="vacated"] {
   animation: none;
 }
 
-.fx-city-takeover[data-stage="taken"] .city-ownership > .font-brush {
+.fx-city-takeover[data-stage="vacated"] .city-former {
+  border-color: var(--color-danger);
+  border-radius: 0.25em;
+}
+
+.fx-city-takeover[data-stage="vacated"] .city-successor {
+  visibility: hidden;
+}
+
+.city-former .font-brush {
   filter: grayscale(1);
   opacity: 0.8;
 }
 
 :where(html:not([data-reduced-motion])) {
-  .fx-city-delta[data-vacating] .font-brush,
-  .fx-city-takeover[data-stage="vacated"] .city-ownership > .font-brush {
+  .fx-city-takeover[data-stage="vacated"] .city-former .font-brush {
     animation: city-seal-withdraw var(--city-vacate) var(--ease-out) both;
   }
 }
 
 @keyframes city-seal-withdraw {
+  from {
+    filter: grayscale(0);
+    opacity: 1;
+  }
   to {
     filter: grayscale(1);
     opacity: 0.8;

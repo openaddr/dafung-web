@@ -20,6 +20,7 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { loadMap } from "@dafung/core/engine/board-loader";
 import { skillOptionId } from "@dafung/core/engine/choices";
+import { formatMoney } from "@dafung/core/engine/money";
 import type { PlantOp } from "@dafung/core/engine/planter";
 import { AUTO_ROLL_DELAY_MS, BOT_STEP_MS } from "@dafung/core/engine/timings";
 import type { Window as HappyDomWindow } from "happy-dom";
@@ -873,10 +874,13 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   expect(viewport.scrollTop).toBe(0);
   click(TESTIDS.reactionDecline);
   await time.settle();
-  expect(controller.seatView.snapshot.players[1].position).toBe(tradeCity.index);
+  const buyer = controller.seatView.snapshot.players[1];
+  expect(buyer.position).toBe(tradeCity.index);
   expect(useFxStore.getState().marching.has(mover.id)).toBe(false);
-  expect(rail.querySelector(`[aria-label="访客 ${mover.guohao}"]`)?.textContent).toBe(mover.guohao);
-  expect(rail.textContent).toContain(`至${tradeCity.name}`);
+  const offer = rail.querySelector(`[data-testid="${TESTIDS.treasureTrade}"] footer`)!;
+  expect(offer.textContent).toContain(mover.guohao);
+  expect(offer.textContent).toContain(formatMoney(buyer.cash));
+  expect(button(SCROLL_TESTIDS.cityLevels(tradeCity.index)).textContent).toContain(tradeCity.name);
   expect(button(TESTIDS.treasureTradeSkip).disabled).toBe(false);
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));

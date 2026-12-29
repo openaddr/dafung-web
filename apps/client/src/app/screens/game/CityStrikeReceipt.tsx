@@ -3,7 +3,10 @@ import { createPortal } from "react-dom";
 import { readBoardOccupancy, type BoardRect } from "@app/components/board/board-occupancy";
 import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { cityPlacement } from "@app/fx/city-placement";
-import { strikeReceiptFrames, type StrikeFrame } from "@app/fx/city-strike";
+import { strikeReceiptFrames, type CityStrike, type StrikeFrame } from "@app/fx/city-strike";
+import { markCapitalLossShown } from "./seat-edge-receipts";
+
+type HitPositions = WeakMap<CityStrike, { city: BoardRect; hit: BoardRect }>;
 
 function fireReceipt({ loss, group }: StrikeFrame) {
   return (
@@ -42,47 +45,65 @@ function pointToCity(mark: HTMLElement, spot: BoardRect, city: BoardRect) {
 }
 
 /** 城格实扣、特写、整笔回执一次排完，避免逐城测量时互遮。 */
-function positionReceipt(board: Element, receipt: HTMLElement, frame: StrikeFrame) {
+function positionReceipt(
+  board: Element,
+  receipt: HTMLElement,
+  frame: StrikeFrame,
+  hits: HitPositions,
+) {
   const geometry = readBoardOccupancy(board, receipt);
-  const deltas = board.querySelectorAll<HTMLElement>(".fx-city-delta");
-  const closeup = board.querySelector<HTMLElement>(".fx-city-closeup:not([data-compact])");
-  const compact = board.querySelector<HTMLElement>(".fx-city-closeup[data-compact]");
-  const sizes = new Map<number, BoardRect>();
-  for (const node of deltas) {
-    if (node.childElementCount > 0)
-      sizes.set(Number(node.dataset.strikeTile), node.getBoundingClientRect());
-  }
+  const flags = Array.from(board.querySelectorAll(".bv-capital-flag"), (flag) =>
+    flag.getBoundingClientRect(),
+  );
+  const deltas = new Map<number, HTMLElement>();
+  for (const node of board.querySelectorAll<HTMLElement>(".fx-city-delta"))
+    if (node.childElementCount > 0) deltas.set(Number(node.dataset.strikeTile), node);
   // 只有火烧连营按回执顺序给己城留位。到期燃烧与护盾到期仍按原顺序排。
   const cities = frame.strike.fireSource
     ? strikeReceiptFrames(frame)
     : frame.group
       ? frame.group.cities
       : [frame];
-  const marks = cities.map(({ strike: { tileIndex } }) => ({
-    tile: tileIndex,
-    delta: sizes.get(tileIndex) ?? null,
-    ...(closeup &&
-      Number(closeup.dataset.strikeTile) === tileIndex && {
-        closeup: closeup.getBoundingClientRect(),
-        compact: compact?.getBoundingClientRect(),
-      }),
-  }));
+  const marks = cities.map(({ strike, loss }) => {
+    const tile = strike.tileIndex;
+    const city = geometry.cities.get(tile)!;
+    const node = deltas.get(tile);
+    const previous = node?.classList.contains("fx-city-closeup") && hits.get(strike);
+    // 只沿用同一击在当前取景下的原位。安全区变化后随城重新选位。
+    const anchor =
+      previous && previous.city.left === city.left && previous.city.top === city.top
+        ? previous.hit
+        : undefined;
+    return {
+      tile,
+      city,
+      strike,
+      loss,
+      node,
+      anchor,
+      delta: node ? node.getBoundingClientRect() : null,
+    };
+  });
   const placement = cityPlacement(
-    geometry,
+    { ...geometry, occupied: [...geometry.occupied, ...flags] },
     marks,
     receipt.getBoundingClientRect(),
     frame.strike.fireSource?.tileIndex,
   );
-  if (closeup || deltas.length > 0) {
+  if (deltas.size > 0) {
     const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
-    for (const node of deltas) {
-      const tile = Number(node.dataset.strikeTile);
+    for (const { strike, tile, city, node, loss } of marks) {
+      if (!node) continue;
       const spot = placement.deltas.get(tile);
       moveMark(node, host, spot ?? null);
-      if (spot) pointToCity(node, spot, geometry.cities.get(tile)!);
+      if (spot && !node.classList.contains("fx-city-closeup")) {
+        pointToCity(node, spot, city);
+        if (loss && (loss.takeover || loss.impact === "capitalBreached"))
+          hits.set(strike, { city, hit: spot });
+      } else if (spot && spot.width > 0 && spot.height > 0 && loss?.capitalLoss) {
+        markCapitalLossShown(loss.capitalLoss);
+      }
     }
-    if (closeup) moveMark(closeup, host, placement.compact ? null : placement.closeup);
-    if (compact) moveMark(compact, host, placement.compact ? placement.closeup : null);
   }
   // 单城锦囊的完整防盾对照始终在右栏，城边只留指回这座城的实扣。
   const singleCard =
@@ -112,6 +133,7 @@ export function CityStrikeReceipt({
   children: ReactNode;
 }) {
   const slot = useRef<HTMLDivElement>(null);
+  const hits = useRef<HitPositions>(new WeakMap());
   const panelReceipt = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState<Element | null>(null);
   // 切页只撤下右翼的副本。沙盘仍要量取城格实扣和特写的位置。
@@ -123,14 +145,16 @@ export function CityStrikeReceipt({
     const receipt = slot.current!;
     const board = receipt.closest(".board-area");
     if (!board) throw new Error("城况回执缺少沙盘");
-    const position = () => setPanel(positionReceipt(board, receipt, frame));
+    const position = () => setPanel(positionReceipt(board, receipt, frame, hits.current));
     position();
     const resize = new ResizeObserver(position);
     resize.observe(receipt);
     const map = board.querySelector("#board");
     if (!map) throw new Error("城况回执缺少城格投影");
     const stop = observeBoardViewport(map, position);
-    for (const item of board.querySelectorAll("[data-strike-tile], .public-card-slot"))
+    for (const item of board.querySelectorAll(
+      "[data-strike-tile], .bv-capital-flag, .public-card-slot",
+    ))
       resize.observe(item);
     // 活窗、选城、选人或安全区变化后仍需让出实际入口。只观察占位变动，不跟踪逐帧样式。
     const changes = new MutationObserver(position);

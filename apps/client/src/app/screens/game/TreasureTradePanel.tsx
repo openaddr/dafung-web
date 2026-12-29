@@ -1,5 +1,5 @@
 // 组件收口：交易卡和方式用 Base UI Toggle，待付明细沿用播报的 Collapsible。
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TargetActionButton } from "./TargetActionButton";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
@@ -25,9 +25,10 @@ import {
 } from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
+import { cityIncomeOf } from "@dafung/core/engine/city-income";
 import { defenseAfterUpgrade } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
-import { Motion, playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { Motion } from "@dafung/core/engine/theme";
 import {
   TREASURE_TRADE_LABELS as MODE_LABEL,
   type TreasureSaleMode,
@@ -36,17 +37,18 @@ import type { SeatInteractionView } from "@dafung/core/protocol/seat-interaction
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { TreasureTradeIntent } from "@dafung/core/room/treasure-decisions";
-import { BroadcastLineCopy, BroadcastStatus } from "./BroadcastLine";
+import { BroadcastChevron, BroadcastSeat, BroadcastStatus } from "./BroadcastLine";
 import { CityName } from "./CityLevelsDialog";
 import { signedMoney } from "./CitySettlementPanel";
 import { tradePremiumText } from "./city-levels";
 import { MarchProgress, marchArrivalVerb } from "./MarchPanel";
+import { MatchSeal } from "./MatchHeading";
 import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
 import { useTreasureShelf } from "./treasure-shelf";
 
 type TradeView = NonNullable<SeatInteractionView<SeatSnapshot>["treasure"]>;
-type TradeVisitor = Pick<BoardSeat, "guohao" | "colorIndex">;
+type TradeVisitor = Pick<BoardSeat, "guohao" | "colorIndex" | "cash">;
 
 interface TreasureTradePanelProps {
   point: string;
@@ -83,14 +85,25 @@ function TreasureTradeContent({
 }: TreasureTradePanelProps) {
   const { decision, mode, selectedTreasure } = view;
   const { fairDrawCount } = decision;
-  const selectedNameId = useId();
+  const summaryId = useId();
   const [readingId, setReadingId] = useState<string | null>(null);
   const reading = decision.candidates.find(({ id }) => id === readingId);
   const closeReading = () => setReadingId(null);
   const peek = useDialogPeekSurface(true);
   const visible = open && !peek.hidden;
   const enabled = visible && interactive;
-  const { shelf, browsed } = useTreasureShelf();
+  const reducedMotion = usePrefersReducedMotion();
+  const owner = tradeOwner(city);
+  const { tile } = city;
+  const nextLevel = owner.level + 1;
+  const upgrade = decision.fairUpgradesCity ? defenseAfterUpgrade(owner.defense, nextLevel) : null;
+  const previewUpgrade = mode === "fair" && upgrade !== null;
+  const { shelf, browsed } = useTreasureShelf({
+    visible,
+    previewUpgrade,
+    hasTreasure: selectedTreasure !== null,
+    reducedMotion,
+  });
   const press = useButtonTouch(enabled, {
     inspect: (target) => {
       browsed.current = target;
@@ -113,7 +126,6 @@ function TreasureTradeContent({
     selectedTreasure === null ? null : treasureCatalogEntryOf(selectedTreasure.id).id;
   const selectedName = useRef<HTMLOutputElement>(null);
   const previousGroup = useRef(selectedGroup);
-  const reducedMotion = usePrefersReducedMotion();
   useLayoutEffect(() => {
     // 同款多件共用一张牌。只在已有选择换成另一款时提示，暂收恢复和首选不亮。
     const previous = previousGroup.current;
@@ -134,11 +146,10 @@ function TreasureTradeContent({
           fair: selectedTreasure.guidePrice,
           premium: selectedTreasure.premiumPrice,
         };
-  const owner = tradeOwner(city);
-  const { tile } = city;
-  const nextLevel = owner.level + 1;
-  const upgrade = decision.fairUpgradesCity ? defenseAfterUpgrade(owner.defense, nextLevel) : null;
-  const previewUpgrade = mode === "fair" && upgrade !== null;
+  const extraIncome =
+    upgrade !== null && city.capital?.seat !== owner.seat
+      ? cityIncomeOf(city.property, nextLevel) - owner.currentIncome
+      : null;
   const effects =
     upgrade === null ? null : { fair: `可升至${tradeCityLevel(nextLevel)}`, premium: "不升级" };
   const current = `${owner.level} 级 · 防御 ${owner.defense}/${owner.fullDefense}`;
@@ -156,29 +167,6 @@ function TreasureTradeContent({
       hidden={!visible}
     >
       <ScrollArea ref={shelf} className="treasure-trade-shelf">
-        <TradeLocation city={city} visitor={visitor}>
-          <output className="treasure-trade-quote" aria-live="polite" aria-atomic="true">
-            <span>
-              {owner.level}
-              {previewUpgrade && <strong className="text-gold-bright">→{nextLevel}</strong>} 级
-              {upgrade === null && " · 已满级"}
-            </span>
-            <span className="treasure-trade-defense">
-              <span>
-                防<span className="sr-only">御</span> {owner.defense}/{owner.fullDefense}
-              </span>
-              {upgrade !== null && (
-                <strong aria-hidden={!previewUpgrade}>
-                  <span className="text-gold-bright">→</span>
-                  <span className={upgrade.defense < owner.defense ? "text-danger" : undefined}>
-                    {upgrade.defense}
-                  </span>
-                  /{upgrade.fullDefense}
-                </strong>
-              )}
-            </span>
-          </output>
-        </TradeLocation>
         <ToggleGroup
           className="treasure-trade-cards"
           aria-label="选择交易珍宝"
@@ -206,16 +194,52 @@ function TreasureTradeContent({
             </Toggle>
           ))}
         </ToggleGroup>
+        <div className="treasure-trade-context">
+          <CityName city={city} />
+          <output className="treasure-trade-quote" aria-live="polite" aria-atomic="true">
+            <span className="treasure-trade-level">
+              {owner.level}
+              {previewUpgrade && <strong className="text-gold-bright">→{nextLevel}</strong>} 级
+              {upgrade === null && " · 已满级"}
+            </span>
+            <span className="treasure-trade-defense">
+              <span className="text-paper-dim">
+                防<span className="sr-only">御</span>
+              </span>
+              {owner.defense}/{owner.fullDefense}
+              {upgrade !== null && (
+                <strong aria-hidden={!previewUpgrade}>
+                  <span className="text-gold-bright">→</span>
+                  <span className={upgrade.defense < owner.defense ? "text-danger" : undefined}>
+                    {upgrade.defense}
+                  </span>
+                  /{upgrade.fullDefense}
+                </strong>
+              )}
+            </span>
+            {extraIncome !== null && (
+              <span className="treasure-trade-income">
+                {previewUpgrade && (
+                  <>
+                    守城每轮多 <span className="text-gold-bright">{formatMoney(extraIncome)}</span>
+                  </>
+                )}
+              </span>
+            )}
+          </output>
+        </div>
       </ScrollArea>
       <footer className="treasure-trade-footer">
-        <output
-          ref={selectedName}
-          id={selectedNameId}
-          className="treasure-trade-selected"
-          aria-live="polite"
-        >
-          {selectedTreasure !== null && selectedTreasure.name}
-        </output>
+        <div className="treasure-trade-summary" id={summaryId}>
+          <output ref={selectedName} className="treasure-trade-selected" aria-live="polite">
+            {selectedTreasure === null ? (
+              <span className="text-paper-dim">选一件珍宝</span>
+            ) : (
+              selectedTreasure.name
+            )}
+          </output>
+          <TradeBuyer visitor={visitor} />
+        </div>
         <ToggleGroup<TreasureSaleMode>
           className="match-card-action-buttons treasure-trade-modes"
           aria-label="交易方式"
@@ -232,12 +256,12 @@ function TreasureTradeContent({
                 {...choose}
                 value={option}
                 className="target-action-button"
-                aria-describedby={selectedNameId}
+                aria-describedby={summaryId}
                 data-testid={TESTIDS.treasureTradeMode(option)}
               >
                 {MODE_LABEL[option]}
                 <data value={quotes === null ? "" : quotes[option]}>
-                  {quotes !== null && formatMoney(quotes[option])}
+                  {quotes === null ? "—" : formatMoney(quotes[option])}
                 </data>
                 {effects !== null && <span>{effects[option]}</span>}
                 {option === "fair" && fairDrawCount !== null && (
@@ -284,6 +308,7 @@ function TreasureTradeContent({
             title={reading.name}
             seal="宝"
             sub={`${tile.name} · ${current}`}
+            headerAside={<TradeBuyer visitor={visitor} />}
             testid={TESTIDS.treasureTradeReading}
             onClose={closeReading}
           >
@@ -403,23 +428,22 @@ export function TreasureTradeWaiting({
         data-testid={TESTIDS.treasureTradeWaiting}
       >
         <CollapsibleTrigger className="broadcast-line broadcast-status" type="button">
-          <BroadcastLineCopy
-            seat={visitor}
-            title={`待付${owner.guohao} ${formatMoney(debt.amount)}`}
-            secondary={
-              <span className="treasure-trade-debt">
-                <span>
-                  {treasure.name}托管中{upgrade && ` · ${upgrade}`}
-                </span>
-                <span>
-                  {verb}
-                  {city.tile.name}
-                  {progress}
-                </span>
-              </span>
-            }
-            expandable
-          />
+          <BroadcastSeat seat={visitor} />
+          <span className="flex items-center gap-2">
+            待付{owner.guohao}
+            <BroadcastChevron />
+          </span>{" "}
+          <span className="broadcast-edge">{formatMoney(debt.amount)}</span>
+          <span className="broadcast-secondary treasure-trade-debt">
+            <span>
+              {treasure.name}托管中{upgrade && ` · ${upgrade}`}
+            </span>
+            <span>
+              {verb}
+              {city.tile.name}
+              {progress}
+            </span>
+          </span>
         </CollapsibleTrigger>
         <CollapsibleContent className="broadcast-detail">
           {visitor.guohao}现银 {formatMoney(visitor.cash)} · 缺口{" "}
@@ -439,29 +463,13 @@ export function TreasureTradeWaiting({
   );
 }
 
-function TradeLocation({
-  city,
-  visitor,
-  children,
-}: {
-  city: SeatCity;
-  visitor: TradeVisitor;
-  children: ReactNode;
-}) {
-  const { fill, ink } = playerSealPaint(visitor.colorIndex);
+function TradeBuyer({ visitor }: { visitor: TradeVisitor }) {
   return (
-    <div className="treasure-trade-context">
-      <span className="treasure-trade-location">
-        <span
-          className="treasure-trade-seal"
-          style={{ backgroundColor: rgba(fill), color: rgba(ink) }}
-          aria-label={`访客 ${visitor.guohao}`}
-        >
-          {visitor.guohao}
-        </span>
-        至<CityName city={city} />
-      </span>
-      {children}
-    </div>
+    <span className="treasure-trade-cash">
+      <span className="sr-only">买家</span>
+      <MatchSeal player={visitor} />
+      <span className="text-paper-dim">现银</span>
+      {formatMoney(visitor.cash)}
+    </span>
   );
 }
