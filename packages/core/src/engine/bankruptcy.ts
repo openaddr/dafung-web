@@ -8,7 +8,7 @@ import { guidePriceOf } from "./treasures";
 import { TREASURE_TRADE_LABELS } from "./treasure-trade";
 import { formatMoney } from "./money";
 import { emitGameEvent } from "./game-events";
-import { drawTrendJinnang } from "./jinnang-execution";
+import { drawJinnangWithEvent } from "./jinnang-draw";
 import { recordMatchCash } from "./match-statistics";
 import { treasureRecordOf } from "./player-record";
 import { fairTradeDrawCount } from "./trend-trade";
@@ -92,7 +92,7 @@ export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
     fromReserve,
   }); // 事件流(#375):珍宝交割(交易的最终事实;买卖双方银两动账已含 price)
   const count = e.mode === "fair" ? fairTradeDrawCount(g.trend) : 0;
-  if (count > 0) drawTrendJinnang(g, e.sellerIdx, "trend-trade", count);
+  if (count > 0) drawJinnangWithEvent(g, e.sellerIdx, count, "trend-trade");
 }
 
 /** 买家破产时，原托管珍宝回到牌堆。 */

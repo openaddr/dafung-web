@@ -1,7 +1,7 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent } from "./game-events";
 import { drawableJinnangCount, type JinnangPiles } from "./jinnang";
-import { drawJinnangCards } from "./jinnang-execution";
+import { drawJinnangWithEvent } from "./jinnang-draw";
 import { cashAfterGain, formatMoney } from "./money";
 import { treasureRecordOf, type TreasureRecord } from "./player-record";
 import type { GameSnapshot } from "./snapshot";
@@ -245,16 +245,9 @@ function grantContestPrize(g: GameEngine, prize: ContestPrize): void {
       });
       g.dispatchMoment("CashGained", { subject: seat, amount: prize.cash });
       break;
-    case "jinnang": {
-      const cardIds = drawJinnangCards(g, seat, prize.count);
-      emitGameEvent(g, seat, {
-        kind: "jinnangDrawn",
-        origin: "contest-prize",
-        count: cardIds.length,
-        cardIds,
-      });
+    case "jinnang":
+      drawJinnangWithEvent(g, seat, prize.count, "contest-prize");
       break;
-    }
     case "treasure":
       for (const { id } of prize.treasures) {
         const index = g.treasureDeck.findIndex((item) => item.id === id);

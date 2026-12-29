@@ -50,8 +50,8 @@ import {
 // 锦囊+主动技+效果执行域(#319,ADR-0019):出牌阶段决策/出牌/效果结算在 jinnang-execution.ts,
 // 壳内同名公共方法薄委托转发;reaction-window 续结算经壳上 executeJinnang/settleJinnangExit 回调;
 // 载荷类型(PendingJinnang/PendingActiveSkill)随域走(#326,ADR-0019)。
+import { drawJinnang } from "./jinnang-draw";
 import {
-  drawJinnang,
   executeJinnang,
   resolveSkill,
   resolveJinnang,
@@ -702,12 +702,9 @@ export class GameEngine {
   }
 
   // ──────────────── 锦囊+主动技+效果执行(#122/#188 档 3,ADR-0019)────────────────
-  // 域逻辑在 jinnang-execution.ts(ADR-0019 委托式拆分,#319):抽牌/出牌阶段用牌与出技
-  // 决策/出牌宣布与反应窗挂点/效果执行/主动技结算均为自由函数,
-  // 首参接引擎实例。壳内仅留同名公共方法薄委托(外部 importer 无感);reaction-window 续结算经壳上
-  // executeJinnang/settleJinnangExit 公共方法回调,维持 reaction ⇄ 执行跨模块往返。
+  // 摸牌和弃牌洗回由 jinnang-draw.ts 处理。响应窗通过 executeJinnang 和 settleJinnangExit 续接出牌。
 
-  /** 抽锦囊(#122/T1):薄委托 → jinnang-execution.drawJinnang;返回实际入手张数(#384)。 */
+  /** 抽锦囊，返回实际入手张数。 */
   drawJinnang(seat: number, count = 1): number {
     return drawJinnang(this, seat, count);
   }
