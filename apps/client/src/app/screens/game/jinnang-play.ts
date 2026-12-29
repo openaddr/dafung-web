@@ -1,11 +1,8 @@
 import { useMemo, useState } from "react";
 import type { Board } from "@dafung/core/engine/board";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
-import {
-  defenseAfterRecovery,
-  defenseAfterSiege,
-  shieldAfterFortification,
-} from "@dafung/core/engine/defense";
+import { shieldAfterFortification, shieldPointsOf } from "@dafung/core/engine/city-shield";
+import { defenseAfterRecovery, defenseAfterSiege } from "@dafung/core/engine/defense";
 import { recoveryAmount } from "@dafung/core/engine/trend-recovery";
 import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
 import {
@@ -70,7 +67,7 @@ export function cityChangePreview(
   }
   if (effect.kind === "fortify") {
     const after = shieldAfterFortification(shield, effect.amount, snapshot.round);
-    return `${shield === undefined ? 0 : shield.points}→${after.points}`;
+    return `${shieldPointsOf(shield)}→${shieldPointsOf(after)}`;
   }
   const amount = recoveryAmount(effect.amount, snapshot.trend);
   return `${defense}→${defenseAfterRecovery(owner, amount)}`;

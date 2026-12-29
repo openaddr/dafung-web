@@ -21,10 +21,15 @@ export function holdingRecordOf({
   if (
     shield !== undefined &&
     (defense <= 0 ||
-      !Number.isSafeInteger(shield.points) ||
-      shield.points <= 0 ||
-      !Number.isSafeInteger(shield.expiresRound) ||
-      shield.expiresRound <= 0)
+      !Array.isArray(shield) ||
+      shield.length === 0 ||
+      shield.some(
+        ({ points, expiresRound }, i) =>
+          !Number.isSafeInteger(points) ||
+          points <= 0 ||
+          !Number.isSafeInteger(expiresRound) ||
+          expiresRound <= (i === 0 ? 0 : shield[i - 1].expiresRound),
+      ))
   )
     throw new Error(`城池 ${propertyId} 的护盾点数或到期轮次无效`);
   return {
@@ -33,7 +38,7 @@ export function holdingRecordOf({
     group,
     defense,
     burning: burning === null ? null : { ...burning },
-    ...(shield === undefined ? {} : { shield: { ...shield } }),
+    ...(shield === undefined ? {} : { shield: shield.map((batch) => ({ ...batch })) }),
     damageRanking: damageRanking.map((entry) => ({ ...entry })),
   };
 }

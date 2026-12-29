@@ -8,6 +8,7 @@ import type {
   RoundSettlement,
   TreasureTradeSettlement,
 } from "@app/fx/city-settlement";
+import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
@@ -26,7 +27,7 @@ export function upgradeSummary(
   if (!previous || !holding || previous.level >= holding.level) return null;
   const before = `${previous.defense}/${fullDefenseOf(previous.level)}`;
   const after = `${holding.defense}/${fullDefenseOf(holding.level)}`;
-  const shield = holding.shield === undefined ? "" : ` · 护盾 ${holding.shield.points}`;
+  const shield = holding.shield === undefined ? "" : ` · 护盾 ${shieldPointsOf(holding.shield)}`;
   return {
     seat: board.seats[holding.seat],
     title: `${board.cities[tileIndex].tile.name} ${previous.level}→${holding.level} 级`,
@@ -69,7 +70,7 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
             {previous
               ? `${cityLevelReading(previous.level, previous.defense)}${previous.level > owner.level ? " → 0" : ""} → ${cityLevelReading(owner.level, owner.defense)}`
               : `${owner.level} 级 · 防御 ${owner.defense}/${fullDefenseOf(owner.level)}`}
-            {owner.shield !== undefined && ` · 护盾 ${owner.shield.points}`}
+            {owner.shield !== undefined && ` · 护盾 ${shieldPointsOf(owner.shield)}`}
           </p>
         )}
         {cash.map((payment, index) => {

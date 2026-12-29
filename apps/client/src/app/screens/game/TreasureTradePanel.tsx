@@ -13,7 +13,6 @@ import {
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { recordTradePress } from "@app/frameDiag";
 import { useFxStore } from "@app/fx/fxStore";
-import { tradeCityLevel } from "@app/fx/city-settlement";
 import { sameMarchArrival, type ActionProgress, type ArrivalContext } from "@app/fx/presentation";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { visibleStrikeAction, type BroadcastGroup } from "@app/fx/recent-broadcast";
@@ -150,8 +149,6 @@ function TreasureTradeContent({
     upgrade !== null && city.capital?.seat !== owner.seat
       ? cityIncomeOf(city.property, nextLevel) - owner.currentIncome
       : null;
-  const effects =
-    upgrade === null ? null : { fair: `可升至${tradeCityLevel(nextLevel)}`, premium: "不升级" };
   const current = `${owner.level} 级 · 防御 ${owner.defense}/${owner.fullDefense}`;
   const fairResult =
     upgrade === null
@@ -263,7 +260,6 @@ function TreasureTradeContent({
                 <data value={quotes === null ? "" : quotes[option]}>
                   {quotes === null ? "—" : formatMoney(quotes[option])}
                 </data>
-                {effects !== null && <span>{effects[option]}</span>}
                 {option === "fair" && fairDrawCount !== null && (
                   <span className="treasure-trade-draw">
                     {fairDrawCount === 0 ? (
@@ -332,7 +328,8 @@ function TreasureTradeContent({
                     {MODE_LABEL.premium} · {formatMoney(reading.premiumPrice)}
                   </p>
                   <p className="text-paper-dim">
-                    本级加成 {tradePremiumText(owner.trade)} · 不升级
+                    本级加成 {tradePremiumText(owner.trade)}
+                    {upgrade !== null && " · 不升级"}
                   </p>
                 </div>
                 <p>访客付清后交货收款</p>

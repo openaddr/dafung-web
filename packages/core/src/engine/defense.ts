@@ -12,12 +12,13 @@ import {
   type CityReward,
 } from "./city-damage";
 import { INITIAL_CITY_LEVEL, MAX_CITY_LEVEL } from "./constants";
+import { shieldAfterDamage, shieldAfterFortification, shieldPointsOf } from "./city-shield";
 import type { PropertyDef } from "./economy";
 import { emitGameEvent, type PropertyShieldChangedBody } from "./game-events";
 import { recordMatchCityAttack, recordMatchCityBlock } from "./match-statistics";
 import { holdingRecordOf } from "./player-record";
 import { findHolding } from "./player";
-import type { CityBurning, CityShield, Player, PropertyHolding } from "./model";
+import type { CityBurning, Player, PropertyHolding } from "./model";
 import { isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 import { trendDamageBonus } from "./world-trend";
 
@@ -123,7 +124,7 @@ function applyDefenseRestoration(
   emitGameEvent(g, ownerSeat, {
     kind: "propertyDefenseRestored",
     level: holding.level,
-    shieldPoints: holding.shield === undefined ? 0 : holding.shield.points,
+    shieldPoints: shieldPointsOf(holding.shield),
     burning: holding.burning,
     propertyId: holding.propertyId,
     defense,
@@ -139,37 +140,26 @@ export function setCityDamageBonus(g: GameEngine, bonus: number): void {
   emitGameEvent(g, g.activeIndex, { kind: "cityDamageBonusChanged", bonus });
 }
 
-/** 布防授予的护盾在当前持有记录上全量叠加，共用下轮城主席位的到期点。 */
-export function shieldAfterFortification(
-  previous: CityShield | undefined,
-  amount: number,
-  round: number,
-): CityShield {
-  return {
-    points: previous === undefined ? amount : previous.points + amount,
-    expiresRound: round + 1,
-  };
-}
-
 export function grantCityShield(
   g: GameEngine,
   ownerSeat: number,
   holding: PropertyHolding,
   amount: number,
-): CityShield {
+) {
   const shield = shieldAfterFortification(holding.shield, amount, g.round);
   holding.shield = shield;
-  emitGameEvent(g, ownerSeat, {
+  const change = {
     kind: "propertyShieldChanged",
     propertyId: holding.propertyId,
     reason: "granted",
     amount,
     shield,
-  });
-  return shield;
+  } satisfies PropertyShieldChangedBody;
+  emitGameEvent(g, ownerSeat, change);
+  return change;
 }
 
-/** 到期和清算离开持有期时清除尚未消耗的护盾。 */
+/** 只清除到期的余盾，离开持有期才清除全部批次。 */
 export function clearCityShield(
   g: GameEngine,
   ownerSeat: number,
@@ -178,13 +168,18 @@ export function clearCityShield(
 ): void {
   const shield = holding.shield;
   if (shield === undefined) return;
-  delete holding.shield;
+  const remaining =
+    reason === "expired" ? shield.filter((batch) => batch.expiresRound > g.round) : [];
+  if (remaining.length === 0) delete holding.shield;
+  else holding.shield = remaining;
+  const balance = shieldPointsOf(remaining);
   const change: PropertyShieldChangedBody = {
     kind: "propertyShieldChanged",
     propertyId: holding.propertyId,
-    reason,
-    amount: shield.points,
-    shield: null,
+    amount: shieldPointsOf(shield) - balance,
+    ...(reason === "expired"
+      ? { reason, shield: remaining.length === 0 ? null : remaining }
+      : { reason, shield: null }),
   };
   emitGameEvent(g, ownerSeat, change);
   const owner = g.players[ownerSeat];
@@ -193,14 +188,14 @@ export function clearCityShield(
     "system",
     owner.guohao,
     `${owner.guohao} 的「${name}」${formatCityShieldChange(change)}`,
-    `cityShieldChanged prop=${holding.propertyId} owner=${owner.id} reason=${reason} amount=${change.amount} shield=0`,
+    `cityShieldChanged prop=${holding.propertyId} owner=${owner.id} reason=${reason} amount=${change.amount} shield=${balance}`,
   );
 }
 
 /** 常规座次轮到城主时处理到期点，包括跳过的席位。 */
 export function expireCityShields(g: GameEngine, ownerSeat: number): void {
   for (const holding of g.players[ownerSeat].properties) {
-    if (holding.shield !== undefined && holding.shield.expiresRound <= g.round)
+    if (holding.shield !== undefined && holding.shield[0].expiresRound <= g.round)
       clearCityShield(g, ownerSeat, holding, "expired");
   }
 }
@@ -253,7 +248,7 @@ export function cityDamageLoss(
   bonus: number,
 ): { shieldLoss: number; defenseLoss: number } {
   const total = damage + bonus;
-  const shieldLoss = shield === undefined ? 0 : Math.min(shield.points, total);
+  const shieldLoss = Math.min(shieldPointsOf(shield), total);
   return { shieldLoss, defenseLoss: Math.min(total - shieldLoss, defense) };
 }
 
@@ -413,12 +408,11 @@ function settleCityDamage(
   const bonus = turnBonus + trendDamageBonus(g.trend, damageSource.kind);
   const pendingDamage = cityDamageLoss(h, damage, bonus);
   const { shieldLoss } = pendingDamage;
-  const shield =
-    previousShield === undefined || previousShield.points === shieldLoss
-      ? null
-      : { ...previousShield, points: previousShield.points - shieldLoss };
-  if (shield === null) delete h.shield;
-  else h.shield = shield;
+  if (previousShield !== undefined) {
+    const remaining = shieldAfterDamage(previousShield, shieldLoss);
+    if (remaining === undefined) delete h.shield;
+    else h.shield = remaining;
+  }
   if (
     damageSource.kind !== "normal" &&
     threatensLastDefense(h.defense, pendingDamage.defenseLoss, ownerSeat, sourceSeat)

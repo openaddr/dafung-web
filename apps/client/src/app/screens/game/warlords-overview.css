@@ -212,16 +212,10 @@
   height: 96px;
 }
 .zl-estate-facts {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px 6px;
+  display: grid;
+  justify-items: center;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-.zl-estate-facts > span {
-  display: grid;
 }
 .zl-estate-facts small {
   color: var(--color-paper-dim);

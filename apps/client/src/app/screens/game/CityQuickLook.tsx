@@ -1,13 +1,14 @@
 // 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
 import type { ReactNode, Ref } from "react";
 import { TargetActionButton } from "./TargetActionButton";
-import { cityBurnTurnsRemaining } from "@app/components/board/city-scene";
+import { cityBurnTurnsRemaining, shieldExpiryText } from "@app/components/board/city-scene";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
 import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
+import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -121,10 +122,9 @@ export function CityQuickLook({
             {shield !== undefined && (
               <div className="city-quick-shield">
                 <dt>护盾</dt>
-                <dd>{shield.points}</dd>
+                <dd>{shieldPointsOf(shield)}</dd>
                 <dd className="city-quick-shield-expiry">
-                  {shield.expiresRound === round ? "本轮" : `第 ${shield.expiresRound} 轮`}
-                  {owner.guohao}常规回合开始前到期
+                  {shieldExpiryText(shield, owner.guohao, round)}
                 </dd>
               </div>
             )}

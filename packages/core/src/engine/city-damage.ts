@@ -1,5 +1,6 @@
 import type { GameEngine } from "./authority";
 import { emitGameEvent, type PropertyShieldChangedBody } from "./game-events";
+import { shieldPointsOf } from "./city-shield";
 import { cashAfterGain, formatMoney } from "./money";
 import type { PropertyHolding } from "./model";
 
@@ -40,10 +41,15 @@ export function formatCityDamageLoss({
 
 export function formatCityShieldChange(change: PropertyShieldChangedBody): string {
   switch (change.reason) {
-    case "granted":
-      return `获得 ${change.amount} 点护盾，现有 ${change.shield.points} 点`;
+    case "granted": {
+      const total = shieldPointsOf(change.shield);
+      return `获得 ${change.amount} 点护盾` + (total === change.amount ? "" : `，现有 ${total} 点`);
+    }
     case "expired":
-      return `护盾到期，清除 ${change.amount} 点`;
+      return (
+        `护盾到期，清除 ${change.amount} 点` +
+        (change.shield === null ? "" : `，剩余 ${shieldPointsOf(change.shield)} 点`)
+      );
     case "ownershipChanged":
       return `归属变更，清除 ${change.amount} 点护盾`;
   }

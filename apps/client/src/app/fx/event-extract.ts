@@ -346,11 +346,13 @@ export function extractBatchEvents(
         const eventIndex = ev.impact === "conquest" ? nextReceiptIndex(events, i) : i;
         const loss = strikeLoss(state, action, ev, events, eventIndex, sound);
         if (loss.beforeShield > 0)
-          loss.shieldExpiresRound =
-            ev.shield === null
-              ? cityStatusBefore(state.previousPlayers, events, i, owner, ev.propertyId).shield
-                  ?.expiresRound
-              : ev.shield.expiresRound;
+          loss.beforeShieldBatches = cityStatusBefore(
+            state.previousPlayers,
+            events,
+            i,
+            owner,
+            ev.propertyId,
+          ).shield;
         cash.recordHit(ev.propertyId, loss);
         const result = {
           kind: "strikeResult",
@@ -372,10 +374,21 @@ export function extractBatchEvents(
         appendCity(key, result);
         break;
       }
-      case "propertyDefenseRestored":
-        events_.push(cityImprovement(state, ev, i, strike));
+      case "propertyDefenseRestored": {
+        const batches =
+          ev.shieldPoints === 0
+            ? null
+            : cityStatusBefore(
+                state.previousPlayers,
+                events,
+                i,
+                eventSeat(state.players, ev),
+                ev.propertyId,
+              ).shield;
+        events_.push(cityImprovement(state, ev, i, strike, batches));
         cursors.strike = null;
         break;
+      }
       case "propertyBurningChanged":
       case "propertyShieldChanged": {
         if (ev.kind === "propertyBurningChanged" && ev.burning !== null) break;

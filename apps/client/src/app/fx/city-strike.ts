@@ -1,5 +1,7 @@
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import type { BoardAnchor } from "@app/components/board/board-viewport";
+import { shieldExpiryText } from "@app/components/board/city-scene";
+import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { CityBurning, CityShield } from "@dafung/core/engine/model";
@@ -100,8 +102,9 @@ interface StrikeChange {
   rankingCleared: boolean;
   beforeShield: number;
   shield: number;
-  /** 盾已耗尽时，终态里不再有命中前的到期点。 */
-  shieldExpiresRound?: number;
+  /** 退盾前后可能属于不同批次，播到本笔时才切换到期说明。 */
+  beforeShieldBatches?: CityShield | null;
+  shieldBatches?: CityShield | null;
   shieldLoss: number;
   defenseLoss: number;
   sound: CityDamageSound | null;
@@ -122,13 +125,12 @@ export type StrikeLoss = StrikeChange &
         beforeDefense: number;
         defense: number;
       }
-    | {
-        origin: "fortify" | "expired";
+    | ({
         defense: number;
         beforeLevel?: never;
         level?: never;
         beforeBurning?: never;
-      }
+      } & ({ origin: "fortify"; shieldBatches: CityShield } | { origin: "expired" }))
     | { origin: "purify"; beforeLevel?: never; level?: never; beforeBurning: CityBurning }
   );
 
@@ -291,18 +293,18 @@ export function cityStatusChange(
   if (event.kind === "propertyBurningChanged") {
     if (strike.cardId !== "净化" || event.burning !== null)
       throw new Error(`净化缺少原牌或原燃烧：${propertyId}`);
-    const points = before.shield ? before.shield.points : 0;
+    const points = shieldPointsOf(before.shield);
     change = {
       origin: "purify" as const,
       beforeBurning: event.cleared,
       beforeShield: points,
       shield: points,
-      shieldExpiresRound: before.shield?.expiresRound,
+      shieldBatches: before.shield,
     };
   } else {
     const { amount, reason } = event;
     const granted = reason === "granted";
-    const points = granted ? event.shield.points : 0;
+    const points = shieldPointsOf(event.shield);
     // 只有摘要且整批防御未变时，批末仍是同一个数值。
     const defense =
       before.defense === undefined
@@ -321,11 +323,12 @@ export function cityStatusChange(
     )
       throw new Error(`护盾回执与原牌或读数不符：${propertyId}`);
     change = {
-      origin: granted ? ("fortify" as const) : ("expired" as const),
+      ...(granted
+        ? { origin: "fortify" as const, shieldBatches: event.shield }
+        : { origin: "expired" as const, shieldBatches: event.shield }),
       defense,
-      beforeShield: granted ? points - amount : amount,
+      beforeShield: granted ? points - amount : points + amount,
       shield: points,
-      shieldExpiresRound: granted ? event.shield.expiresRound : before.shield?.expiresRound,
     };
   }
   return {
@@ -335,6 +338,7 @@ export function cityStatusChange(
     strike,
     loss: {
       ...change,
+      beforeShieldBatches: before.shield,
       sourceSeat: expired ? null : strike.seat,
       owner,
       ownerColorIndex: state.players[owner].colorIndex,
@@ -358,16 +362,14 @@ export function cityImprovement(
   event: Extract<GameEvent, { kind: "propertyDefenseRestored" | "propertyUpgraded" }>,
   eventIndex: number,
   card: CityStrike | null = null,
+  restoredShield?: CityShield | null,
 ): StrikeResult {
   const owner = eventSeat(state.players, event);
   const strike = card === null ? localStrike(state, owner, event) : card;
   const upgrade = event.kind === "propertyUpgraded";
   const { level, defense, burning } = upgrade ? event.holding : event;
-  const shield = upgrade
-    ? event.holding.shield === undefined
-      ? 0
-      : event.holding.shield.points
-    : event.shieldPoints;
+  const batches = upgrade ? event.holding.shield : restoredShield;
+  const shield = upgrade ? shieldPointsOf(batches) : event.shieldPoints;
   const before = upgrade ? event.previous : { level, defense: defense - event.delta, burning };
   if (
     state.board.at(strike.tileIndex).propertyId !== event.propertyId ||
@@ -389,6 +391,8 @@ export function cityImprovement(
       beforeLevel: before.level,
       beforeDefense: before.defense,
       beforeShield: shield,
+      beforeShieldBatches: batches,
+      shieldBatches: batches,
       beforeBurning: before.burning,
       level,
       defense,
@@ -530,7 +534,7 @@ export function strikeLoss(
 ): StrikeLoss {
   if (hit.seat === null || state.board.at(strike.tileIndex).propertyId !== hit.propertyId)
     throw new Error("攻城实扣与公布目标不符");
-  const shield = hit.shield === null ? 0 : hit.shield.points;
+  const shield = shieldPointsOf(hit.shield);
   const { previousLevel, previousDefense, defense, level, shieldLoss, defenseLoss } = hit;
   if (
     ![previousLevel, previousDefense, defense, level, shield, shieldLoss, defenseLoss].every(
@@ -566,6 +570,7 @@ export function strikeLoss(
     beforeDefense: previousDefense,
     defense,
     beforeShield: shield + shieldLoss,
+    shieldBatches: hit.shield,
     shield,
     shieldLoss,
     defenseLoss,
@@ -637,14 +642,11 @@ export function strikePlaque(
   const cities = pending.flatMap(pendingCities).filter(({ strike }) => strike.tileIndex === tile);
   const first = cities[0];
   if (!first) return null;
-  const beforeShield =
-    frame?.strike === first.strike && (frame.stage === "fortify" || frame.stage === "expired")
-      ? first.loss.shield
-      : first.loss.beforeShield;
-  const expiry =
-    first.loss.shieldExpiresRound === undefined
-      ? {}
-      : { shieldExpiresRound: first.loss.shieldExpiresRound };
+  const frames = frame === null ? [] : strikeFrames(frame);
+  const revealed = frames.some(({ strike, loss }) => strike === first.strike && loss !== null);
+  const shownShield = revealed ? first.loss.shield : first.loss.beforeShield;
+  const batches = revealed ? first.loss.shieldBatches : first.loss.beforeShieldBatches;
+  const shieldExpiry = batches == null ? null : shieldExpiryText(batches, first.loss.ownerGuohao);
   const previousFire = cities.find(({ loss }) => loss.beforeBurning !== undefined)?.loss
     .beforeBurning;
   const result = cities.find(
@@ -653,16 +655,16 @@ export function strikePlaque(
   );
   if (!result)
     return {
-      ...expiry,
-      shieldPoints: beforeShield,
+      shieldExpiry,
+      shieldPoints: shownShield,
       ...(previousFire && { fireMarks: previousFire.marks, fireProgress: previousFire.progress }),
     };
-  const city = frame && strikeFrames(frame).find(({ strike }) => strike === result.strike);
+  const city = frames.find(({ strike }) => strike === result.strike);
   const { beforeLevel, beforeDefense, defenseLoss, level, defense, shield } = result.loss;
   const stage = city?.stage;
   const fire = city && city.loss !== null ? result.loss.burning : previousFire;
   const marks = {
-    ...expiry,
+    shieldExpiry,
     ...((result.loss.impact === "capitalBreached" || result.loss.rankingCleared) && {
       isCapital: true,
     }),
@@ -708,7 +710,7 @@ export function strikePlaque(
     case "rebuilt":
       return { ...marks, level, defense, shieldPoints: shield };
     default:
-      return { ...marks, level: beforeLevel, defense: beforeDefense, shieldPoints: beforeShield };
+      return { ...marks, level: beforeLevel, defense: beforeDefense, shieldPoints: shownShield };
   }
 }
 

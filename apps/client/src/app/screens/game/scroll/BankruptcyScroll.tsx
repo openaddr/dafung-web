@@ -125,7 +125,6 @@ function SaleCard({
         aria-label={`${option.name}，${option.level} 级，变卖 ${price}`}
       >
         {face}
-        <span>{option.name}</span>
         <span className="bankruptcy-price">{price}</span>
       </Toggle>
     );

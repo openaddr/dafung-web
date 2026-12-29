@@ -204,7 +204,7 @@ export function CityStrikeMark({
               />
             )}
             {loss.origin === "expired" && (
-              <span className="text-paper">盾到期 −{loss.beforeShield}</span>
+              <span className="text-paper">盾到期 −{loss.beforeShield - loss.shield}</span>
             )}
             {loss.origin === "purify" && <span className="text-paper">熄火</span>}
             {damage > 0 && <span className="city-damage-total">−{damage}</span>}

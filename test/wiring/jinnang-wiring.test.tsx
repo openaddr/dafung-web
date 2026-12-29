@@ -1890,7 +1890,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     click(q(document, TESTIDS.warlordsOverview)!.querySelector('[aria-label="查看蜀的详情"]')!);
     click(q(document, TESTIDS.warlordTab("city"))!);
     const ledger = q(document, TESTIDS.cityLedgerRow(city.property.id))!;
-    expect(ledger.textContent).toContain(`${city.owner!.level} 级`);
+    expect(ledger.getAttribute("aria-label")).toContain(`${city.owner!.level} 级`);
     expect(ledger.textContent).toContain(`${city.owner!.currentIncome} 两`);
 
     await connectObserver();
@@ -2225,7 +2225,7 @@ it("把火烧连营当作布防时只能选己城，城下预览与结算都给�
   expect(snap().players[0].properties).toContainEqual(
     expect.objectContaining({
       propertyId: engine.board.at(own).propertyId,
-      shield: { points: 6, expiresRound: 14 },
+      shield: [{ points: 6, expiresRound: 16 }],
     }),
   );
   expect(snap().jinnangDiscard).toEqual(["火烧连营"]);

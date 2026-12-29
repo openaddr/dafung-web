@@ -992,7 +992,7 @@ it("火烧连营先退咸阳、晋阳的盾，再同拍扣晋阳与己城幽州�
   await cast("火烧连营");
   expect(city(xianyang)).toContain("防御 26／30，护盾 6");
   expect(city(jinyang)).toContain(
-    `防御 18／20，护盾 2，第 2 轮轮到${engine.players[2].guohao}时到期`,
+    `防御 18／20，护盾 2，第 4 轮轮到${engine.players[2].guohao}时到期`,
   );
   expect(city(youzhou)).toContain("波及出牌者的城池");
   expect(city(xianyang)).not.toContain("燃烧剩余");

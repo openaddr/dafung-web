@@ -36,7 +36,7 @@ import { assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { MAP } from "../../scripts/engine-helpers";
 import { broadcastReceipts, recentReceipts } from "../broadcast-receipts";
 import { makeFactionGame } from "../guanzhong-opening";
-import { finishTurn } from "../turn-end";
+import { finishTurn, finishTurnAndDraft } from "../turn-end";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { recordAudio } from "../wiring/record-audio";
 
@@ -599,8 +599,24 @@ it("同批布防叠加再增援，晋阳按生效顺序揭晓护盾和最后一�
   );
   const { frames } = await strikeTimeline(events);
   expect(frames.map(({ frame }) => frame)).toMatchObject([
-    { stage: "fortify", loss: { beforeShield: 0, shield: 6, defense: 19, shieldExpiresRound: 2 } },
-    { stage: "fortify", loss: { beforeShield: 6, shield: 12, defense: 19, shieldExpiresRound: 2 } },
+    {
+      stage: "fortify",
+      loss: {
+        beforeShield: 0,
+        shield: 6,
+        defense: 19,
+        shieldBatches: [{ points: 6, expiresRound: 4 }],
+      },
+    },
+    {
+      stage: "fortify",
+      loss: {
+        beforeShield: 6,
+        shield: 12,
+        defense: 19,
+        shieldBatches: [{ points: 12, expiresRound: 4 }],
+      },
+    },
     { stage: "restore", loss: { beforeDefense: 19, defense: 20, restored: 1, shield: 12 } },
   ]);
   expect(frames[0].at).toBeLessThan(frames[1].at);
@@ -966,7 +982,7 @@ it.each([
     expect(replica.snapshot.players[0].cash).toBe(10000);
     expect(replica.snapshot.players[1].properties[0]).toMatchObject({
       defense: 20,
-      shield: { points: 6 },
+      shield: [{ points: 6 }],
     });
   } finally {
     clock.uninstall();
@@ -1135,7 +1151,7 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
       {
         tileIndex: neighbor.index,
         change: "燃烧到期，扣盾 2 点，扣防 0 点",
-        holding: { defense: 3, shield: { points: 10 }, burning: { marks: 2 } },
+        holding: { defense: 3, shield: [{ points: 10 }], burning: { marks: 2 } },
         cash: [],
       },
     ],
@@ -1152,7 +1168,21 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
   });
 
   finishTurn(engine);
-  const expired = await play(engine);
+  giveJinnang(engine, 2, ["布防"]);
+  armPhase(engine, { turnPhase: "AwaitingJinnang" });
+  expect(engine.submitCommand({ type: "useJinnang", cardId: "布防" })).toBeUndefined();
+  expect(
+    engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [neighbor.index] }),
+  ).toBeUndefined();
+  // 第 3 轮补的盾留到第 6 轮。再烧两次后，第 5 轮只撤下第 2 轮的余盾。
+  for (let turn = 1; turn < engine.players.length * 2; turn++) finishTurnAndDraft(engine);
+  const previousPlayers = seatReplicaForTest(engine, 2).snapshot.players;
+  finishTurn(engine);
+  const events = extractBatchEvents({ ...engine, board, previousPlayers }, engine.gameEvents);
+  const pending = events.filter((event) => event.kind === "strikeResult");
+  const sink = createMemorySink();
+  await present(events, sink);
+  const expired = sink.calls;
   expect(
     expired.filter(
       (call) => call.op === "siege" || (call.op === "sound" && citySounds.has(call.event)),
@@ -1166,7 +1196,7 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
           cities: [
             {
               strike: { tileIndex: neighbor.index },
-              loss: { beforeShield: 10, shield: 0, shieldLoss: 0, defenseLoss: 0 },
+              loss: { beforeShield: 14, shield: 6, shieldLoss: 0, defenseLoss: 0 },
             },
             {
               strike: { tileIndex: other.index },
@@ -1177,10 +1207,23 @@ it("燃烧按临阵磨枪与布防的实扣逐城结算，只有实际降级响�
       },
     },
   ]);
-  expect(engine.log.find((row) => row.detail.includes("reason=expired amount=10"))).toMatchObject({
-    brief: expect.stringContaining(`「${neighbor.name}」护盾到期，清除 10 点`),
+  const frame = expired.find((call) => call.op === "siege")!.frame;
+  expect(strikePlaque({ pending, frame: null }, neighbor.index)).toMatchObject({
+    shieldPoints: 14,
+    shieldExpiry: expect.stringContaining("第 5 轮 8 点、第 6 轮 6 点"),
   });
-  expect(engine.matchStatistics.seats[2].city).toMatchObject({ blocked: 2, taken: 3 });
+  expect(strikePlaque({ pending, frame }, neighbor.index)).toMatchObject({
+    shieldPoints: 6,
+    shieldExpiry: "第 6 轮轮到吴时到期",
+  });
+  expect(strikePlaque({ pending, frame }, other.index)).toMatchObject({
+    shieldPoints: 0,
+    shieldExpiry: null,
+  });
+  expect(engine.log.find((row) => row.detail.includes("reason=expired amount=8"))).toMatchObject({
+    brief: expect.stringContaining(`「${neighbor.name}」护盾到期，清除 8 点，剩余 6 点`),
+  });
+  expect(engine.matchStatistics.seats[2].city).toMatchObject({ blocked: 4, taken: 3 });
 });
 
 it("破产使城池回到无主并播放倒旗演出", async () => {

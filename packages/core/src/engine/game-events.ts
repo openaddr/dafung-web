@@ -222,14 +222,15 @@ export type PropertyBurningChangedBody = {
   kind: "propertyBurningChanged";
   propertyId: string;
 } & ({ burning: CityBurning } | { burning: null; cleared: CityBurning });
-/** 授予或清除护盾，amount 为授予或清除的点数，seat 为城主。承伤随城损事件。 */
+/** seat 为城主，amount 是本次增减的点数，shield 列出变更后的各批余盾。承伤随城损事件。 */
 export type PropertyShieldChangedBody = {
   kind: "propertyShieldChanged";
   propertyId: string;
   amount: number;
 } & (
   | { reason: "granted"; shield: CityShield }
-  | { reason: "expired" | "ownershipChanged"; shield: null }
+  | { reason: "expired"; shield: CityShield | null }
+  | { reason: "ownershipChanged"; shield: null }
 );
 /** 临阵磨枪的回合加成，seat 为当前行动者。 */
 export interface CityDamageBonusChangedBody {

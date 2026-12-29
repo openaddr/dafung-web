@@ -71,7 +71,7 @@ it("火攻被护盾全挡仍点燃，火烧连营续火并换源，城防升级�
 
   const ignition = {
     defense: 40,
-    shield: { points: 2, expiresRound: 2 },
+    shield: [{ points: 2, expiresRound: 4 }],
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
     damageRanking: [{ seat: 0, damage: 10 }],
   };
@@ -160,7 +160,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   });
   expect(findHolding(protectedResult.players[2], MAP.board.at(TILE + 1).propertyId)).toMatchObject({
     defense: 40,
-    shield: { points: 6, expiresRound: 2 },
+    shield: [{ points: 6, expiresRound: 4 }],
     burning: null,
   });
 
@@ -180,7 +180,7 @@ it("识破保留既有燃烧，反识破恢复扣防并可破防灭火", () => {
   );
   expect(findHolding(authority.players[2], MAP.board.at(TILE + 1).propertyId)).toMatchObject({
     defense: 40,
-    shield: { points: 3, expiresRound: 2 },
+    shield: [{ points: 3, expiresRound: 4 }],
     burning: { sourceSeat: 2, marks: 3 },
   });
 });
@@ -222,17 +222,17 @@ it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续�
   cancelled.submitCommand({ type: "respondReaction", seat: 0, use: false });
   expect(findHolding(cancelled.players[1], CITY)).toMatchObject({
     burning: { sourceSeat: 0, marks: 3, progress: 0, ignitedTurn: 0 },
-    shield: { points: 6, expiresRound: 2 },
+    shield: [{ points: 6, expiresRound: 4 }],
   });
 
   submit(authority, replica, { type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
   expect(findHolding(authority.players[1], CITY)).toMatchObject({
     burning: null,
-    shield: { points: 6, expiresRound: 2 },
+    shield: [{ points: 6, expiresRound: 4 }],
   });
   expect(
     replica.snapshot.players[1].properties.find(({ propertyId }) => propertyId === CITY),
-  ).toMatchObject({ burning: null, shield: { points: 6, expiresRound: 2 } });
+  ).toMatchObject({ burning: null, shield: [{ points: 6, expiresRound: 4 }] });
   expect(authority.snapshot().choices.find(({ id }) => id === "净化")).toMatchObject({
     available: false,
   });
@@ -242,7 +242,7 @@ it("净化他人城池可被识破，生效后同步清除燃烧且护盾继续�
   submit(authority, replica, { ...attack, targets: [TILE] });
   expect(findHolding(authority.players[1], CITY)).toMatchObject({
     defense: 40,
-    shield: { points: 3, expiresRound: 2 },
+    shield: [{ points: 3, expiresRound: 4 }],
   });
 });
 
@@ -269,7 +269,9 @@ it("施火者破产后仍是伤害来源，城主破产后着火城回到无主�
   replica = reconnect(authority);
   submit(authority, replica, { type: "useJinnang", cardId: "布防" });
   submit(authority, replica, { type: "useJinnang", cardId: "布防", targets: [TILE] });
-  expect(replica.snapshot.players[1].properties[0].shield).toEqual({ points: 6, expiresRound: 2 });
+  expect(replica.snapshot.players[1].properties[0].shield).toEqual([
+    { points: 6, expiresRound: 4 },
+  ]);
   armDebt(authority, 20000, 2);
   replica = reconnect(authority);
   submit(authority, replica, { type: "declareBankruptcy" });

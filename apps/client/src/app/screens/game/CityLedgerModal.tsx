@@ -38,11 +38,8 @@ export function CityLedger({
               >
                 <TileThumb city={city} className="zl-estate-thumb" />
                 <span className="zl-estate-facts">
-                  <span>{owner.level} 级</span>
-                  <span>
-                    <small>{isCapital ? "都城补给" : "每轮守城收益"}</small>
-                    <strong>{formatMoney(owner.currentIncome)}</strong>
-                  </span>
+                  <small>{isCapital ? "都城补给" : "每轮守城收益"}</small>
+                  <strong>{formatMoney(owner.currentIncome)}</strong>
                 </span>
               </Button>
             );

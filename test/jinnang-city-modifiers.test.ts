@@ -99,7 +99,7 @@ it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣�
   expect(restored.snapshot().cityDamageBonus).toBe(1);
   expect(findHolding(restored.players[1], CITY)).toMatchObject({
     defense: 37,
-    shield: { points: 12, expiresRound: 2 },
+    shield: [{ points: 12, expiresRound: 4 }],
     burning: { sourceSeat: 0, marks: 3, progress: 2 },
   });
   expect(restored.players[0].cash).toBe(cashBeforeCounter);
@@ -113,7 +113,7 @@ it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣�
     damageRanking: [{ seat: 0, damage: 5 }],
     burning: { sourceSeat: 0, marks: 2, progress: 0 },
   });
-  expect(holding).not.toHaveProperty("shield");
+  expect(holding?.shield).toEqual([{ points: 10, expiresRound: 4 }]);
   expect(restored.players[0].cash).toBe(cashBeforeCounter);
   expect(
     restored.gameEvents.filter(
@@ -125,9 +125,8 @@ it("恢复后用本回合临阵磨枪结算到期燃烧，布防叠加挡下扣�
       origin: "burning",
       shieldLoss: 2,
       defenseLoss: 0,
-      shield: { points: 10, expiresRound: 2 },
+      shield: [{ points: 10, expiresRound: 4 }],
     },
-    { kind: "propertyShieldChanged", reason: "expired", amount: 10, shield: null },
   ]);
 });
 
@@ -193,7 +192,7 @@ it("额外回合清除未用的临阵磨枪，升级后的布防照常抵挡冲�
   expect(findHolding(g.players[0], CITY)).toMatchObject({
     level: 2,
     defense: 30,
-    shield: { points: 6, expiresRound: 2 },
+    shield: [{ points: 6, expiresRound: 4 }],
   });
 
   armPhase(g, { activeIndex: 1, turnPhase: "AwaitingJinnang" });

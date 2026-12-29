@@ -620,7 +620,7 @@ const ALL_KIND_BODIES: GameEventBody[] = [
     propertyId: "xuchang",
     reason: "granted",
     amount: 6,
-    shield: { points: 6, expiresRound: 2 },
+    shield: [{ points: 6, expiresRound: 4 }],
   },
   { kind: "cityDamageBonusChanged", bonus: 1 },
   {
