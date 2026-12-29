@@ -66,9 +66,24 @@ fi
 
 type Execute = (args: string[], options?: { cwd?: string; input?: Buffer }) => Buffer;
 type ReleaseFile = { path: string; sha256: string };
+interface ServerDelivery {
+  archive: ReleaseFile;
+  apk: ReleaseFile;
+  installer: ReleaseFile;
+}
+
 type DeployTarget =
   | { kind: "source"; dryRun: boolean }
-  | { kind: "release"; tag: string; archive: ReleaseFile; apk: ReleaseFile };
+  | ({ kind: "release"; tag: string } & ServerDelivery);
+
+/** 正式发版与手动部署使用同一入口，依赖从各自的构建目录解析。 */
+export function buildVpsInstaller(bun: string, root: string, output: string): void {
+  const result = Bun.spawnSync(
+    [bun, "build", "scripts/deploy-server.ts", "--target=bun", "--outfile", output],
+    { cwd: root },
+  );
+  if (result.exitCode !== 0) throw new Error(`构建 VPS 安装器失败\n${result.stderr.toString()}`);
+}
 
 export interface PublicServerVerification {
   serverBase: string;
@@ -131,15 +146,18 @@ async function deployTarget(target: DeployTarget, execute: Execute): Promise<str
       return `${prepared}\n预检通过\n${checked}`;
     }
 
-    phase = "构建 VPS 安装器";
-    const tool = await Bun.build({
-      entrypoints: [join(import.meta.dir, "deploy-server.ts")],
-      outdir: stage,
-      target: "bun",
-    });
-    if (!tool.success) throw new AggregateError(tool.logs, "构建 VPS 安装器失败");
+    const installer = join(dirname(archive), "deploy-server.js");
+    if (target.kind === "source") {
+      phase = "构建 VPS 安装器";
+      buildVpsInstaller(process.execPath, resolve(import.meta.dir, ".."), installer);
+    } else if (
+      installer !== target.installer.path ||
+      createHash("sha256").update(readFileSync(installer)).digest("hex") !== target.installer.sha256
+    ) {
+      throw new Error(`VPS 安装器与发版回执不符:${installer}`);
+    }
     phase = "准备上传文件";
-    const files = ["deploy-server.js", "-C", dirname(archive), filename];
+    const files = ["-C", dirname(archive), "deploy-server.js", filename];
     const digests = [sha256];
     if (target.kind === "release") {
       const apk = resolve(target.apk.path);
@@ -189,11 +207,10 @@ export async function deployVps(args: string[], execute: Execute = run): Promise
 
 export function deployReleaseServer(
   tag: string,
-  archive: ReleaseFile,
-  apk: ReleaseFile,
+  delivery: ServerDelivery,
   execute: Execute = run,
 ): Promise<string> {
-  return deployTarget({ kind: "release", tag, archive, apk }, execute);
+  return deployTarget({ kind: "release", tag, ...delivery }, execute);
 }
 
 export async function verifyPublicRelease(
