@@ -41,7 +41,7 @@ it.each(["修缮", "增援"])("%s 跳过防御值已打空的都城，非法提�
   expect(engine.choicesFor()).not.toContainEqual(
     expect.objectContaining({ targetTileIndex: tileIndex }),
   );
-  expect(engine.submitCommand({ ...command, targets: [tileIndex] })).toBeUndefined();
+  expect(engine.submitCommand({ ...command, targets: [tileIndex] })).toBe("所选目标不可用");
   expect(engine.choicesFor()).toContainEqual(
     expect.objectContaining({ targetTileIndex: repairable.index, available: true }),
   );

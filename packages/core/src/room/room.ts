@@ -10,7 +10,6 @@
 import type { GameCommand, GameEngine, SeatConfig } from "../engine/authority";
 import { isSingleCjk, MAX_SEAT_COUNT, MIN_SEAT_COUNT } from "../engine/constants";
 import { decisionSeatOf } from "../engine/decision-seat";
-import { isLogWarning } from "../engine/model";
 import { pendingReactionSeats } from "../engine/reaction-window";
 import { SnapshotConfigMismatch } from "../engine/snapshot";
 // 国号重名前缀算法(E7/#19)下沉 core:大厅客户端用同一纯函数做重名预告,开局定稿同源
@@ -666,17 +665,13 @@ export class RoomRegistry {
     const room = this.rooms.get(roomId);
     if (!room || !room.engine) return;
     const { engine } = room;
-    const logOffset = engine.log.length;
     // 应答可关闭原窗并打开下一窗，必须在保存成功后才替换原局面与截止时刻。
     const change =
       cmd.type === "respondReaction" || cmd.type === "chooseRoundSkill"
         ? stageEngineChange(engine, (draft) => draft.submitCommand(cmd))
         : undefined;
     const rejection = change === undefined ? engine.submitCommand(cmd) : change.result;
-    const log = change === undefined ? engine.log : change.snapshot.log;
-    // 只定位本次同步权威处理写出的警告。日志原文可能含牌面。
-    const warning = log.slice(logOffset).findIndex(isLogWarning);
-    this.persist(room, rejection === undefined && warning === -1, change);
+    this.persist(room, rejection === undefined, change);
     if (rejection !== undefined) throw new RoomError(400, rejection);
     this.watchdogs.syncDecisionTimers(room, onUpdate);
     onUpdate?.(room);

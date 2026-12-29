@@ -1202,8 +1202,9 @@ describe("折叠投影器 · 城池族", () => {
       ),
     ).toEqual([own.index]);
     for (const invalid of [enemy.index, capital.index]) {
-      expect(submit({ ...choose, targets: [invalid] })).toEqual([]);
-      expect(replica.snapshot.players[seat].jinnangHand).toEqual(["布防", "布防"]);
+      expect(authority.submitCommand({ ...choose, targets: [invalid] })).toBe("所选目标不可用");
+      expect(authority.gameEvents).toEqual([]);
+      expect(authority.players[seat].jinnangHand).toEqual(["布防", "布防"]);
       expect(authority.pendingJinnang).toEqual({ cardId: "布防", handIndex: 0 });
       expect(authority.log.at(-1)?.warning).toEqual({
         kind: "commandGuard",
@@ -1453,7 +1454,10 @@ describe("折叠投影器 · 城池族", () => {
     expect(seatReplicaForTest(authority, owner).snapshot.players[owner].properties).toEqual(
       replica.snapshot.players[owner].properties,
     );
-    expect(submit({ type: "endDecision" })).toEqual([]);
+    expect(authority.submitCommand({ type: "endDecision" })).toBe(
+      "阶段不符（需要 AwaitingDecision，当前 AwaitingJinnang）",
+    );
+    expect(authority.gameEvents).toEqual([]);
   });
 
   it("临阵磨枪叠加影响火烧连营波及的各城，全被护盾吸收仍点燃并记榜", () => {

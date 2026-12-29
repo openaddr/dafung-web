@@ -294,8 +294,9 @@ function liquidateProperty(g: GameEngine, { id, name, price: gain }: BankruptcyS
 }
 
 /** 提交时按当前库存重新核价，整批核验通过后才按提交顺序变现并一次清偿。 */
-export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]): void {
-  if (!g.assertPhase("AwaitingBankruptcySettle", "ConfirmBankruptcySettle")) return;
+export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]): string | void {
+  const phaseError = g.phaseRejection("AwaitingBankruptcySettle", "ConfirmBankruptcySettle");
+  if (phaseError !== undefined) return phaseError;
   const p = g.activePlayer;
   const debt = g.pendingDebt!;
   const creditor = debt.creditor;
@@ -304,29 +305,30 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
   let proceeds = p.cash;
   for (const asset of assets) {
     if (proceeds >= debt.amount) {
-      g.warnCommand("settlementAlreadyCovered", "清偿:已凑足债务,不可再卖");
-      return;
+      return g.rejectCommand("settlementAlreadyCovered", "清偿:已凑足债务,不可再卖");
     }
     const index = available.findIndex((option) => sameBankruptcyAsset(option, asset));
     if (index < 0) {
       if (asset.kind === "treasure") {
-        g.warnCommand("settlementTreasureUnavailable", `清偿:珍宝 ${asset.id} 数量不足或不在手中`);
-      } else if (asset.kind !== "property") {
-        g.warnCommand("settlementInvalidAsset", "清偿:仅可变卖珍宝与非都城城池");
-      } else if (asset.id === g.board.at(p.capitalIndex).propertyId) {
-        g.warnCommand("capitalSaleForbidden", "清偿:都城不可变卖");
-      } else {
-        g.warnCommand("settlementCityUnavailable", `清偿:城 ${asset.id} 不在手中或重复选择`);
+        return g.rejectCommand(
+          "settlementTreasureUnavailable",
+          `清偿:珍宝 ${asset.id} 数量不足或不在手中`,
+        );
       }
-      return;
+      if (asset.kind !== "property") {
+        return g.rejectCommand("settlementInvalidAsset", "清偿:仅可变卖珍宝与非都城城池");
+      }
+      if (asset.id === g.board.at(p.capitalIndex).propertyId) {
+        return g.rejectCommand("capitalSaleForbidden", "清偿:都城不可变卖");
+      }
+      return g.rejectCommand("settlementCityUnavailable", `清偿:城 ${asset.id} 不在手中或重复选择`);
     }
     const [option] = available.splice(index, 1);
     sale.push(option);
     proceeds += option.price;
   }
   if (proceeds < debt.amount) {
-    g.warnCommand("settlementInsufficient", "清偿:所选资产不足,请调整预选或明确认破产");
-    return;
+    return g.rejectCommand("settlementInsufficient", "清偿:所选资产不足,请调整预选或明确认破产");
   }
   for (const option of sale) {
     if (option.kind === "treasure") liquidateTreasure(g, option);
@@ -370,8 +372,9 @@ export function confirmBankruptcySettle(g: GameEngine, assets: BankruptcyAsset[]
 }
 
 /** 明确认破产时扫账、清除持技，并将托管珍宝放回牌堆。 */
-export function declareBankruptcy(g: GameEngine): void {
-  if (!g.assertPhase("AwaitingBankruptcySettle", "DeclareBankruptcy")) return;
+export function declareBankruptcy(g: GameEngine): string | void {
+  const phaseError = g.phaseRejection("AwaitingBankruptcySettle", "DeclareBankruptcy");
+  if (phaseError !== undefined) return phaseError;
   const p = g.activePlayer;
   const debt = g.pendingDebt!;
   const creditor = debt.creditor;

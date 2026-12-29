@@ -2,7 +2,6 @@ import { roundSkillAnswerError } from "../engine/round-skill-draft";
 import { roundSkillDecisionPointOf } from "./round-skill-decisions";
 import { GameEngine, type TurnPhase } from "../engine/authority";
 import { checkpointDicePins } from "../engine/dice";
-import { isLogWarning, publicLogWarningReason } from "../engine/model";
 import { reactionAnswerError } from "../engine/reaction-window";
 import { capitalChoiceOf } from "../engine/setup-flow";
 import type { GameSnapshot } from "../engine/snapshot";
@@ -274,16 +273,5 @@ export function stagePlayerSubmission(
   );
   if (rejection !== undefined)
     return { result: { outcome: "rejected", reasonCode: "invalidCandidate", reason: rejection } };
-  const warning = change.snapshot.log
-    .slice(authority.log.length)
-    .find((line) => isLogWarning(line) && line.warning !== undefined);
-  if (warning)
-    return {
-      result: {
-        outcome: "rejected",
-        reasonCode: "invalidCandidate",
-        reason: publicLogWarningReason(warning),
-      },
-    };
   return { result: { outcome: "accepted" }, change };
 }

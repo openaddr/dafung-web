@@ -352,7 +352,8 @@ export function respondReaction(
   handIndex?: number,
   targetTileIndex?: number,
 ): string | void {
-  if (!g.assertPhase("AwaitingReaction", "respondReaction")) return "当前没有可应答的响应窗";
+  if (g.phaseRejection("AwaitingReaction", "respondReaction") !== undefined)
+    return "当前没有可应答的响应窗";
   const pr = g.pendingReaction;
   if (pr == null) throw new Error("respondReaction:AwaitingReaction 相位无挂起响应窗(状态机 bug)");
   // 拦检必须指定保留至到达的那张牌。直接驱动的识破、拼点场景仍可按牌名用首张。

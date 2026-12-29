@@ -17,7 +17,6 @@ import {
   readBotSeats,
 } from "@dafung/core/protocol/room-creation";
 import { fingerprint } from "@dafung/core/room/seat-projection";
-import { publicLogWarningReason } from "@dafung/core/engine/model";
 import { roundSkillDecisionOf } from "@dafung/core/room/round-skill-decisions";
 import { skillSwapDecisionOf } from "@dafung/core/room/skill-swap-decisions";
 import {
@@ -165,15 +164,6 @@ function autoDrive(e: GameEngine): { stoppedBy: "human" | "over" | "idle"; steps
   return { stoppedBy: "over", steps };
 }
 
-/** 权威命令直接返回拒绝原因，相位和选项守卫以结构化警告给出公开原因。 */
-function submitCmd(e: GameEngine, cmd: GameCommand): { ok: boolean; reason?: string } {
-  const logBefore = e.log.length;
-  const rejection = e.submitCommand(cmd);
-  if (rejection !== undefined) return { ok: false, reason: rejection };
-  const warning = e.log.slice(logBefore).find((line) => line.warning !== undefined);
-  return warning ? { ok: false, reason: publicLogWarningReason(warning) } : { ok: true };
-}
-
 // ──────────────────────────── main ────────────────────────────
 function main(): void {
   const argv = process.argv.slice(2);
@@ -255,7 +245,8 @@ function main(): void {
 
     // 读取命令只查当前局面，操作类命令在回报前写回状态。
     const { engine, config } = loadEngineAt(path);
-    function reportMove({ ok, reason }: ReturnType<typeof submitCmd>, cmd?: GameCommand): void {
+    function reportMove(reason: string | void, cmd?: GameCommand): void {
+      const ok = reason === undefined;
       saveEngineAt(path, engine, config);
       console.log(JSON.stringify({ ok, reason, command, cmd, ...statusOf(engine) }, null, 2));
     }
@@ -312,22 +303,22 @@ function main(): void {
         if (!Number.isFinite(tileIndex)) throw new Error("用法:pick-capital <tileIndex>");
         const idx = engine.currentSetupPlayerIndex;
         if (idx < 0) throw new Error("非选都阶段");
-        return reportMove(engine.pickCapital(idx, tileIndex));
+        return reportMove(engine.pickCapital(idx, tileIndex).reason);
       }
       case "roll":
-        return reportMove(submitCmd(engine, { type: "rollAndMove" }));
+        return reportMove(engine.submitCommand({ type: "rollAndMove" }));
       case "buy":
-        return reportMove(submitCmd(engine, { type: "buyProperty" }));
+        return reportMove(engine.submitCommand({ type: "buyProperty" }));
       case "upgrade":
-        return reportMove(submitCmd(engine, { type: "upgradeProperty" }));
+        return reportMove(engine.submitCommand({ type: "upgradeProperty" }));
       case "skip":
-        return reportMove(submitCmd(engine, { type: "endDecision" }));
+        return reportMove(engine.submitCommand({ type: "endDecision" }));
       case "fair":
       case "premium": {
         const treasureId = positionals[1];
         if (!treasureId) throw new Error(`用法:${command} <treasureId>`);
         return reportMove(
-          submitCmd(engine, {
+          engine.submitCommand({
             type: "resolveTreasureOwner",
             action: { type: command, treasureId },
           }),
@@ -335,13 +326,13 @@ function main(): void {
       }
       case "tskip":
         return reportMove(
-          submitCmd(engine, { type: "resolveTreasureOwner", action: { type: "skip" } }),
+          engine.submitCommand({ type: "resolveTreasureOwner", action: { type: "skip" } }),
         );
       case "cmd": {
         const jsonStr = positionals[1];
         if (!jsonStr) throw new Error("用法:cmd <json>(GameCommand JSON 字符串)");
         const cmd = JSON.parse(jsonStr) as GameCommand;
-        return reportMove(submitCmd(engine, cmd), cmd);
+        return reportMove(engine.submitCommand(cmd), cmd);
       }
       case "status": {
         const seat = intFlag(flags, "seat");

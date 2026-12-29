@@ -111,8 +111,9 @@ function changeJinnangTargetStep(g: GameEngine, change: JinnangTargetChange): vo
 export function resolveJinnang(
   g: GameEngine,
   { cardId, targets, cancel, handIndex, asCardId }: UseJinnangCommand,
-): void {
-  if (!g.assertPhase("AwaitingJinnang", "resolveJinnang")) return;
+): string | void {
+  const phaseError = g.phaseRejection("AwaitingJinnang", "resolveJinnang");
+  if (phaseError !== undefined) return phaseError;
   const p = g.activePlayer;
   const userSeat = g.players.indexOf(p);
   const pending = g.pendingJinnang;
@@ -122,33 +123,28 @@ export function resolveJinnang(
     (handIndex !== undefined && (cardId == null || g.pendingSkill)) ||
     (targets !== undefined && (!pending || cardId == null || cancel))
   ) {
-    g.warnCommand("targetStepMismatch", "当前锦囊步骤不能使用所提交的牌位或目标");
-    return;
+    return g.rejectCommand("targetStepMismatch", "当前锦囊步骤不能使用所提交的牌位或目标");
   }
   if (pending) {
     if (
       (cardId != null && (cardId !== pending.cardId || asCardId !== pending.asCardId)) ||
       (handIndex !== undefined && handIndex !== pending.handIndex)
     ) {
-      g.warnCommand("targetStepMismatch", "命令指向的锦囊与已选手牌不同");
-      return;
+      return g.rejectCommand("targetStepMismatch", "命令指向的锦囊与已选手牌不同");
     }
     if (p.jinnangHand[pending.handIndex] !== pending.cardId) {
-      g.warnCommand(
+      return g.rejectCommand(
         "jinnangUnavailable",
         `已选手牌位置 ${pending.handIndex} 无锦囊【${pending.cardId}】`,
       );
-      return;
     }
   }
   // ── 技能目标段在场:锦囊命令只放行「收卷」语义(#188 档 3)──
   if (g.pendingSkill) {
     if (cardId == null || cancel) {
-      resolveSkill(g, { skillId: g.pendingSkill.skillId, cancel: true });
-      return;
+      return resolveSkill(g, { skillId: g.pendingSkill.skillId, cancel: true });
     }
-    g.warnCommand("targetStepMismatch", `技能目标段内收到锦囊命令:${cardId}`);
-    return;
+    return g.rejectCommand("targetStepMismatch", `技能目标段内收到锦囊命令:${cardId}`);
   }
 
   // ── 目标段:提交目标 / 作罢 ──
@@ -173,8 +169,7 @@ export function resolveJinnang(
       targets.length > selection.max ||
       new Set(targets).size !== targets.length
     ) {
-      g.warnCommand("targetStepMismatch", `目标段命令与载荷不符:${cardId}`);
-      return;
+      return g.rejectCommand("targetStepMismatch", `目标段命令与载荷不符:${cardId}`);
     }
     // 所有目标都必须出现在本步可用选项中。
     const isCity = selection.domain === "city";
@@ -184,8 +179,10 @@ export function resolveJinnang(
         !Number.isInteger(target) ||
         !choices.some((o) => o.available && (isCity ? o.targetTileIndex : o.targetSeat) === target)
       ) {
-        g.warnCommand("targetUnavailable", `目标不可用:${isCity ? "城格" : "座位"} ${target}`);
-        return;
+        return g.rejectCommand(
+          "targetUnavailable",
+          `目标不可用:${isCity ? "城格" : "座位"} ${target}`,
+        );
       }
     }
     g.pendingJinnang = null;
@@ -195,8 +192,7 @@ export function resolveJinnang(
 
   // ── 卡牌段 ──
   if (cancel) {
-    g.warnCommand("cancelUnavailable", "当前没有可取消的锦囊目标段");
-    return;
+    return g.rejectCommand("cancelUnavailable", "当前没有可取消的锦囊目标段");
   }
   if (cardId == null) {
     g.logEvent("system", p.guohao, `${p.guohao} 锦囊今不用`, `jinnangPass player=${p.id}`);
@@ -207,20 +203,20 @@ export function resolveJinnang(
   // 只给牌名的既有命令按从左到右的顺序出第一张同名牌。
   const index = handIndex === undefined ? p.jinnangHand.indexOf(cardId) : handIndex;
   if (!Number.isSafeInteger(index) || p.jinnangHand[index] !== cardId) {
-    g.warnCommand("jinnangUnavailable", `${p.guohao} 手牌位置 ${index} 无锦囊【${cardId}】`);
-    return;
+    return g.rejectCommand(
+      "jinnangUnavailable",
+      `${p.guohao} 手牌位置 ${index} 无锦囊【${cardId}】`,
+    );
   }
   const option = jinnangPlayChoice(g, index, asCardId);
   if (option === null) {
-    g.warnCommand("jinnangUnavailable", "本轮没有可用的妙计机会");
-    return;
+    return g.rejectCommand("jinnangUnavailable", "本轮没有可用的妙计机会");
   }
   if (!option.available) {
-    g.warnCommand(
+    return g.rejectCommand(
       "jinnangUnavailable",
       `${p.guohao} 锦囊【${option.label}】不可用:${option.reason}`,
     );
-    return;
   }
   const play = { cardId, handIndex: index, ...(asCardId === undefined ? {} : { asCardId }) };
   const def = jinnangCardOf(playedCardId(play));
@@ -335,11 +331,15 @@ function settleJinnangPlay(
 }
 
 /** 出牌阶段选定主动技，确认合法目标后一次结清费用、冷却和效果。 */
-export function resolveSkill(g: GameEngine, command: Omit<ActiveSkillCommand, "type">): void {
-  if (!g.assertPhase("AwaitingJinnang", "resolveSkill")) return;
+export function resolveSkill(
+  g: GameEngine,
+  command: Omit<ActiveSkillCommand, "type">,
+): string | void {
+  const phaseError = g.phaseRejection("AwaitingJinnang", "resolveSkill");
+  if (phaseError !== undefined) return phaseError;
   const { skillId } = command;
   const plan = planActiveSkill(g, command);
-  if (plan.kind === "reject") return g.warnCommand(plan.code, plan.detail);
+  if (plan.kind === "reject") return g.rejectCommand(plan.code, plan.detail);
   if (plan.kind === "select") {
     changeJinnangTargetStep(g, { pendingSkill: { skillId } });
     return;
