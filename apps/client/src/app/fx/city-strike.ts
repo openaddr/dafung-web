@@ -1,10 +1,12 @@
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
+import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import type { BoardAnchor } from "@app/components/board/board-viewport";
-import { shieldExpiryText } from "@app/components/board/city-scene";
+import { cityFireState, shieldExpiryText } from "@app/components/board/city-scene";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import type { CityBurning, CityShield } from "@dafung/core/engine/model";
+import type { HoldingRecord } from "@dafung/core/engine/player-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
@@ -93,6 +95,8 @@ export interface StrikeReward {
 }
 
 interface StrikeChange {
+  /** 下一笔尚未揭晓时，快查仍读这笔之前的持有期和伤害榜。 */
+  beforeHolding?: HoldingRecord;
   sourceSeat: number | null;
   owner: number;
   ownerColorIndex: number;
@@ -107,6 +111,9 @@ interface StrikeChange {
   shieldBatches?: CityShield | null;
   shieldLoss: number;
   defenseLoss: number;
+  trendBonus?: number;
+  /** 空城计实际生效，包含原有 1 点、实扣为零。 */
+  protected?: boolean;
   sound: CityDamageSound | null;
   takeover: ReturnType<typeof cityTakeover> | null;
   capitalLoss: { amount: number; cashAfter: number; toTreasury: boolean } | null;
@@ -234,7 +241,7 @@ export function cityStatusBefore(
   owner: number,
   propertyId: string,
 ) {
-  const city = previous?.[owner].properties.find((holding) => holding.propertyId === propertyId);
+  let city = previous?.[owner].properties.find((holding) => holding.propertyId === propertyId);
   let shield: CityShield | null | undefined = city?.shield;
   let defense = city?.defense;
   for (let i = 0; i < index; i++) {
@@ -245,6 +252,7 @@ export function cityStatusBefore(
       event.propertyId === propertyId
     ) {
       if (!event.holding) throw new Error(`接城缺少持有记录：${propertyId}`);
+      city = event.holding;
       defense = event.holding.defense;
       shield = event.holding.shield;
     }
@@ -254,12 +262,25 @@ export function cityStatusBefore(
       shield = event.shield;
     if (event.kind === "propertyDamaged" || event.kind === "propertyDefenseRestored")
       defense = event.defense;
+    if (city && event.kind === "propertyDamaged")
+      city = {
+        ...city,
+        level: event.level,
+        burning: event.burning,
+        damageRanking: event.damageRanking,
+      };
+    if (city && event.kind === "propertyDefenseRestored" && event.damageRanking !== undefined)
+      city = { ...city, damageRanking: event.damageRanking };
+    if (city && event.kind === "propertyBurningChanged") city = { ...city, burning: event.burning };
     if (
       event.kind === "propertyUpgraded" ||
       event.kind === "capitalSelected" ||
       event.kind === "propertyBought"
-    )
+    ) {
+      city = event.holding;
+      shield = city.shield;
       defense = event.holding.defense;
+    }
   }
   // 首份摘要没有批首资料。下一次改防的前值就是这笔布防时的值。
   if (defense === undefined && events[index].kind === "propertyShieldChanged") {
@@ -273,7 +294,11 @@ export function cityStatusBefore(
       if (event.kind === "propertyUpgraded") return { shield, defense: event.previous.defense };
     }
   }
-  return { shield, defense };
+  const beforeHolding =
+    city && defense !== undefined
+      ? { ...city, defense, shield: shield === null ? undefined : shield }
+      : undefined;
+  return { shield, defense, beforeHolding };
 }
 
 export function cityStatusChange(
@@ -338,6 +363,7 @@ export function cityStatusChange(
     strike,
     loss: {
       ...change,
+      beforeHolding: before.beforeHolding,
       beforeShieldBatches: before.shield,
       sourceSeat: expired ? null : strike.seat,
       owner,
@@ -361,14 +387,14 @@ export function cityImprovement(
   state: SeatPresentationState,
   event: Extract<GameEvent, { kind: "propertyDefenseRestored" | "propertyUpgraded" }>,
   eventIndex: number,
-  card: CityStrike | null = null,
-  restoredShield?: CityShield | null,
+  card: CityStrike | null,
+  beforeStatus: ReturnType<typeof cityStatusBefore>,
 ): StrikeResult {
   const owner = eventSeat(state.players, event);
   const strike = card === null ? localStrike(state, owner, event) : card;
   const upgrade = event.kind === "propertyUpgraded";
   const { level, defense, burning } = upgrade ? event.holding : event;
-  const batches = upgrade ? event.holding.shield : restoredShield;
+  const batches = upgrade ? event.holding.shield : beforeStatus.shield;
   const shield = upgrade ? shieldPointsOf(batches) : event.shieldPoints;
   const before = upgrade ? event.previous : { level, defense: defense - event.delta, burning };
   if (
@@ -382,6 +408,7 @@ export function cityImprovement(
     strike,
     eventIndex,
     loss: {
+      beforeHolding: beforeStatus.beforeHolding,
       sourceSeat: strike.seat,
       owner,
       ownerColorIndex: state.players[owner].colorIndex,
@@ -411,6 +438,20 @@ export function cityImprovement(
 }
 
 type Hit = Extract<GameEvent, { kind: "propertyDamaged" }>;
+
+/** 只认本击之前的公开保城回执。无来源须显式为 null，不能借用行动席或城主。 */
+export function cityHit(state: SeatPresentationState, hit: Hit, prior: BroadcastEvent | undefined) {
+  if (hit.sourceSeat !== null) eventSeatPlayer(state.players, hit.sourceSeat, "城池伤害来源");
+  const saved = prior?.kind === "skillFired" && prior.skillId === "kongchengji";
+  if (
+    saved &&
+    (prior.turn !== hit.turn || prior.seat !== hit.seat || prior.propertyId !== hit.propertyId)
+  )
+    throw new Error("空城计与城损回执的回合、城主或城池不符");
+  return { ...hit, protected: saved };
+}
+
+export type CityDamage = ReturnType<typeof cityHit>;
 
 /** 失银技能可能在同批改变余额，只认扣款当时的回执。 */
 export function recordCapitalLoss(
@@ -459,6 +500,7 @@ export function cityTakeover(
       ownerGuohao: null,
       level: null,
       defense: null,
+      reason: "无人符合接城条件",
       decision: null,
     } as const;
   if (
@@ -469,13 +511,14 @@ export function cityTakeover(
   )
     throw new Error(`攻陷缺少接城依据：${hit.propertyId}`);
   const { guohao, colorIndex } = eventSeatPlayer(state.players, toSeat, "攻陷接城");
+  const reason = succession === "firstToReach" ? "同分先达到" : "累计伤害最高";
   let decision: CityDecision | null = null;
   if (hit.sourceSeat !== toSeat) {
     const owner = hit.damageRanking.find(({ seat }) => seat === toSeat);
     if (!owner) throw new Error(`伤害榜缺少接城人：${hit.propertyId}`);
     const source = hit.damageRanking.find(({ seat }) => seat === hit.sourceSeat);
     decision = {
-      reason: succession === "firstToReach" ? "同分先达到" : "累计伤害最高",
+      reason,
       ownerDamage: owner.damage,
       sourceDamage: source === undefined ? null : source.damage,
     };
@@ -486,6 +529,7 @@ export function cityTakeover(
     ownerGuohao: guohao,
     level: holding.level,
     defense: holding.defense,
+    reason,
     decision,
   } as const;
 }
@@ -527,7 +571,7 @@ export function addReward(rewards: StrikeReward[], payment: StrikeReward) {
 export function strikeLoss(
   state: SeatPresentationState,
   strike: CityStrike,
-  hit: Hit,
+  hit: CityDamage,
   events: readonly GameEvent[],
   eventIndex: number,
   sound: CityDamageSound | null,
@@ -558,6 +602,8 @@ export function strikeLoss(
     owner: hit.seat,
     ownerColorIndex: state.players[hit.seat].colorIndex,
     ownerGuohao: state.players[hit.seat].guohao,
+    protected: hit.protected,
+    trendBonus: hit.trendBonus,
     impact: hit.impact,
     origin: hit.origin,
     restored: 0,
@@ -657,12 +703,16 @@ export function strikePlaque(
     return {
       shieldExpiry,
       shieldPoints: shownShield,
-      ...(previousFire && { fireMarks: previousFire.marks, fireProgress: previousFire.progress }),
+      ...(previousFire && cityFireState(previousFire)),
     };
   const city = frames.find(({ strike }) => strike === result.strike);
   const { beforeLevel, beforeDefense, defenseLoss, level, defense, shield } = result.loss;
   const stage = city?.stage;
-  const fire = city && city.loss !== null ? result.loss.burning : previousFire;
+  // 同批先退盾，无盾城等扣防拍才消耗旧火。
+  const waiting =
+    stage === "shield" && result.loss.origin === "burning" && result.loss.shieldLoss === 0;
+  // 有城损回执时必有命中前的火势，更早的净化也须等落线后才熄火。
+  const fire = city && city.loss !== null && !waiting ? result.loss.burning : previousFire!;
   const marks = {
     shieldExpiry,
     ...((result.loss.impact === "capitalBreached" || result.loss.rankingCleared) && {
@@ -672,8 +722,7 @@ export function strikePlaque(
     ownerGuohao: result.loss.ownerGuohao,
     // 定位与读屏保留原主到接城拍，不能先按批末副本圈出新主的城。
     isSeatHolding: result.loss.owner === locatedSeat,
-    fireMarks: fire ? fire.marks : 0,
-    fireProgress: fire ? fire.progress : 0,
+    ...cityFireState(fire),
   };
   switch (stage) {
     case "taken":
@@ -714,20 +763,33 @@ export function strikePlaque(
   }
 }
 
-/** 座位副本已交割整批城池，只撤回尚未在城匾揭晓的归属变化。 */
-export function visibleCityCount({ pending, frame }: StrikePlayback, seat: number, count: number) {
-  if (pending.length === 0) return count;
+/** 城况、当前伤害榜、回执与名下城池一起揭晓，收款仍等铜钱抵达。 */
+export function strikeRevealed({ stage, loss }: StrikeFrame, grouped: boolean) {
+  if (!loss) return false;
+  if (stage === "paid" || stage === "rebuilt" || stage === "taken" || stage === "retained")
+    return true;
+  if (grouped) return stage === "defense" && (loss.impact === "hit" || loss.impact === null);
+  return (
+    stage === "capitalBreach" ||
+    (stage === "defense" && loss.takeover === null && loss.level === loss.beforeLevel)
+  );
+}
+
+/** 第一笔尚未揭晓的变化前，已含同城此前每击。合批与跨批都按待播次序取值。 */
+export function pendingHoldings({ pending, frame }: StrikePlayback) {
+  const before = new Map<string, { seat: number; holding: HoldingRecord }>();
   const shown = frame === null ? [] : strikeFrames(frame);
   for (const item of pending) {
     for (const { strike, loss } of pendingCities(item)) {
-      if (loss.takeover === null) continue;
       const city = shown.find((entry) => entry.strike === strike);
-      if (city?.stage === "taken" || city?.stage === "paid") continue;
-      if (loss.owner === seat) count++;
-      if (loss.takeover.toSeat === seat) count--;
+      if (city && strikeRevealed(city, frame?.group !== undefined)) continue;
+      const holding = loss.beforeHolding;
+      if (!holding) throw new Error(`缺少揭晓前的持有记录：${strike.cityName}`);
+      if (!before.has(holding.propertyId))
+        before.set(holding.propertyId, { seat: loss.owner, holding });
     }
   }
-  return count;
+  return before;
 }
 
 export function pendingStrikeCash(

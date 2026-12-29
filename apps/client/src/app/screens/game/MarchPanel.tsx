@@ -1,5 +1,7 @@
 import type { Board } from "@dafung/core/engine/board";
-import { skillById } from "@dafung/core/engine/skills";
+import { DEFAULT_DIE_FACES } from "@dafung/core/engine/dice";
+import { formatMoney } from "@dafung/core/engine/money";
+import { skillById, skillDieFaces } from "@dafung/core/engine/skills";
 import { trendMarchBonus } from "@dafung/core/engine/trend-march";
 import { addMarchOrder, addMarchSkill, type MarchBonus } from "@app/fx/march-bonuses";
 import { useFxStore } from "@app/fx/fxStore";
@@ -15,33 +17,182 @@ import {
   type MarchTrail,
 } from "@app/fx/presentation";
 import type { GameSnapshot } from "@app/store/gameStore";
+import { Sym } from "../shared/Sym";
 import { BroadcastStatus } from "./BroadcastLine";
+import { MatchSeal } from "./MatchHeading";
 
 type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
+type ProgressReadout = MarchReadout | NonNullable<MarchTrail["progress"]>;
 type MarchReceipt = MarchEnding &
   Pick<MarchArrival, "walked"> & {
     totalSteps: number | null;
   };
 
-/** 双箭只计已亮出的急行令。出令或大势生效时，播报一并列出行动席的疾行。 */
-export function pendingMarchOrder(
-  turn: BroadcastGroup | undefined,
-  { turnPhase, turnNumber, activeIndex, players, trend }: GameSnapshot,
-) {
+/** 双箭只计已亮出的急行令。待掷的骰面和行军时的增步分列，不预判落点。 */
+export function pendingMarchOrder(turn: BroadcastGroup | undefined, snapshot: GameSnapshot) {
+  const { turnPhase, turnNumber, activeIndex, players, trend } = snapshot;
   if (turnPhase !== "AwaitingJinnang" && turnPhase !== "Roll") return null;
   if (!turn || turn.turn !== turnNumber) return null;
-  const bonuses: MarchBonus[] = [];
+  const orders: MarchBonus[] = [];
   for (const { source } of turn.actions) {
     if (source.kind !== "jinnang" || source.seat !== activeIndex) continue;
-    addMarchOrder(bonuses, source.cardId);
+    addMarchOrder(orders, source.cardId);
   }
-  const orderSteps = bonuses.reduce((sum, bonus) => sum + bonus.steps, 0);
+  const orderSteps = orders.reduce((sum, bonus) => sum + bonus.steps, 0);
+  const bonuses: MarchBonus[] = [];
   const trendSteps = trendMarchBonus(trend);
-  if (orderSteps === 0 && trendSteps === 0) return null;
   for (const { skillId } of players[activeIndex].heldSkills)
     addMarchSkill(bonuses, activeIndex, skillId);
   if (trendSteps > 0) bonuses.push({ kind: "trend", steps: trendSteps });
-  return { text: marchBonusText(bonuses), orderSteps };
+  const faces = skillDieFaces(snapshot, activeIndex);
+  const dieRange = faces === DEFAULT_DIE_FACES ? "" : `英姿 1–${faces} 点`;
+  const applied = marchBonusText(orders);
+  const automatic = bonuses.length ? `行军时 ${marchBonusText(bonuses)}` : "";
+  const text = [dieRange, applied, automatic].filter(Boolean).join(" · ");
+  return text
+    ? {
+        text,
+        orderSteps,
+        dieRange,
+        applied,
+        automatic,
+        broadcast: orderSteps > 0 || trendSteps > 0,
+      }
+    : null;
+}
+
+function arrivalAt(arrival: MarchArrival | MarchTrail | null, landing: ArrivalContext) {
+  const final = arrival?.stage === "restored" ? arrival.progress : arrival;
+  return final && sameMarchArrival(final, landing) ? final : null;
+}
+
+// 早到的应答可能已换窗或收窗。只从当前公开的拦检窗读待答席，不读选城和手牌。
+function waitingMarchOwner(snapshot: GameSnapshot, readout: MarchReadout) {
+  const view = snapshot.pendingReaction?.view;
+  return view?.kind === "march" &&
+    view.userSeat === readout.seat &&
+    snapshot.turnNumber === readout.turn &&
+    (readout.stage === "moving" ||
+      (readout.stage === "inspection" && view.tileIndex === readout.tileIndex))
+    ? snapshot.players[view.ownerSeat]
+    : null;
+}
+
+function marchStopVerb(stop: Exclude<ProgressReadout, { stage: "moving" }>) {
+  if (stop.stage === "inspection") return "暂驻";
+  if (stop.stage === "restored") return stop.walked < stop.totalSteps ? "止步" : "到达";
+  return marchArrivalVerb(stop);
+}
+
+/** 交易和购地、升级只读本次实际回合的行军。 */
+export function useMarchProgress(landing: ArrivalContext) {
+  return useFxStore(({ marchReadout, marchArrival }) => {
+    if (
+      marchReadout?.stage === "moving" &&
+      marchReadout.seat === landing.seat &&
+      marchReadout.turn === landing.turn
+    )
+      return marchReadout;
+    return arrivalAt(marchArrival, landing);
+  });
+}
+
+export function ResourceMarch({
+  snapshot,
+  board,
+  order,
+}: {
+  snapshot: GameSnapshot;
+  board: Board;
+  order: ReturnType<typeof pendingMarchOrder>;
+}) {
+  const { pendingLand, treasureVisitor, lastMove, activeIndex, turnNumber } = snapshot;
+  const readout = useFxStore(({ marchReadout, marchArrival }) => {
+    // 旁观席收到下一次落地时，上一席仍可能在走。先跟棋子，到达后再留读数。
+    if (marchReadout) return marchReadout;
+    if ((!pendingLand && !treasureVisitor) || !lastMove) return null;
+    return arrivalAt(marchArrival, {
+      seat: activeIndex,
+      turn: turnNumber,
+      tileIndex: lastMove.landIndex,
+    });
+  });
+  const supply = readout?.stage === "arrived" ? readout.supply : undefined;
+  const flying = useFxStore((s) => supply !== undefined && s.pendingSupplies.includes(supply));
+  if (readout !== null) {
+    const { stage, walked, totalSteps, bonuses } = readout;
+    const ended = stage === "arrived" || stage === "restored";
+    const owner = stage === "inspection" ? waitingMarchOwner(snapshot, readout) : null;
+    return (
+      <div className="resource-march" role="group" aria-label="行军进度">
+        <MatchSeal
+          player={readout.stage === "restored" ? snapshot.players[readout.seat] : readout}
+        />
+        <div>
+          <div className="march-course">
+            <MarchProgress readout={readout} compact />
+            <span className="march-marks" aria-hidden>
+              {Array.from({ length: totalSteps }, (_, step) => (
+                <i
+                  key={step}
+                  data-added={step >= readout.die || undefined}
+                  data-walked={step < walked || undefined}
+                  data-void={(ended && step >= walked) || undefined}
+                />
+              ))}
+            </span>
+            {stage === "moving" && readout.approach.length > 0 && (
+              <>
+                <Sym name="play" className="text-gold-bright" size={12} />
+                <span className="sr-only">继续行军</span>
+              </>
+            )}
+            {stage !== "moving" && (
+              <span
+                className="march-stop"
+                data-paused={stage === "inspection" || undefined}
+                data-supply={supply && (flying ? "pending" : "paid")}
+              >
+                <span className="sr-only">{marchStopVerb(readout)}</span>
+                {stage === "restored" ? board.at(readout.tileIndex).name : readout.cityName}
+                {owner && (
+                  <>
+                    <span className="sr-only">等待</span>
+                    <MatchSeal player={owner} />
+                  </>
+                )}
+              </span>
+            )}
+            {ended && walked < totalSteps && (
+              <span className="sr-only">余 {totalSteps - walked} 步作废</span>
+            )}
+            {supply && (
+              <span className="sr-only">
+                {flying ? "补给在途" : "补给到账"} {formatMoney(supply.amount)}
+              </span>
+            )}
+          </div>
+          {bonuses && <div className="march-bonuses">{marchBonusText(bonuses)}</div>}
+        </div>
+      </div>
+    );
+  }
+  if (order === null) return null;
+  return (
+    <div className="resource-march" role="group" aria-label="行军准备">
+      <MatchSeal player={snapshot.players[snapshot.activeIndex]} />
+      <div className="march-plan">
+        {order.dieRange && <span>{order.dieRange}</span>}
+        {order.applied && (
+          <span className="march-applied">
+            <span className="sr-only">已生效</span>
+            {order.applied}
+          </span>
+        )}
+        {order.automatic && <span className="march-automatic">{order.automatic}</span>}
+      </div>
+    </div>
+  );
 }
 
 export function marchArrivalVerb({ interceptedBy, capitalHalt }: MarchEnding): string {
@@ -95,7 +246,7 @@ export function MarchProgress({
 }: {
   stopStyle?: React.CSSProperties;
   compact?: boolean;
-  readout: MarchReadout | NonNullable<MarchTrail["progress"]>;
+  readout: ProgressReadout;
 }) {
   const { die, walked, totalSteps, bonuses } = readout;
   const timeline = readout.stage === "moving" ? readout.timeline : undefined;
@@ -168,15 +319,8 @@ function MarchStatus({
     const label = pendingSupplies.includes(readout.supply) ? "补给在途" : "补给";
     return `${label} +${amount} · ${cashBefore}→${after} 两${reached ? " · 达标" : ""}`;
   });
-  // 棋子仍在走前段时，城主可能已经放行。等候只认这次行军当前公开的拦检窗。
-  const view = snapshot.pendingReaction?.view;
-  const waiting =
-    view?.kind === "march" &&
-    view.userSeat === readout.seat &&
-    snapshot.turnNumber === readout.turn &&
-    (stage === "moving" || (stage === "inspection" && view.tileIndex === readout.tileIndex))
-      ? `等待「${snapshot.players[view.ownerSeat].guohao}」决定是否拦停`
-      : null;
+  const owner = waitingMarchOwner(snapshot, readout);
+  const waiting = owner && `等待「${owner.guohao}」决定是否拦停`;
   const detail =
     stage === "arrived"
       ? marchReceiptText(readout, supply, receipt)
@@ -209,20 +353,23 @@ function MarchStatus({
   );
 }
 
-/** 购地、升级只借题头显示本次骰点和步数，不从播报取上一笔回执。 */
-export function LandingProgress({ landing }: { landing: ArrivalContext }) {
-  const readout = useFxStore(({ marchReadout, marchArrival }) => {
-    if (
-      marchReadout?.stage === "moving" &&
-      marchReadout.seat === landing.seat &&
-      marchReadout.turn === landing.turn
-    )
-      return marchReadout;
-    return marchArrival?.stage === "arrived" && sameMarchArrival(marchArrival, landing)
-      ? marchArrival
-      : null;
-  });
-  return readout && <MarchProgress readout={readout} compact />;
+/** 购地、升级把原骰与步数留在题头，来源用下方通栏，避免挤掉暂收钮。 */
+export function LandingProgress({
+  landing,
+  breakdown,
+}: {
+  landing: ArrivalContext;
+  breakdown?: boolean;
+}) {
+  const readout = useMarchProgress(landing);
+  if (!readout) return null;
+  if (breakdown)
+    return (
+      readout.bonuses && (
+        <div className="march-bonuses text-center">{marchBonusText(readout.bonuses)}</div>
+      )
+    );
+  return <MarchProgress readout={readout} compact />;
 }
 
 interface MarchPanelProps {

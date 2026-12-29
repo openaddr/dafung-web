@@ -1,6 +1,6 @@
 // 左翼座次、中央沙盘、右翼操作共享同一局的座位视图。
 // 地图与席位的点击统一交给玩家意图，弹层沿用局内返回栈。
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
@@ -21,10 +21,13 @@ import { Theme } from "@dafung/core/engine/theme";
 import { useVictoryPrelude, useMatchPresentation } from "./match-presentation";
 import { LiveDuel } from "./DuelReceipts";
 import { useDuelOverlay } from "@app/fx/DuelSignsOverlay";
-import { useCityInspection } from "./city-inspection";
+import { CityInspectionContext, useCityInspection } from "./city-inspection";
+import { CityDamageRecap, useCityDamageRecap } from "@app/fx/city-damage-recap";
 import { useFxStore } from "@app/fx/fxStore";
+import { trendDraws } from "@app/fx/hand-draw";
+import { contestSettling, contestStandings } from "@app/fx/contest-standings";
 import { useMatchInspection } from "./match-inspection";
-import { useMatchSeats } from "./match-seats";
+import { expansionReceipt, useMatchSeats } from "./match-seats";
 import type { ArrivalContext } from "@app/fx/presentation";
 import { diagnosticControl, useMatchDiagnostics } from "./match-diagnostics";
 import { HandRack, JinnangDetailSheet } from "./HandRack";
@@ -38,8 +41,9 @@ import { SkillReading, SkillResourcePanel } from "./SkillResourcePanel";
 import { TreasurePanel } from "./TreasurePanel";
 import { MatchHeading } from "./MatchHeading";
 import { MatchPanel } from "./MatchPanel";
-import { LandingProgress } from "./MarchPanel";
+import { LandingProgress, ResourceMarch } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
+import { cashStandings } from "./cash-standings";
 import { seatTargetViews } from "./seat-targets";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
 import { PileButtons } from "./PileButtons";
@@ -159,10 +163,18 @@ function GameScreenLive({
     pendingDuels.some(({ contest }) => contest === snapshot.trendContest?.name),
   );
   const { victoryPrelude, duelPrelude, winnerPending, gameOver } = useVictoryPrelude(snapshot);
+  const winner = snapshot.isOver && !winnerPending ? snapshot.winner : null;
+  const racing = (snapshot.phase === "Playing" || winnerPending) && capitalBoard.capitals === null;
+  const standings = useMemo(
+    () => (racing ? cashStandings(warlords, snapshot.targetNetWorth) : null),
+    [racing, warlords, snapshot.targetNetWorth],
+  );
   // 终局已交付，查看统计和再战都在本机完成，无需等待房间重新连通。
   const connectionBlocked = connDown && !gameOver;
-  // 拼点判词未落时，连同榜单一起暂缓领奖操作和获奖席的行动高亮。
-  const prizePending = contestVerdictPending && snapshot.turnPhase === "AwaitingContestPrize";
+  // 轮末尚未结清或拼点判词未落时，连同榜单一起暂缓领奖与获奖席高亮。
+  const settlingContest = contestSettling(snapshot, seats.playback);
+  const prizePending =
+    (settlingContest || contestVerdictPending) && snapshot.turnPhase === "AwaitingContestPrize";
   const scrollDecision = prizePending ? null : decisionScrollOf(seatView);
   const landOptions =
     seatView.decisionOptions?.kind === "landDecision" ? seatView.decisionOptions : null;
@@ -264,6 +276,8 @@ function GameScreenLive({
     peeking,
     responding,
     winnerPending,
+    winner,
+    standings,
   });
   const { locatedSeat, locateSeat, openWarlords, closeWarlordsInspection, groups, logFailure } =
     inspection;
@@ -428,17 +442,12 @@ function GameScreenLive({
       !resourcePanelsHidden &&
       (!peeking || (parkedDecision && snapshot.trendContest !== null)));
   // 榜单可照常查阅。判词前只暂缓显示领奖者，归座没有待播签面，直接显示已确认的结果。
-  const trendView =
-    contestVerdictPending && snapshot.trendContest?.phase === "finished"
-      ? {
-          seat: selfSeat,
-          snapshot: {
-            ...snapshot,
-            contestPrize: null,
-            trendContest: { ...snapshot.trendContest, winnerSeat: null },
-          },
-        }
-      : seatView;
+  const trendView = {
+    seat: selfSeat,
+    snapshot,
+    jinnang: seatView.jinnang,
+    standings: contestStandings(snapshot, groups, seats, contestVerdictPending, settlingContest),
+  };
   const handEntry = useHandDraws(selfSeat, panelContent, showResources);
   const showHandRack = showResources && resourceTab === "jinnang";
   const handSuspended = resourcePanelsHidden || peeking || gameDialogOpen || connDown;
@@ -523,7 +532,7 @@ function GameScreenLive({
     opening === null
       ? { city: waitingCity, visitor, landing, settlingTrade }
       : null;
-  const { visibleRound, visibleTurn, presentingProgress, broadcastHeader, marchOrder, extraTurn } =
+  const { visibleRound, visibleTurn, presentingProgress, broadcastHeader, marchOrder, turn } =
     useBroadcastStatus(seatView, board, seats, groups, publicCards, {
       online,
       peeking,
@@ -531,17 +540,33 @@ function GameScreenLive({
       victoryPrelude: victoryPrelude !== null,
       waitingTrade,
     });
+  const recap = useCityDamageRecap(
+    seatView,
+    board,
+    groups,
+    visibleTurn,
+    seats.playback,
+    seats.progress,
+  );
 
-  // 同步选择技能时回合仍停在上轮末席。只标本席尚有选择的决策点，
-  // 等待其他席时没有唯一行动席。行军者仍由行军会话独立标明。
+  // 响应与交易只移交抉择，行军、出牌仍属于原回合。
   const decisionSeat =
-    snapshot.turnPhase === "AwaitingRoundSkillDraft"
-      ? roundSkill === null
-        ? null
-        : selfSeat
-      : snapshot.decisionOwner;
+    liveWindow !== undefined
+      ? response.responder
+      : snapshot.turnPhase === "AwaitingRoundSkillDraft"
+        ? roundSkill === null || !interactive
+          ? null
+          : selfSeat
+        : snapshot.decisionOwner;
+  const confirmed =
+    seatView.reaction?.answered && !waitForReaction
+      ? "已答"
+      : snapshot.turnPhase === "AwaitingRoundSkillDraft" &&
+          snapshot.roundSkillDraft?.confirmedSkillId
+        ? "已确认选技"
+        : null;
   const activeSeat =
-    opening !== null || prizePending
+    opening !== null || prizePending || confirmed !== null
       ? null
       : presentingProgress !== null
         ? presentingProgress.seat
@@ -549,12 +574,17 @@ function GameScreenLive({
           ? decisionSeat
           : null;
   const actingSeat = opening === null ? activeSeat : opening.activeSeat;
-  const headingSeat = visibleLocatedSeat ?? actingSeat ?? selfSeat;
+  const headingSeat = visibleLocatedSeat ?? actingSeat ?? turn?.seat ?? selfSeat;
   const headingPlayer = tokenBoard.seats[headingSeat];
   const headingDecision =
     showPanelDecision || (scrollDecision !== null && !peeking && !waitForReaction)
       ? tokenBoard.seats[selfSeat]
-      : null;
+      : visibleLocatedSeat !== undefined &&
+          activeSeat !== null &&
+          !waitForReaction &&
+          response.entry === null
+        ? tokenBoard.seats[activeSeat]
+        : null;
   // 查图时锦囊手牌架不可操作，改读题头这一席的公开资产。点城快查继续沿用原查阅位置。
   const peekPlayer =
     peeking && resourceTab === "jinnang" && quickLook === null && opening === null
@@ -585,15 +615,18 @@ function GameScreenLive({
           round={roundInHeading ? null : visibleRound}
           onRoundInHeadingChange={setRoundInHeading}
           warlords={seats.railPlayers}
+          standings={standings}
           selfSeat={selfSeat}
           activeSeat={actingSeat}
-          extraTurn={extraTurn}
+          asking={liveWindow !== undefined}
+          turn={opening === null ? turn : null}
+          confirmed={confirmed}
           marchOrder={
             marchOrder !== null && marchOrder.orderSteps > 0
               ? { ...marchOrder, seat: snapshot.activeIndex }
               : null
           }
-          winner={snapshot.isOver && !winnerPending ? snapshot.winner : null}
+          winner={winner}
           locatedSeat={locatedSeat}
           onLocateSeat={locateSeat}
           onInspectSeat={responding ? undefined : openWarlords}
@@ -665,6 +698,7 @@ function GameScreenLive({
           {opening === null && (
             <NoticeBanner
               broadcastVisible={broadcastVisible}
+              groups={groups}
               snapshot={snapshot}
               table={publicCards.publicTable}
               frame={publicCards.publicFrame}
@@ -693,6 +727,10 @@ function GameScreenLive({
         )}
         <MatchPanel
           trendView={showTrend ? trendView : null}
+          expansion={showTrend ? expansionReceipt(groups, seatView, seats) : null}
+          draws={
+            showTrend ? trendDraws(groups, snapshot, seats.progress?.seq, seats.playback) : null
+          }
           handVisible={showHandRack && !resourcePanelsHidden}
           heading={
             <MatchHeading
@@ -773,6 +811,13 @@ function GameScreenLive({
           context={
             <>
               <div className="match-panel-receipts" />
+              {showLand && landing !== null && <LandingProgress landing={landing} breakdown />}
+              {showResources &&
+                !resourcePanelsHidden &&
+                !peeking &&
+                resourceTab !== "broadcast" && (
+                  <ResourceMarch snapshot={snapshot} board={board} order={marchOrder} />
+                )}
               {broadcastVisible ? (
                 broadcastHeader()
               ) : peekPlayer !== null ? (
@@ -902,7 +947,7 @@ function GameScreenLive({
             <div hidden={panelOccupied}>
               <CityQuickLook
                 titleRef={quickTitle}
-                city={seatBoard.cities[quickLook.tileIndex]}
+                city={tokenBoard.cities[quickLook.tileIndex]}
                 seats={tokenBoard.seats}
                 round={snapshot.round}
               />
@@ -995,9 +1040,11 @@ function GameScreenLive({
         )}
         {response.detail}
         {!gameOver && inspection.menu(actingSeat, opening !== null, requestLeave)}
-        {!preparing && !gameOver && cardDialogMotion !== "peek" && (
-          <PeekModal selfSeat={selfSeat} />
-        )}
+        <PeekModal
+          selfSeat={selfSeat}
+          revealing={cardDialogMotion === "peek"}
+          interrupted={!!preparing || gameOver || connectionBlocked || response.reactionVisible}
+        />
       </div>
       {connectionBlocked && !confirmHome && (
         <MatchConnectionOverlay onReconnect={reconnect} onExit={requestLeave} />
@@ -1006,7 +1053,21 @@ function GameScreenLive({
   );
   return (
     <>
-      <DialogPeekContext.Provider value={dialogPeek.context}>{game}</DialogPeekContext.Provider>
+      <DialogPeekContext.Provider value={dialogPeek.context}>
+        <CityInspectionContext.Provider
+          value={{
+            groups,
+            // 轮首选技没有行动席，仍可核对刚结束的实际回合。
+            turn: visibleTurn === null ? snapshot.turnNumber : visibleTurn,
+            playback: seats.playback,
+            progress: seats.progress,
+            log: snapshot.log,
+            logFailure,
+          }}
+        >
+          <CityDamageRecap.Provider value={recap}>{game}</CityDamageRecap.Provider>
+        </CityInspectionContext.Provider>
+      </DialogPeekContext.Provider>
       {confirmHome && !gameOver && (
         <ConfirmDialog
           title="离开对局？"

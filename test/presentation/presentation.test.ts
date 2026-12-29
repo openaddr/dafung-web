@@ -767,7 +767,9 @@ describe("事件→动效映射表(合成批)", () => {
       cardId: "军情密探",
       hand: ["急行令"],
     };
-    const first = synth(e, [event]);
+    await present(extractBatchEvents(e, [event], undefined, 1), sink);
+    expect(peek()).toBeNull();
+    const first = extractBatchEvents(e, [event], undefined, 0);
     event.hand.length = 0;
     await present(first, sink);
     expect(peek()).toMatchObject({
@@ -777,11 +779,11 @@ describe("事件→动效映射表(合成批)", () => {
     });
     expect(peek()?.hand).toBe(first.find((cue) => cue.kind === "peekRevealed")!.hand);
 
-    await present(synth(e, [event]), sink);
+    await present(extractBatchEvents(e, [event], undefined, 0), sink);
     expect(peek()?.hand).toEqual([]);
     useFxStore.getState().closePeek();
     expect(peek()).toBeNull();
-    await present(synth(e, [{ ...event, hand: ["冲车"] }]), sink);
+    await present(extractBatchEvents(e, [{ ...event, hand: ["冲车"] }], undefined, 0), sink);
     expect(peek()?.hand).toEqual(["冲车"]);
   });
 
@@ -1745,7 +1747,9 @@ describe("技能演出", () => {
     e.gainSkill(seat, "zhijin");
     e.replaceSkill(seat, "zhijin", "huogong");
     const cues = extractBatchEvents(e, e.gameEvents).filter((cue) => cue.kind === "skillReplaced");
-    expect(cues).toEqual([{ kind: "skillReplaced", seat, skillId: "huogong" }]);
+    expect(cues).toEqual([
+      { kind: "skillReplaced", seat, skillId: "huogong", replacedSkillId: "zhijin" },
+    ]);
     await present(cues, createMemorySink());
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject(cues[0]);
   });

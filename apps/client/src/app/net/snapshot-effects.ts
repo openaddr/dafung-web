@@ -75,6 +75,17 @@ interface QueuedChunk {
 
 const nowMs = (): number => performance.now();
 
+/** 查阅或接续操作直接交还已确认的行军收入，不补画过格和归账声。 */
+function alignPassedCities(through?: number, mover?: number) {
+  const { pendingSeatChanges, showSeatSkill } = useFxStore.getState();
+  for (const { passed } of pendingSeatChanges) {
+    if (passed?.source?.kind !== "city") continue;
+    const { march } = passed.source;
+    if (mover !== undefined && march.seat !== mover) continue;
+    if (through === undefined || march.turn <= through) showSeatSkill(passed);
+  }
+}
+
 /** 终局仍按拍揭晓回都恢复和到期燃烧。只有回到零防都城的恢复回执会清空伤害榜。 */
 function keepForVictory(event: PresentationEvent): boolean {
   if (!event.strike) return true;
@@ -176,6 +187,7 @@ export class SnapshotEffects {
     // 出牌阶段尚未掷骰，在途的都是先前回合。只交还棋子，补给和交易仍等铜钱抵达。
     const fx = useFxStore.getState();
     for (const id of fx.marching) abandonMarch(id, turn - 1);
+    alignPassedCities(turn - 1);
     if (fx.publicCards && fx.publicCards.turn < turn) this.publicCardsTiming.readUntil = 0;
     fx.finishBoardBefore(turn);
   }
@@ -241,6 +253,7 @@ export class SnapshotEffects {
   alignMarchPosition(seat: number, turn?: number, tradeTurn?: number): void {
     const { id } = this.getPresentationState().players[seat];
     if (!isMarching(id) || (turn !== undefined && !hasMarchTurn(id, turn))) return;
+    alignPassedCities(turn, seat);
     let latest: MarchReadout | null = null;
     for (const chunk of this.queued) {
       for (const event of chunk.events) {
@@ -762,6 +775,6 @@ export class SnapshotEffects {
     if (march !== null)
       fx.setMarchReadout(march.stage === "arrived" ? { ...march, aligned: true } : march);
     // 只静留已经判定的末组牌。仍在等答的牌序由 visiblePublicCards 直接读取活窗。
-    if (cards?.retire) fx.showPublicCards({ ...cards, enter: null });
+    if (cards?.retire) fx.showPublicCards({ ...cards, enter: null }, true);
   }
 }

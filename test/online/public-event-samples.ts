@@ -23,6 +23,7 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
     { kind: "turnEnded" },
     { kind: "turnStarted" },
     { kind: "roundEnded" },
+    { kind: "trendRestUnpaid", seats: [0, 1] },
     {
       kind: "trendChanged",
       trend: { name: "东风已至", phase: "announced", startRound: 8, endRound: 9 },

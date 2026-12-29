@@ -137,9 +137,15 @@ it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进�
     later.index,
     last.index,
   ]);
-  expect(results[0].group?.cities).toHaveLength(3);
+  // 三城旧火都由魏施加。收尾自动结算，施火者不接手行动。
+  const cities = results[0].group!.cities;
+  expect(cities).toHaveLength(3);
+  for (const { strike, loss } of cities) {
+    expect(strike.seat).toBe(0);
+    expect(loss).toMatchObject({ origin: "burning", sourceSeat: 0 });
+  }
   // 公开序号 0 是回合结束，1 是晋阳扣防。
-  expect(results[0].progress).toMatchObject({ seq: 1, seat: 0 });
+  expect(results[0].progress).toMatchObject({ seq: 1, seat: null });
 });
 
 it("火烧连营同拍标出各城实扣，降级、接城后按席归账", async () => {

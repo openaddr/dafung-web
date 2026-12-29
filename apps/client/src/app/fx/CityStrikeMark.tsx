@@ -1,7 +1,12 @@
 import type { CSSProperties } from "react";
 import { CapitalFlag, capitalFlagBox } from "@app/components/board/CapitalFlag";
 import type { BoardLayout } from "@app/components/board/board-viewport";
-import { plaqueBottom, plaqueTransform } from "@app/components/board/city-plaque-geometry";
+import {
+  CITY_PLAQUE,
+  plaqueBottom,
+  plaqueTransform,
+} from "@app/components/board/city-plaque-geometry";
+import { BurningImpact } from "@app/components/board/CityBurningBadge";
 import {
   CITY_ART_BOX,
   TILE_SCALE,
@@ -11,11 +16,12 @@ import {
 import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/CityNamePlaque";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
-import { CityCloseup, CityLevelChange } from "./CityCloseup";
+import { ImpactShield } from "./SiegeImpact";
+import { BurningLoss, CityCloseup, CityLevelChange, CitySeal, EastWind } from "./CityCloseup";
 import { FireEmbers } from "./FireWall";
 import { CityAidMotion } from "./CityAidMotion";
 import { FxViewport } from "./FxViewport";
-import { CITY_STRIKE } from "./timings";
+import { CITY_STRIKE, siegeWeapon } from "./timings";
 
 const HALF_WIDTH = 52;
 
@@ -77,12 +83,19 @@ export function CityStrikeMark({
   const city = cities[strike.tileIndex];
   const damage = loss.shieldLoss + loss.defenseLoss;
   if (selectingCity(city.state) || (stage === "shield" && loss.shieldLoss === 0)) return null;
-  if (damage > 0 && city.state.defenseReadout === null) return null;
+  if ((damage > 0 || loss.origin === "fireBlast") && city.state.defenseReadout === null)
+    return null;
+  if (loss.origin === "burning" && !city.state.burningDue) return null;
   if (!layout.projection) return null;
   const { plaque } = layout.projection;
   const center = layout.centers[strike.tileIndex];
   const { x, y } = center;
   const still = reduced || frame.aligned === true;
+  // 分两拍时只从原火纹起一次。释放过的标记不挂到下一座城的特写上。
+  const tick =
+    loss.origin === "burning" &&
+    (stage === "shield" || stage === "target" || (stage === "defense" && loss.shieldLoss === 0));
+  const top = tick ? CITY_PLAQUE.y - 36 * plaque.scale : -3;
   const capital = loss.beforeLevel !== undefined && loss.impact === "capitalBreached";
   const shade =
     focus &&
@@ -126,6 +139,7 @@ export function CityStrikeMark({
   const style = {
     "--city-feedback": `${CITY_STRIKE.feedbackMs}ms`,
     "--city-hit": `${CITY_STRIKE.barMs}ms`,
+    "--city-level": `${CITY_STRIKE.levelMs}ms`,
     "--city-improve": `${improveMs}ms`,
     "--city-vacate": `${CITY_STRIKE.vacateMs}ms`,
   } as CSSProperties;
@@ -155,23 +169,25 @@ export function CityStrikeMark({
       {!still && stage !== "paid" && (
         <FxViewport
           key={stage}
-          className="fx-city-plaque"
+          className={stage === "rebuilt" ? "fx-city-plaque fx-city-rebuilt" : "fx-city-plaque"}
           style={style}
           box={{
             x: x - width,
-            y: y - 3 * scale,
+            y: y + top * scale,
             width: width * 2,
-            height: (plaqueBottom(plaque.scale) + 3) * scale,
+            height: (plaqueBottom(plaque.scale) - top) * scale,
           }}
         >
           <g transform={`translate(${x} ${y}) scale(${scale})`}>
             <g transform={plaqueTransform(plaque.scale)}>
+              {tick && <BurningImpact width={plaque.width} />}
               <CityNamePlaque
                 state={city.state}
                 name={city.tile.name}
                 maxWidth={plaque.width}
                 highlight={city.state.firePreview}
                 transition={transition}
+                departingLevel={stage === "lowered" ? loss.beforeLevel : undefined}
               />
             </g>
           </g>
@@ -195,6 +211,11 @@ export function CityStrikeMark({
           <CityCloseup stage={stage} loss={loss} />
         ) : (
           <>
+            {/* 出牌席随原牌亮出。替他人补防或熄火时，回执上的印归受益城主。 */}
+            {(loss.origin === "restore" || loss.origin === "purify") &&
+              strike.seat !== loss.owner && (
+                <CitySeal guohao={loss.ownerGuohao} color={loss.ownerColorIndex} />
+              )}
             {loss.origin === "fortify" && (
               <CityGain
                 still={still}
@@ -207,7 +228,24 @@ export function CityStrikeMark({
               <span className="text-paper">盾到期 −{loss.beforeShield - loss.shield}</span>
             )}
             {loss.origin === "purify" && <span className="text-paper">熄火</span>}
-            {damage > 0 && <span className="city-damage-total">−{damage}</span>}
+            {siegeWeapon(strike.cardId) && loss.shieldLoss > 0 && (
+              <svg width="1.1em" height="1.1em" viewBox="-90 -90 180 180" aria-hidden="true">
+                <ImpactShield broken={loss.shield === 0} />
+              </svg>
+            )}
+            {/* 末击随实扣，接城随新印。旧火已经带有施火者的印。 */}
+            {stage === "defense" &&
+              loss.takeover &&
+              loss.origin !== "burning" &&
+              loss.sourceSeat !== null && <span className="text-paper">{strike.guohao}→</span>}
+            {loss.origin === "burning" ? (
+              <BurningLoss state={city.state} />
+            ) : loss.origin === "fireBlast" && damage === 0 ? (
+              <span className="text-paper">0</span>
+            ) : (
+              damage > 0 && <span className="city-damage-total">−{damage}</span>
+            )}
+            {city.state.trendBonus !== undefined && <EastWind bonus={city.state.trendBonus} />}
             {loss.restored > 0 &&
               (loss.origin === "restore" &&
               (strike.cardId === "修缮" || strike.cardId === "增援") ? (

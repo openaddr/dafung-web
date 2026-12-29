@@ -50,6 +50,18 @@
   color: var(--color-paper);
 }
 
+.match-trend .broadcast-seat {
+  display: inline-grid;
+  inline-size: auto;
+  min-inline-size: 16px;
+  block-size: 16px;
+  margin-inline-end: 2px;
+  font-size: 12px;
+  line-height: 1;
+  vertical-align: text-bottom;
+  white-space: nowrap;
+}
+
 .match-panel {
   container: match-panel / size;
   position: relative;

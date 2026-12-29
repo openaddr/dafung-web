@@ -3,7 +3,7 @@
 // 新增技 = 往 SKILLS 加一条纯数据(效果查 packages/core/src/engine/effects.ts 注册表;扩展指南见
 // docs/explanation/时机框架.md);新时机/新效果才需要动 timing.ts / effects.ts,
 // 本文件永远只是纯数据 + 按 id 的读口。
-import type { GameEngine } from "./authority";
+import type { Player } from "./model";
 import { DEFAULT_DIE_FACES } from "./dice";
 import type { GameMoment, MomentStage } from "./timing";
 
@@ -219,7 +219,10 @@ export function activeSkillById(id: string): ActiveSkillDef {
 export const YINGZI_SKILL_ID = "yingzi";
 
 /** 持有英姿的玩家在行军、拼点和探宝时使用七面骰。 */
-export function skillDieFaces(e: GameEngine, seat: number): number {
+export function skillDieFaces(
+  e: { readonly players: readonly Pick<Player, "heldSkills">[] },
+  seat: number,
+): number {
   const p = e.players[seat];
   if (p == null) throw new Error(`skillDieFaces:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   const hasYingzi = p.heldSkills.some(({ skillId }) => skillId === YINGZI_SKILL_ID);

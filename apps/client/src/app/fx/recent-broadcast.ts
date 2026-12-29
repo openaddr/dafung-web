@@ -2,6 +2,7 @@ import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { formatMoney } from "@dafung/core/engine/money";
+import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import { skillById } from "@dafung/core/engine/skills";
 import {
   broadcastFact,
@@ -13,12 +14,13 @@ import type { WarReportEntry } from "@dafung/core/protocol/seat-queries";
 import { createStore } from "zustand/vanilla";
 import {
   strikeFrames,
+  strikeRevealed,
   type CityStrike,
   type StrikeResult,
   type StrikePlayback,
 } from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
-import { recordHandChanges } from "./hand-draw";
+import { publicDraw, pursuitPending, recordHandChanges } from "./hand-draw";
 import { recordMarchBonus, type MarchBonus } from "./march-bonuses";
 import { marchLanding } from "./march-extract";
 import type { PublicCardsCue } from "./public-cards";
@@ -33,6 +35,7 @@ import {
 import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
 import type {
   ActionProgress,
+  ArrivalContext,
   CityPurchase,
   MarchArrival,
   PresentationEvent,
@@ -120,6 +123,17 @@ export interface BroadcastAction {
   readonly id: number;
   readonly lastSeq: number;
   readonly source: BroadcastActionSource;
+  /** 只记实际变分的公开分数，牌名与候选不进入行动。 */
+  readonly scoring?: readonly {
+    seq: number;
+    propertyId?: string;
+    before: readonly number[];
+    after: readonly number[];
+  }[];
+  /** 只保留实际摸牌和活动补牌的公开结果，绝不携带本席的牌面和牌位。 */
+  readonly draw?: ReturnType<typeof publicDraw>;
+  /** 首攻为 null。只换目标没有补牌回执。 */
+  readonly pursuitFrom?: number | null;
   readonly targets?: string;
   readonly receipts: CitySettlementReadout;
   readonly purchase?: CityPurchase;
@@ -130,11 +144,13 @@ export interface BroadcastAction {
   };
   readonly strike?: { target: CityStrike; before: CitySettlementReadout; seq: number };
   readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout; seq: number };
+  readonly visit?: ArrivalContext & { sellerSeat: number };
   readonly refusedBy?: string;
   /** 公道买卖先升级，挂债后仍属于同一次交涉。 */
-  readonly tradeUpgrade?: { completed: string; retained: string };
+  readonly tradeUpgrade?: ReturnType<typeof tradeUpgradeReceipt>;
   readonly bankruptcy?: {
     seat: number;
+    returned?: TreasureRecord;
     title: string;
     secondary?: string;
     creditorSeat: number | null;
@@ -242,6 +258,8 @@ export function visibleStrikeAction(
   // 空城计先于扣防入账，草船借箭又晚于命中。摘要和明细共用各自的揭晓时点。
   const receipts = visible.receipts.filter((row) => {
     if (row.kind !== "notice") return true;
+    if (action.draw?.origin === "trend-pursuit" && row.seq === action.draw.seq)
+      return !pursuitPending(action, progressSeq, playback.pending);
     const { outcome } = row;
     if (outcome?.kind === "protection")
       return visible.receipts.some(
@@ -296,13 +314,7 @@ function strikeAtFrame(
         if (row.kind !== "city") return true;
         const city = cities.find(({ strike }) => strike.tileIndex === row.tileIndex);
         if (!city || !city.loss) return true;
-        return (
-          city.stage === "paid" ||
-          city.stage === "rebuilt" ||
-          city.stage === "taken" ||
-          city.stage === "retained" ||
-          (city.stage === "defense" && (city.loss.impact === "hit" || city.loss.impact === null))
-        );
+        return strikeRevealed(city, true);
       })
       .map((row) =>
         row.kind === "city"
@@ -311,16 +323,7 @@ function strikeAtFrame(
       );
     return { ...action, receipts };
   }
-  const hit =
-    frame?.strike === strike.target &&
-    frame.loss !== null &&
-    (frame.stage === "rebuilt" ||
-      frame.stage === "taken" ||
-      frame.stage === "capitalBreach" ||
-      frame.stage === "retained" ||
-      (frame.stage === "defense" &&
-        frame.loss.takeover === null &&
-        frame.loss.level === frame.loss.beforeLevel));
+  const hit = frame?.strike === strike.target && strikeRevealed(frame, false);
   const receipts = hit
     ? action.receipts.map((row) => {
         if (row.kind !== "city") return row;
@@ -334,13 +337,30 @@ function strikeAtFrame(
   return { ...action, receipts };
 }
 
+/** 公道买卖挂债后，沙盘与播报继续按同一实际回合的升级进度显示。 */
+export function visibleTradeUpgrade(
+  groups: readonly BroadcastGroup[],
+  turn: number,
+  playback: StrikePlayback,
+) {
+  const trade = groups
+    .find((group) => group.kind === "turn" && group.turn === turn)
+    ?.actions.find((action) => action.tradeUpgrade);
+  return trade && visibleStrikeAction(trade, playback).tradeUpgrade;
+}
+
 function tradeUpgradeReceipt(
   board: Board,
-  { propertyId, newLevel }: Extract<GameEvent, { kind: "propertyUpgraded" }>,
+  { propertyId, previous, newLevel }: Extract<GameEvent, { kind: "propertyUpgraded" }>,
 ) {
   const city = board.at(tileIndexOfProperty(board, propertyId)).name;
   const level = tradeCityLevel(newLevel);
-  return { completed: `${city}已升至${level}`, retained: `${city}保留${level}` };
+  return {
+    previous: previous.level,
+    level: newLevel,
+    completed: `${city}已升至${level}`,
+    retained: `${city}保留${level}`,
+  };
 }
 
 const TURNS_PER_PAGE = 5;
@@ -419,16 +439,49 @@ class BroadcastWindow {
     const { events, playback } = batch;
     // 实时播报复用整批提取结果。历史和中止没有演出，按公开事件配对。
     const trades = playback ? playback.trades : treasureTransfers(events).trades;
+    // 买家先得宝、再触发得陇望蜀，最后收到成交回执。以同一次得宝为起点，保留此前的升级和变卖。
+    const deliveries = new Map<TreasureRecord, { before: CitySettlementReadout; seq: number }>();
     const recordHand =
       playback && recordHandChanges(playback.previous, playback.changes, batch.events);
+    let contest = playback?.previous?.trendContest;
     let nextResult = 0;
     let response: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
+    let dismantle: Extract<PresentationEvent, { kind: "publicCards" }> | undefined;
     for (const [i, event] of events.entries()) {
       const first = playback && playback.cues[playback.starts[i]];
       const strike = results[nextResult]?.eventIndex === i ? results[nextResult++].strike : null;
       if (batch.kind === "live") {
+        if (event.kind === "trendContestChanged") {
+          const prior = contest;
+          contest = event.contest;
+          if (
+            contest?.phase === "active" &&
+            prior?.startRound === contest.startRound &&
+            this.action
+          ) {
+            // 收窗的实扣与随后公开的反应牌同拍，未采用的应答没有变分事件。
+            const cause = events[i - 1];
+            const step = {
+              seq: cause.kind === "reactionAnswered" ? this.seq + 1 : this.seq,
+              ...(cause.kind === "propertyDamaged" && { propertyId: cause.propertyId }),
+              before: prior.scores,
+              after: contest.scores,
+            };
+            this.update({ ...this.action, scoring: [...(this.action.scoring ?? []), step] });
+          }
+          continue;
+        }
         // 应答意图没有公开行号。识破实扣接下一次出牌宣布，拦检实扣由落点自身交付。
         if (recordHand) recordHand(i, this.seq + 1, first);
+        if (
+          (event.kind === "jinnangAnnounced" ||
+            event.kind === "reactionAnswered" ||
+            event.kind === "jinnangRestored") &&
+          first?.kind === "publicCards" &&
+          first.table.kind === "jinnang" &&
+          first.table.dismantle
+        )
+          dismantle = first;
         if (
           event.kind === "reactionAnswered" &&
           event.spentCards?.length &&
@@ -445,8 +498,17 @@ class BroadcastWindow {
       this.routeAction(state, event);
       collectCitySettlement(this.city, state, event, this.previousEvent);
 
-      if (event.kind === "treasureTraded")
-        recordTreasureTrade(this.city, event, trades.get(event)!);
+      if (event.kind === "treasureGained" && trades.size > 0) {
+        const before = this.action?.source.kind === "trade" ? this.action.receipts : [];
+        deliveries.set(event.treasure, { before, seq: this.seq });
+      }
+      let trade: BroadcastAction["trade"];
+      if (event.kind === "treasureTraded") {
+        const treasure = trades.get(event)!;
+        const { before, seq } = deliveries.get(treasure)!;
+        trade = { payment: event, before, seq };
+        recordTreasureTrade(this.city, event, treasure);
+      }
       const march = this.readMarch(state, event);
       this.previousEvent = event;
       const notice =
@@ -470,14 +532,19 @@ class BroadcastWindow {
       const duel = event.kind === "duelResolved" ? event : null;
       const receipts = this.city.readout;
       if (
+        event.kind === "trendChanged" ||
         march !== null ||
         exploration !== null ||
         duel !== null ||
         (receipts !== null && receipts !== this.action?.receipts)
       ) {
         const action = this.action ?? this.createAction({ kind: "settlement", seat: event.seat });
+        const draw = publicDraw(event, this.seq, action);
         this.update({
           ...action,
+          ...(event.kind === "trendChanged" && { pursuitFrom: event.pursuitFrom }),
+          ...(draw && { draw }),
+          ...(action.source.kind === "trade" && this.city.visit && { visit: this.city.visit }),
           ...(event.kind === "treasureTradeSkipped" && {
             refusedBy: state.players[eventSeat(state.players, event)].guohao,
           }),
@@ -498,6 +565,7 @@ class BroadcastWindow {
             action.bankruptcy && {
               bankruptcy: {
                 ...action.bankruptcy,
+                returned: event.treasure,
                 title: `破产 · ${event.treasure.name}未成交`,
                 secondary:
                   [action.bankruptcy.secondary, action.tradeUpgrade?.retained]
@@ -520,12 +588,10 @@ class BroadcastWindow {
           ...(strike !== null && {
             strike: { target: strike, before: action.receipts, seq: this.seq },
           }),
-          ...(event.kind === "treasureTraded" && {
-            trade: { payment: event, before: action.receipts, seq: this.seq },
-          }),
+          ...(trade && { trade }),
           ...(event.kind === "cashChanged" &&
             event.reason === "levyAll" &&
-            event.delta < 0 &&
+            event.delta <= 0 &&
             !action.levy && {
               levy: { first: event, before: action.receipts, seq: this.seq },
             }),
@@ -545,9 +611,12 @@ class BroadcastWindow {
           cue.progress = {
             round: event.round,
             turn: event.turn,
+            // 旧火按施火者结算，收尾自动发生，没有席位接手行动。
             seat:
               cue.kind === "strikeResult"
-                ? cue.strike.seat
+                ? cue.loss?.origin === "burning"
+                  ? null
+                  : cue.strike.seat
                 : action
                   ? action.source.seat
                   : event.seat,
@@ -560,12 +629,36 @@ class BroadcastWindow {
           reveal(response);
           response = undefined;
         }
+        // 弃牌跟随生效牌面揭晓，不能等下一次亮牌才扣目标的锦囊张数。
+        if (dismantle && event.kind === "dismantleResolved") {
+          reveal(dismantle);
+          dismantle = undefined;
+        }
+        // 同批收到横征实收时，汇总款已按实扣前余额遮住变化（含处变不惊、未含渔利）。
+        // 对齐时不能再扣回同一张牌的技能。只有宣布、尚在待答时仍单独揭晓处变不惊。
+        if (
+          event.kind === "cashChanged" &&
+          event.reason === "levyAll" &&
+          event.delta > 0 &&
+          this.action
+        ) {
+          for (let j = changes.length - 1; j >= 0 && changes[j].seq >= this.action.id; j--)
+            if (changes[j].cash !== 0) changes.splice(j, 1);
+        }
         // 仅剩银两时，自动领奖与竞赛拼点同批。判词前不能从余额看出胜者。
         if (
           event.kind === "cashChanged" &&
           (event.reason === "skill" || event.reason === "contest-prize")
-        )
-          changes.push({ seq: this.seq, seat: eventSeat(state.players, event), cash: event.delta });
+        ) {
+          const sound = first?.kind === "cashDelta" && first.sound;
+          const skill = sound && sound !== "pay" && sound.skill;
+          changes.push({
+            seq: this.seq,
+            seat: eventSeat(state.players, event),
+            cash: event.delta,
+            ...(skill && skill.source?.kind === "city" && { passed: skill }),
+          });
+        }
         const end = i + 1 === starts.length ? cues.length : starts[i + 1];
         for (let j = starts[i]; j < end; j++) {
           const cue = cues[j];
@@ -588,6 +681,7 @@ class BroadcastWindow {
     this.action = null;
     this.preparingMarch = false;
     this.city.readout = null;
+    this.city.paymentIndex = undefined;
     this.city.saleProceeds = 0;
     this.previousEvent = undefined;
   }
@@ -671,11 +765,15 @@ class BroadcastWindow {
           this.openAction({ kind: "duel", seat: null });
         }
         break;
+      case "trendRestUnpaid":
+        this.openAction({ kind: "settlement", seat: null });
+        break;
       case "contestPrizeGranted":
       case "jinnangDrawn":
         if (event.kind === "jinnangDrawn") {
-          // 领奖和净化的补牌都接回原行动。
+          // 领奖、净化和追击的补牌都接回原行动。
           if (event.origin === "contest-prize" || event.origin === "purify") break;
+          if (event.origin === "trend-pursuit") break;
           // 百业兴旺的卖方补牌和后续清偿、技能都归本次成交。
           if (event.origin === "trend-trade" && current === "trade") break;
           // 制衡的弃置与补牌共用一次行动，洗回不产生新的播报行。
@@ -705,6 +803,10 @@ class BroadcastWindow {
         break;
       case "propertyBought":
         this.openAction({ kind: "settlement", seat: seat() });
+        break;
+      case "propertyDamaged":
+        // 收尾首笔旧火可能直接攻陷。变分紧随实扣，先登记行动，交割后再列城况。
+        if (this.action === null) this.openAction({ kind: "settlement", seat: seat() });
         break;
       case "propertyUpgraded":
         if (current !== "trade") this.openAction({ kind: "settlement", seat: seat() });
@@ -843,6 +945,7 @@ class BroadcastWindow {
         const merged = {
           ...action,
           ...(prior.strike && { strike: prior.strike }),
+          ...(prior.scoring && { scoring: prior.scoring }),
           ...(prior.verdict && { verdict: prior.verdict }),
           ...(prior.levy && { levy: prior.levy }),
           ...(prior.trade && { trade: prior.trade }),

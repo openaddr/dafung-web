@@ -251,10 +251,10 @@
 /* 同城紧凑圆棋也留出墨边，缺口朝上，两端向正上方合拢。 */
 .bv-token[data-march-stop] {
   z-index: 2;
-}
-.bv-march-ring {
   --ring-gap: calc(7px / var(--bv-world-scale));
   --ring-outline: calc(6px / var(--bv-world-scale));
+}
+.bv-march-ring {
   --ring-open: 72 100;
   --ring-offset: -14;
   position: absolute;
@@ -276,13 +276,30 @@
   stroke: var(--color-bg-deep);
   stroke-width: var(--ring-outline);
 }
-.bv-token[data-pawn-focused] .bv-march-ring {
+.bv-token[data-pawn-focused][data-march-stop] {
   --ring-gap: calc(16px + 7px / var(--bv-world-scale));
 }
-.bv-token[data-pawn-together] .bv-march-ring {
+.bv-token[data-pawn-together][data-march-stop] {
   --ring-gap: max(7px, 4px / var(--bv-world-scale));
   --ring-outline: max(9px, 4px / var(--bv-world-scale));
+}
+.bv-token[data-pawn-together] .bv-march-ring {
   stroke-width: max(5px, 2px / var(--bv-world-scale));
+}
+/* 暂驻双竖落在缺口中央，放行就撤。定位同城棋时缺口留给定位折角。 */
+.bv-token[data-march-stop="inspection"]:not([data-pawn-together][data-pawn-focused])
+  .bv-pawn::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(var(--ring-outline) / 2 - var(--ring-gap));
+  translate: -50% -50%;
+  font-size: min(7px / var(--bv-world-scale), var(--pawn-diameter) * 0.4);
+  width: 1em;
+  height: 1em;
+  border-inline: 0.32em solid var(--color-gold-bright);
+  background: var(--color-bg-deep);
+  box-shadow: 0 0 0 0.18em var(--color-bg-deep);
 }
 .bv-token[data-march-stop="inspection"] .bv-march-ring circle {
   stroke-dasharray: var(--ring-open);

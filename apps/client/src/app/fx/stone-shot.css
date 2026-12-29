@@ -9,15 +9,6 @@
   .fx-stone-wake {
     animation: stone-wake var(--flight) linear both;
   }
-  .fx-stone-crack {
-    animation: stone-crack var(--burst) linear both;
-  }
-  .fx-stone-chip {
-    animation: stone-chip var(--burst) linear both;
-  }
-  .fx-stone-dust {
-    animation: stone-dust var(--burst) var(--ease-out) both;
-  }
 }
 
 @keyframes stone-arc {
@@ -71,63 +62,6 @@
   93%,
   to {
     scale: 0.42 0.8;
-    opacity: 0;
-  }
-}
-
-@keyframes stone-crack {
-  from {
-    scale: 0.67;
-    opacity: 1;
-  }
-  18%,
-  31% {
-    scale: 1;
-    opacity: 1;
-  }
-  64%,
-  to {
-    scale: 0.79;
-    opacity: 0;
-  }
-}
-
-@keyframes stone-chip {
-  from {
-    translate: 0 0;
-    rotate: 0deg;
-    opacity: 0;
-  }
-  13% {
-    opacity: 0;
-  }
-  26% {
-    opacity: 1;
-  }
-  48% {
-    translate: var(--crest);
-  }
-  67% {
-    opacity: 1;
-  }
-  to {
-    translate: var(--land);
-    rotate: var(--spin);
-    opacity: 0;
-  }
-}
-
-@keyframes stone-dust {
-  from {
-    scale: 0.16 0.3;
-    opacity: 0;
-  }
-  33% {
-    scale: 0.84 1;
-    opacity: 0.9;
-  }
-  to {
-    scale: 1.14 0.72;
     opacity: 0;
   }
 }

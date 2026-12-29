@@ -115,7 +115,9 @@ export const Tile = memo(function Tile({
       {!rasterSource && state.isCapital && (
         <CapitalFlag tier={tier} occupantCount={state.occupantCount} />
       )}
-      {!rasterSource && state.fireMarks > 0 ? <CityBurningBadge width={CITY_PLAQUE.width} /> : null}
+      {!rasterSource && state.fireMarks > 0 && (
+        <CityBurningBadge width={CITY_PLAQUE.width} progress={state.fireProgress} />
+      )}
     </g>
   );
 });

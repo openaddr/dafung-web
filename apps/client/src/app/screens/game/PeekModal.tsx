@@ -124,10 +124,22 @@ function PeekHand({ peek, onClose }: { peek: PeekFx; onClose: () => void }) {
   );
 }
 
-/** 只有实际窥探事件提供牌面；公开玩家资料始终只读张数。 */
-export function PeekModal({ selfSeat }: { selfSeat: number }) {
-  const peek = useFxStore((s) => (s.peek?.viewerSeat === selfSeat ? s.peek : null));
+/** 授权只在本次查阅有效。换席或限时应答打断时，即便尚在睁眼也撤下私有牌列。 */
+export function PeekModal({
+  selfSeat,
+  revealing,
+  interrupted,
+}: {
+  selfSeat: number;
+  revealing: boolean;
+  interrupted: boolean;
+}) {
+  const peek = useFxStore((s) => s.peek);
   const closePeek = useFxStore((s) => s.closePeek);
-  if (peek === null) return null;
+  const revoked = peek !== null && (peek.viewerSeat !== selfSeat || interrupted);
+  useLayoutEffect(() => {
+    if (revoked) closePeek();
+  }, [revoked, closePeek]);
+  if (peek === null || revoked || revealing) return null;
   return <PeekHand key={peek.id} peek={peek} onClose={closePeek} />;
 }

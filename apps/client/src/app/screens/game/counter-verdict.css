@@ -1,4 +1,24 @@
-/* 每次应答只随手中的这一张牌进叠。判定前只见金边，原计仍然压暗。 */
+/* 箭尖留在相邻竖题之间，随本张识破落位，直指左侧被拆的牌。 */
+.counter-link {
+  position: absolute;
+  inset: 50% auto auto 0;
+  translate: -50% -50%;
+  width: calc(var(--match-card-width) * min(0.18, var(--stack-pitch) - 0.22));
+  pointer-events: none;
+  fill: var(--color-paper);
+  stroke: var(--color-bg-deep);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.public-card-face:last-child > .counter-link {
+  fill: var(--color-gold-bright);
+}
+/* 第一枚箭头放在原牌的印位上方，盖印时不吞掉箭尖。 */
+.public-card-face[data-root] + .public-card-face > .counter-link {
+  top: 19%;
+  left: calc(var(--match-card-width) * var(--stamp-space) * -0.5);
+}
+
 .public-card-table[data-chain] [data-root] {
   --seal-start: calc(var(--match-card-width) * var(--stack-pitch));
   --seal-slot: calc(var(--match-card-width) * var(--stamp-space));
@@ -11,6 +31,22 @@
   box-shadow:
     0 0 0 1px var(--color-gold),
     0 0 9px var(--color-gold-wash);
+}
+
+/* 恢复时在同一印位留金勾，减动或扫光退去后仍可辨认。 */
+.public-card-table[data-stage="restored"] [data-root]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 calc(var(--seal-start) + var(--seal-slot) * 0.3);
+  margin: auto;
+  width: calc(var(--seal-slot) * 0.4);
+  height: calc(var(--seal-slot) * 0.74);
+  rotate: 42deg;
+  border: solid var(--color-gold-bright);
+  border-width: 0 3px 3px 0;
+  filter: drop-shadow(0 1px 1px var(--color-bg-deep));
+  pointer-events: none;
+  z-index: 2;
 }
 
 /* 每条识破链都给首张牌留了印位。印和落笔只占这条窄带，避免压住两张牌的题名。 */

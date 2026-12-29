@@ -34,6 +34,7 @@ interface CityIncome {
   seat: number;
   propertyId: string;
   tileIndex: number;
+  level: number;
   amount: number;
 }
 
@@ -48,7 +49,7 @@ export function planCityIncome(g: GameEngine): CityIncome[] {
       if (tileIndex === player.capitalIndex) continue;
       const property = g.catalog.get(propertyId);
       if (property == null) throw new Error(`守城收益:城 ${propertyId} 不在目录`);
-      payments.push({ seat, propertyId, tileIndex, amount: cityIncomeOf(property, level) });
+      payments.push({ seat, propertyId, tileIndex, level, amount: cityIncomeOf(property, level) });
     }
   }
   return payments;
@@ -56,7 +57,7 @@ export function planCityIncome(g: GameEngine): CityIncome[] {
 
 export function awardCityIncome(
   g: GameEngine,
-  { seat, propertyId, tileIndex, amount }: CityIncome,
+  { seat, propertyId, tileIndex, level, amount }: CityIncome,
   lastCityIncome: boolean,
 ): void {
   awardCityReward(
@@ -69,6 +70,6 @@ export function awardCityIncome(
       description: `得「${g.board.at(tileIndex).name}」守城收益`,
       audit: "cityIncome",
     },
-    { cityIncomePropertyId: propertyId, lastCityIncome },
+    { cityIncomePropertyId: propertyId, cityIncomeLevel: level, lastCityIncome },
   );
 }

@@ -1,16 +1,19 @@
 import type { JinnangEffect } from "@dafung/core/engine/jinnang";
 
-export type ActionArt = Extract<
-  JinnangEffect["kind"],
-  | "ambush"
-  | "peek"
-  | "skipDraw"
-  | "stealTreasure"
-  | "extraTurn"
-  | "skillSwap"
-  | "marchBonus"
-  | "cityDamageBonus"
->;
+export type ActionArt =
+  | Extract<
+      JinnangEffect["kind"],
+      | "ambush"
+      | "peek"
+      | "dismantle"
+      | "skipDraw"
+      | "stealTreasure"
+      | "extraTurn"
+      | "skillSwap"
+      | "marchBonus"
+      | "cityDamageBonus"
+    >
+  | "emptyGrip";
 
 const INK = "var(--color-bg-deep)";
 const GOLD = "var(--color-gold-bright)";
@@ -63,6 +66,23 @@ function Gleam() {
 /** 器物以落点为原点，各部件共用同一次出牌的时钟。 */
 export function JinnangArt({ art }: { art: ActionArt }) {
   switch (art) {
+    case "dismantle":
+    case "emptyGrip":
+      return (
+        <g stroke={INK} strokeWidth={7}>
+          <path d="M-10 -105H10V-38H-10Z" fill={RED} />
+          {[-1, 1].map((side) => (
+            <g key={side} transform={`scale(${side} 1)`}>
+              <g className="fx-hook">
+                <path d="M0 -54Q108 -46 89 37L30 76L48 35L61 24Q69 -17 0 -18Z" fill={GOLD} />
+                <path d="M22 -43Q88 -29 76 22L55 46" fill="none" stroke={IVORY} strokeWidth={5} />
+              </g>
+            </g>
+          ))}
+          <circle cy={-39} r={26} fill={WOOD} />
+          <circle cy={-39} r={12} fill={GOLD} strokeWidth={5} />
+        </g>
+      );
     case "peek":
       return (
         <g stroke={INK} strokeWidth={8}>

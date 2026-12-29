@@ -190,6 +190,8 @@ export interface PropertyDamagedBody {
   shield: CityShield | null;
   shieldLoss: number;
   defenseLoss: number;
+  /** 东风已至实际增加的伤害，已计入本笔盾防实扣。没有多扣时不发布。 */
+  trendBonus?: number;
   /** 护盾吸收全部伤害或火攻命中零防都城时为 null，后者扣盾与扣防均为 0。 */
   impact: CityDamageImpact | null;
   origin: CityDamageOrigin;
@@ -266,6 +268,8 @@ export interface CashChangedBody {
   cityCashLoss?: { propertyId: string; toTreasury: boolean; cashAfter: number };
   /** 轮末守城收益所属的城池，接收者随 seat。 */
   cityIncomePropertyId?: string;
+  /** 编定这笔收益时的等级，历史明细不能取后来升降级后的城况。 */
+  cityIncomeLevel?: number;
   /** 本轮最后一笔非零守城收益，跨批时也能确定归账拍。 */
   lastCityIncome?: boolean;
 }
@@ -510,7 +514,10 @@ export type GameEventBody =
   | TurnEndedBody
   | TurnStartedBody
   | RoundEndedBody
-  | { kind: "trendChanged"; trend: PublicTrend | null }
+  /** 休养生息均分不足一张。只有可领席，没有入手或弃牌。 */
+  | { kind: "trendRestUnpaid"; seats: readonly number[] }
+  /** 仅文和乱武实际交接时带出手前的追击目标。null 表示首攻。 */
+  | { kind: "trendChanged"; trend: PublicTrend | null; pursuitFrom?: number | null }
   | { kind: "trendContestChanged"; contest: TrendContest | null }
   | { kind: "contestPrizeGranted"; prize: ContestPrizeReceipt }
   | { kind: "roundSkillDraftOpened" }

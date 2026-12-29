@@ -369,6 +369,7 @@ function settleCityDamage(
     shieldLoss: number,
     defenseLoss: number,
     impact: CityDamageImpact | null,
+    trendBonus: number,
   ) =>
     emitGameEvent(g, ownerSeat, {
       kind: "propertyDamaged",
@@ -382,6 +383,7 @@ function settleCityDamage(
       shield: h.shield === undefined ? null : h.shield,
       shieldLoss,
       defenseLoss,
+      ...(trendBonus > 0 && { trendBonus }),
       impact,
       origin: damageSource.kind,
       ...(damageSource.kind === "fireWall" && { fireWallSeq: g.fireWallSeq }),
@@ -394,7 +396,7 @@ function settleCityDamage(
         `applyCityDamage:城 ${propertyId} 防御为 0 但非打空都城(等级=${h.level},都城=${isCapital})`,
       );
     // 单城火攻以这座都城的零实扣回执收尾。火烧连营仍按整张牌结算。
-    if (damageSource.kind === "fireBlast") publishDamage(0, 0, null);
+    if (damageSource.kind === "fireBlast") publishDamage(0, 0, null, 0);
     return {
       outcome: { kind: "absorbed", propertyId, tileIndex },
       shieldLoss: 0,
@@ -475,7 +477,9 @@ function settleCityDamage(
           : null;
   if (shieldLoss > 0) recordMatchCityBlock(g, ownerSeat, shieldLoss);
   if (impact !== null) recordMatchCityAttack(g, ownerSeat, sourceSeat, defenseLoss, impact);
-  publishDamage(shieldLoss, defenseLoss, impact);
+  // 临阵磨枪先计入本击。余防不足或空城计保住最后一点时，只报真正多扣的部分。
+  const trendBonus = Math.max(0, actualDamage - damage - turnBonus);
+  publishDamage(shieldLoss, defenseLoss, impact, trendBonus);
 
   const conquest = lost ? planCityConquest(g, ownerSeat, h, attackerSeat, tileIndex) : null;
   if (conquest !== null) {

@@ -19,6 +19,7 @@ import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { recordMarch, type MarchEnd, type MarchReset, type MarchTrace } from "@app/frameDiag";
 import { motionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
+import { landingRoll } from "./march-bonuses";
 import { FX, getCatchupScale, MARCH, nextFrame, scStage, waitForPlayback } from "./timings";
 import type {
   MarchCues,
@@ -72,7 +73,9 @@ export function restoreMarch(
     useFxStore.setState({ marchArrival: { ...known, aligned: true } });
     return;
   }
-  const roll = snapshot.treasureVisitor === null ? null : visitorRoll(snapshot, seat);
+  // 拦检可能提前止步，计划取公开掷骰，实走只取已确认的路径。
+  const roll =
+    snapshot.treasureVisitor || snapshot.pendingLand ? landingRoll(snapshot, seat) : null;
   useFxStore.setState({
     marchArrival: {
       stage: "restored",
@@ -86,26 +89,12 @@ export function restoreMarch(
           seat,
           turn: snapshot.turnNumber,
           tileIndex: path.landIndex,
-          die: roll.die,
-          totalSteps: roll.totalSteps,
+          ...roll,
           walked: path.traversed.length,
         },
       }),
     },
   });
-}
-
-// 访客掷骰后才归座时，原骰和计划来自同一实际回合的公开掷骰。
-// 拦检可能提前止步，实际步数只取落位路径。
-function visitorRoll(snapshot: SeatSnapshot, seat: number) {
-  for (let index = snapshot.log.length - 1; index >= 0; index--) {
-    const row = snapshot.log[index];
-    if (row.turn !== snapshot.turnNumber) break;
-    if (!row.broadcast) continue;
-    for (const fact of row.broadcast)
-      if (fact.kind === "diceRolled" && fact.seat === seat) return fact;
-  }
-  throw new Error("珍宝交易缺少来访席本回合的掷骰");
 }
 
 // ── per-id 行军会话(单写者归属单位,#609)──
@@ -485,7 +474,10 @@ export async function animateMove(
   // 减少动态效果保留读数与落位，不等渲染帧，也不启动逐格过渡。
   if (typeof document === "undefined" || prefersReducedMotion()) {
     depart();
-    for (const index of keyframes.keys()) cues?.arrive(index);
+    for (const index of keyframes.keys()) {
+      cues?.leave?.(index);
+      cues?.arrive(index);
+    }
     finishLeg("reduced");
     return;
   }
@@ -549,8 +541,11 @@ export async function animateMove(
   cues?.start(timeline);
 
   // 定位只能读取已经交付给棋子的那一帧。追帧时一次仍可交付多格，每格只计一次。
+  let departed = 0;
   const advance = (at: number) => {
-    while (alive() && travel.walked < keyframes.length && points[travel.walked + 1].at <= at) {
+    while (alive() && travel.walked < keyframes.length) {
+      if (departed === travel.walked && points[departed].at < at) cues?.leave?.(departed++);
+      if (points[travel.walked + 1].at > at) break;
       const index = travel.walked++;
       marchPos.set(moverId, keyframes[index].to);
       if (flow) session.roads[index].svg.dataset.traversed = "";

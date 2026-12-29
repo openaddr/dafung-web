@@ -1,5 +1,10 @@
 // 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
-import type { ReactNode, Ref } from "react";
+import { useContext, useRef, type ReactNode, type Ref } from "react";
+import { readCityDamage } from "@app/fx/city-damage-history";
+import { CityDamageRecap } from "@app/fx/city-damage-recap";
+import { useFxStore } from "@app/fx/fxStore";
+import { CityInspectionContext } from "./city-inspection";
+import { CityTurnDamage } from "./CityTurnDamage";
 import { TargetActionButton } from "./TargetActionButton";
 import { cityBurnTurnsRemaining, shieldExpiryText } from "@app/components/board/city-scene";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
@@ -7,54 +12,17 @@ import { ScrollArea } from "@app/components/ui/scroll-area";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
-import type { CityDamageEntry } from "@dafung/core/engine/city-damage";
+import { CurrentDamageRanking } from "./CityDamageRanking";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
-import { Theme, playerColor, rgba } from "@dafung/core/engine/theme";
+import { Theme } from "@dafung/core/engine/theme";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { CityPortrait } from "./TileThumb";
 import { CityName } from "./CityLevelsDialog";
 import { tradePremiumText } from "./city-levels";
 import { SCROLL_TESTIDS } from "./scroll/testids";
-
-function CityDamageRanking({
-  entries,
-  seats,
-}: {
-  entries: readonly CityDamageEntry[];
-  seats: readonly BoardSeat[];
-}) {
-  if (entries.length === 0) return null;
-  const maxDamage = entries[0].damage;
-  return (
-    <section className="city-quick-damage">
-      <h3>伤害排行榜</h3>
-      <ol>
-        {entries.map(({ seat, damage }) => (
-          <li key={seat}>
-            <div>
-              <span className={seats[seat].isBankrupt ? "line-through" : undefined}>
-                {seats[seat].guohao}
-                {seats[seat].isBankrupt && <span className="sr-only">已破产</span>}
-              </span>
-              <span className="city-quick-damage-track" aria-hidden="true">
-                <i
-                  style={{
-                    width: `${(damage / maxDamage) * 100}%`,
-                    backgroundColor: rgba(playerColor(seats[seat].colorIndex)),
-                  }}
-                />
-              </span>
-              <strong>{damage} 点</strong>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
 
 type CityQuickLookProps = {
   city: SeatCity;
@@ -68,6 +36,22 @@ export function CityQuickLook({
   round,
   titleRef,
 }: CityQuickLookProps & { titleRef?: Ref<HTMLHeadingElement> }) {
+  const inspection = useContext(CityInspectionContext);
+  const pendingSupplies = useFxStore((state) => state.pendingSupplies);
+  const pendingSeats = useFxStore((state) => state.pendingSeatChanges);
+  const recap = useContext(CityDamageRecap);
+  if (!inspection) throw new Error("城池快查缺少本局公开记录");
+  const { groups, turn, playback, progress, log, logFailure } = inspection;
+  const inspect = (at: number) =>
+    readCityDamage(groups, at, city.tile.index, playback, progress, pendingSupplies, pendingSeats);
+  const { changes } = inspect(turn);
+  // 购地、回都和轮末入账后可立即换席。保留上一回合本城的收支，受击仍由原回查交代。
+  const previous = inspect(turn - 1).changes.filter((row) => "purchase" in row || "income" in row);
+  const last = log.at(-1);
+  const waiting =
+    turn > 0 &&
+    (last === undefined || last.turn < turn) &&
+    !groups.some((group) => group.turn === turn);
   const { tile, property, owner, capital } = city;
   const isCapital = owner !== null && capital?.seat === owner.seat;
   const burning = owner === null ? null : owner.burning;
@@ -140,7 +124,15 @@ export function CityQuickLook({
       {present.length > 0 && (
         <p className="city-quick-seats">同城 · {present.map(({ guohao }) => guohao).join("、")}</p>
       )}
-      {owner !== null && <CityDamageRanking entries={owner.damageRanking} seats={seats} />}
+      <CityTurnDamage
+        changes={changes}
+        previous={{ turn: turn - 1, changes: previous }}
+        seats={seats}
+        recap={recap.cities.get(tile.index)}
+        waiting={waiting || recap.waiting}
+        failure={logFailure ?? recap.failure}
+      />
+      <CurrentDamageRanking city={city} seats={seats} />
     </article>
   );
 }
@@ -171,8 +163,10 @@ export function CityQuickLookDialog({
   city,
   seats,
   round,
+  returnTo,
   onClose,
-}: CityQuickLookProps & { onClose: () => void }) {
+}: CityQuickLookProps & { returnTo: "玩家详情" | "收支明细"; onClose: () => void }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   return (
     <DialogPeekInspection.Provider value={onClose}>
       <Dialog
@@ -181,14 +175,14 @@ export function CityQuickLookDialog({
           if (!open) onClose();
         }}
       >
-        <DialogContent className="city-quick-dialog" initialFocus={false}>
+        <DialogContent className="city-quick-dialog" initialFocus={titleRef}>
           <DialogTitle className="sr-only">{city.tile.name}</DialogTitle>
           <RoundClose />
           <ScrollArea className="city-quick-dialog-body">
-            <CityQuickLook city={city} seats={seats} round={round} />
+            <CityQuickLook city={city} seats={seats} round={round} titleRef={titleRef} />
           </ScrollArea>
           <footer className="city-quick-dialog-footer">
-            <CityQuickLookBack onBack={onClose}>返回玩家详情</CityQuickLookBack>
+            <CityQuickLookBack onBack={onClose}>返回{returnTo}</CityQuickLookBack>
           </footer>
         </DialogContent>
       </Dialog>

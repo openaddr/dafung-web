@@ -13,8 +13,10 @@ import { visibleWarReport } from "@app/fx/recent-broadcast";
 import { MARCH, nextFrame } from "@app/fx/timings";
 import { restoreMarch } from "@app/fx/useMarch";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
-import { MarchPanel } from "@app/screens/game/MarchPanel";
+import { MarchPanel, ResourceMarch } from "@app/screens/game/MarchPanel";
 import { useMatchSeats } from "@app/screens/game/match-seats";
+import { TESTIDS } from "@app/screens/game/testids";
+import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -41,7 +43,7 @@ afterAll(releaseHappyDom);
 
 function march(
   viewer: number,
-  routeKind: "环尾" | "吴有两城" | "汉中直行" | "汉中拦检" | "急行千里" = "环尾",
+  routeKind: "环尾" | "吴有两城" | "汉中直行" | "汉中拦检" | "急行千里" | "凉州" = "环尾",
 ) {
   const map = loadMap(mapData);
   const { board, catalog } = map;
@@ -57,18 +59,28 @@ function march(
   // 从倒数第五城启程，蜀城到吴城的余段恰好跨过地图首尾。
   const route = short
     ? [10, 11, 12].map((index) => board.at(index))
-    : Array.from({ length: 7 }, (_, step) => board.at(step - 5));
+    : routeKind === "凉州"
+      ? [0, 1, 2, 3, 4].map((index) => board.at(index))
+      : Array.from({ length: 7 }, (_, step) => board.at(step - 5));
   const [start] = route;
   placePlayer(engine, mover, start.index);
   if (short) {
     grantProperty(engine, 1, start.propertyId, 1);
     grantProperty(engine, 0, route[1].propertyId, 1);
     if (routeKind === "汉中拦检") giveJinnang(engine, 0, ["半路杀出"]);
+  } else if (routeKind === "凉州") {
+    for (const index of [1, 3]) grantProperty(engine, 1, route[index].propertyId, 1);
+    grantProperty(engine, 2, route[2].propertyId, 1);
+    for (const owner of [1, 2]) giveJinnang(engine, owner, ["半路杀出"]);
+    engine.gainSkill(1, "shengougolei");
   } else {
     grantProperty(engine, 0, route[3].propertyId, 1);
     grantProperty(engine, 1, route[4].propertyId, 1);
     grantProperty(engine, 2, route[5].propertyId, 1);
-    if (routeKind === "吴有两城") grantProperty(engine, 2, route[2].propertyId, 1);
+    if (routeKind === "吴有两城") {
+      grantProperty(engine, 2, route[2].propertyId, 1);
+      for (const owner of [1, 2]) engine.gainSkill(owner, "shengougolei");
+    }
     giveJinnang(engine, 1, ["半路杀出"]);
     giveJinnang(engine, 2, ["半路杀出"]);
   }
@@ -97,6 +109,7 @@ function march(
     throw new Error("定位不提交命令");
   });
   function render() {
+    useGameStore.setState({ snapshot: replica.snapshot });
     const view = seat.publish({
       ...replica.decision,
       snapshot: replica.snapshot,
@@ -108,7 +121,7 @@ function march(
   }
   function Pawns({ view }: { view: typeof seat.view }) {
     const marching = useFxStore((s) => s.marching);
-    const { tokenBoard } = useMatchSeats(view, map);
+    const { tokenBoard, railPlayers } = useMatchSeats(view, map);
     const table = publicCardsForSnapshot(view.snapshot);
     return (
       <>
@@ -121,15 +134,29 @@ function march(
           inspectionTile={table?.kind === "inspection" ? table.tileIndex : undefined}
           skipTokenIds={marching}
         />
+        <div data-testid={TESTIDS.seatRail}>
+          {railPlayers.map((p, i) => (
+            <span key={p.id} data-testid={TESTIDS.seatCash(i)}>
+              {p.cash}
+            </span>
+          ))}
+        </div>
         <aside>
           <MarchPanel snapshot={view.snapshot} board={board} />
         </aside>
+        <ResourceMarch snapshot={view.snapshot} board={board} order={null} />
       </>
     );
   }
   return {
     route,
     sounds,
+    align() {
+      act(() => fx.alignMarch(mover));
+    },
+    get shuCash() {
+      return Number(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)!.textContent);
+    },
     get location() {
       return host.querySelector('#bv-seat-location[role="status"]')!.textContent;
     },
@@ -155,6 +182,9 @@ function march(
     },
     get status() {
       return host.querySelector("aside")!.textContent;
+    },
+    get progress() {
+      return host.querySelector('[aria-label="行军进度"]')!.textContent;
     },
     get reportedStop() {
       const { log } = projectSeatSummary(engine, viewer);
@@ -212,12 +242,31 @@ function march(
       setAudio(null);
       resetFxOrchestration();
       useNetStore.getState().reset();
+      useGameStore.getState().reset();
       host.remove();
       size.mockRestore();
       clock.restore();
     },
   };
 }
+
+it("魏从凉州走四步，资源页只显示当前待答城主，吴在晋阳拦停不揭示蜀的预选", async () => {
+  using run = march(3, "凉州");
+  await run.submit({ type: "rollAndMove" });
+  await run.step();
+  expect(run.progress).toMatch(/魏.*1\/4.*暂驻咸阳.*等待蜀/);
+  expect(run.shuCash).toBe(10_000);
+  const answer = { type: "respondReaction", use: true, cardId: "半路杀出", handIndex: 0 } as const;
+  await run.submit({ ...answer, seat: 1, targetTileIndex: run.route[3].index });
+  expect(run.progress).toMatch(/1\/4.*继续行军/);
+  expect(run.progress).not.toMatch(/等待蜀|幽州|半路杀出/);
+  await run.step();
+  expect(run.shuCash).toBe(10_020);
+  expect(run.progress).toMatch(/魏.*2\/4.*暂驻晋阳.*等待吴/);
+  await run.submit({ ...answer, seat: 2, targetTileIndex: run.route[2].index });
+  expect(run.progress).toMatch(/魏.*2\/4.*止步晋阳.*余 2 步作废/);
+  expect(run.progress).not.toMatch(/等待|幽州|蜀/);
+});
 
 it.each(["直行", "放行", "拦停"])("蜀从长安走两步，汉中%s时定位与已走步数一致", async (action) => {
   using run = march(2, action === "直行" ? "汉中直行" : "汉中拦检");
@@ -341,12 +390,22 @@ it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见�
   run.reconnect();
   const temporary = `魏暂驻${run.route[4].name}`;
   expect(run.location).toBe(temporary);
+  expect(run.progress).toMatch(/4\/6.*等待蜀/);
+  expect(run.progress).not.toContain(run.route[5].name);
   await run.submit({ type: "respondReaction", seat: 1, use: false });
   expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 4 });
   // 已放行但棋子还没离开，不能宣读经过或下一格的拦停结果。
   await run.step(0);
   expect(run.location).toBe(temporary);
+  expect(run.shuCash).toBe(10_000);
+  expect(useFxStore.getState().seatSkills.size).toBe(0);
   await run.step(MARCH.minSegMs / 2);
+  expect(run.shuCash).toBe(10_020);
+  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
+    skillId: "shengougolei",
+    cash: 20,
+    source: { tileIndex: run.route[4].index, name: run.route[4].name },
+  });
   expect(run.location).toBe(`魏经过${run.route[4].name}`);
   expect(run.locationStrip).toBe(`经过${run.route[4].name}`);
   expect(run.status).toContain("4/6");
@@ -361,10 +420,27 @@ it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见�
     response: { seat: 2, cardId: "半路杀出" },
   });
   expect(run.reportedStop).toBe(true);
+  expect(useFxStore.getState().seatSkills.get(2)).toBeUndefined();
   expect(run.location).toBe(`魏在${run.route[5].name} · 城主为吴`);
   expect(wuHand()).toBeUndefined();
   await run.step();
   expect(run.sounds.filter((event) => event === "ambushClash")).toHaveLength(1);
+});
+
+it("查阅交还行军时只静显已确认的离城收入，同城主待拦检的城不结算", async () => {
+  using run = march(3, "吴有两城");
+  await run.submit({ type: "rollAndMove" });
+  await run.submit({ type: "respondReaction", seat: 2, use: false });
+  await run.step(0);
+  expect(useFxStore.getState().seatSkills.size).toBe(0);
+  run.align();
+  expect(useFxStore.getState().seatSkills.get(2)).toMatchObject({
+    source: { tileIndex: run.route[2].index },
+    cash: 20,
+  });
+  await run.step();
+  expect(useFxStore.getState().seatSkills.get(2)?.pending).toEqual([]);
+  expect(useFxStore.getState().pulses).toEqual([]);
 });
 
 it("起步即获放行，只在仍待应答的第二座城暂驻", async () => {

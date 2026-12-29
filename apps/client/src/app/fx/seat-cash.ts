@@ -2,7 +2,26 @@
 import { useLayoutEffect, useRef } from "react";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useFxStore } from "./fxStore";
+import type { SkillIncomeSource } from "./presentation";
 import { UI } from "./timings";
+
+/** 只读触发拍，算步加成、后续作废和珍宝后来转手都不改写这笔收入。 */
+export function skillIncomeLabel(source: SkillIncomeSource): string {
+  switch (source.kind) {
+    case "city":
+      return source.name;
+    case "die":
+      return `${source.guohao}掷 ${source.die}`;
+    case "card":
+      return source.cardId;
+    case "loss":
+      return source.capital === undefined
+        ? `${source.guohao}−${source.amount}`
+        : `${source.capital}失守`;
+    case "treasure":
+      return source.treasure.name;
+  }
+}
 
 /** 大额阈值(#764 口径「小额 ~500ms / 大额 ~900ms」的分界):|Δ| 达此值走长档。 */
 const CASH_COUNT_LARGE_AT = 1000;

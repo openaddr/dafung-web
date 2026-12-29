@@ -1,3 +1,8 @@
+.fx-city-delta:not(.fx-city-closeup) > .font-brush {
+  padding: 0.05em;
+  border-radius: 0.12em;
+}
+
 /* 先读实增，再在同一个位置读总量。两组读数一起参与避让测量。 */
 .city-gain {
   display: inline-grid;

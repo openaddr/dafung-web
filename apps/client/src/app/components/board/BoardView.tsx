@@ -292,14 +292,26 @@ export const BoardView = memo(function BoardView({
     const damaged =
       damage &&
       strikeFrames(damage).flatMap(({ strike, loss, stage }) => {
-        if (!loss || (loss.shieldLoss === 0 && loss.defenseLoss === 0)) return [];
+        if (
+          !loss ||
+          (loss.origin !== "fireBlast" &&
+            !loss.protected &&
+            loss.shieldLoss === 0 &&
+            loss.defenseLoss === 0)
+        )
+          return [];
         // 退盾拍不提前读出下一拍的扣防，无盾城也等到自己受击。
         const shielding = stage === "shield";
+        const waiting = shielding && (loss.defenseLoss > 0 || loss.shieldLoss === 0);
         return [
           {
             tile: strike.tileIndex,
+            burning:
+              loss.origin === "burning" && (!shielding || loss.shieldLoss > 0) ? loss : undefined,
             shieldLoss: shielding && loss.shieldLoss === 0 ? undefined : loss.shieldLoss,
-            defenseLoss: shielding && loss.defenseLoss > 0 ? undefined : loss.defenseLoss,
+            defenseLoss: waiting ? undefined : loss.defenseLoss,
+            trendBonus: waiting ? undefined : loss.trendBonus,
+            protectedBy: loss.protected && !waiting ? loss.ownerGuohao : undefined,
             loweredLevel: loss.impact === "demolished" ? loss.level : undefined,
           },
         ];
@@ -340,10 +352,19 @@ export const BoardView = memo(function BoardView({
       const preview =
         targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index);
       const result = preview ? undefined : damaged?.find((hit) => hit.tile === tile.index);
-      const state: TileVisualState = {
+      const visible = {
         ...holding,
         isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
         ...strikePlaque(strike, tile.index, locatedSeat),
+      };
+      // 破防已熄火时也只读本击的施火席。无来源的城损不能借城主或回合方补位。
+      const sourceSeat = result?.burning ? result.burning.sourceSeat : visible.fireSourceSeat;
+      const source = sourceSeat === null ? null : seatBoard.seats[sourceSeat];
+      const state: TileVisualState = {
+        ...visible,
+        burningDue: result?.burning !== undefined,
+        fireSourceGuohao: source?.guohao,
+        fireSourceColorIndex: source?.colorIndex,
         isActive: activeTileIndex === tile.index,
         isTaken: isSetupPhase && seatCity.capital !== null,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
@@ -352,6 +373,8 @@ export const BoardView = memo(function BoardView({
         defenseReadout: preview ? "preview" : result ? "result" : null,
         shieldLoss: result?.shieldLoss,
         defenseLoss: result?.defenseLoss,
+        trendBonus: result?.trendBonus,
+        protectedBy: result?.protectedBy,
         loweredLevel: result?.loweredLevel,
         cityChangePreview: cityPickedTileIndex === tile.index ? cityChangePreview : undefined,
         isCityPicked:
@@ -375,6 +398,7 @@ export const BoardView = memo(function BoardView({
     return next;
   }, [
     seatBoard.cities,
+    seatBoard.seats,
     damage,
     strike,
     activeTileIndex,

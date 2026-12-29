@@ -31,9 +31,22 @@ interface PendingReward {
   timer?: ReturnType<typeof setTimeout>;
 }
 
+export interface SiegeContact {
+  shield: "held" | "broken" | null;
+  gate: boolean;
+  gateDelay: number;
+}
+
 export type AttackBeat =
-  | { stage: "flight"; strike: CityStrike; until: number }
-  | { stage: "hit"; strike: CityStrike; tiles: number[]; duration: number; id: number };
+  | { stage: "flight"; strike: CityStrike; duration: number; until: number }
+  | {
+      stage: "hit";
+      strike: CityStrike;
+      tiles: number[];
+      duration: number;
+      id: number;
+      siege: SiegeContact | null;
+    };
 
 function attackName({ strike, loss }: Contact) {
   if (loss?.origin === "fireWall" || strike.cardId === "火烧连营") return "火烧连营";
@@ -96,8 +109,8 @@ export class AttackMotion {
 
   launch(strike: CityStrike) {
     if (!siegeWeapon(strike.cardId) || prefersReducedMotion()) return;
-    const until = performance.now() + CITY_STRIKE.line(strike.nearby, strike.cardId);
-    this.show({ stage: "flight", strike, until });
+    const duration = CITY_STRIKE.line(strike.nearby, strike.cardId);
+    this.show({ stage: "flight", strike, duration, until: performance.now() + duration });
   }
 
   finishMiss(frame: StrikeFrame) {
@@ -117,12 +130,22 @@ export class AttackMotion {
       recordAttack(card, "减动");
       return;
     }
-    const life = strike.fireSource ? CITY_STRIKE.fireSweepMs : CITY_STRIKE.breachMs;
+    // 接选会先交还城况。受力部位随原击定格，不从已对齐的城匾反推。
+    const { shieldLoss, shield, defenseLoss } = cities[0].loss;
+    const siege: SiegeContact | null = siegeWeapon(card)
+      ? {
+          shield: shieldLoss === 0 ? null : shield === 0 ? "broken" : "held",
+          gate: defenseLoss > 0,
+          gateDelay: shieldLoss > 0 && defenseLoss > 0 ? CITY_STRIKE.barMs : 0,
+        }
+      : null;
+    const duration = siege ? CITY_STRIKE.breachMs : CITY_STRIKE.fireSweepMs;
+    const life = siege ? duration + siege.gateDelay : duration;
     const tiles = cities.map(({ strike }) => strike.tileIndex);
     this.hitAt = performance.now();
-    this.show({ stage: "hit", strike, tiles, duration: life, id: ++this.serial });
-    // 末城已完整留过命中拍后，只有空闲时才让余焰自然收尽。
-    const focus = strike.fireSource ? fireTravelMs(life) + CITY_STRIKE.breachMs : life;
+    this.show({ stage: "hit", strike, tiles, duration, id: ++this.serial, siege });
+    // 末城留过命中拍就可接下一击。空闲时让余焰或破盾后的尘屑自然收尽。
+    const focus = siege ? duration : fireTravelMs(duration) + CITY_STRIKE.breachMs;
     this.timer = setTimeout(() => {
       if (this.ready || this.continued.length || focus >= life) return this.release();
       this.timer = null;

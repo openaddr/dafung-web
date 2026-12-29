@@ -7,7 +7,7 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { HoldingRecord, TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
-import { cityTakeover, type CityDecision } from "./city-strike";
+import { cityHit, cityTakeover, type CityDamage, type CityDecision } from "./city-strike";
 import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
 
 interface CityCash {
@@ -53,6 +53,8 @@ export interface CitySettlementRow {
   readonly tileIndex: number;
   readonly actorSeat: number | null;
   readonly change: string;
+  /** 当击公开城况。攻陷也保留交割前的受击城主和原防御值。 */
+  readonly damage?: CityDamage;
   /** 多城摘要逐城标明这次实扣，降级或易主后不能用余防反推。 */
   readonly damageLoss?: string;
   /** 升降级的前值来自本笔回执，升级截顶时无法从新值反推。 */
@@ -60,6 +62,7 @@ export interface CitySettlementRow {
   readonly conquest?: {
     formerOwner: number;
     previousDefense: number;
+    reason: ReturnType<typeof cityTakeover>["reason"];
     decision: CityDecision | null;
   };
   /** null 表示城池归无主。只报告实扣为零或补报银两时省略持有态。 */
@@ -73,7 +76,7 @@ export interface RoundSettlement {
   readonly kind: "round";
   readonly number: number;
   readonly complete: boolean;
-  readonly cash: readonly (CityCash & { tileIndex: number })[];
+  readonly cash: readonly (CityCash & { tileIndex: number; level: number })[];
 }
 
 export interface LandingCashSettlement extends CityCash {
@@ -114,6 +117,9 @@ export type CitySettlementReadout = readonly (SettlementEntry & {
 
 interface CitySettlementCursor {
   readout: CitySettlementReadout | null;
+  /** 攻陷等交割再成行。成行后以本行动内固定的行号接收逐笔收付。 */
+  conquest?: CityDamage;
+  paymentIndex?: number;
   nextEntry: number;
   arrival: ArrivalContext | null;
   visit: (ArrivalContext & { sellerSeat: number }) | null;
@@ -130,7 +136,6 @@ export function createCitySettlementCursor(): CitySettlementCursor {
   };
 }
 
-type CityDamage = Extract<GameEvent, { kind: "propertyDamaged" }>;
 type TreasureTrade = Extract<GameEvent, { kind: "treasureTraded" }>;
 
 function appendEntry(cursor: CitySettlementCursor, turn: number, entry: SettlementEntry): void {
@@ -181,6 +186,21 @@ function damageChange(event: CityDamage, losses: string): string {
   return `${prefix}防御 ${event.previousDefense} → ${event.defense} · ${losses}`;
 }
 
+/** 引擎逐城结清再处理下一击。开疆拓土也随购地发放，只有接城人的这笔才归攻陷。 */
+export function paymentForHit(
+  event: Extract<GameEvent, { kind: "cashChanged" }>,
+  hit: CityDamage,
+  successor: number | null | undefined,
+) {
+  const receipt = event.cityCashLoss ?? event.cityReward;
+  if (receipt?.propertyId !== hit.propertyId || event.turn !== hit.turn) return false;
+  if (event.reason === "trend-expansion")
+    return hit.impact === "conquest" && successor === event.seat;
+  if (event.reason === "city-damage" && hit.sourceSeat !== event.seat)
+    throw new Error(`即时奖励与伤害来源不符：${hit.propertyId}`);
+  return true;
+}
+
 function cashKind(reason: string): CityRewardKind {
   switch (reason) {
     case "city-damage":
@@ -215,6 +235,7 @@ export function collectCitySettlement(
   ) => {
     const tileIndex = tile(propertyId);
     const arrival = eventArrival?.tileIndex === tileIndex ? eventArrival : null;
+    cursor.paymentIndex = readout.length;
     add({ kind: "city", tileIndex, arrival, ...row });
   };
   switch (event.kind) {
@@ -260,13 +281,18 @@ export function collectCitySettlement(
       break;
     }
     case "propertyDamaged": {
+      const damage = cityHit(state, event, previousEvent);
       // 攻陷后的归属和防御由紧随扣防的易主事件报告。
-      if (event.impact === "conquest") break;
+      if (event.impact === "conquest") {
+        cursor.conquest = damage;
+        break;
+      }
       const { level, defense, burning, shield } = event;
       const damageLoss = formatCityDamageLoss(event);
       addCity(event.propertyId, {
         actorSeat: event.sourceSeat,
-        change: damageChange(event, damageLoss),
+        change: damageChange(damage, damageLoss),
+        damage,
         damageLoss,
         ...(event.impact === "demolished" && {
           previous: { level: event.previousLevel, defense: event.previousDefense },
@@ -285,24 +311,24 @@ export function collectCitySettlement(
     }
     case "assetTransferred": {
       if (event.conquest === undefined) break;
-      if (
-        previousEvent?.kind !== "propertyDamaged" ||
-        previousEvent.impact !== "conquest" ||
-        previousEvent.propertyId !== event.propertyId
-      )
+      const damage = cursor.conquest;
+      if (previousEvent?.kind !== "propertyDamaged" || !damage)
         throw new Error(`城池攻陷缺少实扣回执：${event.propertyId}`);
+      cursor.conquest = undefined;
       const { holding, toSeat } = event;
-      const { ownerGuohao, decision } = cityTakeover(state, previousEvent, event);
+      const { ownerGuohao, decision, reason } = cityTakeover(state, damage, event);
       const conquest = {
         formerOwner: seat(),
-        previousDefense: previousEvent.previousDefense,
+        previousDefense: damage.previousDefense,
+        reason,
         decision,
       };
-      const losses = formatCityDamageLoss(previousEvent);
+      const losses = formatCityDamageLoss(damage);
       const prefix = event.conquest === "burning" ? "燃烧到期，" : "";
       if (toSeat === null) {
         addCity(event.propertyId, {
-          actorSeat: previousEvent.sourceSeat,
+          actorSeat: damage.sourceSeat,
+          damage,
           change: `${prefix}被攻陷，城池回到无主 · ${losses}`,
           damageLoss: losses,
           conquest,
@@ -315,7 +341,8 @@ export function collectCitySettlement(
       if (holding === null) throw new Error("城池攻陷：接手者缺少持有记录");
       const { level, defense, burning } = holding;
       addCity(event.propertyId, {
-        actorSeat: previousEvent.sourceSeat,
+        actorSeat: damage.sourceSeat,
+        damage,
         change: `${prefix}被攻陷，${ownerGuohao}成为新城主${decision ? "（" + decision.reason + "）" : ""} · ${losses}`,
         damageLoss: losses,
         conquest,
@@ -342,9 +369,11 @@ export function collectCitySettlement(
     case "cashChanged": {
       const cityPayment = event.cityCashLoss ?? event.cityReward;
       if (event.cityIncomePropertyId !== undefined) {
+        if (event.cityIncomeLevel === undefined) throw new Error("守城收益缺少结算等级");
         const payment = {
           seat: seat(),
           tileIndex: tile(event.cityIncomePropertyId),
+          level: event.cityIncomeLevel,
           amount: event.delta,
         };
         const round = readout.find(
@@ -378,11 +407,13 @@ export function collectCitySettlement(
               : { ...cash, kind: cashKind(event.reason) };
         const { propertyId } = cityPayment;
         const tileIndex = tile(propertyId);
-        const row = readout.filter((entry) => entry.kind !== "notice").at(-1);
+        const row = cursor.paymentIndex === undefined ? undefined : readout[cursor.paymentIndex];
         if (
           row?.kind === "city" &&
           row.tileIndex === tileIndex &&
-          (row.origin !== undefined || row.resumedPayment === true || payment.kind === "expansion")
+          (row.damage
+            ? paymentForHit(event, row.damage, row.holding?.seat)
+            : row.resumedPayment === true || payment.kind === "expansion")
         ) {
           cursor.readout = readout.map((entry) =>
             entry === row ? { ...row, cash: [...row.cash, payment] } : entry,

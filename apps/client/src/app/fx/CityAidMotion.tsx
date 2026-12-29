@@ -15,6 +15,7 @@ const JADE = "var(--color-pawn-picked-edge)";
 const LIGHT = "var(--color-pawn-picked-ring)";
 const WOOD = "var(--color-match-wood-rim)";
 const STEEL = "var(--color-defense-shield)";
+const GATE_Y = -72;
 
 function Fortification() {
   return (
@@ -82,11 +83,11 @@ function Masonry() {
   );
 }
 
-/** 以实际出手棋位定来向。援旗只用青玉色和十字，收起后仍能看清原城旗。 */
+/** 沿出手棋到城门的方向进城。横向从墙外起步，纵向让开城匾，同城不越过出手棋。 */
 function ReliefColumn({ dx, dy }: { dx: number; dy: number }) {
-  const distance = Math.hypot(dx, dy);
+  const span = Math.max(1, Math.hypot(dx / 144, dy / 65));
   const approach = {
-    "--aid-from": distance === 0 ? "0 0" : `${(dx / distance) * 105}px ${(dy / distance) * 65}px`,
+    "--aid-from": `${dx / span}px ${dy / span}px`,
   } as CSSProperties;
   return (
     <g className="fx-aid-column" style={approach} stroke={INK} strokeWidth={7}>
@@ -117,14 +118,14 @@ function ReliefColumn({ dx, dy }: { dx: number; dy: number }) {
   );
 }
 
-function Quench({ plaque }: { plaque: PlaqueProjection }) {
+function Quench({ plaque, progress }: { plaque: PlaqueProjection; progress: number }) {
   // 借用刚撤下的火纹及其投影，水头先卷走这枚火，再沿城墙向右消散。
   return (
     <>
       <g transform={`scale(${TILE_SCALE})`}>
         <g transform={plaqueTransform(plaque.scale)}>
           <g className="fx-doused">
-            <CityBurningBadge width={plaque.width} />
+            <CityBurningBadge width={plaque.width} progress={progress} />
           </g>
         </g>
       </g>
@@ -189,15 +190,15 @@ export function CityAidMotion({
       >
         <g className="fx-city-aid" strokeLinecap="round" strokeLinejoin="round">
           {art === "purify" ? (
-            <Quench plaque={plaque} />
+            <Quench plaque={plaque} progress={frame.loss!.beforeBurning!.progress} />
           ) : (
-            <g transform="translate(0 -72)">
+            <g transform={`translate(0 ${GATE_Y})`}>
               {art === "fortify" ? (
                 <Fortification />
               ) : art === "mend" ? (
                 <Masonry />
               ) : (
-                <ReliefColumn dx={source.x - center.x} dy={source.y - center.y} />
+                <ReliefColumn dx={source.x - center.x} dy={source.y - center.y - GATE_Y} />
               )}
             </g>
           )}

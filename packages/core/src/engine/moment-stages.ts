@@ -66,11 +66,14 @@ function fireMomentSkill(
   if (!fired) return;
   held.lastFiredRound = g.round;
   const { protectedCity: city, collected } = effectCtx;
+  if (moment === "MarchPassedCity" && ctx.tileIndex === undefined)
+    throw new Error("途经城池的技能缺少离城位置");
   emitGameEvent(g, ownerSeat, {
     kind: "skillFired",
     skillId,
     moment,
     ...(city !== undefined && { propertyId: city.propertyId }),
+    ...(moment === "MarchPassedCity" && { propertyId: g.board.at(ctx.tileIndex!).propertyId }),
     ...collected,
   });
   let result = "";

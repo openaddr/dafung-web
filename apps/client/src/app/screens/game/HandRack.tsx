@@ -108,6 +108,7 @@ export interface HandPlayWindow {
   stratagem?: (ChoiceOption & { asCardId: string }) | null;
   targeting: boolean;
   selected: ChoiceOption | null;
+  asCardId?: string;
   selectedHandIndex: number | null;
   /** 选牌时以原牌位逐张切换，翻组只改变阅读位置。 */
   exchangeSelection?: ReadonlySet<number>;
@@ -165,6 +166,7 @@ const RackButton = memo(function RackButton({
   glow,
   reason,
   stratagem,
+  asCardId,
   measured,
   read,
 }: {
@@ -179,6 +181,7 @@ const RackButton = memo(function RackButton({
   glow: boolean;
   reason?: string;
   stratagem?: string;
+  asCardId?: string;
   measured: boolean;
   read: RefObject<(index: number) => void>;
 }) {
@@ -186,6 +189,8 @@ const RackButton = memo(function RackButton({
     if (card?.index === index) return charging ? "charging" : "held";
     return selected && (card === null || exchanging) ? "selected" : "rest";
   });
+  const playedAs = lift === "selected" ? asCardId : undefined;
+  const face = measured && <RackFace cardId={cardId} asCardId={playedAs} />;
   // 等待点选沙盘时沿用原来的排与牌位，整架只读，读屏只保留打出的这一张。
   if (state === "target") {
     return (
@@ -196,10 +201,12 @@ const RackButton = memo(function RackButton({
         data-hand-index={handIndex}
         data-testid={selected ? TESTIDS.jinnangTargetCard : undefined}
         role={selected ? "group" : undefined}
-        aria-label={selected ? cardId : undefined}
+        aria-label={
+          selected ? (playedAs === undefined ? cardId : `${cardId}当作${playedAs}`) : undefined
+        }
         aria-hidden={!selected}
       >
-        {measured && <RackFace cardId={cardId} />}
+        {face}
       </div>
     );
   }
@@ -222,9 +229,13 @@ const RackButton = memo(function RackButton({
       data-raised={lift !== "rest" || undefined}
       data-exchange-preview={(exchanging && (lift === "held" || lift === "charging")) || undefined}
       aria-label={`${cardId}，第 ${index + 1} 张`}
-      aria-description={[action, reason, stratagem === undefined ? undefined : `可当作${stratagem}`]
-        .filter(Boolean)
-        .join("，")}
+      aria-description={
+        playedAs !== undefined
+          ? `${action}，已当作${playedAs}`
+          : [action, reason, stratagem === undefined ? undefined : `可当作${stratagem}`]
+              .filter(Boolean)
+              .join("，")
+      }
       aria-haspopup={selected === undefined ? "dialog" : undefined}
       aria-pressed={selected}
       className={"stacked-hand-card" + (lift === "charging" || glow ? " press-glow" : "")}
@@ -234,7 +245,7 @@ const RackButton = memo(function RackButton({
         if (event.detail === 0 && !cardBlocked(event.currentTarget)) read.current(index);
       }}
     >
-      {measured && <RackFace cardId={cardId} />}
+      {face}
     </Button>
   );
 });
@@ -533,6 +544,7 @@ export const HandRack = memo(function HandRack({
                   preview={preview}
                   glow={detailKey === card.key}
                   reason={card.unavailableReason}
+                  asCardId={card.selected ? playWindow?.asCardId : undefined}
                   stratagem={
                     playWindow?.stratagem?.available ? playWindow.stratagem.asCardId : undefined
                   }

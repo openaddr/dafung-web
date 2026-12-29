@@ -108,7 +108,10 @@ export function useMatchPresentation(
     (liveWindow !== undefined ||
       !publicFrame?.strike ||
       emptyFireWall ||
-      (strikeFrame?.strike === publicFrame.strike && strikeFrame.stage === "target"));
+      // 零实扣的终判也停在 target，收到城损回执后就不再是待结算预览。
+      (strikeFrame?.strike === publicFrame.strike &&
+        strikeFrame.stage === "target" &&
+        strikeFrame.loss === null));
   const announcedTargets =
     !cityTargeting &&
     (publicTable?.kind === "jinnang" || publicTable?.kind === "skill") &&

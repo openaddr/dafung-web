@@ -185,9 +185,9 @@ it("轮末按易主后归属及降级后等级逐城发银，最高现金并列�
   expect(
     e.gameEvents.filter((ev) => ev.kind === "cashChanged" && ev.reason === "city-income"),
   ).toMatchObject([
-    { seat: 2, delta: 115 },
-    { seat: 3, delta: 230 },
-    { seat: 3, delta: 75 },
+    { seat: 2, cityIncomePropertyId: contestedCity, cityIncomeLevel: 1, delta: 115 },
+    { seat: 3, cityIncomePropertyId: "prop-xiapi", cityIncomeLevel: 2, delta: 230 },
+    { seat: 3, cityIncomePropertyId: "prop-youzhou", cityIncomeLevel: 1, delta: 75 },
   ]);
   expect(e.gameEvents.map((ev) => ev.kind)).toEqual([
     "turnEnded",

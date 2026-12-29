@@ -52,6 +52,144 @@
 .march-bonuses {
   font-size: 13px;
   color: var(--color-gold-bright);
+  word-break: keep-all;
+}
+
+/* 读数贴四签上沿。换格和收起时不移动手牌架上沿，也不接管手势。 */
+.resource-march {
+  order: 1;
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border-block-start: 1px solid var(--color-gold-wash);
+  background: linear-gradient(90deg, var(--color-panel-hi), var(--color-bg-deep));
+  font: 13px / 1.2 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.march-plan,
+.march-course {
+  display: flex;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.march-plan {
+  flex-wrap: wrap;
+  word-break: keep-all;
+}
+
+.march-applied {
+  color: var(--color-gold-bright);
+  border-block-end: 2px solid currentColor;
+}
+
+.march-automatic {
+  color: var(--color-paper-dim);
+  border-block-end: 1px dashed var(--color-gold);
+}
+
+.resource-march .march-numbers > :first-child {
+  border-radius: 3px;
+  padding-inline: 3px;
+  background: var(--color-paper);
+  color: var(--color-lacquer);
+}
+
+/* 原骰为方格，加步为斜格。只填满已走的格，止步时划去余格。 */
+.march-marks {
+  flex: 1;
+  display: flex;
+  gap: 1px;
+}
+
+.march-marks i {
+  flex: 1;
+  block-size: 7px;
+  color: var(--color-paper-dim);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.march-marks [data-added] {
+  color: var(--color-gold-bright);
+  transform: skewX(-16deg);
+}
+
+.march-marks [data-walked] {
+  background: currentColor;
+}
+
+.march-marks [data-void] {
+  box-shadow: none;
+  background: linear-gradient(
+    to bottom right,
+    transparent 39%,
+    var(--color-danger) 40% 60%,
+    transparent 61%
+  );
+}
+
+.march-stop {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.march-stop::before {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  border: 2px solid var(--color-gold);
+  border-radius: 50%;
+}
+
+.march-stop[data-paused]::before {
+  border-block: none;
+  border-inline: 3px solid var(--color-gold-bright);
+  border-radius: 0;
+}
+
+/* 回都沿用落点环。虚边泉钱飞抵后填实，金额只在收款席显示。 */
+.march-stop[data-supply]::before {
+  content: "泉";
+  display: grid;
+  place-items: center;
+  inline-size: 14px;
+  block-size: 14px;
+  border: 1px dashed currentColor;
+  color: var(--color-gold-bright);
+  font: 11px / 1 var(--font-wenkai);
+}
+.march-stop[data-supply="paid"]::before {
+  color: var(--color-lacquer);
+  border: 1px solid var(--color-money);
+  background: var(--color-money);
+}
+
+@container match-panel (width < 210px) {
+  .resource-march {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .resource-march :is(.march-numbers, .march-bonuses, .march-plan, .march-stop) {
+    font-size: 12px;
+  }
+}
+
+/* 待答城主与城名相邻。窄栏固定把格线放在下方，进出拦检时不换行。 */
+@container match-panel (width < 260px) {
+  .march-course {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .march-marks {
+    flex-basis: 100%;
+    order: 1;
+  }
 }
 
 .broadcast-status:has(.march-progress) .broadcast-secondary {

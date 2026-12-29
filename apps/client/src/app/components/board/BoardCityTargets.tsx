@@ -1,4 +1,14 @@
-import { memo, useRef, type MouseEvent, type PointerEvent } from "react";
+import {
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
+import { CityDamageRecap } from "@app/fx/city-damage-recap";
+import { CITY_STRIKE } from "@app/fx/timings";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
 import { useTapOrLongPress } from "@app/hooks/use-tap-or-long-press";
@@ -14,7 +24,7 @@ import { BoardCityBurning } from "./CityBurningBadge";
 import { CapitalCandidate } from "./Tile";
 import { CityNamePlaque } from "./CityNamePlaque";
 import { CityOutline } from "./CityGround";
-import { plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
+import { CITY_PLAQUE, plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
 
 const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
   const change = useFxStore((state) => state.levelChanges.get(tileIndex));
@@ -37,10 +47,14 @@ const CityReadout = memo(function CityReadout({
   city,
   painted,
   projection,
+  lost,
+  dim,
 }: {
   city: CityScene;
   painted: CityScene;
   projection: PlaqueProjection;
+  lost?: boolean;
+  dim: boolean;
 }) {
   const { tile, state } = city;
   if (state.capitalCandidateOrder !== null) {
@@ -80,10 +94,41 @@ const CityReadout = memo(function CityReadout({
           highlight={cityHighlight(plaque)}
           maxWidth={projection.width}
         />
+        {/* 裂盾、倒旗共用匾下读数位。目标、定位与新受击优先。 */}
+        {lost !== undefined &&
+          !state.isCityTarget &&
+          !state.isSeatHolding &&
+          !state.isSeatLocation &&
+          !state.reactionTarget &&
+          !state.firePreview &&
+          !state.defenseReadout &&
+          !state.cityChangePreview && (
+            <g
+              transform={`translate(0 ${CITY_PLAQUE.readoutY})`}
+              stroke={rgba(Theme.bgDeep)}
+              opacity={dim ? 0.65 : 1}
+              style={{ transition: "opacity var(--dur-fast) var(--ease-out)" }}
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+            >
+              {lost ? (
+                <path
+                  fill={rgba(Theme.danger)}
+                  d="M-13 6L12 -8L14 -5L9 -2L14 6L6 6L1 10L-2 4L-11 9Z"
+                />
+              ) : (
+                <path
+                  fill={rgba(Theme.goldBright)}
+                  d="M-11 -8L0 -11L-4 0H0L-3 10Q-11 6 -11 -8ZM4 -10L11 -8Q11 7 0 11L5 -3H1Z"
+                />
+              )}
+            </g>
+          )}
         <BoardCityBurning
           tileIndex={tile.index}
           width={projection.width}
           marks={plaque.fireMarks}
+          progress={plaque.fireProgress}
         />
       </g>
     </>
@@ -104,6 +149,15 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   targetsOnly?: boolean;
 }) {
   const { centers, projection } = layout;
+  const { cities: recap, turn } = useContext(CityDamageRecap);
+  // 同一回合的多城一起淡下，重读、补页或换位不重启高亮。
+  const [dimmedTurn, setDimmedTurn] = useState<number>();
+  const highlighted = recap.size > 0 && turn !== dimmedTurn;
+  useEffect(() => {
+    if (!highlighted) return;
+    const id = window.setTimeout(() => setDimmedTurn(turn), CITY_STRIKE.readoutMs);
+    return () => window.clearTimeout(id);
+  }, [highlighted, turn]);
   // WebView 可能把城间空白派给邻近按钮。按下必须在当前可见触区，抬指不能借用新阶段的动作。
   const down = useRef<{ city: SVGGElement; action: typeof onTileClick } | null>(null);
   const press = useTapOrLongPress<SVGGElement>({
@@ -145,6 +199,8 @@ export const BoardCityTargets = memo(function BoardCityTargets({
         const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
         const hidden = targetsOnly && !state.isCityTarget;
         const click = grouped || hidden ? undefined : onTileClick;
+        const lost = recap.get(tile.index)?.lost;
+        const description = cityAccessibleDescription(painted ?? city, state);
         return (
           <g
             className={
@@ -163,7 +219,9 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             role={click ? "button" : "img"}
             aria-hidden={hidden || undefined}
             aria-label={tile.name}
-            aria-description={cityAccessibleDescription(painted ?? city, state)}
+            aria-description={
+              lost === undefined ? description : `${description}，本回合前${lost ? "失城" : "受损"}`
+            }
             aria-pressed={click && state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={click ? 0 : undefined}
             {...(click && cityPress)}
@@ -193,7 +251,13 @@ export const BoardCityTargets = memo(function BoardCityTargets({
                 data-level={painted.state.level === null ? undefined : painted.state.level}
               >
                 <CityLevelFlash tileIndex={tile.index} />
-                <CityReadout city={city} painted={painted} projection={projection.plaque} />
+                <CityReadout
+                  city={city}
+                  painted={painted}
+                  projection={projection.plaque}
+                  lost={lost}
+                  dim={lost !== undefined && !highlighted}
+                />
               </g>
             ) : null}
           </g>

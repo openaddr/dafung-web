@@ -178,6 +178,7 @@ export function useJinnangPlay(
       targeting: targets !== null,
       exchangeSelection,
       selected,
+      asCardId: pendingCard === null ? selected?.asCardId : pendingCard.asCardId,
       selectedHandIndex: readingOption?.handIndex ?? jinnang.selectedHandIndex,
       canSelect,
       onSelect,
@@ -192,7 +193,7 @@ export function useJinnangPlay(
           ? undefined
           : { cardId: pendingCard.cardId, handIndex: pendingCard.handIndex },
       cityChangePreview: changePreview,
-      damageBonus: preview.fireWallPreview?.affected.size === 0 ? 0 : snapshot.cityDamageBonus,
+      damageBonus: snapshot.cityDamageBonus,
       detail: targets?.unavailableReason,
       // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
       readCard(held: ChoiceOption | undefined, selectedElsewhere: number) {

@@ -28,6 +28,9 @@
   .fx-city-plaque [data-city-hit] {
     animation: city-hit-reading var(--city-hit) var(--ease-out);
   }
+  .fx-city-plaque [data-city-protection] {
+    animation: city-protection var(--city-hit) var(--ease-out);
+  }
   .fx-city-repair {
     animation: city-restored var(--city-improve) linear both;
   }
@@ -54,6 +57,13 @@
   0%,
   65% {
     fill: var(--color-gold-bright);
+  }
+}
+
+@keyframes city-protection {
+  from {
+    stroke: var(--color-paper);
+    stroke-width: 4;
   }
 }
 

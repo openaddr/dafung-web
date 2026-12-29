@@ -18,6 +18,7 @@ export const TESTIDS = {
   seat: (seat: number) => `seat-${seat}` as const,
   seatCash: (seat: number) => `seat-cash-${seat}` as const,
   seatEdgeReceipt: (seat: number) => `seat-edge-receipt-${seat}` as const,
+  seatEdgeLead: (seat: number) => `seat-edge-lead-${seat}` as const,
   cashFly: (seat: number) => `cash-fly-${seat}` as const,
   fxSeal: (char: string) => `fx-seal-${char}` as const,
   /** 席位计数，图标旁只显示数字。 */
@@ -34,6 +35,7 @@ export const TESTIDS = {
 
   // ── 右栏探宝与珍宝交易 ──
   treasureExploration: "treasure-exploration",
+  treasureTransfer: "treasure-transfer",
   treasureFlight: (seat: number) => `treasure-flight-${seat}` as const,
   treasureTrade: "treasure-trade",
   treasureTradeWaiting: "treasure-trade-waiting",
@@ -215,7 +217,10 @@ export const TESTIDS = {
   // ── 玩家详情总览 ──
   /** 玩家详情查阅窗。 */
   warlordsOverview: "warlords-overview",
-  warlordTab: (category: "skill" | "city" | "treasure") => `warlord-tab-${category}` as const,
+  warlordTab: (category: "skill" | "city" | "treasure" | "cash") =>
+    `warlord-tab-${category}` as const,
+  cashLedger: "cash-ledger",
+  cashAction: "cash-action",
   /** 总览行，按座次一席一行。 */
   warlordsRow: (seat: number) => `warlords-row-${seat}` as const,
   /** 行内现金与锦囊张数，仅含数值文本。 */

@@ -195,7 +195,11 @@ function applyVerdict(
     const { roll, bonus } = sign.side;
     if (sign.side.seat === ev.winnerSeat) {
       sign.root.classList.add("duel-sign-win");
-      status.textContent = `${sign.side.guohao}获胜`;
+      if (ev.contest === null) status.textContent = `${sign.side.guohao}获胜`;
+      else {
+        seal.textContent = "奖";
+        status.textContent = `${sign.side.guohao}赢得${ev.contest}竞赛`;
+      }
       if (blowout) addBlowoutStroke(sign.root);
     } else if (pindianValue(roll, bonus) < highest) {
       sign.root.classList.add("duel-sign-dim");

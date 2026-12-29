@@ -8,6 +8,7 @@ import { useFxStore } from "@app/fx/fxStore";
 interface DeltaFloat extends StrikeCashReceipt {
   id: number;
   still: boolean;
+  levy: boolean;
 }
 
 /**
@@ -18,19 +19,23 @@ export function useDeltaFloat(
   value: number | null,
   receipt: StrikeCashReceipt | null,
   reduced: boolean,
+  seat: number,
 ): DeltaFloat[] {
   const baseline = useFxStore((s) => s.cashBaselineId);
-  const prevRef = useRef({ baseline, value });
+  const levy = useFxStore((s) => s.levyReceipts.get(seat));
+  const prevRef = useRef({ baseline, value, levy });
   const idRef = useRef(0);
   const [floats, setFloats] = useState<DeltaFloat[]>([]);
   useLayoutEffect(() => {
     const prev = prevRef.current;
-    prevRef.current = { baseline, value };
+    prevRef.current = { baseline, value, levy };
     if (value === null || prev.baseline !== baseline) {
       setFloats((current) => (current.length === 0 ? current : []));
       return;
     }
-    if (prev.value === null || prev.value === value) {
+    // 横征同拍的渔利可能抵消全部支出。按本次交接显示实扣，零款席也有明确结果。
+    const collected = levy !== undefined && prev.levy !== levy;
+    if (!collected && (prev.value === null || prev.value === value)) {
       // 保留当前收支。关闭减动后只让下一笔新收支起动。
       if (reduced)
         setFloats((current) =>
@@ -39,11 +44,11 @@ export function useDeltaFloat(
       return;
     }
     // 单独显示本次归账实收，避免把另一次都城失守或得银技能抵进同一拨。
-    const change = receipt === null ? { delta: value - prev.value } : receipt;
-    if (change.delta === 0) return;
+    const change = collected ? levy : receipt === null ? { delta: value - prev.value! } : receipt;
+    if (!collected && change.delta === 0) return;
     const id = ++idRef.current;
-    setFloats([{ id, ...change, still: reduced }]);
-  }, [value, receipt, baseline, reduced]);
+    setFloats([{ id, ...change, still: reduced, levy: collected }]);
+  }, [value, receipt, baseline, reduced, levy]);
   useEffect(() => {
     if (floats.length === 0) return;
     const timer = setTimeout(() => {
@@ -63,9 +68,11 @@ export function cashChangeClass(delta: number) {
 export function DeltaFloats({
   floats,
   fmt,
+  guohao,
 }: {
   floats: DeltaFloat[];
   fmt: (delta: number) => string;
+  guohao: string;
 }) {
   return (
     <>
@@ -73,7 +80,13 @@ export function DeltaFloats({
         <span
           key={f.id}
           data-still={f.still || undefined}
-          aria-hidden="true"
+          aria-hidden={!f.levy}
+          role={f.levy ? "status" : undefined}
+          aria-label={
+            f.levy
+              ? `${guohao}横征暴敛${f.delta > 0 ? "实收" : "实付"}${Math.abs(f.delta)}两`
+              : undefined
+          }
           className={"game-cash-float " + cashChangeClass(f.delta)}
         >
           {fmt(f.delta)}

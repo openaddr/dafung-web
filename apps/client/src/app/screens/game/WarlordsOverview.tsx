@@ -10,6 +10,8 @@ import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { HELD_SKILL_LIMIT } from "@dafung/core/engine/held-skills";
+import type { Board } from "@dafung/core/engine/board";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { formatMoney } from "@dafung/core/engine/money";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
@@ -19,7 +21,10 @@ import {
   type WarlordDetails,
 } from "@dafung/core/protocol/seat-queries";
 import { CityQuickLookDialog } from "./CityQuickLook";
+import type { CashStanding, CashStandings } from "./cash-standings";
 import { CityLedger } from "./CityLedgerModal";
+import { SeatCashLedger } from "./SeatCashLedger";
+import { useBroadcastHistory } from "./broadcast-reading";
 import { SeatSkills, SeatTreasures } from "./SeatAttrModals";
 import { TESTIDS } from "./testids";
 
@@ -27,6 +32,7 @@ const CATEGORIES = [
   { id: "skill", title: "技能" },
   { id: "city", title: "城池" },
   { id: "treasure", title: "珍宝" },
+  { id: "cash", title: "收支" },
 ] as const;
 
 type Category = (typeof CATEGORIES)[number]["id"];
@@ -112,13 +118,27 @@ function capitalName(player: WarlordDetails, board: SeatBoard) {
   return player.capitalIndex < 0 ? "未定" : board.cities[player.capitalIndex].tile.name;
 }
 
+function CashGap({ standing }: { standing: CashStanding }) {
+  if (!standing) return null;
+  return (
+    <span className="cash-gap" data-lead={standing.lead}>
+      {standing.lead && <span className="sr-only">{standing.lead}，</span>}
+      {standing.caption}
+    </span>
+  );
+}
+
 function WarlordsTable({
   warlords,
+  standings,
+  winner,
   seatBoard,
   selfSeat,
   activeSeat,
 }: {
   warlords: readonly WarlordDetails[];
+  standings: CashStandings;
+  winner: string | null;
   seatBoard: SeatBoard;
   selfSeat: number;
   activeSeat: number | null;
@@ -127,7 +147,16 @@ function WarlordsTable({
     <table className="zl-table" aria-label="全员公开状态">
       <thead>
         <tr>
-          {["玩家", "现金", "都城", "城池", "技能", "锦囊", "珍宝"].map((label) => (
+          {[
+            "玩家",
+            "现金",
+            ...(standings ? ["距目标"] : []),
+            "都城",
+            "城池",
+            "技能",
+            "锦囊",
+            "珍宝",
+          ].map((label) => (
             <th key={label} scope="col">
               {label}
             </th>
@@ -149,10 +178,16 @@ function WarlordsTable({
                 {player.guohao}
               </span>
               {player.isBankrupt && <span className="sr-only">已破产</span>}
+              {winner === player.id && "胜者"}
             </th>
             <td className="zl-cash" data-testid={TESTIDS.warlordsCash(seat)}>
               {player.cash}
             </td>
+            {standings && (
+              <td>
+                <CashGap standing={standings[seat]} />
+              </td>
+            )}
             <td>{capitalName(player, seatBoard)}</td>
             <td className="zl-city" data-testid={TESTIDS.warlordsCities(seat)}>
               {player.properties.length}
@@ -175,10 +210,14 @@ function SeatSummary({
   player,
   seatBoard,
   seat,
+  standing,
+  won,
 }: {
   player: WarlordDetails;
   seatBoard: SeatBoard;
   seat: number;
+  standing: CashStanding;
+  won: boolean;
 }) {
   return (
     <dl className="zl-summary">
@@ -201,6 +240,7 @@ function SeatSummary({
       <div>
         <dt>现金</dt>
         <dd>【{formatMoney(player.cash)}】</dd>
+        {(won || standing) && <dd>{won ? "胜者" : <CashGap standing={standing} />}</dd>}
       </div>
       <div>
         <dt>锦囊</dt>
@@ -217,9 +257,14 @@ function SeatSummary({
 }
 
 export const WarlordsOverview = memo(function WarlordsOverview({
+  board,
+  snapshot,
   initialSeat,
   onInspect,
+  onInspectCity,
   warlords,
+  winner,
+  standings,
   seatBoard,
   selfSeat,
   activeSeat,
@@ -227,9 +272,14 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   targetNetWorth,
   onClose,
 }: {
+  board: Board;
+  snapshot: SeatSnapshot;
   initialSeat: number | null;
   onInspect: (seat: number | null) => void;
+  onInspectCity: (tileIndex: number) => void;
   warlords: readonly WarlordDetails[];
+  winner: string | null;
+  standings: CashStandings;
   seatBoard: SeatBoard;
   selfSeat: number;
   activeSeat: number | null;
@@ -240,6 +290,11 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const [seat, setSeat] = useState(initialSeat);
   const visitedOverview = useRef(initialSeat === null);
   const [category, setCategory] = useState(readCategory);
+  const readingCash = seat !== null && category === "cash";
+  const { history, beginReading } = useBroadcastHistory(readingCash, snapshot, board);
+  useLayoutEffect(() => {
+    if (readingCash) beginReading();
+  }, [readingCash, beginReading]);
   const [cityIndex, setCityIndex] = useState<number | null>(null);
   const [treasureChoices, setTreasureChoices] = useState(() => new Map<number, string>());
   const [treasureLost, setTreasureLost] = useState(false);
@@ -337,7 +392,13 @@ export const WarlordsOverview = memo(function WarlordsOverview({
           </header>
           <RoundClose testid={TESTIDS.modalClose} />
           {seat !== null && player !== null && (
-            <SeatSummary player={player} seatBoard={seatBoard} seat={seat} />
+            <SeatSummary
+              player={player}
+              seatBoard={seatBoard}
+              seat={seat}
+              standing={standings && standings[seat]}
+              won={winner === player.id}
+            />
           )}
           {treasureLost && (
             <p role="status" className="m-0 text-sm text-gold">
@@ -348,6 +409,8 @@ export const WarlordsOverview = memo(function WarlordsOverview({
             {seat === null || player === null ? (
               <WarlordsTable
                 warlords={warlords}
+                winner={winner}
+                standings={standings}
                 seatBoard={seatBoard}
                 selfSeat={selfSeat}
                 activeSeat={activeSeat}
@@ -363,7 +426,22 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                   {category === "city" && (
                     <CityLedger
                       rows={readOwnedCities(seatBoard, seat)}
-                      onInspectCity={setCityIndex}
+                      onInspectCity={(index) => {
+                        onInspectCity(index);
+                        setCityIndex(index);
+                      }}
+                    />
+                  )}
+                </Tabs.Panel>
+                <Tabs.Panel value="cash" keepMounted>
+                  {readingCash && (
+                    <SeatCashLedger
+                      key={seat}
+                      seat={seat}
+                      board={seatBoard}
+                      history={history}
+                      onInspectCity={onInspectCity}
+                      round={round}
                     />
                   )}
                 </Tabs.Panel>
@@ -386,6 +464,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
         </Tabs.Root>
         {cityIndex !== null && (
           <CityQuickLookDialog
+            returnTo="玩家详情"
             city={seatBoard.cities[cityIndex]}
             seats={seatBoard.seats}
             round={round}

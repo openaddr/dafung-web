@@ -1,6 +1,7 @@
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { borrowedCardOf, formatBorrowedCard } from "@dafung/core/engine/borrow-arrows";
 import { formatCityShieldChange } from "@dafung/core/engine/city-damage";
+import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import { BONUS_DRAW_NAME, type GameEvent } from "@dafung/core/engine/game-events";
@@ -58,12 +59,30 @@ export interface BroadcastNotice {
   readonly title: string;
   readonly secondary?: string;
   readonly prevented?: string;
+  /** 供城池快查按公开行动回读。归座仍以这笔回执的城主与前后值为准。 */
+  readonly cityAid?: {
+    tileIndex: number;
+    owner: number;
+    item: "防" | "盾" | "火";
+    expired?: boolean;
+    rankingCleared?: boolean;
+    before: number;
+    after: number;
+  };
   /** 同一行动中随弃置、受击或收牌揭晓的简短结果。 */
   readonly outcome?:
     | { kind: "dismantle"; text: string }
-    | { kind: "borrow"; label: string; text: string }
+    | { kind: "borrow"; label: string; text: string; cardId: string }
     | { kind: "protection"; tileIndex: number; label: string; text: string };
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
+  /** 查收支沿用公开事实，金额与紧随的技能触发各占一行。 */
+  readonly cashReason?: string;
+  readonly trigger?: {
+    name: string;
+    moment: Extract<GameEvent, { kind: "skillFired" }>["moment"];
+    tileIndex?: number;
+  };
+  readonly soldCity?: number;
 }
 
 /** 只说明本张原计免去的效果，避免用后来城况反推当时防值。 */
@@ -96,6 +115,13 @@ export function formatBroadcastNotice(
     seat: number | null = null,
     text = seat === null ? title : `${name(seat)} ${title}`,
   ): BroadcastNotice => ({ text, seat, title });
+  const aid = (propertyId: string, item: "防" | "盾" | "火", before: number, after: number) => ({
+    tileIndex: tileIndexOfProperty(board, propertyId),
+    owner: actor(),
+    item,
+    before,
+    after,
+  });
   switch (event.kind) {
     case "marchArrived":
       if (event.interceptedBy === undefined) return null;
@@ -103,16 +129,37 @@ export function formatBroadcastNotice(
         `打出半路杀出，${name(actor())} 止步${board.at(event.tileIndex).name}`,
         event.interceptedBy.seat,
       );
-    case "propertyDefenseRestored":
-      return notice(
+    case "propertyDefenseRestored": {
+      const receipt = notice(
         `「${city(event.propertyId)}」恢复 ${event.delta} 点防御值${event.damageRanking?.length === 0 ? "，清空伤害排行榜" : ""}`,
       );
-    case "propertyShieldChanged":
-      return notice(`「${city(event.propertyId)}」${formatCityShieldChange(event)}`);
+      return {
+        ...receipt,
+        cityAid: {
+          ...aid(event.propertyId, "防", event.defense - event.delta, event.defense),
+          rankingCleared: event.damageRanking?.length === 0,
+        },
+      };
+    }
+    case "propertyShieldChanged": {
+      const receipt = notice(`「${city(event.propertyId)}」${formatCityShieldChange(event)}`);
+      if (event.reason === "ownershipChanged") return receipt;
+      const after = shieldPointsOf(event.shield);
+      const before = event.reason === "expired" ? after + event.amount : after - event.amount;
+      return {
+        ...receipt,
+        cityAid: {
+          ...aid(event.propertyId, "盾", before, after),
+          expired: event.reason === "expired",
+        },
+      };
+    }
     case "propertyBurningChanged":
-      return event.burning === null
-        ? notice(`「${city(event.propertyId)}」清除燃烧 ${event.cleared.marks} 枚`)
-        : null;
+      if (event.burning !== null) return null;
+      return {
+        ...notice(`「${city(event.propertyId)}」清除燃烧 ${event.cleared.marks} 枚`),
+        cityAid: aid(event.propertyId, "火", event.cleared.marks, 0),
+      };
     case "contestPrizeGranted": {
       // 银两和锦囊直接沿用实收和摸牌回执。珍宝按组列名，技能实收另列。
       if (event.prize.kind !== "treasure") return null;
@@ -126,6 +173,9 @@ export function formatBroadcastNotice(
     }
     case "cashChanged": {
       const { delta, reason } = event;
+      // 零额只进原计明细，不生成一笔银两变动。
+      if (reason === "levyAll" && delta === 0)
+        return { ...notice("未扣款（0 两）", actor()), cashReason: reason };
       if (
         delta === 0 ||
         reason === "supply" ||
@@ -145,6 +195,7 @@ export function formatBroadcastNotice(
           `${name(seat)} ${prize ? "领取竞赛奖励 " : ""}${gain ? "+" : "−"}${formatMoney(Math.abs(delta))}`,
         ),
         figure: { kind: "money", amount: delta },
+        cashReason: reason,
       };
     }
     case "treasureTradeSkipped":
@@ -162,6 +213,7 @@ export function formatBroadcastNotice(
       return {
         ...notice(title, seat, `${name(seat)} ${title} +${formatMoney(event.amount)}`),
         figure: { kind: "money", amount: event.amount },
+        ...(asset.kind === "property" && { soldCity: tileIndexOfProperty(board, asset.id) }),
       };
     }
     case "playerBankrupt": {
@@ -200,11 +252,22 @@ export function formatBroadcastNotice(
           ...notice(`${title}，${formatBorrowedCard(borrowed)}`, seat),
           outcome: {
             kind: "borrow",
+            cardId: borrowed.cardId,
             label: `${name(seat)} · ${skill}`,
             text: `收下「${borrowed.cardId}」`,
           },
         };
-      if (event.skillId !== "kongchengji") return notice(title, seat);
+      if (event.skillId !== "kongchengji")
+        return {
+          ...notice(title, seat),
+          trigger: {
+            name: skill,
+            moment: event.moment,
+            ...(event.propertyId !== undefined && {
+              tileIndex: tileIndexOfProperty(board, event.propertyId),
+            }),
+          },
+        };
       if (event.propertyId === undefined) throw new Error("空城计缺少目标城池");
       const tileIndex = tileIndexOfProperty(board, event.propertyId);
       const cityName = board.at(tileIndex).name;
@@ -273,6 +336,12 @@ export function formatBroadcastNotice(
         figure,
       };
     }
+    case "trendRestUnpaid":
+      return notice(
+        "休养生息 · 余牌不足均分",
+        null,
+        `${event.seats.map(name).join("、")}本轮休养，余牌不足均分`,
+      );
     case "jinnangExhausted":
       return notice("锦囊已空");
     case "turnDrawSkipped":

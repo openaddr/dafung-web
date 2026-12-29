@@ -3,7 +3,12 @@
 // 单机与联机的表现都由 event-extract.ts 从权威事件批提取(ADR-0020)。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
-import { cityAidSound, finalStrikeFrame } from "./city-strike";
+import {
+  strikeCardBeats,
+  strikeResultBeats,
+  strikeTarget,
+  type StrikeBeats,
+} from "./strike-choreography";
 import { finishDuelSigns } from "./DuelSignsOverlay";
 import { settlementSignal } from "./settlement-reading";
 import { useFxStore } from "./fxStore";
@@ -11,18 +16,17 @@ import { directLevy } from "./public-cards";
 import { abandonMarch } from "./useMarch";
 import {
   cardImpactMs,
-  CITY_STRIKE,
   FX,
   getCatchupScale,
   holdReadout,
   playbackSignal,
   type PlaybackSignal,
-  siegeWeapon,
   PUBLIC_CARDS,
 } from "./timings";
 import type {
   CapitalSupply,
   CashArrivalCue,
+  CashFlyEvent,
   FxSink,
   PresentationEvent,
   TreasureExplorationEvent,
@@ -152,6 +156,8 @@ export async function present(
 ): Promise<void> {
   const canPlay = () => isCurrent() && (forVictory || !sealed);
   const flyPend: CashFlights = new Map();
+  // 实际离城回执在本段路径之前到达。按离城格交给同一只行军时钟。
+  const passed = new Map<number, CashFlyEvent>();
   const waitForCardBeat = (stop: PlaybackSignal = queueSignal) => {
     // 下一次主行动才交接，留给同组渔利与汇总款并发。跨批共用这次抵达或撤回。
     const { levyArrival } = publicCardsTiming;
@@ -234,7 +240,8 @@ export async function present(
       ev.kind === "cashDelta" &&
       ev.sound &&
       ev.sound !== "pay" &&
-      ev.sound.skill
+      ev.sound.skill &&
+      ev.sound.skill.source?.kind !== "city"
     ) {
       useFxStore.getState().showSeatSkill(ev.sound.skill);
       continue;
@@ -277,7 +284,9 @@ export async function present(
       if (!progress || seq > progress.seq || (seq === progress.seq && reveal))
         useFxStore.setState({
           progress: ev.progress,
-          ...(reveal && { pendingSeatChanges: pendingSeatChanges.filter((row) => row.seq > seq) }),
+          ...(reveal && {
+            pendingSeatChanges: pendingSeatChanges.filter((row) => row.passed || row.seq > seq),
+          }),
         });
     }
     if (ev.kind === "diceRolled" && !cardsAhead(i)) useFxStore.getState().dismissPublicCards();
@@ -301,6 +310,7 @@ export async function present(
           useFxStore.setState(({ strike }) => ({ strike: { ...strike, frame: null } }));
       }
     }
+    let beats: StrikeBeats | undefined;
     switch (ev.kind) {
       case "roundOpened": {
         const { strike } = useFxStore.getState();
@@ -314,185 +324,14 @@ export async function present(
           sink.playCoin(ev);
         }
         break;
-      case "strikeResult": {
-        const { strike, loss } = ev;
-        const final = finalStrikeFrame(ev);
-        if (loss === null || final.stage === "target") {
-          await sink.showStrike(final, 0, strikeSignal);
-          break;
-        }
-        // 升级、修复、布防、盾到期和净化各有独立回执，下一笔城况到来时依次揭晓。
-        if (final.stage === loss.origin) {
-          const nextHit = ahead(i, (event) => event.kind === "strikeResult");
-          const nextAction =
-            strike.cardId !== null &&
-            ahead(
-              i,
-              (event) =>
-                event.kind === "diceRolled" ||
-                (event.kind === "publicCards" && event.enter === "root"),
-            );
-          const duration =
-            strike.cardId === null ? CITY_STRIKE.barMs : CITY_STRIKE.improve(strike.cardId);
-          const sound = cityAidSound(ev);
-          const hold = sink.showStrike(final, nextHit || nextAction ? duration : 0, strikeSignal);
-          if (sound) sink.playSound(sound);
-          if (hold !== undefined) await hold;
-          break;
-        }
-        const { group } = ev;
-        const cities = (group ? group.cities : [{ strike, loss }]).map((city) => ({
-          ...city,
-          play: sink.deferHit(city.loss),
-        }));
-        const shield = cities.some(({ loss }) => loss.shieldLoss > 0);
-        const defense = cities.some(({ loss }) => loss.defenseLoss > 0);
-        const fire = loss.origin === "fireWall" && (shield || defense);
-        const hit = cities.find(
-          ({ loss }) =>
-            loss.sound === "shieldHit" || (loss.impact === "hit" && loss.sound !== null),
-        )?.play;
-        // 器械贴首次实扣。火头先展开，退盾结束时响格挡或石击，无盾的石击贴首段末。
-        if (fire) sink.playSound("fireSweep");
-        else hit?.();
-        if (shield) {
-          const hold = sink.showStrike(
-            { strike, loss, group, stage: "shield" },
-            CITY_STRIKE.barMs,
-            strikeSignal,
-          );
-          if (fire && hit) sink.playFireHit(hit, true);
-          await hold;
-          if (!strikeCurrent()) break;
-        }
-        // 同拍已响恢复回音或回都补给时，碎石随降级或都城见底揭晓。退盾已隔开两声。
-        const card = useFxStore.getState().publicCards;
-        const restored =
-          card?.table.stage === "restored" &&
-          (card.strike === strike ||
-            (strike.fireSource !== undefined &&
-              card.strike?.tileIndex === strike.fireSource.tileIndex));
-        const supplied = loss.origin === "burning" && sink.supplyPlayedThisBeat(ev.turn);
-        const breachAtResult = group !== undefined || (!shield && (restored || supplied));
-        if (defense) {
-          const breach = cities.some(({ loss }) => loss.impact !== null && loss.impact !== "hit");
-          const shatter =
-            !breachAtResult && loss.sound === "cityBreach" ? cities[0].play : undefined;
-          if (!fire || shield) shatter?.();
-          const hold = sink.showStrike(
-            { strike, loss, group, stage: "defense" },
-            breach || group ? CITY_STRIKE.breachMs : 0,
-            strikeSignal,
-          );
-          if (fire && !shield) {
-            const impact = shatter ?? hit;
-            if (impact) sink.playFireHit(impact, false);
-          }
-          if (hold !== undefined) await hold;
-          if (!strikeCurrent()) break;
-        }
-        for (const { strike, loss, play } of cities) {
-          const breachHere = breachAtResult && loss.sound === "cityBreach" ? play : undefined;
-          breachHere?.();
-          if (loss.impact === "demolished") {
-            await sink.showStrike(
-              { strike, loss, group, stage: "lowered" },
-              CITY_STRIKE.levelMs,
-              strikeSignal,
-            );
-            if (!strikeCurrent()) break;
-            await sink.showStrike(
-              { strike, loss, group, stage: "rebuilt" },
-              CITY_STRIKE.levelMs,
-              strikeSignal,
-            );
-            if (!strikeCurrent()) break;
-          }
-          if (loss.takeover !== null) {
-            await sink.showStrike(
-              { strike, loss, group, stage: "vacated" },
-              CITY_STRIKE.vacateMs,
-              strikeSignal,
-            );
-            if (!strikeCurrent()) break;
-            const { ownerColorIndex, level } = loss.takeover;
-            play?.();
-            sink.announceTileChange({
-              kind: "propertyChanged",
-              tileIndex: strike.tileIndex,
-              level,
-              ownerColorIndex,
-              levelChanged: false,
-              ownerChanged: true,
-            });
-            await sink.showStrike(
-              { strike, loss, group, stage: "taken" },
-              CITY_STRIKE.takeoverMs,
-              strikeSignal,
-            );
-            if (!strikeCurrent()) break;
-          }
-          if (loss.impact === "capitalBreached") {
-            // 碎石占一拍再揭晓实扣，零两也留这一拍。只有实际扣款才响付款声。
-            const focusMs = breachHere ? CITY_STRIKE.breachMs : 0;
-            const retainedMs = CITY_STRIKE.retainedMs - focusMs;
-            if (focusMs > 0) {
-              await sink.showStrike(
-                { strike, loss, group, stage: "capitalBreach" },
-                focusMs,
-                strikeSignal,
-              );
-              if (!strikeCurrent()) break;
-            }
-            if (loss.capitalLoss !== null) sink.playSound("pay");
-            await sink.showStrike(
-              { strike, loss, group, stage: "retained" },
-              retainedMs,
-              strikeSignal,
-            );
-            if (!strikeCurrent()) break;
-          }
-        }
-        if (!strikeCurrent() || final.stage !== "paid") break;
-        const payment = group ?? loss;
-        const coin = payment.rewards.length > 0 ? sink.deferStrikeCoin(payment) : undefined;
-        if (!group) {
-          // 同一座城各席同拍起飞。抵达事件可能分开派发，收齐后再一起揭晓和发声。
-          await Promise.all(
-            payment.rewards.map(({ playerId, amount }) =>
-              sink.cashFly(
-                {
-                  playerId,
-                  from: {
-                    tileIndex: strike.tileIndex,
-                    ...(loss.impact === "hit" && { afterHit: true as const }),
-                  },
-                  amount,
-                },
-                strikeSignal,
-              ),
-            ),
-          );
-          if (!strikeCurrent()) break;
-        }
-        // 轮末同席紧接着收守城收益。先留一拍读到燃烧实收，避免两笔在同次渲染中相抵。
-        const sameSeatIncome =
-          loss.origin === "burning" &&
-          ahead(
-            i,
-            (next) =>
-              next.kind === "cityIncome" &&
-              next.turn === ev.turn &&
-              next.complete &&
-              next.rewards.some(({ seat }) =>
-                payment.rewards.some((reward) => reward.seat === seat),
-              ),
-          );
-        const hold = sink.showStrike(final, sameSeatIncome ? FX.cashGlowMs : 0, strikeSignal);
-        if (coin && strikeCurrent()) coin();
-        if (hold !== undefined) await hold;
+      case "strikeResult":
+        beats = strikeResultBeats(ev, {
+          sink,
+          strikeSignal,
+          strikeCurrent,
+          ahead: (matches) => ahead(i, matches),
+        });
         break;
-      }
       case "diceRolled": {
         if (ev.march && alignedMarchTurns?.has(ev.march.turn)) break;
         if (ev.march !== undefined) sink.setMarchReadout(ev.march);
@@ -509,6 +348,14 @@ export async function present(
             if (readout === undefined || !canPlay()) return;
             readout = { ...readout, timeline };
             sink.setMarchReadout(readout);
+          },
+          leave(index) {
+            const tile = ev.keyframes[index].from;
+            const income = passed.get(tile);
+            if (!income || !canPlay()) return;
+            passed.delete(tile);
+            sink.landPulse(income.from);
+            sink.cashFly(income);
           },
           arrive() {
             if (readout === undefined || !canPlay()) return;
@@ -556,71 +403,10 @@ export async function present(
           break;
         // 整张作废没有实扣或到账接棒，给判词一段完整停留。新窗会撤销原计的停顿。
         const readMs = ev.table.stage === "voided" ? PUBLIC_CARDS.holdMs : PUBLIC_CARDS.readMs;
-        if (
-          strike &&
-          ev.enter !== "response" &&
-          (ev.table.stage === "played" || ev.table.stage === "restored") &&
-          (siegeWeapon(strike.cardId) || strike.cardId === "火烧连营")
-        ) {
-          const waiting = useFxStore.getState().attacks.beforeNext(strikeSignal);
-          if (waiting) await waiting;
-          if (!strikeCurrent() || cardsAhead(i)) break;
-        }
-        if (strike && ev.enter === "root") {
-          useFxStore.getState().dismissPublicCards();
-          await sink.showStrike(
-            { strike, loss: null, stage: "source" },
-            CITY_STRIKE.source(strike.nearby, strike.cardId),
-            strikeSignal,
-          );
-          if (!strikeCurrent()) break;
-          useFxStore.getState().showPublicCards(ev);
-          await sink.showStrike(
-            { strike, loss: null, stage: "card" },
-            CITY_STRIKE.card(strike.nearby, strike.cardId),
-            strikeSignal,
-          );
-          if (ev.table.kind === "skill" && strikeCurrent()) {
-            await sink.showStrike(
-              { strike, loss: null, stage: "target" },
-              CITY_STRIKE.line(strike.nearby),
-              strikeSignal,
-            );
-          }
-          break;
-        }
         if (strike) {
-          useFxStore.getState().showPublicCards(ev);
-          if (
-            !prefersReducedMotion() &&
-            ev.retire &&
-            ev.table.kind === "jinnang" &&
-            ev.table.responses.length > 0
-          )
+          beats = strikeCardBeats(ev, strike, sink, strikeSignal, () => {
             publicCardsTiming.readUntil = performance.now() + readMs;
-          if (ev.enter === "response") {
-            await sink.showStrike(
-              { strike, loss: null, stage: "target" },
-              CITY_STRIKE.responseMs,
-              strikeSignal,
-            );
-          } else if (
-            ev.table.stage === "restored" ||
-            (ev.table.stage === "played" && siegeWeapon(strike.cardId))
-          ) {
-            if (
-              strike.cardId === "火烧连营" &&
-              ev.verdict?.kind === "jinnangRestored" &&
-              !ev.reading?.signal.aborted
-            )
-              sink.playSound(ev.verdict.kind);
-            // 恢复或放行后才有落石、冲车。实线走完，受击声与实扣同拍。
-            await sink.showStrike(
-              { strike, loss: null, stage: "target" },
-              CITY_STRIKE.line(strike.nearby, strike.cardId),
-              strikeSignal,
-            );
-          }
+          });
           break;
         }
         useFxStore.getState().showPublicCards(ev);
@@ -637,6 +423,13 @@ export async function present(
       case "cashDelta":
       case "supplyRain": {
         const { playerId, from, amount, sound } = ev;
+        if (sound && sound !== "pay" && sound.skill?.source?.kind === "city") {
+          const { march, tileIndex } = sound.skill.source;
+          if (alignedMarchTurns?.has(march.turn) || (boardPlayback && i < boardPlayback.start))
+            break;
+          passed.set(tileIndex, { playerId, from, amount, arrivalCues: [sound] });
+          break;
+        }
         const supply = ev.kind === "supplyRain";
         // 卖家交割及紧接的收支各自归账，抵达才接下一笔。查阅或操作时直接对齐。
         if (sound && sound !== "pay" && sound.sellerCash) {
@@ -832,11 +625,7 @@ export async function present(
             performance.now() + PUBLIC_CARDS.enterMs,
           );
         } else if (strike && ev.cardId === strike.cardId) {
-          await sink.showStrike(
-            { strike, loss: null, stage: "target" },
-            CITY_STRIKE.line(strike.nearby, strike.cardId),
-            strikeSignal,
-          );
+          await strikeTarget(strike, sink, strikeSignal);
         } else if (owner?.aim?.lines === ev.lines) {
           // 无人应答的原牌从亮棋到落线后交接本组实效。活窗与临时拆牌线独立。
           if (owner.enter === "root" && directLevy(owner.table)) {
@@ -873,6 +662,12 @@ export async function present(
         if (deferSync) deferred.push(showFlame);
         else showFlame();
         break;
+      }
+    }
+    if (beats) {
+      for (const beat of beats) {
+        await beat;
+        if (!strikeCurrent()) break;
       }
     }
     // 先交还本段的落点，再让到达后的城况和收支接续上一笔归账。

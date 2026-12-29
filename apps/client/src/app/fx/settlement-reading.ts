@@ -48,6 +48,11 @@ function paymentKey(row: Payment) {
 
 /** 终止信号只随这一笔实效存活。连发同名、合批或跨窗都按对象身份区分。 */
 const readings = new WeakMap<object, AbortController>();
+/** 快查可以单独交还排在后面的行动，不推快其他城的播放进度。 */
+export function inspectedStrike(strike: CityStrike) {
+  return readings.get(strikeKey(strike))?.signal.aborted === true;
+}
+
 function reading(key: object) {
   let value = readings.get(key);
   if (!value) {

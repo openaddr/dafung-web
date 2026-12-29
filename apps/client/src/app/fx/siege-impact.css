@@ -1,0 +1,123 @@
+/* 只有局部门扇、盾和碎片承受冲量。下坠和横撞各沿末段来向让力，再回正。 */
+:where(html:not([data-reduced-motion])) {
+  .fx-city-gate {
+    opacity: 0;
+    animation: siege-push var(--hit) linear var(--gate-delay) forwards;
+  }
+  .fx-city-shield {
+    animation: siege-push var(--hit) linear both;
+  }
+  .fx-city-shield :is(.fx-shield-left, .fx-shield-right) {
+    animation: siege-split var(--hit) var(--ease-out) both;
+  }
+  .fx-shield-left {
+    --split-side: -1;
+  }
+  .fx-shield-right {
+    --split-side: 1;
+  }
+  .fx-siege-contact {
+    animation: siege-contact var(--hit) linear both;
+  }
+  .fx-siege-chip {
+    animation: siege-chip var(--hit) linear var(--chip-delay) both;
+  }
+  .fx-siege-dust {
+    animation: siege-dust calc(var(--hit) + var(--gate-delay)) linear both;
+  }
+}
+
+@keyframes siege-push {
+  from {
+    opacity: 1;
+  }
+  25% {
+    translate: var(--push-x) var(--push-y);
+    rotate: var(--lean);
+  }
+  58% {
+    translate: calc(var(--push-x) * 0.28) calc(var(--push-y) * 0.28);
+    rotate: calc(var(--lean) * -0.36);
+  }
+  76% {
+    opacity: 1;
+  }
+  to {
+    translate: 0 0;
+    rotate: 0deg;
+    opacity: 0;
+  }
+}
+
+@keyframes siege-split {
+  from,
+  18% {
+    translate: calc(var(--split-side) * -12px) 0;
+  }
+  to {
+    translate: calc(var(--split-side) * 31px) -33px;
+    rotate: calc(var(--split-side) * 21deg);
+  }
+}
+
+@keyframes siege-contact {
+  from {
+    scale: 0.66;
+  }
+  16%,
+  33% {
+    scale: 1;
+    opacity: 1;
+  }
+  57%,
+  to {
+    scale: 0.67;
+    opacity: 0;
+  }
+}
+
+@keyframes siege-chip {
+  from {
+    translate: 0 0;
+    rotate: 0deg;
+    opacity: 0;
+  }
+  13% {
+    opacity: 0;
+  }
+  26% {
+    opacity: 1;
+  }
+  48% {
+    translate: var(--crest);
+  }
+  67% {
+    opacity: 1;
+  }
+  to {
+    translate: var(--land);
+    rotate: var(--spin);
+    opacity: 0;
+  }
+}
+
+@keyframes siege-dust {
+  from,
+  16% {
+    scale: 0.16 0.3;
+    opacity: 0;
+  }
+  42% {
+    scale: 0.84 0.86;
+    translate: 0 24px;
+    opacity: 0.8;
+  }
+  66% {
+    opacity: 0.62;
+  }
+  to {
+    scale: 1.14 0.44;
+    translate: 0 44px;
+    opacity: 0;
+  }
+}

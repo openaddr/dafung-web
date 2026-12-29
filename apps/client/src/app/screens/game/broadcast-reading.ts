@@ -15,7 +15,7 @@ interface Archive {
 
 const NO_GROUPS: readonly BroadcastGroup[] = [];
 
-function useBroadcastHistory(active: boolean, snapshot: SeatSnapshot, board: Board) {
+export function useBroadcastHistory(active: boolean, snapshot: SeatSnapshot, board: Board) {
   const [archive, setArchive] = useState<Archive | null>(null);
   const [failure, setFailure] = useState<{ gap: boolean; message: string } | null>(null);
   const latestFirst = firstBroadcastTurn(snapshot.turnNumber);
@@ -72,6 +72,7 @@ function useBroadcastHistory(active: boolean, snapshot: SeatSnapshot, board: Boa
     reset,
     history: {
       groups: archive === null ? NO_GROUPS : archive.groups,
+      firstTurn,
       hasMore,
       waiting,
       failure: failure?.message,

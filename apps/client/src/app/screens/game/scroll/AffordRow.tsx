@@ -13,7 +13,7 @@ export function AffordRow({ cash, cost, expansionCash, income }: AffordRowProps)
   return (
     <dl className="land-decision-numbers">
       <div>
-        <dt>城价</dt>
+        <dt>{rewarded ? "先付城价" : "城价"}</dt>
         <dd>{formatMoney(cost)}</dd>
       </div>
       {rewarded && (
@@ -29,7 +29,7 @@ export function AffordRow({ cash, cost, expansionCash, income }: AffordRowProps)
         </dd>
       </div>
       <div className={rewarded ? "land-decision-income" : undefined}>
-        <dt>每轮收益</dt>
+        <dt>{rewarded ? "预计每轮守城收益" : "每轮收益"}</dt>
         <dd className="text-attr-cash">+{formatMoney(income)}</dd>
       </div>
     </dl>

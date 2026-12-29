@@ -135,6 +135,8 @@ export interface MarchTimeline {
 
 export interface MarchCues {
   start(timeline: MarchTimeline): void;
+  /** 合成时钟走过本段起点，暂驻城已实际离开。 */
+  leave?(segmentIndex: number): void;
   arrive(segmentIndex: number): void;
 }
 
@@ -161,16 +163,32 @@ export interface PassiveSkillCue {
   skillId: string;
   cash?: number;
   steps?: number;
+  source?: SkillIncomeSource;
 }
+
+/** 席位短留和读屏使用触发当时的公开事实，后续移动或换牌不改写。 */
+export type SkillIncomeSource =
+  | { kind: "city"; tileIndex: number; name: string; march: MarchRoll }
+  | { kind: "die"; die: number; guohao: string }
+  | { kind: "card"; cardId: string; guohao: string }
+  | { kind: "loss"; guohao: string; amount: number; capital?: string }
+  | { kind: "treasure"; treasure: TreasureRecord };
 
 /** 换技与触发共用席位读数，换入本身没有实收或增步。 */
 export type SeatSkillCue =
   | PassiveSkillCue
-  | { kind: "skillReplaced"; seat: number; skillId: string; cash?: never; steps?: never };
+  | {
+      kind: "skillReplaced";
+      seat: number;
+      skillId: string;
+      replacedSkillId: string;
+      cash?: never;
+      steps?: never;
+    };
 
 /** 付清后才有交割回执，铜钱、席位条和播报共用其身份。 */
 export type TreasureDelivery = Extract<GameEvent, { kind: "treasureTraded" }>;
-/** 横征逐席实扣以首笔非零回执为同组标识，收款席汇总铜钱抵达时一起揭晓。 */
+/** 横征逐席实扣以首笔回执为同组标识，收款席汇总铜钱抵达时一起揭晓。 */
 export interface LevyPayment {
   kind: "levy";
   turn: number;
@@ -179,6 +197,9 @@ export interface LevyPayment {
   aim?: CardAim;
   /** 实扣名单独立于同期技能引起的净额变化。 */
   payers: ReadonlySet<number>;
+  /** 同一拍按席显示原计实扣、未付与合计实收。技能只影响余额。 */
+  receipts: ReadonlyMap<number, { delta: number }>;
+  bonuses: { skill: PassiveSkillCue; playerId: string; from: BoardAnchor }[];
   sellerChanges: readonly SellerCash[];
   balances: ReadonlyMap<number, number>;
   changes: ReadonlyMap<number, number>;
@@ -217,8 +238,8 @@ export interface CashArrivalCue {
   readonly levy?: LevyPayment;
   readonly skill?: PassiveSkillCue;
   readonly jinnang?: JinnangSettlement;
-  /** 深沟高垒随本次掷骰跨批续行。每笔实收各有 cue，只共用行军身份。 */
-  readonly passedCityMarch?: MarchRoll;
+  /** 同一批掷金和离城收入共用一次归账声，拦检续段另算一拨。 */
+  readonly marchWave?: object;
 }
 
 export type CityDamageSound = "cityHit" | "ramHit" | "shieldHit" | "cityBreach" | "cityConquest";
@@ -303,6 +324,8 @@ export interface SeatChange {
   readonly seq: number;
   readonly seat: number;
   readonly cash: number;
+  /** 途经收入独立于亮牌进度，等棋子真正离开才归账。 */
+  readonly passed?: PassiveSkillCue;
   /** 亮牌前保留本席已确认的城。拦停者可能是更早止步的另一位城主。 */
   readonly interception?: {
     mover: number;
@@ -416,7 +439,7 @@ export interface CashFlyEvent {
   /** 归账总额(恒 >0:出账方向不飞,#764 出账反向后置)。 */
   amount: number;
   /** 普通城损在撞击同拍发奖，起飞时给城门留出空间。 */
-  from: BoardAnchor & { afterHit?: true };
+  from: BoardAnchor & { afterHit?: true; nearSeat?: true };
   arrivalCues?: readonly CashArrivalCue[];
 }
 

@@ -14,7 +14,10 @@ function treasureGainKey(event: GameEvent, seat: number | null, treasureId: stri
 /** 窃取和交割都先派得宝。同一批有多次转手时，只把转移前最近一次得宝标为转手。 */
 export function treasureTransfers(events: readonly BroadcastEvent[]) {
   const latestGains = new Map<string, Extract<GameEvent, { kind: "treasureGained" }>>();
-  const transferredGains = new Map<GameEvent, "treasureStolen" | "treasureTraded">();
+  const transferredGains = new Map<
+    GameEvent,
+    Extract<GameEvent, { kind: "treasureStolen" | "treasureTraded" }>
+  >();
   const trades = new Map<TreasureDelivery, TreasureRecord>();
   for (const event of events) {
     if (event.kind === "treasureGained") {
@@ -30,7 +33,7 @@ export function treasureTransfers(events: readonly BroadcastEvent[]) {
       throw new Error(`${action}缺少得宝回执：${event.treasureId}`);
     }
     if (event.kind === "treasureTraded") trades.set(event, gain.treasure);
-    transferredGains.set(gain, event.kind);
+    transferredGains.set(gain, event);
     latestGains.delete(key);
   }
   return {

@@ -23,7 +23,12 @@ it.each(["首攻", "追击"])(
     const { GameScreen } = await import("@app/screens/game/GameScreen");
     const g = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
     const [wei, shu] = g.players;
-    armPhase(g, { activeIndex: mode === "首攻" ? 0 : 1, turnPhase: "AwaitingJinnang", round: 8 });
+    armPhase(g, {
+      activeIndex: mode === "首攻" ? 0 : 1,
+      turnPhase: "AwaitingJinnang",
+      round: 8,
+      turnNumber: mode === "首攻" ? 15 : 16,
+    });
     armFirstTrend(g, "文和乱武");
     giveJinnang(g, 0, ["投石"]);
     giveJinnang(g, 1, ["投石"]);
@@ -64,10 +69,12 @@ it.each(["首攻", "追击"])(
     expect(trend().getAttribute("aria-label")).toContain(target);
     click(q(el, TESTIDS.actionbarTarget)!);
     expect(trend().textContent).toContain("追击目标 魏");
+    expect(trend().textContent).toContain(`${mode}得 2 张`);
     expect(trend().getAttribute("aria-label")).toContain("本席再攻不领牌");
     expect(snap().players[0].jinnangHand).toEqual(["急行令", "布防"]);
     click(q(el, TESTIDS.jinnangCard("急行令"))!);
     click(q(el, TESTIDS.actionbarPlay)!);
+    expect(trend().textContent).not.toContain("得 2 张");
     expect(snap().jinnangDiscard.at(-1)).toBe("急行令");
     expect(snap().players[0].jinnangHand).toEqual(["布防"]);
   },

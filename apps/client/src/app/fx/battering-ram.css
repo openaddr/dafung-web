@@ -1,4 +1,4 @@
-/* 轮与车轴共用进度，末段先停轮，撞木续进。实扣进入下一拍才允许撞门。 */
+/* 轮与车轴共用进度，末段先停轮，撞木续进。撞木和车身先后回弹。 */
 :where(html:not([data-reduced-motion])) {
   .fx-city-ram,
   .fx-ram-wheel,
@@ -19,15 +19,6 @@
   }
   .fx-city-ram[data-impact] .fx-ram-beam {
     animation-name: ram-rebound;
-  }
-  .fx-city-gate {
-    animation: ram-gate var(--ram-beat) linear both;
-  }
-  .fx-ram-contact {
-    animation: ram-contact var(--ram-beat) linear both;
-  }
-  .fx-ram-splinters {
-    animation: ram-splinters var(--ram-beat) linear both;
   }
 }
 
@@ -113,61 +104,5 @@
   }
   to {
     translate: -20px 0;
-  }
-}
-
-@keyframes ram-gate {
-  from {
-    translate: 0 0;
-  }
-  28% {
-    translate: 29px 0;
-    rotate: 8deg;
-  }
-  58% {
-    translate: 11px 0;
-    rotate: -3deg;
-    opacity: 1;
-  }
-  to {
-    translate: 0 0;
-    opacity: 0;
-  }
-}
-
-@keyframes ram-contact {
-  from {
-    scale: 0.66;
-  }
-  16%,
-  33% {
-    scale: 1;
-    opacity: 1;
-  }
-  57%,
-  to {
-    scale: 0.67;
-    opacity: 0;
-  }
-}
-
-@keyframes ram-splinters {
-  from,
-  9% {
-    scale: 0.35;
-    opacity: 0;
-  }
-  36% {
-    scale: 0.85;
-    opacity: 1;
-  }
-  69% {
-    scale: 1.13;
-    opacity: 1;
-  }
-  to {
-    scale: 1.19 1.13;
-    translate: 3px 24px;
-    opacity: 0;
   }
 }

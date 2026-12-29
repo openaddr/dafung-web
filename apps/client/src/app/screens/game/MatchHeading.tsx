@@ -59,6 +59,15 @@ export function MatchHeading({
   const dialogOpen = useGameDialogOpen();
   const inlineReaction = dialogOpen ? null : reactionEntry;
   const menuTouch = useButtonTouch(settingsDisabled || responding || dialogOpen);
+  const overviewLabel = [
+    onCancelLocation ? "取消定位" : "玩家详情",
+    player.guohao,
+    location,
+    round !== null && `第${round}轮`,
+    onCancelLocation && decisionPlayer && `当前行动，${decisionPlayer.guohao}`,
+  ]
+    .filter(Boolean)
+    .join("，");
   return (
     <header className="match-heading">
       {!responding && (
@@ -84,13 +93,16 @@ export function MatchHeading({
           <Button
             type="button"
             data-testid={onCancelLocation ? TESTIDS.seatLocateCancel : TESTIDS.topbarOverview}
-            aria-label={`${onCancelLocation ? "取消定位" : "玩家详情"}，${player.guohao}${location === null ? "" : "，" + location}${round === null ? "" : `，第${round}轮`}`}
+            aria-label={overviewLabel}
             aria-haspopup={onCancelLocation ? undefined : "dialog"}
             aria-expanded={onCancelLocation ? undefined : overviewOpen}
             onClick={onCancelLocation ? onCancelLocation : onOpenOverview}
             className="match-overview"
           >
-            <span className="match-identity">
+            <span
+              className="match-identity"
+              data-located={onCancelLocation !== undefined || undefined}
+            >
               <MatchSeal player={player} />
               {round !== null && <span>{round}轮</span>}
             </span>
@@ -103,6 +115,7 @@ export function MatchHeading({
         <span
           className="match-decision-seat"
           data-separate={decisionPlayer.id !== player.id || undefined}
+          aria-hidden={onCancelLocation !== undefined || undefined}
         >
           <span className="sr-only">当前行动</span>
           <MatchSeal player={decisionPlayer} />

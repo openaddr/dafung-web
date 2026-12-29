@@ -30,6 +30,10 @@ export interface PublicCard {
 export interface JinnangPublicCards {
   kind: "jinnang";
   root: PublicCard;
+  /** 只挂在窃玉偷香实际生效的那一帧，未决牌和整张作废不含珍宝。 */
+  theft?: { victimSeat: number; treasure: TreasureRecord };
+  /** 仅生效帧携带公开的弃牌名。原牌位留在持牌席，空手为 null。 */
+  dismantle?: { targetSeat: number; discardedCardId: string | null };
   /** 原计宣布时的出手城格，和火烧连营的火源分别保留。 */
   sourceTileIndex: number;
   /** 有响应窗的原牌按局内窗号关联各环。无窗的出牌各自独立。 */
@@ -52,6 +56,8 @@ type InspectionPublicCards = {
 export interface SkillPublicCard {
   kind: "skill";
   root: { seat: number; skillId: string };
+  /** 制衡的牌位与新牌面不入公开牌，弃牌已由引擎按名称排列。 */
+  exchange?: { discarded: readonly string[]; drawn: number };
   sourceTileIndex: number;
   targets: ReturnType<typeof publicTargets>;
   stage: "played";
@@ -316,10 +322,20 @@ export function createPublicCardReader(
     switch (event.kind) {
       case "skillActivated": {
         const seat = eventSeat(tokens, event);
+        let exchange: SkillPublicCard["exchange"];
+        if (event.skillKind === "exchange") {
+          // 弃置和摸牌同批结清，中间可能洗回本次的弃牌。
+          const next = events[i + 1];
+          const draw = next?.kind === "jinnangReshuffled" ? events[i + 2] : next;
+          if (draw?.kind !== "jinnangDrawn" || draw.seat !== seat || draw.origin !== undefined)
+            throw new Error("制衡缺少本席换牌回执");
+          exchange = { discarded: event.discardedCardIds, drawn: draw.count };
+        }
         return show(
           {
             kind: "skill",
             root: { seat, skillId: event.skillId },
+            ...(exchange && { exchange }),
             sourceTileIndex: tokens[seat].position,
             targets:
               event.skillKind === "fireBlast"
