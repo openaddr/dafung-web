@@ -1214,7 +1214,7 @@ describe("折叠投影器 · 城池族", () => {
 
     for (const points of [6, 12]) {
       const events = submit({ ...choose, targets: [own.index] });
-      const shield = { points, expiresRound: authority.round + 1 };
+      const shield = [{ points, expiresRound: authority.round + 3 }];
       expect(events).toContainEqual(
         expect.objectContaining({
           kind: "propertyShieldChanged",
@@ -1279,7 +1279,7 @@ describe("折叠投影器 · 城池族", () => {
     submitAndFold(restored, replica, 1, use);
     const events = submitAndFold(restored, replica, 1, { ...use, targets: [city.index] });
     const damageRanking = [{ seat: 1, damage: example.rank }];
-    const shield = example.shield === 0 ? null : { points: example.shield, expiresRound: 2 };
+    const shield = example.shield === 0 ? null : [{ points: example.shield, expiresRound: 4 }];
     expect(events).toContainEqual(
       expect.objectContaining({
         kind: "propertyDamaged",
@@ -1385,7 +1385,7 @@ describe("折叠投影器 · 城池族", () => {
     }
   });
 
-  it("护盾经过额外回合和重连，在下一轮城主开回合时到期", () => {
+  it("首轮布防经过额外回合和重连，第四轮轮到城主时两城同时到期", () => {
     const seats = ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false }));
     const e = makeEngine(7, seats);
     const owner = 1;
@@ -1419,18 +1419,20 @@ describe("折叠投影器 · 城池族", () => {
     function shields() {
       return replica.snapshot.players[owner].properties.map(({ shield }) => shield);
     }
-    expect(shields()).toEqual([
-      { points: 6, expiresRound: 2 },
-      { points: 6, expiresRound: 2 },
-    ]);
+    const protectedCities = cities.map(() => [{ points: 6, expiresRound: 4 }]);
+    expect(shields()).toEqual(protectedCities);
     finishTurn();
     expect(replica.snapshot.activeIndex).toBe(2);
+    for (const round of [2, 3]) {
+      finishTurn();
+      finishTurn();
+      expect(replica.snapshot).toMatchObject({ round, activeIndex: owner });
+      expect(shields()).toEqual(protectedCities);
+      finishTurn();
+    }
     finishTurn();
-    expect(replica.snapshot).toMatchObject({ round: 2, activeIndex: 0 });
-    expect(shields()).toEqual([
-      { points: 6, expiresRound: 2 },
-      { points: 6, expiresRound: 2 },
-    ]);
+    expect(replica.snapshot).toMatchObject({ round: 4, activeIndex: 0 });
+    expect(shields()).toEqual(protectedCities);
 
     const events = finishTurn();
     expect(events.filter(({ seat }) => seat === owner).slice(0, 3)).toMatchObject([
@@ -1460,6 +1462,52 @@ describe("折叠投影器 · 城池族", () => {
     expect(authority.gameEvents).toEqual([]);
   });
 
+  it.each([
+    { cardId: "投石", old: 3, recent: 6 },
+    { cardId: "冲车", old: 0, recent: 3 },
+  ])("跨轮布防后「$cardId」先扣旧盾，重连后按批到期", ({ cardId, old, recent }) => {
+    const game = makeEngine(7);
+    const city = MAP.board.at(1);
+    grantProperty(game, 1, city.propertyId, 1);
+    placePlayer(game, 0, 0);
+    for (const round of [1, 2]) {
+      armPhase(game, { phase: "Playing", round, activeIndex: 1, turnPhase: "AwaitingJinnang" });
+      giveJinnang(game, 1, ["布防"]);
+      expect(game.submitCommand({ type: "useJinnang", cardId: "布防" })).toBeUndefined();
+      expect(
+        game.submitCommand({ type: "useJinnang", cardId: "布防", targets: [city.index] }),
+      ).toBeUndefined();
+    }
+    armPhase(game, { round: 3, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    giveJinnang(game, 0, [cardId]);
+    expect(game.submitCommand({ type: "useJinnang", cardId })).toBeUndefined();
+    expect(
+      game.submitCommand({ type: "useJinnang", cardId, targets: [city.index] }),
+    ).toBeUndefined();
+
+    const authority = makeEngine(7);
+    authority.restoreFromSnapshot(JSON.parse(JSON.stringify(game.snapshot())));
+    const replica = seatReplicaForTest(authority, 0);
+    const shield = () => replica.snapshot.players[1].properties[0].shield;
+    const newer = { points: recent, expiresRound: 5 };
+    expect(shield()).toEqual(old === 0 ? [newer] : [{ points: old, expiresRound: 4 }, newer]);
+    function startOwnerTurn(round: number) {
+      armPhase(authority, { round, activeIndex: 0, turnPhase: "AwaitingDecision" });
+      return submitAndFold(authority, replica, 0, { type: "endDecision" }).filter(
+        ({ kind }) => kind === "propertyShieldChanged",
+      );
+    }
+    expect(startOwnerTurn(4)).toMatchObject(
+      old === 0 ? [] : [{ reason: "expired", amount: old, shield: [newer] }],
+    );
+    expect(shield()).toEqual([newer]);
+    expect(seatReplicaForTest(authority, 1).snapshot.players[1].properties[0].shield).toEqual([
+      newer,
+    ]);
+    expect(startOwnerTurn(5)).toMatchObject([{ reason: "expired", amount: recent, shield: null }]);
+    expect(shield()).toBeUndefined();
+  });
+
   it("临阵磨枪叠加影响火烧连营波及的各城，全被护盾吸收仍点燃并记榜", () => {
     const e = makeEngine(7);
     armPhase(e, { phase: "Playing", activeIndex: 1, turnPhase: "AwaitingJinnang" });
@@ -1485,7 +1533,7 @@ describe("折叠投影器 · 城池族", () => {
 
     for (const { snapshot } of [replica, seatReplicaForTest(e, 1)]) {
       expect(snapshot.cityDamageBonus).toBe(2);
-      expect(snapshot.players[1].properties[0].shield).toEqual({ points: 6, expiresRound: 2 });
+      expect(snapshot.players[1].properties[0].shield).toEqual([{ points: 6, expiresRound: 4 }]);
     }
 
     submit({ type: "useJinnang", cardId: "火烧连营" });
@@ -1502,7 +1550,7 @@ describe("折叠投影器 · 城池族", () => {
       {
         propertyId: other.propertyId,
         defense: 40,
-        shield: { points: 1, expiresRound: 2 },
+        shield: [{ points: 1, expiresRound: 4 }],
         burning: { sourceSeat: 0, marks: 3, progress: 0 },
         damageRanking: [{ seat: 0, damage: 5 }],
       },

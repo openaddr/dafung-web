@@ -426,16 +426,16 @@ function StrikeValues({
   if (loss.beforeLevel === undefined)
     return (
       <span>
-        盾 {loss.beforeShield}→{loss.shield} ({loss.origin === "fortify" ? "+" : "−"}
-        {Math.abs(loss.shield - loss.beforeShield)}) · 防 {loss.defense} 不变
-        {loss.origin === "fortify" && ` · 第${loss.shieldExpiresRound}轮${loss.ownerGuohao}席到期`}
+        盾 {loss.beforeShield}→{loss.shield} · 防 {loss.defense}
+        {loss.origin === "fortify" &&
+          ` · 新盾第${loss.shieldBatches.at(-1)!.expiresRound}轮${loss.ownerGuohao}席到期`}
       </span>
     );
   if (loss.origin === "restore")
     return (
       <span className="text-money">
-        防 {loss.beforeDefense}→{loss.defense} (+{loss.restored})
-        {!loss.rankingCleared && ` · 盾 ${loss.shield} 不变`}
+        防 {loss.beforeDefense}→{loss.defense}
+        {loss.shield > 0 && ` · 盾 ${loss.shield}`}
         {loss.rankingCleared && " · 伤害榜已清空"}
       </span>
     );

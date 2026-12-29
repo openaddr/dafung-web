@@ -1,6 +1,7 @@
 // 锦囊目录与牌库。牌面和效果共用数值。
 import type { ReactionView } from "./reaction-window";
 import type { GameSnapshot } from "./snapshot";
+import { CITY_SHIELD_ROUNDS } from "./city-shield";
 import { SKILL_CANDIDATE_LIMIT } from "./constants";
 
 /** 锦囊标签是供规则引用的功能类别，一张牌可有多枚。使用时机由目标域声明。 */
@@ -194,7 +195,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 8,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定一座仍有防御值的己方城池，使其获得 ${CITY_SHIELD_POINTS} 点护盾，持续一轮。`,
+    text: `指定一座仍有防御值的己方城池，增加 ${CITY_SHIELD_POINTS} 点护盾，持续 ${CITY_SHIELD_ROUNDS} 轮。叠加时先扣旧盾。`,
     effect: { kind: "fortify", amount: CITY_SHIELD_POINTS },
   },
   {

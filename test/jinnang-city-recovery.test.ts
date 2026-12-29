@@ -109,7 +109,7 @@ it.each(["修缮", "增援"])(
       expect.objectContaining({
         propertyId: repairable.propertyId,
         defense: 20,
-        shield: { points: 6, expiresRound: 9 },
+        shield: [{ points: 6, expiresRound: 11 }],
         damageRanking: [{ seat: 1, damage: 1 }],
       }),
     );

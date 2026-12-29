@@ -3,7 +3,12 @@ import { openSkillSwap } from "./skill-swap";
 import type { GameEngine } from "./authority";
 import { planActiveSkill, type ActiveSkillCommand } from "./active-skill-command";
 import { applyExchangeDiscard, formatExchangeDiscard } from "./jinnang-exchange";
-import { CITY_DAMAGE_SEVERITY, formatCityDamageLoss, type CityDamageImpact } from "./city-damage";
+import {
+  CITY_DAMAGE_SEVERITY,
+  formatCityDamageLoss,
+  formatCityShieldChange,
+  type CityDamageImpact,
+} from "./city-damage";
 import { settleCityDamageMoments } from "./city-damage-moments";
 import {
   computeChoices,
@@ -35,6 +40,7 @@ import { recordRestAttack, trendDrawBonus } from "./world-trend";
 import { recoveryAmount } from "./trend-recovery";
 import { spendStratagem } from "./trend-stratagem";
 import { settlePursuit } from "./trend-pursuit";
+import { shieldPointsOf } from "./city-shield";
 import {
   applyCityDamage,
   applyDirectFireDamage,
@@ -604,12 +610,13 @@ export function executeJinnang(
     case "fortify": {
       const { tile, owner, holding, ownerSeat } = requireOwnedCity(g, def, targets);
       const { amount } = def.effect;
-      const shield = grantCityShield(g, ownerSeat, holding, amount);
+      const change = grantCityShield(g, ownerSeat, holding, amount);
+      const { shield } = change;
       g.logEvent(
         "system",
         user.guohao,
-        `${user.guohao} 使用锦囊【${def.id}】，${owner.guohao} 的「${tile.name}」获得 ${amount} 点护盾，剩余 ${shield.points} 点`,
-        `jinnangUse player=${user.id} card=${def.id} prop=${tile.propertyId} tile=${tile.index} shieldGranted=${amount} shield=${shield.points} expiresRound=${shield.expiresRound}`,
+        `${user.guohao} 使用锦囊【${def.id}】，${owner.guohao} 的「${tile.name}」${formatCityShieldChange(change)}`,
+        `jinnangUse player=${user.id} card=${def.id} prop=${tile.propertyId} tile=${tile.index} shieldGranted=${amount} shield=${shieldPointsOf(shield)} expiresRound=${shield.at(-1)!.expiresRound}`,
       );
       break;
     }

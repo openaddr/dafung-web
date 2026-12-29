@@ -51,7 +51,10 @@ it("拆掉仅扣盾后借来的投石，城主空手且本轮不再借箭，次�
   selectDismantle(false);
   expect(game.submitCommand({ ...dismantle, cancel: true })).toBeUndefined();
   play("投石", city.index);
-  expect(findHolding(owner, city.propertyId)).toMatchObject({ defense: 40, shield: { points: 3 } });
+  expect(findHolding(owner, city.propertyId)).toMatchObject({
+    defense: 40,
+    shield: [{ points: 3 }],
+  });
   expect(owner.jinnangHand).toEqual(["投石"]);
   checkPile([...old, "布防"]);
   selectDismantle(true);

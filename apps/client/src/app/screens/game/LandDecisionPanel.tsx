@@ -9,6 +9,7 @@ import {
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import type { ActionProgress } from "@app/fx/presentation";
 import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { defenseAfterUpgrade, fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -142,7 +143,7 @@ function LandDecisionContent({
             <p>
               {buying
                 ? `${INITIAL_CITY_LEVEL} 级 · 防御 ${fullDefenseOf(INITIAL_CITY_LEVEL)}`
-                : "免费 · 不恢复防御"}
+                : "免费"}
             </p>
           </div>
         </header>
@@ -197,7 +198,7 @@ function UpgradeComparison({
   const current = rows[index];
   const next = rows[index + 1];
   const { defense } = defenseAfterUpgrade(owner.defense, next.level);
-  const shield = owner.shield === undefined ? 0 : owner.shield.points;
+  const shield = shieldPointsOf(owner.shield);
   return (
     <table className="land-decision-comparison" aria-label={`${city.tile.name}升级前后`}>
       <thead>

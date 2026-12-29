@@ -15,11 +15,11 @@ export interface CityBurning {
   readonly ignitedTurn: number;
 }
 
-/** 固定到下一轮城主常规席位，受击时消耗点数。 */
-export interface CityShield {
+/** 按到期轮次递增，同轮的余盾合为一批。耗尽后撤去整项。 */
+export type CityShield = readonly {
   readonly points: number;
   readonly expiresRound: number;
-}
+}[];
 
 /** 玩家持有的地产。等级 1..maxLevel(购入、建都从 1 级起);升级免费(到达触发)。
  *  身价只计现金，变卖按目录城价折半，持有记录无需保存价格。 */

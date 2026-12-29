@@ -137,7 +137,8 @@
   min-height: var(--touch-target);
 }
 
-.bankruptcy-card > :first-child {
+.bankruptcy-card > :first-child,
+.bankruptcy-price:last-child {
   grid-row: 1 / -1;
 }
 

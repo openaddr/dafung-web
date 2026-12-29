@@ -61,7 +61,7 @@ it.each(["单机", "联机"])(
         await p.readUntil(eventFrame("jinnangVoided"), "识破投石");
         const { snapshot } = p.view;
         expect(snapshot.trend!.pursuitTarget).toBeNull();
-        expect(snapshot.players[1].properties[0].shield!.points).toBe(6);
+        expect(snapshot.players[1].properties[0].shield![0].points).toBe(6);
         expect(snapshot.players[0].jinnangHandCount).toBe(2);
       }
       await aim();
@@ -75,7 +75,7 @@ it.each(["单机", "联机"])(
         expect(snapshot.attackJinnangPlayed).toBe(2);
         expect(snapshot.players[1].properties[0]).toMatchObject({
           defense: 40,
-          shield: { points: 3 },
+          shield: [{ points: 3 }],
         });
         expect(snapshot.players[0].jinnangHandCount).toBe(3);
         expect(snapshot.players[0].jinnangHand).toEqual(

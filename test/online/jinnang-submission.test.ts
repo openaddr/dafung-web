@@ -484,7 +484,7 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
         kind: "propertyShieldChanged",
         propertyId: city,
         reason: "granted",
-        shield: { points: 6, expiresRound: round + 1 },
+        shield: [{ points: 6, expiresRound: round + 3 }],
       }),
     );
     expect(peer.view.snapshot.pendingReaction).toBeNull();
@@ -499,7 +499,7 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
         propertyId: city,
         level: 2,
         defense: 30,
-        shield: { points: 6, expiresRound: round + 1 },
+        shield: [{ points: 6, expiresRound: round + 3 }],
       }),
     );
   } finally {

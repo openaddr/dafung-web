@@ -1691,7 +1691,7 @@ it.each([
       expect(status()).toContain("1/3");
       await clock.frames(MARCH.maxSegMs);
       expect(defense()).toContain("防御 40／40");
-      expect(host.textContent).toContain("防 0→40 (+40)");
+      expect(host.textContent).toContain("防 0→40 · 伤害榜已清空");
       expect(status()).toContain("2/3");
       expect(status()).toContain("驻跸");
       expect(status()).toContain("余 1 步作废");

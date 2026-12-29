@@ -293,7 +293,7 @@ it("轮末投石全由盾承受只借箭，开赛后仅剩 1 盾时保城并借�
   first.submit({ type: "useJinnang", cardId: "临阵磨枪" });
   first.submit({ type: "useJinnang", cardId: "临阵磨枪" });
   first.playAt("投石", capital.index);
-  expect(findHolding(owner, capital.propertyId)?.shield?.points).toBe(1);
+  expect(findHolding(owner, capital.propertyId)?.shield?.[0].points).toBe(1);
   expect(owner.heldSkills[0].lastFiredRound).toBeNull();
   expect(owner.jinnangHand).toEqual(["投石"]);
   first.checkReconnect();

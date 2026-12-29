@@ -483,7 +483,7 @@ describe("事件→动效映射表(合成批)", () => {
         defense: 20,
         defenseLoss: 0,
         shieldLoss: 1,
-        shield: { points: 4, expiresRound: 3 },
+        shield: [{ points: 4, expiresRound: 3 }],
         impact: null,
         origin: "burning",
         burning: null,
@@ -502,7 +502,7 @@ describe("事件→动效映射表(合成批)", () => {
         kind: "city",
         tileIndex: tile.index,
         change: "燃烧结束，扣盾 1 点，扣防 0 点",
-        holding: { defense: 20, shield: { points: 4 }, burning: null },
+        holding: { defense: 20, shield: [{ points: 4 }], burning: null },
         cash: [],
       },
     ]);

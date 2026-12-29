@@ -831,7 +831,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityTarget.getAttribute("transform")).toBe(cityTransform(center));
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 6");
     const description = cityTarget.getAttribute("aria-description");
-    expect(description).toContain(`第 ${city.owner!.shield!.expiresRound} 轮轮到燕时到期`);
+    expect(description).toContain(`第 ${city.owner!.shield![0].expiresRound} 轮轮到燕时到期`);
     // 三枚火焰标记尚存，已过一个实际回合。读屏须分清余量与下次结算。
     expect(description).toContain("燃烧剩余 3 次");
     expect(description).toContain("距下次燃烧结算 2 个实际回合");

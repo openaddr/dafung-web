@@ -105,7 +105,7 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
       defense: 40,
       defenseLoss: 0,
       shieldLoss: 3,
-      shield: { points: 3, expiresRound: 2 },
+      shield: [{ points: 3, expiresRound: 4 }],
       impact: null,
       origin: "jinnang",
       burning: null,

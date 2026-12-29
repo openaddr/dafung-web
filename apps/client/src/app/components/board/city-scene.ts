@@ -1,7 +1,9 @@
 import type { BoardPos, TileDef } from "@dafung/core/engine/board";
+import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { CityTier } from "@dafung/core/engine/economy";
+import type { CityShield } from "@dafung/core/engine/model";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 
@@ -33,7 +35,7 @@ export interface TileVisualState {
   /** 这些读数来自当前持有记录，无主城无防御值、护盾和燃烧。 */
   defense: number | null;
   shieldPoints: number;
-  shieldExpiresRound: number | null;
+  shieldExpiry: string | null;
   fireMarks: number;
   fireProgress: number;
 }
@@ -59,8 +61,15 @@ export type CitySceneSource = Pick<SeatCity, "tile" | "property" | "capital"> & 
   > | null;
 };
 
+/** 城匾读屏与快查共用。单批已显示总数，只在跨轮叠盾时逐项给出点数。 */
+export function shieldExpiryText(shield: CityShield, owner: string, round?: number): string {
+  const when = (expires: number) => (expires === round ? "本轮" : `第 ${expires} 轮`);
+  if (shield.length === 1) return `${when(shield[0].expiresRound)}轮到${owner}时到期`;
+  const batches = shield.map(({ points, expiresRound }) => `${when(expiresRound)} ${points} 点`);
+  return `${batches.join("、")}，均在轮到${owner}时到期`;
+}
+
 export function citySceneOf({ tile, property, owner, capital }: CitySceneSource): CityScene {
-  const shield = owner?.shield;
   return {
     tile,
     tier: property.tier,
@@ -82,8 +91,11 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
       firePreview: null,
       reactionTarget: null,
       defense: owner?.defense ?? null,
-      shieldPoints: shield === undefined ? 0 : shield.points,
-      shieldExpiresRound: shield === undefined ? null : shield.expiresRound,
+      shieldPoints: shieldPointsOf(owner?.shield),
+      shieldExpiry:
+        owner === null || owner.shield === undefined
+          ? null
+          : shieldExpiryText(owner.shield, owner.guohao),
       fireMarks: owner?.burning?.marks ?? 0,
       fireProgress: owner?.burning?.progress ?? 0,
     },
@@ -133,9 +145,7 @@ export function cityAccessibleDescription(
     "防御 " + state.defense + "／" + fullDefenseOf(state.level),
     "护盾 " + state.shieldPoints,
   );
-  if (state.shieldPoints > 0 && state.shieldExpiresRound !== null) {
-    parts.push(`第 ${state.shieldExpiresRound} 轮轮到${state.ownerGuohao}时到期`);
-  }
+  if (state.shieldPoints > 0 && state.shieldExpiry !== null) parts.push(state.shieldExpiry);
   if (state.fireMarks > 0) {
     parts.push(`燃烧剩余 ${state.fireMarks} 次`);
     parts.push("距下次燃烧结算 " + cityBurnTurnsRemaining(state.fireProgress) + " 个实际回合");

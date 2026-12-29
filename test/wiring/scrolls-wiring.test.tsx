@@ -991,7 +991,7 @@ it.each([
     const rows = Array.from(decision.querySelectorAll("tr"), (row) =>
       Array.from(row.cells, (cell) => cell.textContent),
     );
-    expect(rows).toContainEqual(["护盾", String(shield.points)]);
+    expect(rows).toContainEqual(["护盾", String(shield[0].points)]);
     expect(rows).toContainEqual(["防御", `${defense}/30`, `${preview}/20`]);
     click(q(decision, T.cityLevels(city.index))!);
     expect(docQ(T.cityLevelsDialog)?.textContent).toContain(city.name);
@@ -1015,7 +1015,7 @@ it.each([
       const receipt = el.querySelector('[aria-label="事件播报"]');
       expect(receipt?.textContent).toContain(`${city.name} 2→3 级`);
       expect(receipt?.textContent).toContain(`${defense}/30→${preview}/20`);
-      expect(receipt?.textContent).toContain(`盾 ${shield.points}`);
+      expect(receipt?.textContent).toContain(`盾 ${shield[0].points}`);
     }
   },
 );

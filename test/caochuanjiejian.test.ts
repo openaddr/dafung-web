@@ -110,7 +110,7 @@ it.each([
   play(game, "冲车", capital.index, attack);
   expect(findHolding(owner, capital.propertyId)).toMatchObject({
     defense: 40,
-    shield: { points: 3 },
+    shield: [{ points: 3 }],
   });
   expect(owner.jinnangHand).toEqual([...hand]);
   expect(owner.heldSkills[0].lastFiredRound).toBe(lastFiredRound);
@@ -147,10 +147,10 @@ it("六人关中，投石仅扣 3 盾也借箭，随后冲车扣完 3 盾再扣 
   deal(game, 1, ["布防"]);
   play(game, "布防", capital.index);
   const city = findHolding(owner, capital.propertyId)!;
-  expect(city.shield?.points).toBe(6);
+  expect(city.shield?.[0].points).toBe(6);
   deal(game, 0, ["投石", "冲车"]);
   play(game, "投石", capital.index);
-  expect(city).toMatchObject({ defense: 40, shield: { points: 3 } });
+  expect(city).toMatchObject({ defense: 40, shield: [{ points: 3 }] });
   expect(owner.jinnangHand).toEqual(["投石"]);
   expect(game.jinnangDiscard).toEqual(["布防"]);
   play(game, "冲车", capital.index);
