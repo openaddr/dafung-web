@@ -6,7 +6,6 @@ import { cashAfterGain, formatMoney } from "./money";
 import { treasureRecordOf, type TreasureRecord } from "./player-record";
 import type { GameSnapshot } from "./snapshot";
 import { guidePriceOf } from "./treasures";
-import { resumeAfterContest } from "./turn-end";
 
 const CONTEST_CASH = 1000;
 const CONTEST_JINNANG_COUNT = 7;
@@ -94,11 +93,14 @@ function canAwardJinnang(g: JinnangPiles): boolean {
   return drawableJinnangCount(g) >= CONTEST_JINNANG_COUNT;
 }
 
-export function openContestPrize(g: GameEngine): void {
+export function openContestPrize(g: GameEngine): "awarded" | "pending" {
   const cash: CashPrize = { kind: "cash", cash: CONTEST_CASH };
   const treasures = drawTreasurePrize(g);
   const hasCards = canAwardJinnang(g);
-  if (!hasCards && treasures.length === 0) return grantContestPrize(g, cash);
+  if (!hasCards && treasures.length === 0) {
+    grantContestPrize(g, cash);
+    return "awarded";
+  }
   g.contestPrizes = [
     { ...cash, unavailableReason: null },
     {
@@ -109,6 +111,7 @@ export function openContestPrize(g: GameEngine): void {
     { kind: "treasure", treasures, unavailableReason: treasures.length ? null : NO_TREASURES },
   ];
   g.turnPhase = "AwaitingContestPrize";
+  return "pending";
 }
 
 function validPrizeTreasure(t: TreasureRecord): boolean {
@@ -200,7 +203,7 @@ export function contestPrizeUnavailableReason(
   return prizes[index].unavailableReason;
 }
 
-export function chooseContestPrize(g: GameEngine, index: number): string | void {
+export function claimContestPrize(g: GameEngine, index: number): string | void {
   if (g.turnPhase !== "AwaitingContestPrize") return "当前没有待领取的竞赛奖励";
   const prizes = requireContestPrizes(g.contestPrizes);
   const reason = contestPrizeUnavailableReason(prizes, index);
@@ -257,5 +260,4 @@ function grantContestPrize(g: GameEngine, prize: ContestPrize): void {
       }
       break;
   }
-  resumeAfterContest(g);
 }

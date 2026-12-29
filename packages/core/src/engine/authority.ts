@@ -3,7 +3,6 @@ import type { ChooseRoundSkill, PendingRoundSkillDraft } from "./round-skill-dra
 import type { WorldTrend } from "./world-trend";
 import type { TrendContest } from "./trend-contest";
 import {
-  chooseContestPrize,
   contestWinner,
   type ChooseContestPrize,
   type ContestPrizes,
@@ -28,7 +27,8 @@ import { dispatchMoment } from "./moment-stages";
 import { grantSkillCash, type EffectCtx } from "./effects";
 import { collectSiegeCard, type OriginalJinnang } from "./borrow-arrows";
 import { computeChoices, type ChoiceOption } from "./choices";
-import { chooseRoundSkill, endTurn } from "./turn-end";
+import { chooseContestPrize, chooseRoundSkill, endTurn } from "./turn-end";
+import { abortGame } from "./match-result";
 import { appendLogLine } from "./broadcast-record";
 import { createMatchStatistics, type MatchStatisticsState } from "./match-statistics";
 import { createPlayer, findHolding } from "./player";
@@ -93,7 +93,6 @@ import {
 } from "./setup-flow";
 import {
   beginGameEventBatch,
-  abortGame,
   CMD_BRIEF,
   type GameEvent,
   type LastExploration,
@@ -150,7 +149,7 @@ export const TURN_PHASES = [
 export type TurnPhase = (typeof TURN_PHASES)[number];
 
 /** "aborted" = 异常终局(#642 响亮终局):对局因驱动链死亡作废,winner 恒 null;
- *  终局行/gameOver 事件以本值判别(域本体见 game-events.abortGame)。 */
+ *  终局行/gameOver 事件以本值判别(域本体见 match-result.abortGame)。 */
 export type VictoryReason = "None" | "TargetNetWorth" | "LastStanding" | "aborted";
 
 /** 权威引擎执行的命令。 */
@@ -495,7 +494,7 @@ export class GameEngine {
   // ──────────────────────────── 异常终局(#642 响亮终局)────────────────────────────
   /** 驱动链死亡出口的唯一引擎语义(链内抛异常/驱动链停摆/时钟挂死三出口共用):
    *  对局作废、无胜者,终局行与 gameOver 事件(reason="aborted")照常产出,幂等。
-   *  薄委托 → game-events.abortGame(壳行数锁,域本体与语义详注在该处)。 */
+   *  薄委托 → match-result.abortGame(壳行数锁,域本体与语义详注在该处)。 */
   abortGame(reason: string): void {
     abortGame(this, reason);
   }

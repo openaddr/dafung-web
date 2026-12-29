@@ -781,7 +781,7 @@ export class RoomRegistry {
   }
 
   // ──────────────────────────── 响亮终局(#642)────────────────────────────
-  /** 房间编排侧作废入口(三出口共用):引擎 abortGame(幂等,域本体 game-events.abortGame)
+  /** 房间编排侧作废入口(三出口共用):引擎 abortGame(幂等,域本体 match-result.abortGame)
    *  + persist(终局行随 logSink 落盘 ADR-0014)+ 常规下行广播(事件批 gameOver
    *  reason="aborted" 与整房摘要照走 per-seat 投影)。调用方=驱动链 catch(出口①)/
    *  stallAbort 看门狗(出口②)/ 单机 LocalController 时钟 fatal(出口③)。

@@ -1,12 +1,13 @@
 import type { GameEngine } from "./authority";
 import { settleCityBurning } from "./city-burning";
 import { awardCityIncome, planCityIncome } from "./city-income";
-import { continueContestDuel } from "./contest-settlement";
+import { playDuel } from "./pindian";
+import { claimContestPrize, openContestPrize } from "./contest-prize";
 import { expireCityShields, setCityDamageBonus } from "./defense";
 import { beginTurnJinnang } from "./jinnang-execution";
 import { grantRoundSkills, openRoundSkillDraft, roundSkillAnswerError } from "./round-skill-draft";
 import { declareVictory } from "./victory";
-import { finishTrendContest } from "./trend-contest";
+import { finishTrendContest, recordContestWinner } from "./trend-contest";
 import { settleTrendRest } from "./trend-rest";
 import { closeRoundTrend, openRoundTrend } from "./world-trend";
 
@@ -50,7 +51,26 @@ export function endTurn(g: GameEngine): void {
   else resumeAfterContest(g);
 }
 
-export function resumeAfterContest(g: GameEngine): void {
+/** 独胜与拼点胜出在这里汇合，轮末判胜只在竞赛结清后继续。 */
+export function continueContestDuel(g: GameEngine, contenders: readonly number[]): void {
+  const contest = g.trendContest;
+  if (contest?.phase !== "finished") throw new Error("竞赛拼点缺少已确定的成绩");
+  if (contest.winnerSeat === null) {
+    const winner = playDuel(g, { kind: "contest", name: contest.name }, contenders);
+    if (winner === null) return;
+    recordContestWinner(g, winner);
+  }
+  if (openContestPrize(g) === "awarded") resumeAfterContest(g);
+}
+
+/** 领奖失败仍停在原选择，只有结清后才判胜并推进下一轮。 */
+export function chooseContestPrize(g: GameEngine, index: number): string | void {
+  const reason = claimContestPrize(g, index);
+  if (reason !== undefined) return reason;
+  resumeAfterContest(g);
+}
+
+function resumeAfterContest(g: GameEngine): void {
   g.turnPhase = "EndTurn";
   if (g.alivePlayers().length === 0) throw new Error("回合收尾无存活玩家");
   if (declareVictory(g)) return;
