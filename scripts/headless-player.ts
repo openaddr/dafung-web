@@ -10,7 +10,7 @@ import {
   readWarReport,
 } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import { SeatReplica } from "@dafung/core/protocol/seat-replica";
+import { SeatReactionClock, SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SEAT_REPLACED, type ServerMsg } from "@dafung/core/protocol/wire";
 import { createBuiltinMapLoader } from "../apps/server/src/map-files";
 import type { OnlineClient } from "./online-client";
@@ -32,7 +32,7 @@ export class HeadlessPlayer {
   private ready = false;
   private failure: string | null = null;
   private autoPilotOn = false;
-  private deadline: { seq: number; at: number } | null = null;
+  private readonly reactionClock = new SeatReactionClock();
   private outbox = new PlayerCommandOutbox();
   private requestId = 0;
   private readonly interaction = new SeatInteraction<SeatSnapshot>((command, point) => {
@@ -103,7 +103,6 @@ export class HeadlessPlayer {
     this.nextFrame = 0;
     this.failure = null;
     this.latestRoutes = [];
-    this.deadline = null;
     this.publish();
     await this.readUntil((message) => message.type === "snapshot", "入座摘要", timeoutMs);
   }
@@ -162,7 +161,7 @@ export class HeadlessPlayer {
       this.autoPilotOn = message.seats[this.seat].autoPilot;
       const reconnect = !this.ready;
       this.ready = true;
-      this.updateDeadline(this.replica, receivedAt);
+      this.reactionClock.observe(this.replica, receivedAt);
       this.publish(reconnect);
       if (reconnect && this.socket!.isOpen)
         for (const retry of this.outbox.unacknowledged) this.socket!.sendRaw(retry);
@@ -170,7 +169,7 @@ export class HeadlessPlayer {
       if (this.replica === null) throw new Error("收到未校准的座位事件");
       this.replica.apply(message);
       this.latestRoutes = readMarchRoutes(message.events);
-      this.updateDeadline(this.replica, receivedAt);
+      this.reactionClock.observe(this.replica, receivedAt);
       this.publish();
     } else if (message.type === "gameLog") {
       if (this.replica === null || !this.ready) throw new Error("收到未校准的日志增量");
@@ -190,21 +189,6 @@ export class HeadlessPlayer {
       this.ready = false;
       this.publish();
     }
-  }
-
-  private updateDeadline(
-    { snapshot, reactionTiming: timing }: SeatReplica,
-    receivedAt: number,
-  ): void {
-    if (timing === undefined || timing.seq !== snapshot.pendingReaction?.seq) {
-      this.deadline = null;
-      return;
-    }
-    const at = receivedAt + timing.remainingMs;
-    this.deadline = {
-      seq: timing.seq,
-      at: this.deadline?.seq === timing.seq ? Math.min(at, this.deadline.at) : at,
-    };
   }
 
   private publish(reconnect = false): void {
@@ -228,7 +212,7 @@ export class HeadlessPlayer {
           autopilot !== undefined &&
           !this.outbox.waitingFor(autopilot.decisionPoint, "autopilot"),
         ...decision,
-        reactionDeadlineAt: this.deadline?.at ?? null,
+        reactionDeadlineAt: this.reactionClock.deadlineAt,
       },
       { reconnect, acceptedSaleMode: this.outbox.acceptedSaleMode },
     );

@@ -6,6 +6,31 @@ function decisionOf({ decisionPoint, decisionOptions, autopilot }: SeatDecision)
   return { decisionPoint, decisionOptions, autopilot };
 }
 
+/** 本机单调时钟上的截止时刻。换连接会替换副本，同局同窗的时限仍只能收紧。 */
+export class SeatReactionClock {
+  private current: { gameId: string; seq: number; deadlineAt: number } | null = null;
+
+  get deadlineAt(): number | null {
+    return this.current === null ? null : this.current.deadlineAt;
+  }
+
+  observe({ snapshot, reactionTiming }: SeatReplica, receivedAt: number): void {
+    const { gameId, pendingReaction, turnPhase } = snapshot;
+    if (turnPhase !== "AwaitingReaction" || pendingReaction === null) {
+      this.current = null;
+      return;
+    }
+    const { seq } = pendingReaction;
+    if (this.current?.gameId !== gameId || this.current.seq !== seq) this.current = null;
+    // 未受问席没有时限，其他窗的时间不能套在当前窗上。
+    if (reactionTiming === undefined || reactionTiming.seq !== seq) return;
+    const deadlineAt = receivedAt + reactionTiming.remainingMs;
+    if (this.current === null || deadlineAt < this.current.deadlineAt) {
+      this.current = { gameId, seq, deadlineAt };
+    }
+  }
+}
+
 export class SeatReplica {
   private state: SeatSnapshot;
   private authorization: SeatDecision;

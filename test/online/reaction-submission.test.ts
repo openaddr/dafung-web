@@ -11,6 +11,7 @@ import {
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import { submissionMsg } from "@dafung/core/protocol/wire";
 import { HeadlessPlayer } from "../../scripts/headless-player";
+import { OnlineClient } from "../../scripts/online-client";
 import { projectMcpSeatDecision, projectMcpSeatView } from "../../scripts/mcp/seat-decision";
 import { unownedRoute } from "../city-route";
 import { openHeadlessTestRoom, type TestRoom } from "./headless-player-room";
@@ -48,6 +49,22 @@ async function playLevy(player: HeadlessPlayer, ...others: HeadlessPlayer[]) {
     [player, ...others].map((peer) => peer.readUntil(eventFrame("reactionOpened"), "横征暴敛开窗")),
   );
 }
+
+it("原座重连的摘要晚到，不能延长同一响应窗的截止时刻", async () => {
+  const room = await openHeadlessTestRoom(["识破诡计"], (game) =>
+    giveJinnang(game, 0, ["横征暴敛"]),
+  );
+  openRooms.push(room);
+  const { shu, wu } = await connectThreeSeats(room);
+  await playLevy(shu, wu);
+  const { seq, deadlineAt } = wu.view.reaction!;
+  expect(deadlineAt).toBeGreaterThan(room.now());
+  await room.advance(125);
+  // 房间生成摘要后，另有 80 毫秒传输时间才到达本机。
+  const resumed = await OnlineClient.connect(room.wsUrl(wu.seat), { now: () => room.now() + 80 });
+  await wu.connect(resumed);
+  expect(wu.view.reaction).toMatchObject({ seq, deadlineAt, canRespond: true });
+});
 
 it("多人识破只扣选中的一张，反识破恢复收支，奇谋百出只给实际出牌者计分", async () => {
   const twoCounters = ["识破诡计", "火烧连营", "识破诡计"];
