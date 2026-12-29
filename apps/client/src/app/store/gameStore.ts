@@ -95,45 +95,23 @@ export const useGameStore = create<GameStoreState>((set) => ({
 // ──────────────────────────── 派生选择器 ────────────────────────────
 // 纯函数 + useGameStore 订阅:不进 store(避免双份真源),组件按需选用。
 
-/** 玩家行值等:键循环逐字段比,嵌套数组(properties/heldSkills/
- *  treasures)逐项两级浅等——嵌套元素皆扁平记录({propertyId,level}/{skillId,…}/
- *  {id,name,level,desc})或原始值(jinnangHand),两级全覆盖;键循环而非手抄字段表,
- *  类型增字段自动纳入比较。 */
-function snapshotPlayerEqual(a: SnapshotPlayer, b: SnapshotPlayer): boolean {
-  for (const key in a) {
-    const av = a[key as keyof SnapshotPlayer];
-    const bv = b[key as keyof SnapshotPlayer];
-    if (av === bv) continue;
-    if (Array.isArray(av) && Array.isArray(bv) && av.length === bv.length) {
-      let same = true;
-      for (let i = 0; i < av.length; i++) {
-        const x = av[i] as unknown;
-        const y = bv[i] as unknown;
-        if (x === y) continue;
-        if (
-          typeof x !== "object" ||
-          typeof y !== "object" ||
-          x === null ||
-          y === null ||
-          Array.isArray(x) ||
-          Array.isArray(y)
-        ) {
-          same = false;
-          break;
-        }
-        const xo = x as Record<string, unknown>;
-        const yo = y as Record<string, unknown>;
-        for (const k in xo) {
-          if (xo[k] !== yo[k]) {
-            same = false;
-            break;
-          }
-        }
-        if (!same) break;
-      }
-      if (same) continue;
-    }
-    return false;
+/** 座位副本只含普通记录、数组和原始值。城池的燃烧、护盾和伤害排名也随校准重新创建。
+ *  比较可选字段的增减，避免漏掉首次布防或护盾到期。 */
+function samePlayerData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!samePlayerData(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(right, key) || !samePlayerData(left[key], right[key])) return false;
   }
   return true;
 }
@@ -145,7 +123,7 @@ export function useStablePlayers(players: SnapshotPlayer[]): SnapshotPlayer[] {
   return useMemo(() => {
     const prev = prevRef.current;
     const next = players.map((p, i) =>
-      prev !== null && prev[i] !== undefined && snapshotPlayerEqual(prev[i], p) ? prev[i] : p,
+      prev !== null && prev[i] !== undefined && samePlayerData(prev[i], p) ? prev[i] : p,
     );
     if (prev !== null && prev.length === next.length && next.every((p, i) => prev[i] === p)) {
       return prev;
