@@ -26,7 +26,6 @@
   max-block-size: 3.25lh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   border-block-start: 1px solid var(--hairline);
   color: var(--color-paper-dim);
   font: 12px/15px var(--font-wenkai);
@@ -47,7 +46,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   grid-template-columns: minmax(0, 1fr) var(--touch-dialog-control);
-  align-items: safe center;
+  grid-template-rows: minmax(max-content, 1fr);
+  align-items: center;
   margin-block-start: var(--reaction-request-gap);
   padding: 2px 0 2px 5px;
   border-inline-start: 3px solid var(--color-gold);

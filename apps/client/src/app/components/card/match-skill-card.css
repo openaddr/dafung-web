@@ -21,7 +21,7 @@
   border-radius: inherit;
   background: color-mix(in srgb, var(--color-bg-deep) 43%, transparent);
   backdrop-filter: saturate(0);
-  mask-image: conic-gradient(
+  -webkit-mask-image: conic-gradient(
     black var(--skill-cooldown-sweep),
     transparent var(--skill-cooldown-sweep)
   );

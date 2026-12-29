@@ -82,7 +82,9 @@
   scroll-snap-type: y mandatory;
   overflow-anchor: none;
   touch-action: pan-y;
-  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
   margin: 0 0 0 var(--left-tools-overlap);
   padding: 0;
   list-style: none;
@@ -385,8 +387,11 @@
 
 /* 浅金底只在收支字形下衬墨，避免短席的整行底色遮住选中内框。 */
 .game-layout .seat:is(.candidate, .picked) :is(.seat-income, .game-cash-float) {
-  -webkit-text-stroke: 2px var(--color-panel);
-  paint-order: stroke fill;
+  text-shadow:
+    -1px 0 var(--color-panel),
+    1px 0 var(--color-panel),
+    0 -1px var(--color-panel),
+    0 1px var(--color-panel);
 }
 
 /* 技名和实收共用副行。窄格四字技名带增量可分两行，保留上方完整余额。 */

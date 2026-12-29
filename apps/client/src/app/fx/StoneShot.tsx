@@ -36,7 +36,8 @@ export function StoneFlight({
   const cy = (start.y + gate.y) / 2 - 2 * lift;
   const style = {
     offsetPath: `path("M${start.x} ${start.y} Q${cx} ${cy} ${gate.x} ${gate.y}")`,
-    offsetAnchor: `${STONE.x}px ${STONE.y}px`,
+    // 路径以变换原点为锚。石心偏离画框中心，飞行和转向都要绕石心。
+    transformOrigin: `${STONE.x}px ${STONE.y}px`,
     "--flight": `${CITY_STRIKE.line(nearby, "投石")}ms`,
     "--roll": dx < 0 ? "-144deg" : "144deg",
   } as CSSProperties;

@@ -79,16 +79,28 @@
 .skill-swap-comparison {
   --match-card-width: clamp(var(--touch-target), min(13.5dvw, var(--safe-height) * 0.17), 72px);
   grid-template-rows: auto 1fr;
+  padding-inline: 9px;
+  column-gap: 18px;
 }
 
-.skill-swap-comparison > section {
-  display: grid;
-  grid-row: span 2;
-  grid-template-rows: subgrid;
-  padding-inline: 9px;
+/* 两栏共用外层的行轨道。只选右栏时，牌文也要留在右侧。 */
+.skill-swap-comparison > div {
+  display: contents;
+  --swap-column: 1;
+  --swap-ink: var(--color-gold-bright);
+}
+
+.skill-swap-comparison > div:last-child {
+  --swap-column: 2;
+  --swap-ink: var(--color-pawn-picked-ring);
+}
+
+.skill-swap-comparison .skill-candidate-reading {
+  grid-area: 2 / var(--swap-column);
 }
 
 .skill-swap-comparison .skill-candidate-cards {
+  grid-area: 1 / var(--swap-column);
   flex-wrap: wrap;
   justify-content: space-around;
   gap: 9px 6px;
@@ -146,14 +158,6 @@
   translate: -50% -50%;
   width: 32px;
   pointer-events: none;
-}
-
-.skill-swap-comparison section {
-  --swap-ink: var(--color-gold-bright);
-}
-
-.skill-swap-comparison section:last-child {
-  --swap-ink: var(--color-pawn-picked-ring);
 }
 
 .skill-swap-comparison .skill-candidate-card[aria-pressed="true"] > .match-card-frame {

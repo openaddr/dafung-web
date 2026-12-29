@@ -13,6 +13,7 @@ import {
 import { TESTIDS } from "../testids";
 
 interface SkillCandidateCardsProps {
+  label?: string;
   cards: readonly SkillCardDetailsProps[];
   selectedSkillId: string | null;
   interactive: boolean;
@@ -25,6 +26,7 @@ interface CandidateInspection {
 }
 
 export function SkillCandidateCards({
+  label,
   cards,
   selectedSkillId,
   interactive,
@@ -37,7 +39,7 @@ export function SkillCandidateCards({
 
   return (
     <>
-      <div className="skill-candidate-cards">
+      <section className="skill-candidate-cards" aria-label={label}>
         {cards.map((card) => (
           <SkillCardButton
             key={card.skill.id}
@@ -52,7 +54,7 @@ export function SkillCandidateCards({
             }
           />
         ))}
-      </div>
+      </section>
       {reading !== undefined && (
         <section className="skill-candidate-reading" aria-label={`${reading.skill.name}牌文`}>
           <SkillCardDetails {...reading} textOnly />

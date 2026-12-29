@@ -73,7 +73,6 @@
   min-block-size: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 
   .match-panel-content {
     flex: none;
@@ -104,7 +103,7 @@
   aspect-ratio: 1;
   max-height: calc(100% - var(--touch-primary) - 1px);
   background: var(--match-hand-art) center bottom / 100% auto no-repeat;
-  mask-image: linear-gradient(transparent, var(--color-bg) 48%);
+  -webkit-mask-image: linear-gradient(transparent, var(--color-bg) 48%);
   pointer-events: none;
 }
 
@@ -357,8 +356,7 @@ html[data-left-tools] .match-location {
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-gold-wash) transparent;
+  --scroll-thumb: var(--color-gold-wash);
   padding: 8px;
 }
 

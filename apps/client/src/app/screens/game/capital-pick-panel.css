@@ -233,16 +233,21 @@
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 
 .capital-pick-hint {
-  align-content: safe center;
+  display: flex;
+  flex-direction: column;
   text-align: center;
   margin: 0;
   color: var(--color-paper-dim);
   font: 14px/1.6 var(--font-wenkai);
   font-variant-numeric: tabular-nums;
+}
+
+.capital-pick-hint > span {
+  flex: none;
+  margin-block: auto;
 }
 
 .capital-preview {
@@ -321,7 +326,6 @@
     min-block-size: 0;
     overflow-y: auto;
     overflow-anchor: none;
-    scrollbar-width: thin;
   }
 
   .capital-candidates {

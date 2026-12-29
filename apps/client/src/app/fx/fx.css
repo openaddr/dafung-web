@@ -769,7 +769,7 @@
   inset: 0;
   background: var(--duel-seal-rim);
   opacity: 0.76;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-35 -35 70 70'%3E%3Cg fill='none' stroke='white' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-31 -29l5 -2h9l5 1 8 -1h17l5 1 10 -1 3 3v17l-1 4 1 9v22l-1 4 -4 3H8l-5 -1h-12l-5 1h-12l-5 -3V13l1 -6 -1 -8v-12l1 -6Z' stroke-width='2.2'/%3E%3Cpath d='M-27 -26l6 1 4 -1 5 1m20 -1h8l5 1 5 -1M-27 26h6l3 -1 4 1m25 0 8 -1 6 1M-27 -11v5m55 15v6m-48 5 2 -.3m36 -39 2 .5m3 31 1 -.3' stroke-width='.8' opacity='.48'/%3E%3C/g%3E%3C/svg%3E")
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-35 -35 70 70'%3E%3Cg fill='none' stroke='white' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M-31 -29l5 -2h9l5 1 8 -1h17l5 1 10 -1 3 3v17l-1 4 1 9v22l-1 4 -4 3H8l-5 -1h-12l-5 1h-12l-5 -3V13l1 -6 -1 -8v-12l1 -6Z' stroke-width='2.2'/%3E%3Cpath d='M-27 -26l6 1 4 -1 5 1m20 -1h8l5 1 5 -1M-27 26h6l3 -1 4 1m25 0 8 -1 6 1M-27 -11v5m55 15v6m-48 5 2 -.3m36 -39 2 .5m3 31 1 -.3' stroke-width='.8' opacity='.48'/%3E%3C/g%3E%3C/svg%3E")
     center / 100% 100% no-repeat;
 }
 
@@ -1003,7 +1003,7 @@
   top: 0;
   z-index: 1;
   pointer-events: none;
-  offset-anchor: center;
+  transform-origin: center;
   offset-rotate: 0deg;
   animation: fx-cash-fly-arc var(--ease-sine) both;
 }
@@ -1020,7 +1020,6 @@
 /* 让出普通命中的第一拍。仍只有一段飞行和一个抵达事件。 */
 .fx-cash-fly[data-after-hit] {
   animation-name: fx-hit-reward;
-  transform-origin: center;
 }
 @keyframes fx-hit-reward {
   0%,
@@ -1114,7 +1113,7 @@
     color-mix(in srgb, var(--color-bg-deep) 27%, transparent) 58%,
     transparent
   );
-  mask-image: radial-gradient(
+  -webkit-mask-image: radial-gradient(
     circle,
     transparent var(--capital-radius),
     var(--color-paper) calc(var(--capital-radius) * 1.55)

@@ -290,8 +290,7 @@
   overscroll-behavior: contain;
   touch-action: pan-y;
   pointer-events: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-gold-wash) transparent;
+  --scroll-thumb: var(--color-gold-wash);
 }
 
 .match-panel-receipts .strike-summary {

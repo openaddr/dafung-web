@@ -128,10 +128,12 @@ export function CapitalPickPanel({
           />
         ) : founding !== null ? (
           <p className="capital-pick-hint" role="status">
-            {seatBoard.seats[founding.seat].guohao} 定都{" "}
-            {seatBoard.cities[founding.seal.tileIndex].tile.name}
-            <br />
-            城价 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
+            <span>
+              {seatBoard.seats[founding.seat].guohao} 定都{" "}
+              {seatBoard.cities[founding.seal.tileIndex].tile.name}
+              <br />
+              城价 {formatMoney(founding.cost)} · 余银 {formatMoney(founding.balance)}
+            </span>
           </p>
         ) : (
           <span className="sr-only" role="status">

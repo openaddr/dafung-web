@@ -36,7 +36,7 @@ export function FireFront({
 }: FireBeat & { from: BoardPos; to: BoardPos }) {
   const { d, box } = frontPath(from, to);
   const beat = { animationDelay: `${delay}ms`, animationDuration: `${duration}ms` };
-  const flight = { ...beat, offsetPath: `path("${d}")`, offsetAnchor: "132px 52px" };
+  const flight = { ...beat, offsetPath: `path("${d}")`, transformOrigin: "132px 52px" };
   return (
     <>
       <FxViewport box={box}>
