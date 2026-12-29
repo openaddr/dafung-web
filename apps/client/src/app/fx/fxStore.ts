@@ -318,6 +318,19 @@ export function cardSourceSeat({ strike: { frame }, publicCards }: FxState): num
   return null;
 }
 
+/** 在采样窗口结束或发生卡顿时读取当时的演出数量，不订阅每次状态变化。 */
+export function readEffectCounts() {
+  const s = useFxStore.getState();
+  return {
+    marching: s.marching.size,
+    coinRains: s.coinRains.length,
+    seals: s.seals.length,
+    cashFlies: s.cashFlies.length,
+    jinnangLines: s.jinnangLines.length,
+    pulses: s.pulses.length,
+  };
+}
+
 /** 按实际入队顺序收集回执。公开牌和决胜签面留给各自的登记时机。 */
 export function queuePendingReceipts(events: readonly PresentationEvent[], firstFrame: boolean) {
   const picks: CapitalFounding[] = [];

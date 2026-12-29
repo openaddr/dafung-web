@@ -1,7 +1,7 @@
 // 帧诊（ADR-0047）。直接推进平台时钟与帧回调，验证取用的诊断证据。
 import { describe, it, expect } from "bun:test";
 import { recordFrameWork, startFrameDiag, summarizeDeltas, splitLoaf } from "@app/frameDiag";
-import { useFxStore } from "@app/fx/fxStore";
+import { readEffectCounts, useFxStore } from "@app/fx/fxStore";
 
 describe("frameDiag 窗口摘要", () => {
   it("分位:升序截取,p95 取 95% 位样本,p50 取中位样本", () => {
@@ -128,7 +128,7 @@ function withFrameHost(run: (host: FrameHost) => void, entryTypes: string[] = []
   });
   let diag: ReturnType<typeof startFrameDiag> | undefined;
   try {
-    diag = startFrameDiag("game");
+    diag = startFrameDiag(readEffectCounts, "game");
     run({
       diag,
       frame(at) {
