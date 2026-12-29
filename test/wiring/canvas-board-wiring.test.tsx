@@ -15,6 +15,11 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
+import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
+import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import { useMatchSeats } from "@app/screens/game/match-seats";
+import { seatReplicaForTest } from "../online/seat-replica-fixture";
+import { finishSetup, makeEngine } from "../guanzhong-opening";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import {
   computeBoardLayout,
@@ -39,6 +44,45 @@ import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
 beforeEach(ensureHappyDom);
 afterEach(releaseHappyDom);
+
+it("重复校准复用沙盘和座位，城防变化只更新城主", async () => {
+  const { createRoot } = await import("react-dom/client");
+  const game = finishSetup(makeEngine(42));
+  const map = loadMap(guanzhong);
+  const root = createRoot(document.createElement("div"));
+  const seat = new SeatInteraction<SeatSnapshot>(() => {
+    throw new Error("只读校准不能提交命令");
+  });
+  let current: ReturnType<typeof useMatchSeats>;
+  function Seats() {
+    current = useMatchSeats(seat.view, map);
+    return null;
+  }
+  function calibrate() {
+    const { snapshot } = seatReplicaForTest(game, 0);
+    seat.publish({
+      snapshot,
+      seat: 0,
+      decisionPoint: null,
+      interactive: false,
+      autopilotOn: false,
+    });
+    act(() => root.render(<Seats />));
+    return current;
+  }
+  try {
+    const first = calibrate();
+    expect(Object.is(calibrate().seatBoard, first.seatBoard)).toBe(true);
+    const city = game.players[0].properties[0];
+    const defense = city.defense - 1;
+    setDefense(game, 0, city.propertyId, defense);
+    const update = calibrate();
+    expect(update.players[1]).toBe(first.players[1]);
+    expect(update.seatBoard.cities[game.players[0].capitalIndex].owner?.defense).toBe(defense);
+  } finally {
+    act(() => root.unmount());
+  }
+});
 
 /** 只给沙盘测量入口设尺寸，圆棋折角、落点环等局部 SVG 不能占满整盘。 */
 function measureBoard(size: () => DOMRect) {
