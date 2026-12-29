@@ -15,13 +15,7 @@ import { SKILL_SWAP_CARD } from "../engine/jinnang";
 import { nextSkillDraftRound } from "../engine/round-skill-draft";
 import { publicTrend } from "../engine/world-trend";
 import { skillSwapUnavailable } from "../engine/skill-swap";
-import {
-  publicWarningReason,
-  isLogWarning,
-  isPrivateLogLine,
-  LOG_WARNING_PREFIX,
-  type LogEvent,
-} from "../engine/model";
+import { publicWarningReason, LOG_WARNING_PREFIX, type LogEvent } from "../engine/model";
 import {
   copyJinnangCounterView,
   reactionQueriesSeat,
@@ -201,20 +195,17 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     return { ...line, detail: JSON.stringify(projected) };
   }
   if (line.category !== "system") return line;
-  if (isPrivateLogLine(line)) return null;
-  if (
-    line.detail.startsWith("reactionWindow kind=jinnang ") ||
-    line.detail.startsWith("reactionWindow kind=pindian ")
-  ) {
-    const [announcement] = line.detail.split(" queried=");
-    return { ...line, detail: announcement };
-  }
-  if (isLogWarning(line)) {
-    const reason = `${publicWarningReason(line.warning)}，原文见服务器日志`;
-    const { warning: _warning, ...publicLine } = line;
+  const { visibility, warning, ...publicLine } = line;
+  if (visibility === "private") return null;
+  if (visibility === "public") return publicLine;
+  if (visibility === "warning") {
+    const reason = `${publicWarningReason(warning)}，原文见服务器日志`;
     return { ...publicLine, brief: `[警告] ${reason}`, detail: `${LOG_WARNING_PREFIX}${reason}` };
   }
-  return line;
+  if (typeof visibility === "object" && typeof visibility.announcement === "string") {
+    return { ...publicLine, detail: visibility.announcement };
+  }
+  throw new Error("权威系统日志的可见范围缺失或无效");
 }
 
 export function projectGameLog(

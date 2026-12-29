@@ -6,6 +6,7 @@ import type { GameEngine } from "@dafung/core/engine/authority";
 import type { SeatConfig } from "@dafung/core/engine/authority";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import type { TurnPhase } from "@dafung/core/engine/authority";
+import { projectGameLog } from "@dafung/core/room/seat-projection";
 import { REACTION_WINDOW_MS } from "@dafung/core/engine/constants";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { botReactionDecision } from "@dafung/core/engine/bot";
@@ -300,6 +301,11 @@ describe("拼点响应窗", () => {
     });
     const restored = makeEngine(42);
     restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+    expect(projectGameLog(restored.log)).toContainEqual(
+      expect.objectContaining({
+        detail: `reactionWindow kind=pindian card=略胜一筹 user=${e.activePlayer.id}`,
+      }),
+    );
     restored.submitCommand({
       type: "respondReaction",
       seat,
@@ -418,6 +424,11 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
       },
       windowMs: 30_000, // 行军途经城池使用同一时长
     });
+    expect(projectGameLog(e.log)).toContainEqual(
+      expect.objectContaining({
+        detail: `reactionWindow kind=march card=半路杀出 user=${mover.id} queried=${e.players[ownerSeat].id}`,
+      }),
+    );
     expect(mover.position).toBe(start.index); // 挂起中未落位
     pinDice(e, "duel", [1, 6]); // 如果再掷骰，城主会输。
     beginGameEventBatch(e); // 批界=拦检结算(事件断言用)

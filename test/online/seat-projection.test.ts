@@ -232,15 +232,31 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     expect(delta.offset).toBe(offset);
     expect(delta.lines).toEqual(snapshot.log.slice(offset));
     expect(delta.lines.filter((line) => line.category === "cmd")).toEqual([]);
-    const visible = JSON.stringify(snapshot.log);
-    expect(visible).not.toContain("兵粮寸断");
-    expect(visible).not.toContain("半路杀出");
-    expect(visible).not.toContain("queried");
-    expect(visible).not.toContain("reactionRespond");
-    expect(visible).not.toContain("jinnangCancel");
-    expect(visible).toContain("jinnangPass player=p0");
-    expect(visible).toContain("[警告] 命令与当前操作步骤不符");
-    expect(visible).toContain("jinnangUse player=p0 card=横征暴敛");
+    // 存档中的审计格式变化不能改变可见性、公开公告或行号。
+    const saved: ReturnType<typeof game.snapshot> = JSON.parse(JSON.stringify(game.snapshot()));
+    for (const line of saved.log) {
+      if (line.category === "system") line.detail = `audit | ${line.detail}`;
+    }
+    const restored = makeThreeSeatGame();
+    restored.restoreFromSnapshot(saved);
+    const afterRestore = projectSeatSummary(restored, 2).log;
+    expect(afterRestore.map(({ brief }) => brief)).toEqual(snapshot.log.map(({ brief }) => brief));
+    for (const log of [snapshot.log, afterRestore]) {
+      const visible = JSON.stringify(log);
+      expect(visible).not.toContain('"visibility":');
+      expect(visible).not.toContain('"warning":');
+      expect(log).toContainEqual(
+        expect.objectContaining({ detail: "reactionWindow kind=jinnang card=横征暴敛 user=p0" }),
+      );
+      expect(visible).not.toContain("兵粮寸断");
+      expect(visible).not.toContain("半路杀出");
+      expect(visible).not.toContain("queried");
+      expect(visible).not.toContain("reactionRespond");
+      expect(visible).not.toContain("jinnangCancel");
+      expect(visible).toContain("jinnangPass player=p0");
+      expect(visible).toContain("[警告] 命令与当前操作步骤不符");
+      expect(visible).toContain("jinnangUse player=p0 card=横征暴敛");
+    }
     const authority = JSON.stringify(game.log);
     expect(authority).toContain("warn: 目标段命令与载荷不符:兵粮寸断");
     expect(authority).toContain("半路杀出");
