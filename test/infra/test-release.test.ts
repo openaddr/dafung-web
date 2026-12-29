@@ -125,7 +125,7 @@ testRelease("失败摘要保留首个失败断言，完整输出可按日志路�
 });
 
 testRelease(
-  "Bun 零执行不冒充完整验证",
+  "Bun 拒绝零执行，多文件选检只运行所选文件并隔离各自的全局状态",
   () => {
     const root = fixture();
     writeFileSync(
@@ -134,21 +134,28 @@ testRelease(
     );
     const skipped = run(root, "test");
     expect(skipped.code, skipped.output).not.toBe(0);
-    const selected = () =>
+    const selected = (...more: string[]) =>
       Bun.spawnSync(
-        [process.execPath, "scripts/bun-release.ts", "--files", "test/fixture.test.ts"],
+        [process.execPath, "scripts/bun-release.ts", "--files", "test/fixture.test.ts", ...more],
         { cwd: root },
       );
     expect(selected().exitCode).not.toBe(0);
-    writeFileSync(
-      join(root, "test/fixture.test.ts"),
-      'import { test } from "bun:test"; test("所选范围", () => {});',
-    );
+    // 两份夹具对称写入同一标记，任意执行顺序都能检出跨文件污染。
+    for (const name of ["fixture", "second"]) {
+      writeFileSync(
+        join(root, `test/${name}.test.ts`),
+        `import { test, expect } from "bun:test";
+         test("${name}", () => {
+           expect(Reflect.has(globalThis, "selectedFile")).toBe(false);
+           Reflect.set(globalThis, "selectedFile", "${name}");
+         });`,
+      );
+    }
     writeFileSync(
       join(root, "test/unselected.test.ts"),
       'import { test } from "bun:test"; test("未选失败", () => { throw new Error("不应运行"); });',
     );
-    const stable = selected();
+    const stable = selected("test/second.test.ts");
     expect(stable.exitCode, stable.stdout.toString() + stable.stderr.toString()).toBe(0);
   },
   10_000,

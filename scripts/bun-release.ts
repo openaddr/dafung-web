@@ -145,7 +145,7 @@ async function firstTestFailure(path: string): Promise<string> {
 
 try {
   for (const source of testSources(process.cwd(), "test", /\bonly\b/)) checkFocus(source);
-  // 默认池按文件隔离并行，文件内仍串行。专项与慢池保持原有的进程和端口时序。
+  // 默认池的 --parallel 自带隔离。多文件选检也要隔离模块和全局对象，仍然串行执行。
   const parallel = files.length === 0 && !process.env.DAFUNG_SLOW;
   const wholeGame =
     process.env.DAFUNG_SLOW &&
@@ -155,6 +155,7 @@ try {
     process.execPath,
     "test",
     ...(parallel ? [`--parallel=${Math.min(8, availableParallelism())}`] : []),
+    ...(files.length > 1 ? ["--isolate"] : []),
     ...(wholeGame ? ["--aot"] : []),
     ...files,
   ]);
