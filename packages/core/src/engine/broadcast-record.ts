@@ -1,4 +1,4 @@
-import { isPrivateLogLine, type LogEvent } from "./model";
+import type { LogEvent } from "./model";
 import type { GameEngine } from "./authority";
 import type { GameEvent, GameEventBase } from "./game-events";
 
@@ -110,7 +110,7 @@ export type BroadcastEvent = GameEvent | HistoricalBroadcastEvent;
 const currentLine = new WeakMap<GameEvent[], LogEvent>();
 
 export function appendLogLine(game: GameEngine, line: LogEvent) {
-  if (line.category !== "cmd" && line.category !== "room" && !isPrivateLogLine(line)) {
+  if (line.category !== "cmd" && line.category !== "room" && line.visibility !== "private") {
     const previous = currentLine.get(game.gameEvents);
     // 有些事实先于简报产生（掷骰、亮牌）。简报随后写入同一行。
     if (

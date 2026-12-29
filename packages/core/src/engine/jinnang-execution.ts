@@ -151,8 +151,7 @@ export function resolveJinnang(
   if (pending) {
     const def = jinnangCardOf(playedCardId(pending));
     if (cancel || cardId == null) {
-      g.logEvent(
-        "system",
+      g.logPrivate(
         p.guohao,
         `${p.guohao} 作罢【${def.id}】`,
         `jinnangCancel player=${p.id} card=${def.id}`,
@@ -347,8 +346,7 @@ export function resolveSkill(
   if (plan.kind === "cancel") {
     changeJinnangTargetStep(g, { pendingSkill: null });
     const p = g.activePlayer;
-    g.logEvent(
-      "system",
+    g.logPrivate(
       p.guohao,
       `${p.guohao} 作罢【${skillById(skillId).name}】`,
       `skillCancel player=${p.id} skill=${skillId}`,

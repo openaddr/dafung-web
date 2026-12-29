@@ -656,7 +656,12 @@ export class GameEngine {
   // ──────────────────────────── 战报 / 浮动反馈 ────────────────────────────
   /** 记录开局、托管、离线和解散等房间事件。detail 为机读 JSON。 */
   logRoomEvent(brief: string, detail: string, loggedAt?: number): void {
-    this.logEvent("room", null, brief, detail, undefined, undefined, loggedAt);
+    this.logEvent("room", null, brief, detail, undefined, { loggedAt });
+  }
+
+  /** 私有操作只进权威日志，也不承载全桌播报。 */
+  logPrivate(player: string, brief: string, detail: string): void {
+    this.logEvent("system", player, brief, detail, undefined, { visibility: "private" });
   }
 
   logEvent(
@@ -665,11 +670,11 @@ export class GameEngine {
     brief: string,
     detail: string,
     amount?: number,
-    warning?: LogEvent["warning"],
-    loggedAt?: number,
+    options: Pick<LogEvent, "visibility" | "warning"> & { loggedAt?: number } = {},
   ): void {
+    const { loggedAt = Date.now(), visibility = "public", warning } = options;
     appendLogLine(this, {
-      ts: loggedAt ?? Date.now(),
+      ts: loggedAt,
       round: this.round,
       turn: this.turnNumber,
       player,
@@ -677,6 +682,7 @@ export class GameEngine {
       detail,
       category,
       amount,
+      ...(category === "system" ? { visibility } : {}),
       ...(warning === undefined ? {} : { warning }),
     });
   }
@@ -693,14 +699,10 @@ export class GameEngine {
     return publicWarningReason(warning);
   }
   warn(msg: string, warning?: LogEvent["warning"]): void {
-    this.logEvent(
-      "system",
-      null,
-      `[警告] ${msg}`,
-      `${LOG_WARNING_PREFIX}${msg}`,
-      undefined,
+    this.logEvent("system", null, `[警告] ${msg}`, `${LOG_WARNING_PREFIX}${msg}`, undefined, {
+      visibility: "warning",
       warning,
-    );
+    });
   }
 
   // ──────────────── 锦囊+主动技+效果执行(#122/#188 档 3,ADR-0019)────────────────

@@ -236,12 +236,10 @@ export function openReactionWindow(
       : view.kind === "march"
         ? `${user.guohao} 行军途经 ${g.players[view.ownerSeat].guohao} 的城池，城主可打出【${view.cardId}】将其拦停`
         : "拼点骰点已亮出，等待加点应答";
-  g.logEvent(
-    "system",
-    user.guohao,
-    brief,
-    `reactionWindow kind=${view.kind} card=${view.cardId} user=${user.id} queried=${queriedTxt}`,
-  );
+  const announcement = `reactionWindow kind=${view.kind} card=${view.cardId} user=${user.id}`;
+  g.logEvent("system", user.guohao, brief, `${announcement} queried=${queriedTxt}`, undefined, {
+    visibility: view.kind === "march" ? "public" : { announcement },
+  });
   emitGameEvent(g, view.userSeat, { kind: "reactionOpened", seq: pr.seq, view });
   autoAnswerBots(g, pr);
   if (g.pendingReaction === pr) g.turnPhase = "AwaitingReaction";
@@ -322,8 +320,7 @@ function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAns
     ...(a.targetTileIndex === undefined ? {} : { targetTileIndex: a.targetTileIndex }),
     ...(spentCards === undefined ? {} : { spentCards }),
   });
-  g.logEvent(
-    "system",
+  g.logPrivate(
     p.guohao,
     a.use ? `${p.guohao} 反应:选择【${a.cardId}】` : `${p.guohao} 反应:不用`,
     `reactionRespond seat=${p.id} use=${a.use ? 1 : 0} card=${a.cardId ?? "-"}`,
@@ -555,8 +552,7 @@ function logSupersededCounters(g: GameEngine, pr: PendingReaction, winnerSeat: n
     .sort((a, b) => a.seat - b.seat);
   for (const { seat, cardId } of superseded) {
     const p = g.players[seat];
-    g.logEvent(
-      "system",
+    g.logPrivate(
       p.guohao,
       `${p.guohao} 的【${cardId}】无用武之地,原样收回`,
       `reactionCounterReturn seat=${p.id} card=${cardId}`,

@@ -114,6 +114,8 @@ export interface LogEvent {
   amount?: number; // 仅现金收付(+收入 / -支出);非现金资产估价走 detail value=(#617)
   /** 整桌共同可见的行动事实，不重复登记现金。 */
   broadcast?: BroadcastRecord[];
+  /** 权威 system 行写明交付范围。公告沿用公开简报，另存不含受问名单的详情。 */
+  visibility?: "public" | "private" | "warning" | { announcement: string };
   /** 权威日志的结构化告警，座位投影只交付公开说明。 */
   warning?:
     | { kind: "phaseMismatch"; expected: TurnPhase; actual: TurnPhase }
@@ -121,21 +123,6 @@ export interface LogEvent {
 }
 
 export const LOG_WARNING_PREFIX = "warn: ";
-
-export function isLogWarning(line: LogEvent): boolean {
-  return line.category === "system" && line.detail.startsWith(LOG_WARNING_PREFIX);
-}
-
-/** 私有操作日志既不承载公开播报，也不进入座位投影。 */
-export function isPrivateLogLine(line: LogEvent) {
-  return (
-    line.category === "system" &&
-    (line.detail.startsWith("jinnangCancel ") ||
-      line.detail.startsWith("skillCancel ") ||
-      line.detail.startsWith("reactionRespond ") ||
-      line.detail.startsWith("reactionCounterReturn "))
-  );
-}
 
 /** 回执和座位日志只取显式公开的告警分类。 */
 export function publicWarningReason(warning: LogEvent["warning"]): string {
