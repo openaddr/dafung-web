@@ -10,6 +10,7 @@ import {
   fireWallArea,
   fireWallSplashTiles,
   hasUsableJinnang,
+  jinnangPlayChoice,
   otherLivingSeats,
 } from "./choices";
 import {
@@ -291,14 +292,12 @@ export function resolveJinnang(
   }
   // 只给牌名的既有命令按从左到右的顺序出第一张同名牌。
   const index = handIndex === undefined ? p.jinnangHand.indexOf(cardId) : handIndex;
-  if (p.jinnangHand[index] !== cardId) {
+  if (!Number.isSafeInteger(index) || p.jinnangHand[index] !== cardId) {
     g.warnCommand("jinnangUnavailable", `${p.guohao} 手牌位置 ${index} 无锦囊【${cardId}】`);
     return;
   }
-  const option = computeChoices(g, "AwaitingJinnang").find((o) =>
-    asCardId === undefined ? o.handIndex === index : o.asCardId === asCardId,
-  );
-  if (option === undefined) {
+  const option = jinnangPlayChoice(g, index, asCardId);
+  if (option === null) {
     g.warnCommand("jinnangUnavailable", "本轮没有可用的妙计机会");
     return;
   }
