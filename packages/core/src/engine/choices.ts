@@ -269,17 +269,26 @@ export function ownedJinnangCityTargets(
 }
 
 function jinnangCityTargets(e: GameEngine, userSeat: number, effect: JinnangEffect) {
-  if (effect.kind !== "fireWall") return ownedJinnangCityTargets(e, userSeat, effect);
-  // 火源不受归属、距离和免伤限制，无主城也可选。
-  return e.board.tiles.map(({ propertyId, index: tileIndex, name }) => {
-    const owner = e.findOwner(propertyId);
-    return {
-      propertyId,
-      tileIndex,
-      name,
-      ownerSeat: owner === null ? null : e.players.indexOf(owner),
-    };
-  });
+  // 火源涵盖所有城格。只有列出具体目标时才需要查城主。
+  return effect.kind === "fireWall" ? e.board.tiles : ownedJinnangCityTargets(e, userSeat, effect);
+}
+
+function cityTargetChoice(e: GameEngine, city: TileDef | OwnedJinnangCityTarget): ChoiceOption {
+  const tileIndex = "tileIndex" in city ? city.tileIndex : city.index;
+  let ownerSeat: number | undefined;
+  if ("ownerSeat" in city) ownerSeat = city.ownerSeat;
+  else {
+    const owner = e.findOwner(city.propertyId);
+    if (owner !== null) ownerSeat = e.players.indexOf(owner);
+  }
+  return {
+    id: cityTargetOptionId(tileIndex),
+    label: ownerSeat === undefined ? `${city.name}（无主，可作目标，本城免伤）` : city.name,
+    available: true,
+    targetPropertyId: city.propertyId,
+    targetOwnerSeat: ownerSeat,
+    targetTileIndex: tileIndex,
+  };
 }
 
 /** 火源与前方溅射按统一规则给出，沙盘预览和实际结算沿相同城格顺序。 */
@@ -343,15 +352,8 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
     if (selection === null) throw new Error(`锦囊【${def.id}】没有目标段`);
     if (selection.domain === "city") {
-      const targets: ChoiceOption[] = jinnangCityTargets(e, userSeat, def.effect).map(
-        (c): ChoiceOption => ({
-          id: cityTargetOptionId(c.tileIndex),
-          label: c.ownerSeat == null ? `${c.name}（无主，可作目标，本城免伤）` : c.name,
-          available: true,
-          targetPropertyId: c.propertyId,
-          targetOwnerSeat: c.ownerSeat ?? undefined,
-          targetTileIndex: c.tileIndex,
-        }),
+      const targets = jinnangCityTargets(e, userSeat, def.effect).map((city) =>
+        cityTargetChoice(e, city),
       );
       return [...targets, { id: "cancel", label: "作罢", available: true }];
     }
@@ -394,34 +396,67 @@ function jinnangChoices(e: GameEngine): ChoiceOption[] {
     }));
     return [...targets, { id: "cancel", label: "作罢", available: true }];
   }
-  const cards = p.jinnangHand.map((cardId, handIndex): ChoiceOption => {
-    const def = jinnangCardOf(cardId);
-    const reason = jinnangUnavailable(e, def);
-    return {
-      id: cardId,
-      handIndex,
-      label: def.id,
-      available: reason === undefined,
-      reason,
-      cardText: jinnangText(def, e.trend),
-      cardTags: def.tags,
-      ...(def.effect.kind === "levyAll"
-        ? { levy: { affectedSeats: otherLivingSeats(e, userSeat), maxPerSeat: def.effect.amount } }
-        : {}),
-    };
-  });
-  const asCardId = availableStratagem(e.trend, userSeat);
-  if (asCardId !== null && cards.length > 0) {
-    const reason = jinnangUnavailable(e, jinnangCardOf(asCardId));
-    cards.push({
-      id: "stratagem",
-      label: asCardId,
-      asCardId,
-      available: reason === undefined,
-      reason,
-    });
+  return [...jinnangPlays(e), { id: "pass", label: "今不用", available: true }];
+}
+
+/** 卡牌段按手牌、妙计、主动技的顺序列出选项。进入阶段前找到首个可用项即可。 */
+function* jinnangPlays(e: GameEngine): Generator<ChoiceOption> {
+  const player = e.activePlayer;
+  for (const handIndex of player.jinnangHand.keys()) yield handChoice(e, handIndex);
+  const stratagem = stratagemChoice(e);
+  if (stratagem !== null) yield stratagem;
+  for (const held of player.heldSkills) {
+    const skill = skillById(held.skillId);
+    if (isActiveSkill(skill)) yield activeSkillChoice(e, skill, held);
   }
-  return [...cards, ...activeSkillChoices(e), { id: "pass", label: "今不用", available: true }];
+}
+
+function handChoice(e: GameEngine, handIndex: number): ChoiceOption {
+  const userSeat = e.activeIndex;
+  const cardId = e.activePlayer.jinnangHand[handIndex];
+  const def = jinnangCardOf(cardId);
+  const reason = jinnangUnavailable(e, def);
+  return {
+    id: cardId,
+    handIndex,
+    label: def.id,
+    available: reason === undefined,
+    reason,
+    cardText: jinnangText(def, e.trend),
+    cardTags: def.tags,
+    ...(def.effect.kind === "levyAll"
+      ? {
+          levy: {
+            affectedSeats: otherLivingSeats(e, userSeat),
+            maxPerSeat: def.effect.amount,
+          },
+        }
+      : {}),
+  };
+}
+
+function stratagemChoice(e: GameEngine): ChoiceOption | null {
+  const asCardId = availableStratagem(e.trend, e.activeIndex);
+  if (asCardId === null || e.activePlayer.jinnangHand.length === 0) return null;
+  const reason = jinnangUnavailable(e, jinnangCardOf(asCardId));
+  return {
+    id: "stratagem",
+    label: asCardId,
+    asCardId,
+    available: reason === undefined,
+    reason,
+  };
+}
+
+/** 原牌位置已核对。妙计必须与本轮公布的牌名一致。 */
+export function jinnangPlayChoice(
+  e: GameEngine,
+  handIndex: number,
+  asCardId?: string,
+): ChoiceOption | null {
+  if (asCardId === undefined) return handChoice(e, handIndex);
+  const stratagem = stratagemChoice(e);
+  return stratagem !== null && stratagem.asCardId === asCardId ? stratagem : null;
 }
 
 function jinnangUnavailable(
@@ -429,28 +464,20 @@ function jinnangUnavailable(
   def: ReturnType<typeof jinnangCardOf>,
 ): string | undefined {
   const userSeat = e.activeIndex;
-  const attackLimitReached = e.attackJinnangPlayed >= JINNANG_ATTACK_LIMIT_PER_TURN;
-  // 反应锦囊按本名只能在响应窗打出，选作妙计的原牌时按妙计判断。
-  const reactionOnly = isReactionCard(def);
+  // 反应锦囊选作妙计的原牌时按妙计判断。
+  if (isReactionCard(def)) return "仅可在应答时打出";
+  if (e.attackJinnangPlayed >= JINNANG_ATTACK_LIMIT_PER_TURN && def.tags.includes("攻"))
+    return `本回合已打出 ${JINNANG_ATTACK_LIMIT_PER_TURN} 张「攻」锦囊`;
+  if (def.effect.kind === "skillSwap") return skillSwapUnavailable(e, userSeat);
   const selection = JINNANG_TARGET_SELECTIONS[def.targetDomain];
-  const targetsShort =
-    selection !== null &&
-    (selection.domain === "city"
-      ? jinnangCityTargets(e, userSeat, def.effect).length
-      : e.players.filter((_, i) => jinnangTargetOk(e, userSeat, i, def.effect).ok).length) <
-      selection.min;
-  let reason = !targetsShort
-    ? undefined
-    : selection.domain === "city"
+  if (selection === null) return undefined;
+  if (selection.domain === "city")
+    return jinnangCityTargets(e, userSeat, def.effect).length < selection.min
       ? "无可指向之城"
-      : def.effect.kind === "stealTreasure"
-        ? "无珍宝"
-        : "没有可指定的对手";
-  if (reactionOnly) reason = "仅可在应答时打出";
-  else if (attackLimitReached && def.tags.includes("攻"))
-    reason = `本回合已打出 ${JINNANG_ATTACK_LIMIT_PER_TURN} 张「攻」锦囊`;
-  else if (def.effect.kind === "skillSwap") reason = skillSwapUnavailable(e, userSeat);
-  return reason;
+      : undefined;
+  if (e.players.some((_, seat) => jinnangTargetOk(e, userSeat, seat, def.effect).ok))
+    return undefined;
+  return def.effect.kind === "stealTreasure" ? "无珍宝" : "没有可指定的对手";
 }
 
 /** 技能卡与锦囊卡共用权威选项集。 */
@@ -476,39 +503,35 @@ function activeSkillCooldown(round: number, held: HeldSkill, skill: ActiveSkillD
   return { left, reason: left > 0 ? `冷却中(还差 ${left} 轮)` : undefined };
 }
 
-/** 当前玩家的每项主动技分别核对冷却与合法目标。 */
-function activeSkillChoices(e: GameEngine): ChoiceOption[] {
-  const p = e.activePlayer;
-  const out: ChoiceOption[] = [];
-  for (const held of p.heldSkills) {
-    const skill = skillById(held.skillId);
-    if (!isActiveSkill(skill)) continue;
-    const cooldown = activeSkillCooldown(e.round, held, skill);
-    let reason = cooldown.reason;
-    if (reason === undefined) {
-      if (skill.target === "hand") {
-        if (p.jinnangHand.length === 0) reason = "没有可换的锦囊";
-      } else if (skillCityTargets(e, e.activeIndex, skill).length === 0)
-        reason = "射程内无可烧之城";
-    }
-    out.push({
-      id: skillOptionId(skill.id),
-      label: skill.name,
-      available: reason === undefined,
-      reason,
-      skillId: skill.id,
-      skillText: skill.desc,
-      skillCooldownLeft: cooldown.left,
-    });
+/** 选技命令与卡牌列表共用持有技能的冷却和目标判定。 */
+export function activeSkillChoice(
+  e: GameEngine,
+  skill: ActiveSkillDef,
+  held = heldSkillOf(e.activePlayer, skill.id),
+): ChoiceOption {
+  const cooldown = activeSkillCooldown(e.round, held, skill);
+  let reason = cooldown.reason;
+  if (reason === undefined) {
+    if (skill.target === "hand") {
+      if (e.activePlayer.jinnangHand.length === 0) reason = "没有可换的锦囊";
+    } else if (skillCityTargets(e, e.activeIndex, skill).length === 0) reason = "射程内无可烧之城";
   }
-  return out;
+  return {
+    id: skillOptionId(skill.id),
+    label: skill.name,
+    available: reason === undefined,
+    reason,
+    skillId: skill.id,
+    skillText: skill.desc,
+    skillCooldownLeft: cooldown.left,
+  };
 }
 
-/** 出牌阶段由当前可用的锦囊和主动技共同开启。 */
+/** 目标段只有目标与作罢，回到卡牌段后才重新检查能否出牌。 */
 export function hasUsableJinnang(e: GameEngine): boolean {
-  return computeChoices(e, "AwaitingJinnang").some(
-    (o) => o.available && (o.cardTags != null || o.asCardId !== undefined || isSkillOption(o)),
-  );
+  if (e.pendingJinnang !== null || e.pendingSkill !== null) return false;
+  for (const option of jinnangPlays(e)) if (option.available) return true;
+  return false;
 }
 
 /** 通过 choicesFor 查询的选项集。轮首选技、换技与响应窗各自提供座位选项。 */

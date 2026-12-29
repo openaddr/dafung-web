@@ -1,5 +1,5 @@
 import type { GameEngine } from "./authority";
-import { activeSkillOf, type ChoiceOption } from "./choices";
+import { activeSkillChoice, activeSkillOf, type ChoiceOption } from "./choices";
 import { SINGLE_TARGET } from "./jinnang";
 import type { ExchangeDiscard } from "./jinnang-exchange";
 import type { CommandWarningCode } from "./model";
@@ -63,8 +63,7 @@ export function planActiveSkill(
         "本席未持有此主动技",
         `${player.guohao} 未持有主动技:${skillId}`,
       );
-    const option = g.choicesFor().find((item) => item.skillId === skillId);
-    if (option === undefined) throw new Error(`出牌阶段缺少已持有的主动技 ${skillId}`);
+    const option = activeSkillChoice(g, skill);
     if (!option.available) {
       const reason = blockedReason(option);
       return reject(
