@@ -13,7 +13,7 @@ import {
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { recordTradePress } from "@app/frameDiag";
 import { useFxStore } from "@app/fx/fxStore";
-import { sameMarchArrival, type ActionProgress, type ArrivalContext } from "@app/fx/presentation";
+import type { ActionProgress, ArrivalContext } from "@app/fx/presentation";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { visibleStrikeAction, type BroadcastGroup } from "@app/fx/recent-broadcast";
 import {
@@ -40,7 +40,7 @@ import { BroadcastChevron, BroadcastSeat, BroadcastStatus } from "./BroadcastLin
 import { CityName } from "./CityLevelsDialog";
 import { signedMoney } from "./CitySettlementPanel";
 import { tradePremiumText } from "./city-levels";
-import { MarchProgress, marchArrivalVerb } from "./MarchPanel";
+import { MarchProgress, marchArrivalVerb, useMarchProgress } from "./MarchPanel";
 import { MatchSeal } from "./MatchHeading";
 import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
@@ -395,24 +395,7 @@ export function TreasureTradeWaiting({
 }) {
   const owner = tradeOwner(city);
   const moving = useFxStore(({ marching }) => marching.has(visitor.id));
-  const readout = useFxStore(({ marchReadout, marchArrival }) => {
-    // 等待答复可能长于落点提示。只保留这次来访的读数，不借用上一席的行军。
-    if (marchArrival?.stage === "arrived" && sameMarchArrival(marchArrival, landing))
-      return marchArrival;
-    if (
-      marchArrival?.stage === "restored" &&
-      marchArrival.progress &&
-      sameMarchArrival(marchArrival.progress, landing)
-    )
-      return marchArrival.progress;
-    if (
-      marchReadout?.stage === "moving" &&
-      marchReadout.seat === landing.seat &&
-      marchReadout.turn === landing.turn
-    )
-      return marchReadout;
-    return null;
-  });
+  const readout = useMarchProgress(landing);
   const verb = readout?.stage === "arrived" ? marchArrivalVerb(readout) : moving ? "前往" : "到达";
   const progress = readout === null ? null : <MarchProgress readout={readout} />;
   if (debt !== null) {

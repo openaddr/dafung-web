@@ -29,10 +29,46 @@
   color: var(--color-paper-dim);
 }
 
+.trend-rank,
+.trend-score,
 .trend-standings-trigger > :last-child {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+}
+
+.trend-score,
+.trend-standings-trigger > :last-child {
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.trend-standings-trigger > :last-child {
+  justify-content: end;
   color: var(--color-gold);
+}
+
+.trend-standings-trigger .broadcast-seat {
+  inline-size: auto;
+  min-inline-size: 16px;
+  block-size: 16px;
+  font: 12px/1 var(--font-brush);
+}
+
+.trend-standings [data-leading] .match-statistics-seal {
+  outline: 1px solid var(--color-gold-bright);
+  outline-offset: 2px;
+}
+
+.trend-standings [data-winner] .match-statistics-seal {
+  outline: 3px double var(--color-gold-bright);
+}
+
+.trend-standings li small {
+  display: block;
+  color: var(--color-paper-dim);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .trend-standings {
@@ -92,7 +128,7 @@
 }
 
 .trend-standings [data-cash] li {
-  grid-template-columns: 3.25em 3em minmax(0, 1fr) 10ch;
+  grid-template-columns: 3.25em 3em minmax(0, 1fr) 12ch;
 }
 
 /* 同一刻度以中线为零，净增向右，净减向左。 */

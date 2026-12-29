@@ -2,6 +2,7 @@ import { Fragment, type CSSProperties } from "react";
 import type { BoardPos } from "@dafung/core/engine/board";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { visiblePlaqueBottom } from "@app/components/board/city-plaque-geometry";
+import { FireGlyph } from "@app/components/board/CityBurningBadge";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { BoardLayout } from "@app/components/board/board-viewport";
@@ -123,7 +124,7 @@ export function FireWall({
   });
 }
 
-/** 只随真实城损入场一次。余烬表示命中，持续燃烧仍由城匾旁的权威标记表达。 */
+/** 火攻只在受击城门升起一簇明火，区别于沿路蔓延的连营和从原火纹卷入的旧火。 */
 export function FireEmbers({ x, y }: BoardPos) {
   const reduced = usePrefersReducedMotion();
   if (reduced) return null;
@@ -131,7 +132,7 @@ export function FireEmbers({ x, y }: BoardPos) {
     <FxViewport
       box={pathEffectBox(
         [
-          { x: x - 113, y: y - 20 - RISE },
+          { x: x - 113, y: y - 108 - RISE },
           { x: x + 113, y: y + 6 },
         ],
         EDGE / 2,
@@ -149,6 +150,9 @@ export function FireEmbers({ x, y }: BoardPos) {
           strokeLinecap="round"
           strokeWidth={EDGE}
         >
+          <g transform="translate(-44 -108) scale(4)">
+            <FireGlyph hot />
+          </g>
           <path d="M-97 6l-16 -26 M97 6l16 -26" stroke={rgba(burning.flame)} />
           <path d="M-68 -7l-6 -13 M68 -7l6 -13" stroke={rgba(Theme.goldBright)} />
         </g>

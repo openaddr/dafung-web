@@ -8,7 +8,7 @@ export function settlePursuit(g: GameEngine, attacker: number, hitSeats: readonl
   if (trend === null || hitSeats.length === 0) return;
   const target = pursuitTargetOf(trend);
   if (target === undefined || target === attacker) return;
-  publishTrend(g, { ...trend, pursuitTarget: attacker });
+  publishTrend(g, { ...trend, pursuitTarget: attacker }, target);
   if (target === null || hitSeats.includes(target))
     drawJinnangWithEvent(g, attacker, WORLD_TRENDS.文和乱武.drawCount, "trend-pursuit");
 }

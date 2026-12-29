@@ -131,6 +131,16 @@ function pawnBeat(cue: PublicCardsCue) {
     return { kind, at: performance.now() + lead, duration: cardMotionMs() };
   }
   if (table.targets.kind !== "seat") return;
+  if (kind === "dismantle") {
+    if (!table.dismantle) throw new Error("生效的过河拆桥缺少弃牌回执");
+    return {
+      kind,
+      target: table.dismantle.targetSeat,
+      discarded: table.dismantle.discardedCardId !== null,
+      at: performance.now() + (table.rootSeq === null ? CITY_STRIKE.source(aim.nearby) : 0),
+      duration: PUBLIC_CARDS.enterMs,
+    };
+  }
   if (kind !== "stealTreasure" && kind !== "skipDraw" && kind !== "peek") return;
   const lead =
     table.rootSeq === null && kind !== "peek"
@@ -148,6 +158,7 @@ function pawnBeat(cue: PublicCardsCue) {
 
 export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
   id: number;
+  replacement?: Extract<SeatSkillCue, { kind: "skillReplaced" }>;
   aligned: boolean;
   pawnBeat?: ReturnType<typeof pawnBeat>;
   enterMs: number;
@@ -158,6 +169,8 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
 /** 同席只有一行技名。保留正在展示的回执和本席随后到账的技能。 */
 type SeatSkillFx = SeatSkillCue & {
   id: number;
+  /** 只在原副行切换来源和技名，两者共用一次停留，金额始终可见。 */
+  showingSource?: boolean;
   pending: readonly SeatSkillCue[];
 };
 
@@ -257,6 +270,9 @@ interface FxState extends TimedQueues {
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
   resetCashBaseline(): void;
+  /** 最近一次交接的横征分项。由各席的原位浮标按回执身份消费一次。 */
+  levyReceipts: LevyPayment["receipts"];
+  showLevy(payment: LevyPayment): void;
   cueHandDraw(
     play: () => void,
     coinThisBeat: boolean,
@@ -282,7 +298,7 @@ interface FxState extends TimedQueues {
   pendingPublicCards: readonly PublicCardsCue[];
   queuePublicCards(cues: readonly PublicCardsCue[]): void;
   settlePublicCards(cues: readonly PublicCardsCue[]): void;
-  showPublicCards(cue: PublicCardsCue): void;
+  showPublicCards(cue: PublicCardsCue, snap?: boolean): void;
   freezeBoardMotion(): void;
   dismissPublicCards(): void;
   finishBoardBefore(turn: number): void;
@@ -455,6 +471,7 @@ function emptyFx() {
     pendingSeatChanges: [],
     handDraws: new HandDraws(),
     cashBaselineId: 0,
+    levyReceipts: new Map(),
     coinRains: [],
     seals: [],
     strike: { pending: [], frame: null },
@@ -498,7 +515,11 @@ export const useFxStore = create<FxState>()(
       set({ capitals: null, seals: seals.filter((seal) => seal.char !== "筑") });
     },
     resetCashBaseline() {
-      set({ cashBaselineId: nextId++ });
+      set({ cashBaselineId: nextId++, levyReceipts: new Map() });
+    },
+    showLevy({ receipts, bonuses }) {
+      set({ levyReceipts: receipts });
+      for (const { skill } of bonuses) get().showSeatSkill(skill);
     },
     bankruptcyExit: null,
 
@@ -612,6 +633,7 @@ export const useFxStore = create<FxState>()(
       const sameCard = currentAim && cards.some((card) => card.aim?.lines === currentAim.lines);
       for (const card of cards) card.reading?.abort();
       const strikes = payments.filter((row) => row.kind === "strikeResult");
+      const levy = payments.filter((row) => row.kind === "levy").at(-1);
       const latest = strikes.at(-1);
       const current = strike.frame;
       const aligned =
@@ -622,6 +644,7 @@ export const useFxStore = create<FxState>()(
             (item) =>
               item.strike === current.strike || (item.group && item.group === current.group),
           ));
+      if (levy) get().showLevy(levy);
       set({
         strike: {
           ...strike,
@@ -660,10 +683,10 @@ export const useFxStore = create<FxState>()(
       }
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
       const latest = strike.pending.filter((row) => row.kind === "strikeResult").at(-1);
-      const trading = strike.pending.some(
-        (row) =>
-          row.kind === "treasureTraded" || row.kind === "sellerChange" || row.kind === "levy",
-      );
+      const levy = strike.pending.filter((row) => row.kind === "levy").at(-1);
+      const trading =
+        levy !== undefined ||
+        strike.pending.some((row) => row.kind === "treasureTraded" || row.kind === "sellerChange");
       const incomes = strike.pending.filter((row) => row.kind === "cityIncome");
       const last = incomes.at(-1);
       // 轮首候选不依赖余额。其他席确认选技时，交易和紧接的轮末归账仍可按次序播完。
@@ -682,10 +705,7 @@ export const useFxStore = create<FxState>()(
         (strike.frame.loss !== null || mode === "reduce");
       if (!clear && !snap && !latest && !income && !trading && !cue && !stale) return [];
       // 横征恢复后主动查账，已确认的收付和本次反识破一起静显，续牌无需再等判词。
-      if (
-        (mode === "align" || mode === "input") &&
-        strike.pending.some((item) => item.kind === "levy")
-      ) {
+      if ((mode === "align" || mode === "input") && levy) {
         for (const card of [publicCards, ...pendingPublicCards]) {
           if (
             card?.table.kind === "jinnang" &&
@@ -711,6 +731,7 @@ export const useFxStore = create<FxState>()(
               : strike.frame === null
                 ? null
                 : { ...strike.frame, aligned: true };
+      if (!clear && !snap && levy) get().showLevy(levy);
       set({
         strikeAbort: new AbortController(),
         strike: {
@@ -788,11 +809,11 @@ export const useFxStore = create<FxState>()(
       }
     },
 
-    showPublicCards(cue) {
+    showPublicCards(cue, snap = false) {
       // 续牌或掷骰会提前收掉返程末段，在原牌交棒时结清这一次，不延长读牌。
       pendingPawn.finish();
       const { gameId, table, enter, retire } = cue;
-      const aligned = prefersReducedMotion() || cue.reading?.signal.aborted === true;
+      const aligned = snap || prefersReducedMotion() || cue.reading?.signal.aborted === true;
       const enterMs =
         cue.aim && enter === "root"
           ? CITY_STRIKE.card(cue.aim.nearby, cue.strike?.cardId)
@@ -987,6 +1008,20 @@ export const useFxStore = create<FxState>()(
 
     showSeatSkill(cue) {
       const { seat } = cue;
+      // 选择可跨批，旧牌和候选都不算交接。只让已确认的结果接替这张随机应变。
+      if (cue.kind === "skillReplaced") {
+        const card = get().publicCards;
+        if (
+          card?.table.kind === "jinnang" &&
+          card.table.root.seat === seat &&
+          pawnEffect(card)?.kind === "skillSwap"
+        )
+          set({ publicCards: { ...card, enter: null, pawnBeat: undefined, replacement: cue } });
+      }
+      if (cue.kind === "passiveSkill" && cue.source?.kind === "city")
+        set(({ pendingSeatChanges }) => ({
+          pendingSeatChanges: pendingSeatChanges.filter((row) => row.passed !== cue),
+        }));
       const display = (fx: SeatSkillFx) =>
         set((s) => ({ seatSkills: new Map(s.seatSkills).set(seat, fx) }));
       const current = get().seatSkills.get(seat);
@@ -997,7 +1032,15 @@ export const useFxStore = create<FxState>()(
       // 只在本席交替技名，其他席的反馈、归账和操作都不用等。
       function show(active: SeatSkillCue, pending: readonly SeatSkillCue[]) {
         const id = nextId++;
-        display({ ...active, id, pending });
+        const source = active.kind === "passiveSkill" && active.source;
+        // 失银额与渔利实收可能同数，先点明本席得利，再回指失银者。
+        const showingSource = !!source && source.kind !== "loss";
+        display({ ...active, id, pending, showingSource });
+        if (source)
+          expireAfter(() => {
+            const shown = get().seatSkills.get(seat);
+            if (shown?.id === id) display({ ...shown, showingSource: !showingSource });
+          }, CITY_STRIKE.feedbackMs / 2);
         expireAfter(() => {
           const { seatSkills } = get();
           const shown = seatSkills.get(seat);

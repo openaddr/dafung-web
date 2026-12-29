@@ -6,6 +6,8 @@ import { syncMarchPosition } from "@app/fx/useMarch";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { DialogPeekInspection, DialogPeekMenu } from "@app/hooks/dialog-stack";
 import type { SeatView } from "@app/store/gameStore";
+import { alignCityStrikes } from "./city-inspection";
+import type { CashStandings } from "./cash-standings";
 import { JinnangPilesDialog } from "./JinnangPilesDialog";
 import type { useMatchSeats } from "./match-seats";
 import { SettingsDialog } from "./SettingsDialog";
@@ -23,7 +25,16 @@ export function useMatchInspection(
     peeking,
     responding,
     winnerPending,
-  }: { connDown: boolean; peeking: boolean; responding: boolean; winnerPending: boolean },
+    winner,
+    standings,
+  }: {
+    connDown: boolean;
+    peeking: boolean;
+    responding: boolean;
+    winnerPending: boolean;
+    winner: string | null;
+    standings: CashStandings;
+  },
 ) {
   const [warlordsOpen, setWarlordsOpen] = useState<{
     initialSeat: number | null;
@@ -47,6 +58,10 @@ export function useMatchInspection(
       else controller.alignMarch(seat);
       controller.alignStrikes();
     },
+    [controller],
+  );
+  const inspectCity = useCallback(
+    (tileIndex: number) => alignCityStrikes(controller, tileIndex),
     [controller],
   );
   const openWarlords = useCallback(
@@ -77,9 +92,14 @@ export function useMatchInspection(
     return (
       <WarlordsOverview
         key={request}
+        board={controller.mapContext.board}
+        snapshot={snapshot}
         initialSeat={initialSeat}
         onInspect={inspectWarlords}
+        onInspectCity={inspectCity}
         warlords={warlords}
+        standings={standings}
+        winner={winner}
         seatBoard={tokenBoard}
         selfSeat={selfSeat}
         activeSeat={activeSeat}

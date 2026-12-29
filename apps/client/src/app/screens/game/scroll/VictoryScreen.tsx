@@ -239,7 +239,10 @@ function VictoryStandings({
     );
   return (
     <section className="victory-standings" aria-label="终榜" data-testid={T.victoryStandings}>
-      <h2>终榜</h2>
+      <h2>
+        终榜
+        <span>目标身价 {formatMoney(statistics.targetCash)}</span>
+      </h2>
       <RankingPage selfRank={standings.findIndex(({ seat }) => seat === selfSeat) + 1}>
         {standings.map(({ player, seat }, rank) => {
           const won = player.id === winner.id;
@@ -354,6 +357,7 @@ function VictoryScroll({
           <span>
             {seatBoard.seats[result.bankruptcy.seat].guohao}
             {result.bankruptcy.title}
+            {result.bankruptcy.returned && "，回到牌堆"}
             {result.bankruptcy.secondary && ` · ${result.bankruptcy.secondary}`}
           </span>
         )}

@@ -1,8 +1,7 @@
 import type { CSSProperties } from "react";
-import type { BoardPos } from "@dafung/core/engine/board";
+import type { SiegeApproach } from "./siege-approach";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
-import { CITY_STRIKE } from "./timings";
 
 const RADIUS = 29;
 const KICK = 84;
@@ -54,84 +53,28 @@ function Carriage() {
   );
 }
 
-// 城门与木屑留在落点。车身反弹时，火星只向受力一侧迸出。
-function GateStrike() {
-  return (
-    <>
-      <g className="fx-city-gate" strokeLinejoin="round">
-        <path
-          d="M-26 51V-14Q-26 -75 25 -75Q73 -75 73 -14V51Z"
-          stroke={INK}
-          fill={WOOD}
-          strokeWidth={10}
-        />
-        <path d="M-14 48V-14Q-14 -63 25 -63T61 -14V48" stroke={RED} strokeWidth={9} fill="none" />
-        <path d="M23 -63V49 M-9 -29H58 M-9 28H58" stroke={BRASS} strokeWidth={7} />
-      </g>
-      <g
-        className="fx-ram-splinters"
-        fill={TIMBER}
-        stroke={INK}
-        strokeWidth={6}
-        strokeLinejoin="round"
-      >
-        <path d="M48 -61L99 -121L85 -79Z M88 4L138 -17L130 1Z M47 25L100 34L92 49Z" />
-        <path d="M-25 -67L-41 -114L-18 -99Z M91 -46L151 -74L125 -47Z" fill={BRASS} />
-      </g>
-    </>
-  );
-}
-
-function Contact() {
-  return (
-    <g className="fx-ram-contact" strokeLinejoin="round">
-      <path
-        d="M-54 -89L4 -40L46 -133L37 -46L128 -89L58 -18L147 23L39 14L27 50L-9 19L-83 45L-37 -6L-94 -52L-29 -37Z"
-        fill={BRASS}
-        stroke={INK}
-        strokeWidth={10}
-      />
-      <path
-        d="M-28 -54L6 -22L32 -76L27 -16L83 -44L30 -4L84 7L21 9L13 28L-6 8L-48 20L-22 -5L-58 -33L-13 -20Z"
-        fill={LIGHT}
-      />
-    </g>
-  );
-}
-
-/** 撞木前端是原点。纵道从盘内侧斜切到城门，车轮朝下，车尾让开城匾和余防。 */
+/** 撞木前端停在接触点，回弹从直道开始，不再过弯。 */
 export function BatteringRam({
-  gate,
-  dx,
-  dy,
-  distance,
-  nearby,
-  impact,
+  path,
+  recoil,
+  duration,
 }: {
-  gate: BoardPos;
-  dx: number;
-  dy: number;
-  distance: number;
-  nearby: boolean;
-  impact: boolean;
+  path: Extract<SiegeApproach, { weapon: "冲车" }>;
+  recoil: boolean;
+  duration: number;
 }) {
-  const vertical = Math.abs(dx) < 0.45;
-  const side = (vertical ? gate.x : dx) < 0 ? -1 : 1;
-  const tilt = Math.max(-0.065, Math.min(0.2, dy));
-  // 先从纵路入弯，再沿门前短直道推进。回弹从直道开始，不再过弯。
-  const turn = vertical && !impact ? Math.sign(dy) : 0;
-  const travel = impact ? KICK : Math.min(distance * 0.54, nearby ? 91 : 185);
-  // 放大撞木和车轮后抬高轮轴线，让尾轮始终留在城匾上方。
-  const origin = { x: gate.x, y: gate.y - 42 };
+  const { point: origin, side, tilt } = path;
+  const turn = recoil ? 0 : path.turn;
+  const travel = recoil ? KICK : path.travel;
   const at = (x: number, y: number) => ({
     x: origin.x + SCALE * side * (x * Math.cos(tilt) - y * Math.sin(tilt)),
     y: origin.y + SCALE * (x * Math.sin(tilt) + y * Math.cos(tilt)),
   });
   // 车头转向时，留出尾迹绕车头扫过的范围。
-  const top = turn > 0 ? -395 : impact ? -163 : -100;
+  const top = turn > 0 ? -395 : -106;
   const bottom = turn < 0 ? 395 : 85;
   const box = pathEffectBox(
-    [-travel - 300, impact ? 188 : 0].flatMap((x) => [at(x, top), at(x, bottom)]),
+    [-travel - 300, 0].flatMap((x) => [at(x, top), at(x, bottom)]),
     8,
   );
   const style = {
@@ -139,16 +82,15 @@ export function BatteringRam({
     "--ram-turn": `${turn * 51}deg`,
     "--ram-entry": `${-turn * 100}px`,
     "--ram-spin": `${-travel / RADIUS}rad`,
-    "--ram-beat": `${impact ? CITY_STRIKE.breachMs : CITY_STRIKE.line(nearby, "冲车")}ms`,
+    "--ram-beat": `${duration}ms`,
   } as CSSProperties;
   return (
     <FxViewport box={box} style={style}>
       <g
         transform={`translate(${origin.x} ${origin.y}) scale(${side * SCALE} ${SCALE}) rotate(${(tilt * 180) / Math.PI})`}
       >
-        {impact && <GateStrike />}
-        <g className="fx-city-ram" data-impact={impact || undefined}>
-          {!impact && (
+        <g className="fx-city-ram" data-impact={recoil || undefined}>
+          {!recoil && (
             <path
               d="M-284 -36L-209 -46L-218 -29Z M-264 4L-216 -5V7Z M-271 59L-206 42L-215 61Z"
               fill={BRASS}
@@ -158,7 +100,6 @@ export function BatteringRam({
           )}
           <Carriage />
         </g>
-        {impact && <Contact />}
       </g>
     </FxViewport>
   );

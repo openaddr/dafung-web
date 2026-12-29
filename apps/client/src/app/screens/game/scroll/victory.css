@@ -273,6 +273,9 @@ p.victory-capital {
   );
 }
 .victory-standings h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
   margin: 0;
   padding-bottom: 2px;
   border-bottom: 1px solid color-mix(in srgb, var(--color-gold) 36%, transparent);
@@ -281,6 +284,12 @@ p.victory-capital {
   font-size: 22px;
   line-height: 1;
   letter-spacing: 0.08em;
+}
+.victory-standings h2 > span {
+  color: var(--color-paper-dim);
+  font: 12px/1 var(--font-wenkai);
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
 }
 .victory-rank-space {
   min-block-size: 0;

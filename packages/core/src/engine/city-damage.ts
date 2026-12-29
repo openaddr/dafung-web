@@ -95,7 +95,7 @@ export function awardCityReward(
   reward: Omit<CityReward, "seat">,
   receipt:
     | { cityReward: Omit<CityRewardReceipt, "cashAfter"> }
-    | { cityIncomePropertyId: string; lastCityIncome: boolean },
+    | { cityIncomePropertyId: string; cityIncomeLevel: number; lastCityIncome: boolean },
 ): void {
   const { amount, reason, description, audit } = reward;
   if (amount === 0) return;

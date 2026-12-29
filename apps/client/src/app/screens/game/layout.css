@@ -115,6 +115,20 @@
   background: var(--color-gold);
 }
 
+/* 边缘放不下领跑席的国号时，滑动条仍指向它所在的一端。 */
+.seat-scroll-gauge > i {
+  position: absolute;
+  inset: 0 1px auto auto;
+  width: 7px;
+  height: 6px;
+  background: var(--color-gold-bright);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.seat-scroll-gauge > i.below {
+  inset-block: auto 0;
+  rotate: 180deg;
+}
+
 /* 与沙盘左沿对齐。逐笔按完整宽度择空，量好之前不显示，不占定位或席位条的空间。 */
 .seat-edge-receipts {
   position: absolute;
@@ -135,7 +149,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.seat-edge-receipts > span > span {
+.seat-edge-receipts > span > span:first-child {
   margin-inline-end: 3px;
   color: var(--color-gold-bright);
 }
@@ -168,11 +182,13 @@
   );
 }
 
-.game-layout .seat.bankrupt .seat-readout {
+.game-layout .seat.bankrupt .seat-readout,
+.game-layout .treasure-transfer[data-trade="returned"] .match-actor:last-child {
   filter: grayscale(1);
 }
 
-.game-layout .seat.bankrupt .pseal::after {
+.game-layout .seat.bankrupt .pseal::after,
+.game-layout .treasure-transfer[data-trade="returned"] .match-actor:last-child::after {
   position: absolute;
   width: 135%;
   height: 2px;
@@ -185,6 +201,65 @@
 .game-layout .seat.won {
   border-color: var(--color-gold-deep);
   box-shadow: inset 0 0 0 1px var(--color-gold);
+}
+
+/* 槽底按实际目标等比，领跑加厚，满槽斜纹表示仍在结算。 */
+.cash-progress {
+  position: absolute;
+  inset: auto 8px 0;
+  height: 3px;
+  display: flex;
+  align-items: center;
+  background: var(--color-bg-deep);
+  color: var(--color-money);
+  pointer-events: none;
+}
+.cash-progress > span {
+  height: 1px;
+  background: currentColor;
+}
+.cash-progress[data-lead] > span {
+  height: 100%;
+  color: var(--color-gold-bright);
+}
+.cash-progress[data-reached] > span {
+  height: 100%;
+  background: repeating-linear-gradient(-60deg, currentColor 0 4px, transparent 4px 6px);
+}
+.cash-gap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  color: var(--color-paper-dim);
+  font-variant-numeric: tabular-nums;
+  word-spacing: -0.2em;
+}
+.seat > .cash-gap {
+  grid-area: note;
+  justify-self: center;
+  font: 11px/10px var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+.cash-gap[data-lead] {
+  color: var(--color-gold-bright);
+}
+.seat:is(.candidate, .picked) > .cash-gap {
+  color: var(--color-panel);
+}
+/* 一枚方孔钱标领跑，重叠两枚表示并列。 */
+.cash-gap[data-lead]::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(var(--color-bg-deep) 0 0) center / 3px 3px no-repeat currentColor;
+}
+.cash-gap[data-lead="并列领跑"]::before {
+  margin-inline-start: 5px;
+  box-shadow:
+    -1px 0 var(--color-bg-deep),
+    -5px 0 currentColor;
 }
 
 .game-layout .seat-readout {
@@ -402,6 +477,26 @@
   min-height: 12px;
   z-index: 1;
 }
+.game-layout .seat .seat-skill[data-source] {
+  color: var(--color-paper);
+  box-shadow: inset 2px 0 var(--color-money);
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+
+/* 征款或城池奖励与渔利分占副行两端，国号、余额与触区原位不动。 */
+.game-layout .seat[data-split-cash] :is(.game-cash-float, .seat-income) {
+  justify-self: start;
+  margin-inline-start: 1px;
+  font-size: min(10px, 11cqi, calc(100cqi / (6.5 + 0.6 * var(--receipt-digits))));
+}
+.game-layout .seat[data-split-cash] .seat-skill {
+  justify-self: end;
+  margin-inline-end: 2px;
+  padding-inline: 2px;
+  column-gap: 1px;
+  font-size: min(10px, 11cqi);
+}
 .game-layout .seat-target {
   position: absolute;
   inset: 0;
@@ -435,7 +530,7 @@
   }
 }
 
-/* 额外回合从真实回合开始才圈国号；急行令的步数给实收和触发技能让行。 */
+/* 预约画虚环和加号，实际进入后换实心回转箭头。只有从预约切到当前才转动，归座静显。 */
 .seat-extra-turn {
   position: absolute;
   width: calc(100% + 12px);
@@ -457,22 +552,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+.seat-extra-turn:not([data-current]) {
+  transform: rotate(-90deg);
+}
+
 :where(html:not([data-reduced-motion])) {
-  .seat-extra-turn {
-    animation: seat-extra-turn var(--dur-reveal) var(--ease-out);
+  .seat-extra-turn[data-current] {
+    transition: transform var(--dur-reveal) var(--ease-out);
   }
 
   .seat-order {
     animation: seat-order var(--dur-med) var(--ease-out);
-  }
-}
-
-@keyframes seat-extra-turn {
-  from {
-    transform: rotate(-210deg) scale(0.72);
-  }
-  to {
-    transform: none;
   }
 }
 

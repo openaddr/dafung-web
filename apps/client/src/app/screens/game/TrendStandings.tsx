@@ -13,6 +13,7 @@ import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { rankTrendContest, type TrendContest } from "@dafung/core/engine/trend-contest";
 import { WORLD_TRENDS } from "@dafung/core/engine/world-trend";
 import type { SeatPlayer } from "@dafung/core/protocol/seat-record";
+import { BroadcastSeat } from "./BroadcastLine";
 import { PrizeTreasures } from "./scroll/ContestPrizeScroll";
 import { StatisticsBar } from "./scroll/MatchStatisticsDialog";
 import { TESTIDS } from "./testids";
@@ -20,6 +21,9 @@ import { TESTIDS } from "./testids";
 interface TrendStandingsProps {
   contest: TrendContest;
   prize: ContestPrizeReceipt | null;
+  income?: readonly [string, number][];
+  before?: readonly number[];
+  settling?: boolean;
   players: readonly Pick<SeatPlayer, "colorIndex" | "guohao" | "isBankrupt">[];
   round: number;
   selfSeat: number;
@@ -35,6 +39,24 @@ function scoreLabel(name: TrendContest["name"], score: number) {
   const spoken =
     score === 0 ? "现金持平" : `净${score > 0 ? "增" : "减"} ${formatMoney(Math.abs(score))}`;
   return { text: formatCashChange(score), spoken };
+}
+
+function Rank({ rank, prior }: { rank: number; prior?: number }) {
+  return (
+    <span className="trend-rank">
+      {prior === undefined || prior === rank ? (
+        "第 "
+      ) : (
+        <>
+          <span className="sr-only">从第</span>
+          {prior}
+          <Sym name="back" size={13} className="rotate-180" />
+          <span className="sr-only">名变为第</span>
+        </>
+      )}
+      {rank} 名
+    </span>
+  );
 }
 
 function prizeResult(prize: ContestPrizeReceipt | null) {
@@ -53,6 +75,9 @@ function prizeResult(prize: ContestPrizeReceipt | null) {
 export function TrendStandings({
   contest,
   prize,
+  income,
+  before,
+  settling,
   players,
   round,
   selfSeat,
@@ -65,20 +90,39 @@ export function TrendStandings({
   const { name, startRound, endRound } = contest;
   const touch = useButtonTouch(startRound);
   const standings = rankTrendContest(contest, players);
+  const prior = before && rankTrendContest({ ...contest, scores: before }, players);
+  const priorRank = (index: number) => prior?.find(({ seat }) => seat === index)!.rank;
+  const locked = !settling && contest.phase === "finished";
   const self = standings.find(({ seat }) => seat === selfSeat)!;
   const selfScore = scoreLabel(name, self.score);
   const cash = name === "富甲天下";
-  const cards = contest.name === "奇谋百出" ? contest.scoredCards : null;
+  const changed = before && standings.find(({ seat, score }) => score !== before[seat]);
+  const delta = changed && before ? changed.score - before[changed.seat] : 0;
+  const change = cash ? formatCashChange(delta) : `+${delta} 分`;
+  const recent = changed
+    ? `${players[changed.seat].guohao}${cash ? change : `得 ${delta} 分`}，第 ${changed.rank} 名。`
+    : "";
+  // 座位只持有本人名录，按亮牌进度同步缩短，连续两张牌不提前亮出后一张。
+  const cards = contest.name === "奇谋百出" ? contest.scoredCards.slice(0, self.score) : null;
   const maximum = Math.max(...contest.scores.map(Math.abs));
-  const progress =
-    contest.phase === "active"
+  const progress = settling
+    ? "结算中"
+    : contest.phase === "active"
       ? `剩 ${endRound - round + 1} 轮`
       : contest.winnerSeat !== null
         ? `${players[contest.winnerSeat].guohao} ${prizeResult(prize)}`
         : contest.leadingSeats.length === 0
           ? "无人获奖"
           : "并列拼点";
-  const spokenState = contest.phase === "active" ? `生效中，含本轮${progress}` : progress;
+  const earned = income
+    ?.map(([skill, amount]) => `${skill} ${formatCashChange(amount)}`)
+    .join("、");
+  const spokenState =
+    contest.phase === "active"
+      ? `生效中，含本轮${progress}`
+      : earned
+        ? `${progress}，${earned}`
+        : progress;
   const period = `第 ${startRound} 至 ${endRound} 轮`;
   const { description } = WORLD_TRENDS[name];
   return (
@@ -92,7 +136,7 @@ export function TrendStandings({
         }
         data-testid={TESTIDS.worldTrend}
         aria-haspopup="dialog"
-        aria-label={`天下大势，${name}，${spokenState}，${period}，${description}。本席第 ${self.rank} 名，${selfScore.spoken}，查看全桌排名${cards === null ? "" : "和本席计分牌名"}`}
+        aria-label={`天下大势，${name}，${spokenState}，${period}，${description}。${recent}本席第 ${self.rank} 名，${selfScore.spoken}，查看全桌排名${cards === null ? "" : "和本席计分牌名"}`}
         onClick={() => onOpenChange(true)}
       >
         {review !== undefined ? (
@@ -101,12 +145,25 @@ export function TrendStandings({
           <>
             <span>{name}</span>
             <span>{progress}</span>
-            <span>
-              第 {self.rank} 名 ·{" "}
+            <span className="trend-score">
+              <Rank rank={self.rank} prior={priorRank(selfSeat)} />
               <span data-delta={cash ? Math.sign(self.score) : undefined}>{selfScore.text}</span>
             </span>
             <span>
-              {cards === null ? "全桌排名" : "排名与牌名"}
+              {earned ||
+                (changed ? (
+                  <>
+                    <BroadcastSeat seat={players[changed.seat]} />
+                    <span data-delta={Math.sign(delta)}>{change}</span>
+                    {changed.seat !== selfSeat && (
+                      <Rank rank={changed.rank} prior={priorRank(changed.seat)} />
+                    )}
+                  </>
+                ) : cards === null ? (
+                  "全桌排名"
+                ) : (
+                  "排名与牌名"
+                ))}
               <Sym name="expand" size={14} />
             </span>
           </>
@@ -129,10 +186,11 @@ export function TrendStandings({
               </header>
               <ScrollArea className="min-h-0">
                 {prize?.kind === "treasure" && <PrizeTreasures treasures={prize.treasures} />}
+                {earned && <p>{earned}</p>}
                 <p>
                   {period}，{description}
                   。结算时，在场且成绩为正的玩家中，最高者获奖。并列最高时拼点决出一人。
-                  {contest.phase === "finished" &&
+                  {locked &&
                     contest.leadingSeats.length > 1 &&
                     `${contest.leadingSeats.map((seat) => players[seat].guohao).join("、")} 并列争奖。`}
                 </p>
@@ -155,14 +213,17 @@ export function TrendStandings({
                   {standings.map(({ seat, score, rank, isBankrupt, eligible }) => {
                     const player = players[seat];
                     const label = scoreLabel(name, score);
+                    const leader = locked && contest.leadingSeats.includes(seat);
                     const { fill, ink } = playerSealPaint(player.colorIndex);
                     return (
                       <li
                         key={seat}
                         data-self={seat === selfSeat || undefined}
                         data-bankrupt={isBankrupt || undefined}
+                        data-leading={leader || undefined}
+                        data-winner={(locked && contest.winnerSeat === seat) || undefined}
                       >
-                        <span>第 {rank} 名</span>
+                        <Rank rank={rank} prior={priorRank(seat)} />
                         <span
                           className="match-statistics-seal"
                           style={{ backgroundColor: rgba(fill), color: rgba(ink) }}
@@ -172,11 +233,20 @@ export function TrendStandings({
                         {seat === selfSeat && <span className="sr-only">本席</span>}
                         <span className="sr-only">
                           {label.spoken}，{isBankrupt && "已破产，"}
-                          {eligible ? "有领奖资格" : "无领奖资格"}
+                          {!eligible
+                            ? "无领奖资格"
+                            : !locked
+                              ? "有领奖资格"
+                              : leader
+                                ? "竞赛榜首"
+                                : "未居首"}
                         </span>
                         <StatisticsBar value={score} maximum={maximum} color={rgba(fill)} />
-                        <span aria-hidden data-delta={cash ? Math.sign(score) : undefined}>
-                          {label.text}
+                        <span>
+                          <span aria-hidden data-delta={cash ? Math.sign(score) : undefined}>
+                            {label.text}
+                          </span>
+                          {cash && <small>开赛 {formatMoney(contest.openingCash[seat])}</small>}
                         </span>
                       </li>
                     );

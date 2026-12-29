@@ -65,6 +65,11 @@ export const EVENT_TIERS = {
     fx: "presented",
     why: "折叠推进回合并清理待处理抉择，出牌阶段由校准确认。提取时清空行军游标，终局从最后一个实际开始的回合切批",
   },
+  trendRestUnpaid: {
+    fold: "declarative",
+    fx: "silent",
+    why: "守城后余牌不足以均分，公开可领席，不触发入手或摸牌音效",
+  },
   trendChanged: {
     fold: "must-fold",
     fx: "silent",

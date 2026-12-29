@@ -355,3 +355,42 @@
 .match-panel .treasure-trade-receipt + .broadcast-status .broadcast-secondary {
   margin-block-start: 0;
 }
+
+.public-card-slot.treasure-transfer-slot {
+  width: max-content;
+  height: auto;
+  padding: 0;
+}
+
+/* 与识破整链一起预留实物交接位，开窗时不亮宝。 */
+.public-card-slot[data-theft] {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: calc(var(--stack-width) * var(--match-card-width) + 158px);
+}
+
+.treasure-transfer {
+  --match-card-width: clamp(44px, var(--public-card-limit), 52px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 3px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-gold-deep);
+  border-radius: 5px;
+  color: var(--color-gold-bright);
+  font: 13px/1.15 var(--font-wenkai);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--ink-shadow-sm);
+}
+
+.treasure-transfer[data-trade="waiting"] .match-actor:first-child,
+.treasure-transfer[data-trade="reserved"] .match-actor:last-child {
+  outline: 2px solid var(--color-gold-bright);
+}
+
+.treasure-transfer[data-trade="returned"] .match-card-frame-art {
+  filter: saturate(0.35) brightness(0.75);
+}

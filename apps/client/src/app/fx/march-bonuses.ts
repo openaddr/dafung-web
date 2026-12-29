@@ -42,11 +42,8 @@ export function recordMarchBonus(
     bonuses.push({ kind: "trend", steps: event.trendBonus });
 }
 
-/** 归座时只回读本次行军。掷骰前保留已打出的急行令，拦检中恢复到掷骰时为止。 */
-export function currentMarchBonuses(
-  { log, turnNumber, players }: SeatSnapshot,
-  stage: "pending" | "inspection" = "inspection",
-) {
+/** 归座只回读本实际回合，公开的加步与原骰来自同一段记录。 */
+function currentMarch({ log, turnNumber, players }: SeatSnapshot) {
   let first = log.length;
   while (first > 0 && log[first - 1].turn === turnNumber) first--;
   const bonuses: MarchBonus[] = [];
@@ -54,11 +51,24 @@ export function currentMarchBonuses(
     const { broadcast } = log[index];
     if (!broadcast) continue;
     for (const event of broadcast) {
-      if (stage === "pending" && (event.kind === "diceRolled" || event.kind === "turnEnded"))
-        return [];
+      if (event.kind === "turnEnded") return { bonuses: [], roll: null };
       recordMarchBonus(bonuses, event, players);
-      if (event.kind === "diceRolled") return bonuses;
+      if (event.kind === "diceRolled") return { bonuses, roll: event };
     }
   }
-  return bonuses;
+  return { bonuses, roll: null };
+}
+
+export function currentMarchBonuses(
+  snapshot: SeatSnapshot,
+  stage: "pending" | "inspection" = "inspection",
+) {
+  const { bonuses, roll } = currentMarch(snapshot);
+  return stage === "pending" && roll ? [] : bonuses;
+}
+
+export function landingRoll(snapshot: SeatSnapshot, seat: number) {
+  const { roll, bonuses } = currentMarch(snapshot);
+  if (!roll || roll.seat !== seat) throw new Error("落地抉择缺少行军席本回合的掷骰");
+  return { die: roll.die, totalSteps: roll.totalSteps, ...(bonuses.length > 0 && { bonuses }) };
 }

@@ -1,4 +1,5 @@
 import type { Board } from "@dafung/core/engine/board";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
@@ -6,7 +7,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import type { ArrivalContext } from "@app/fx/presentation";
 import {
   visibleBroadcast,
-  visibleStrikeAction,
+  visibleTradeUpgrade,
   type BroadcastGroup,
 } from "@app/fx/recent-broadcast";
 import type { SeatView } from "@app/store/gameStore";
@@ -87,10 +88,38 @@ export function useBroadcastStatus(
   const choosingSkills =
     snapshot.turnPhase === "AwaitingRoundSkillDraft" && visibleRound === snapshot.round;
   const visibleTurn = choosingSkills ? null : presenting ? progress.turn : snapshot.turnNumber;
-  // 左翼随正在播放的实际回合交接，不从出牌或下一批快照预告额外回合。
-  const turnGroup = visibleBroadcast(groups, progress).find(
+  // 本席已可操作时，上一回合的行军仍在走。回合归属立即跟上新的决定。
+  const turnGroup = visibleBroadcast(groups, presenting ? progress : null).find(
     (group) => group.kind === "turn" && group.turn === visibleTurn,
   );
+  // 轮末的归账沿用末回合编号，已经不是末席的行动。
+  const turnSeat = presenting
+    ? turnGroup?.actions.some(({ id }) => id === progress.actionId)
+      ? turnGroup.seat
+      : undefined
+    : snapshot.activeIndex;
+  // 轮首选技与轮末拼点不沿用末席。自用的挟天子以令诸侯公开即生效，
+  // 只预约下一回合，等 turnStarted 归入新的实际回合才接手。
+  const turn =
+    snapshot.phase === "Playing" &&
+    visibleTurn !== null &&
+    turnSeat !== undefined &&
+    !snapshot.players[turnSeat].isBankrupt &&
+    snapshot.turnPhase !== "AwaitingContestPrize" &&
+    !(liveWindow?.kind === "pindian" && liveWindow.preview.kind !== "treasure")
+      ? {
+          seat: turnSeat,
+          number: visibleTurn,
+          extra: turnGroup?.extra === true,
+          reserved:
+            turnGroup?.actions.some(
+              ({ source }) =>
+                source.kind === "jinnang" &&
+                source.seat === turnSeat &&
+                jinnangCardOf(source.cardId).effect.kind === "extraTurn",
+            ) === true,
+        }
+      : null;
   const marchOrder = snapshot.phase === "Playing" ? pendingMarchOrder(turnGroup, snapshot) : null;
   const exiting = useFxStore((s) => s.bankruptcyExit?.event.playerId);
 
@@ -187,9 +216,6 @@ export function useBroadcastStatus(
         />
       );
     if (waitingForTrade) {
-      const trade = groups
-        .find(({ kind, turn }) => kind === "turn" && turn === waitingTrade.landing.turn)
-        ?.actions.find((action) => action.tradeUpgrade);
       return (
         <TreasureTradeWaiting
           city={waitingTrade.city}
@@ -197,7 +223,7 @@ export function useBroadcastStatus(
           landing={waitingTrade.landing}
           debt={snapshot.pendingDebt}
           settling={seatView.bankruptcy !== null}
-          upgrade={trade && visibleStrikeAction(trade, playback).tradeUpgrade?.completed}
+          upgrade={visibleTradeUpgrade(groups, waitingTrade.landing.turn, playback)?.completed}
         />
       );
     }
@@ -210,7 +236,7 @@ export function useBroadcastStatus(
           testId={TESTIDS.publicReactionStatus}
         />
       );
-    if (!liveMarch && marchOrder !== null)
+    if (!liveMarch && marchOrder?.broadcast)
       return (
         <BroadcastStatus
           seat={snapshot.players[snapshot.activeIndex]}
@@ -275,7 +301,7 @@ export function useBroadcastStatus(
     visibleRound,
     visibleTurn,
     marchOrder,
-    extraTurn: turnGroup?.extra && snapshot.phase === "Playing" ? turnGroup : null,
+    turn,
     presentingProgress: presenting ? progress : null,
     broadcastHeader,
   };

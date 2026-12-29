@@ -45,6 +45,44 @@
   width: max-content;
 }
 
+/* 按宣布的原计留一张牌宽，收窗后牌叠仍在原处。 */
+.public-card-slot[data-dismantle] {
+  --discard-gap: 8px;
+  width: calc((var(--stack-width) + 1) * var(--match-card-width) + var(--discard-gap));
+  display: flex;
+  gap: var(--discard-gap);
+}
+.match-card-frame[data-discarded] .match-card-frame-art {
+  filter: saturate(0.5);
+}
+.empty-grip .match-actor {
+  position: absolute;
+  inset: -9px auto auto 0;
+}
+.empty-grip {
+  align-self: center;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--match-card-width);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px dashed var(--color-gold);
+  background: var(--color-panel);
+  color: var(--color-paper);
+  font: 24px/1 var(--font-wenkai);
+}
+.public-discard-count {
+  position: absolute;
+  inset: -5px 0 auto auto;
+  border: 1px solid var(--color-danger);
+  border-radius: 3px;
+  padding-inline: 2px;
+  background: var(--color-bg-deep);
+  color: var(--color-danger);
+  font: 14px/1.1 var(--font-wenkai);
+}
+
 .public-fire-clear {
   position: absolute;
   inset: 50% auto auto 50%;
@@ -79,7 +117,7 @@
 }
 
 /* 只有实牌（含伸出的国号）和探宝笺挡住底城。整链留白和飞行层不接管触摸。 */
-.public-card-face > .match-card-frame,
+.public-card-face > .match-card-frame:not([data-discarded]),
 .public-card-slot.exploration-slot {
   pointer-events: auto;
   user-select: none;
@@ -114,11 +152,13 @@
 }
 
 /* 最长的自用牌保持画下横题，分两行读完。 */
-.public-card-face:last-child .match-card-frame:has(.match-card-frame-name[data-long]) {
+:is(.public-card-face:last-child, .exchange-cards, .treasure-transfer)
+  .match-card-frame:has(.match-card-frame-name[data-long]) {
   --card-legend: 25px;
 }
 
-.public-card-face:last-child .match-card-frame-name[data-long] {
+:is(.public-card-face:last-child, .exchange-cards, .treasure-transfer)
+  .match-card-frame-name[data-long] {
   font-size: 11px;
   line-height: 12px;
   white-space: normal;
@@ -180,6 +220,88 @@
   position: absolute;
   z-index: -1;
   visibility: visible;
+}
+
+:where(html:not([data-reduced-motion])) .borrowed-card {
+  animation: public-card-land var(--ease-out) both;
+}
+
+/* 沿亮牌一起避让城池。新牌只露牌背，实际换入的技能可以正面展示。 */
+.public-card-slot[data-exchange] {
+  --exchange-face: clamp(40px, calc(var(--safe-height) * 0.125), 48px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(var(--match-card-width) + var(--exchange-face) * 2 + 36px);
+}
+
+.exchange-cards {
+  --match-card-width: var(--exchange-face);
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+  background: var(--color-panel);
+  box-shadow: var(--ink-shadow-sm);
+  color: var(--color-gold-bright);
+  padding: 4px;
+
+  > span {
+    position: relative;
+  }
+  > span[data-stack]::before {
+    position: absolute;
+    content: "";
+    inset: 0;
+    background: var(--color-panel-hi);
+    border: 1px solid var(--color-gold);
+    border-radius: 4px;
+    transform: rotate(-8deg);
+  }
+  > span > span {
+    position: absolute;
+    inset: 2px 0 auto;
+    background: var(--color-bg-deep);
+    font: 14px/1.1 var(--font-wenkai);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .match-card-frame-corner {
+    display: none;
+  }
+  .hand-draw-back {
+    display: block;
+    position: relative;
+    width: var(--match-card-width);
+  }
+  > :first-child .match-card-frame-art {
+    opacity: 0.62;
+  }
+  > .match-card-frame:last-child,
+  .hand-draw-back {
+    border-color: var(--color-pawn-picked-ring);
+  }
+}
+
+:where(html:not([data-reduced-motion])) .exchange-cards:not([data-aligned]) {
+  > :first-child {
+    animation: exchange-out var(--exchange-ms) var(--ease-out);
+  }
+  > :last-child {
+    animation: exchange-in var(--exchange-ms) var(--ease-out);
+  }
+}
+
+@keyframes exchange-out {
+  from {
+    transform: translate(20%, -12%) rotate(8deg);
+  }
+}
+
+@keyframes exchange-in {
+  from {
+    transform: translate(-50%, 12%) rotate(-8deg);
+    opacity: 0;
+  }
 }
 
 @keyframes public-card-land {

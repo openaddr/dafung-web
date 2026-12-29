@@ -1,6 +1,6 @@
 // 手册竖笺、对局锦囊和详情共用目录与画心。牌面为纯展示，点选和查阅由外层控件负责。
 import type { ComponentProps } from "react";
-import { jinnangCardOf, type JinnangCardDef } from "@dafung/core/engine/jinnang";
+import { jinnangCardOf, playedCardId, type JinnangCardDef } from "@dafung/core/engine/jinnang";
 import { jinnangText } from "@dafung/core/engine/trend-range";
 import { useGameStore } from "@app/store/gameStore";
 import { JINNANG_FAMILY, JINNANG_TARGET_LABEL } from "./jinnang-face-data";
@@ -9,8 +9,12 @@ import { MatchCardFrame } from "./MatchCardFrame";
 import { CardArt } from "./CardArt";
 
 /** 首页手册没有对局，局内选牌和查阅均按本席已知的大势读牌。 */
+export function useJinnangTrend() {
+  return useGameStore(({ snapshot }) => (snapshot === null ? null : snapshot.trend));
+}
+
 export function useJinnangText() {
-  const trend = useGameStore(({ snapshot }) => (snapshot === null ? null : snapshot.trend));
+  const trend = useJinnangTrend();
   return (card: JinnangCardDef) => jinnangText(card, trend);
 }
 
@@ -32,14 +36,16 @@ type MatchJinnangCardFaceProps = Omit<
   "name" | "art" | "corner"
 > & {
   cardId: string;
+  /** 本席妙计草选保留原牌题签，画心与角章按将要打出的锦囊显示。 */
+  asCardId?: string;
 };
 
-export function MatchJinnangCardFace({ cardId, ...props }: MatchJinnangCardFaceProps) {
-  const card = jinnangCardOf(cardId);
+export function MatchJinnangCardFace({ cardId, asCardId, ...props }: MatchJinnangCardFaceProps) {
+  const card = jinnangCardOf(playedCardId({ cardId, asCardId }));
   return (
     <MatchCardFrame
       {...props}
-      name={card.id}
+      name={cardId}
       data-jinnang={card.id}
       art={<JinnangArt cardId={card.id} />}
       corner={card.tags.map((tag) => JINNANG_FAMILY[tag].label).join("·")}

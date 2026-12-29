@@ -53,10 +53,12 @@ export class CashWave {
 
   claim(promptedOwners: WeakMap<MarchRoll, Set<string>>): boolean {
     // 纯深沟高垒到达时才登记。整拨有一位新城主就响，混合收入不占首声。
-    if (this.receipts.every(({ cue }) => cue.passedCityMarch !== undefined)) {
+    if (this.receipts.every(({ cue }) => cue.skill?.source?.kind === "city")) {
       let hasNewOwner = false;
       for (const { playerId, cue } of this.receipts) {
-        const march = cue.passedCityMarch!;
+        const source = cue.skill!.source!;
+        if (source.kind !== "city") throw new Error("途经收入缺少城池");
+        const { march } = source;
         const owners = promptedOwners.get(march);
         if (owners?.has(playerId)) continue;
         hasNewOwner = true;

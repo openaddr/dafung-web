@@ -301,9 +301,13 @@ export function validateTrendSnapshot(snapshot: GameSnapshot, catalog: MapCatalo
     throw new Error("快照休养生息进攻座位重复或越界");
 }
 
-export function publishTrend(g: GameEngine, trend: WorldTrend): void {
+export function publishTrend(g: GameEngine, trend: WorldTrend, pursuitFrom?: number | null): void {
   g.trend = trend;
-  emitGameEvent(g, null, { kind: "trendChanged", trend: publicTrend(trend) });
+  emitGameEvent(g, null, {
+    kind: "trendChanged",
+    trend: publicTrend(trend),
+    ...(pursuitFrom !== undefined && { pursuitFrom }),
+  });
 }
 
 /** 轮次已推进，技能候选尚未抽取，满额略过选技的座位也同步收到预告。 */
@@ -379,7 +383,10 @@ export function trendDrawBonus(trend: WorldTrend | null): number {
 }
 
 /** 按每一笔实际结算时的风向加成，施火时间和城池归属不影响东风。 */
-export function trendDamageBonus(trend: WorldTrend | null, origin: CityDamageOrigin): number {
+export function trendDamageBonus(
+  trend: Pick<WorldTrend, "phase" | "name"> | null,
+  origin: CityDamageOrigin,
+): number {
   if (trend === null || trend.phase !== "active" || trend.name !== "东风已至") return 0;
   return origin === "fireBlast" || origin === "fireWall" || origin === "burning"
     ? WORLD_TRENDS.东风已至.fireBonus

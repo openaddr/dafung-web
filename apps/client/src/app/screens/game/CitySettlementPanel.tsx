@@ -11,7 +11,7 @@ import type {
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
-import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
+import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { TESTIDS } from "./testids";
 import { TileThumb } from "./TileThumb";
 
@@ -39,6 +39,30 @@ function ReceiptAmount({ amount }: { amount: number }) {
   return (
     <span className={amount < 0 ? "text-danger" : "text-attr-cash"}>{signedMoney(amount)}</span>
   );
+}
+
+export function CityPayments({
+  cash,
+  seats,
+}: {
+  cash: CitySettlementRow["cash"];
+  seats: readonly BoardSeat[];
+}) {
+  return cash.map((payment, index) => {
+    const { seat, amount, kind } = payment;
+    return (
+      <p key={index}>
+        {kind === "purchase" && "购地 · "}
+        {kind === "capitalLoss" && "失去银子 · "}
+        {kind === "damage" && "即时奖励 · "}
+        {kind === "conquest" && "攻陷奖励 · "}
+        {kind === "pool" && "结算奖励 · "}
+        {kind === "expansion" && "开疆拓土 · "}
+        {seats[seat].guohao} <ReceiptAmount amount={amount} />
+        {kind === "capitalLoss" && payment.toTreasury && " · 归国库"}
+      </p>
+    );
+  });
 }
 
 function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard }) {
@@ -73,20 +97,7 @@ function CityReceipt({ row, board }: { row: CitySettlementRow; board: SeatBoard 
             {owner.shield !== undefined && ` · 护盾 ${shieldPointsOf(owner.shield)}`}
           </p>
         )}
-        {cash.map((payment, index) => {
-          const { seat, amount, kind } = payment;
-          return (
-            <p key={index}>
-              {kind === "capitalLoss" && "失去银子 · "}
-              {kind === "damage" && "即时奖励 · "}
-              {kind === "conquest" && "攻陷奖励 · "}
-              {kind === "pool" && "结算分池 · "}
-              {kind === "expansion" && "开疆拓土 · "}
-              {board.seats[seat].guohao} <ReceiptAmount amount={amount} />
-              {kind === "capitalLoss" && payment.toTreasury && " · 归国库"}
-            </p>
-          );
-        })}
+        <CityPayments cash={cash} seats={board.seats} />
       </div>
     </div>
   );
@@ -215,9 +226,9 @@ function RoundReceipt({ round, board }: { round: RoundSettlement; board: SeatBoa
       <p>守城收益</p>
       <RoundIncome round={round} board={board} />
       <ul className="broadcast-facts" aria-label="逐城收益">
-        {round.cash.map(({ seat, tileIndex, amount }) => (
+        {round.cash.map(({ seat, tileIndex, level, amount }) => (
           <li key={tileIndex}>
-            {board.seats[seat].guohao} · {board.cities[tileIndex].tile.name}{" "}
+            {board.seats[seat].guohao} · {board.cities[tileIndex].tile.name} {level} 级{" "}
             <ReceiptAmount amount={amount} />
           </li>
         ))}

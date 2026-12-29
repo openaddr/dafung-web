@@ -179,6 +179,17 @@ export function PawnCardMotion({ card, layout }: { card: PublicCardsFx; layout: 
   }
   const from = anchorPosition(centers, aim.from);
   switch (art) {
+    case "dismantle": {
+      const { to } = aim.lines[0];
+      return (
+        <CardMotion
+          art={table.dismantle!.discardedCardId === null ? "emptyGrip" : art}
+          tile={to.tileIndex}
+          at={pawnArtPosition(anchorPosition(centers, to), aim.seatRadii![0], fit, 138)}
+          {...beat}
+        />
+      );
+    }
     case "stealTreasure":
     case "skipDraw": {
       const [{ to }] = aim.lines;

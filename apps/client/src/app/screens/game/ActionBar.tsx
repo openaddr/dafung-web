@@ -1,14 +1,16 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
 import { useId } from "react";
 import { useStore } from "zustand";
-import { useJinnangText } from "@app/components/card/JinnangCardFace";
+import { useJinnangTrend } from "@app/components/card/JinnangCardFace";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
-import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { CITY_JINNANG_RANGE, jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { jinnangText, ramRange } from "@dafung/core/engine/trend-range";
 import type { JinnangScope } from "./jinnang-targets";
 import { heldCardAction } from "./jinnang-play";
 import { MatchSeal } from "./MatchHeading";
+import { CurrentDamageRanking } from "./CityDamageRanking";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
@@ -34,7 +36,11 @@ interface ActionBarProps {
 /** 选牌、选目标和应答共用的锦囊全文。 */
 function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?: string }) {
   const card = jinnangCardOf(cardId);
-  const text = useJinnangText();
+  const trend = useJinnangTrend();
+  const expanded =
+    card.effect.kind === "cityDamage" &&
+    card.effect.range === "ram" &&
+    ramRange(trend) > CITY_JINNANG_RANGE;
   return (
     <div
       key={cardId}
@@ -46,13 +52,22 @@ function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?:
       tabIndex={0}
     >
       {/* 距离与单位一起换行，强调结算数值和额外回合。 */}
-      {text(card)
+      {jinnangText(card, trend)
         .split(/(第 \d+(?:、\d+)* 格|\+?\d+(?: [点格项两])?|额外回合|城池|结算|造成|前方)/u)
         .map((part, index) =>
           index % 2 === 0 ? (
             part
           ) : (
             <span key={index} data-effect={/^(?:\+?\d|额外回合)/u.test(part) || undefined}>
+              {expanded && part.endsWith(" 格") && (
+                <span
+                  className="match-ram-range"
+                  role="math"
+                  aria-label={`由 ${CITY_JINNANG_RANGE} 格扩大到`}
+                >
+                  {CITY_JINNANG_RANGE}→
+                </span>
+              )}
               {part}
             </span>
           ),
@@ -153,6 +168,37 @@ function TargetSummary({ scope }: { scope: JinnangScope }) {
   );
 }
 
+function AttackPreview({ base, bonus, wind, perCity }: NonNullable<JinnangScope["attack"]>) {
+  const label = perCity ? "预计每城伤害" : "预计伤害";
+  const total = base + bonus + wind;
+  const sources = [
+    `基础 ${base}`,
+    bonus > 0 && `临阵磨枪加 ${bonus}`,
+    wind > 0 && `东风已至加 ${wind}`,
+    `合计 ${total} 点`,
+  ].filter(Boolean);
+  return (
+    <span
+      className="match-attack-preview"
+      role="math"
+      aria-label={`${label}，${sources.join("，")}`}
+    >
+      {label}{" "}
+      <span>
+        {base}
+        {bonus > 0 && <b>＋{bonus}</b>}
+        {wind > 0 && (
+          <b>
+            ＋<Sym name="flame" size={11} />
+            {wind}
+          </b>
+        )}
+        ＝{total}
+      </span>
+    </span>
+  );
+}
+
 export function ActionReading({
   detail,
   attackStatus,
@@ -162,12 +208,8 @@ export function ActionReading({
   stratagem,
 }: ReadingProps) {
   const summaryId = useId();
+  const standings = scope?.standings;
   const touch = useButtonTouch(stratagem?.active);
-  const effect =
-    readingCardId !== undefined && detail === undefined && damageBonus
-      ? jinnangCardOf(readingCardId).effect
-      : null;
-  const attack = effect?.kind === "cityDamage" || effect?.kind === "fireWall" ? effect : null;
   return (
     <div className="match-card-action-reading">
       {stratagem !== undefined && (
@@ -192,13 +234,7 @@ export function ActionReading({
           damageBonus > 0 && (
             <div className="match-action-copy">本回合攻城伤害 ＋{damageBonus}</div>
           )}
-        {attack && damageBonus !== undefined && (
-          <span className="match-attack-preview">
-            {attack.kind === "fireWall" ? "每城伤害 " : "伤害 "}
-            {attack.damage}
-            <b>＋{damageBonus}</b>＝{attack.damage + damageBonus}
-          </span>
-        )}
+        {detail === undefined && scope?.attack && <AttackPreview {...scope.attack} />}
         {detail !== undefined && <div className="match-action-copy">{detail}</div>}
         {attackStatus !== undefined && (
           <div className="match-action-copy match-attack-remaining">{attackStatus}</div>
@@ -208,12 +244,20 @@ export function ActionReading({
             {stratagem.cardId} · {stratagem.reason}
           </div>
         )}
+        {standings?.cities.map((city) => (
+          <CurrentDamageRanking
+            key={city.tile.index}
+            city={city}
+            seats={standings.seats}
+            targeting
+          />
+        ))}
       </div>
       {readingCardId !== undefined && (
         <JinnangReading
           cardId={readingCardId}
           describedBy={
-            detail !== undefined || attackStatus !== undefined || scope !== undefined || attack
+            detail !== undefined || attackStatus !== undefined || scope !== undefined
               ? summaryId
               : undefined
           }

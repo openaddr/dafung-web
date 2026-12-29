@@ -242,6 +242,7 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
             locatedSeat={locatedSeat}
           />
           <NoticeBanner
+            groups={[]}
             broadcastVisible
             snapshot={snapshot}
             table={table}
@@ -295,7 +296,7 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
     expect(host.contains(slot)).toBe(true);
     const waitingStack = slot.querySelector('[role="img"][aria-description="等待响应"]');
     expect(waitingStack?.getAttribute("aria-label")).toBe(
-      "魏打出冲车，东吴打出识破诡计，魏打出识破诡计，东吴打出识破诡计，魏打出识破诡计，东吴打出识破诡计",
+      "魏打出冲车，东吴用识破诡计应对魏的冲车，魏用识破诡计应对第1张识破（东吴），东吴用识破诡计应对第2张识破（魏），魏用识破诡计应对第3张识破（东吴），东吴用识破诡计应对第4张识破（魏）",
     );
   } finally {
     act(() => root.unmount());
@@ -356,6 +357,7 @@ it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面"
         <>
           {board}
           <NoticeBanner
+            groups={[]}
             broadcastVisible
             snapshot={snapshot}
             table={null}

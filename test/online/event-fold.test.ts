@@ -137,7 +137,13 @@ function marchAwaitingSecondOwner() {
   };
   const play = { type: "respondReaction", use: true, cardId: "半路杀出", handIndex: 0 } as const;
   submit({ type: "rollAndMove" });
+  for (const { snapshot } of replicas)
+    expect(snapshot.events.some((event) => event.kind === "skillFired")).toBe(false);
   submit({ ...play, seat: 1, targetTileIndex: last.index });
+  for (const { snapshot } of replicas)
+    expect(snapshot.events.filter((event) => event.kind === "skillFired")).toMatchObject([
+      { seat: 1, skillId: "shengougolei", propertyId: first.propertyId },
+    ]);
   expect(replicas[1].snapshot.marchTargetTileIndex).toBe(last.index);
   expect(game.submitCommand({ ...play, seat: 1, targetTileIndex: first.index })).toBeString();
   return { game, first, middle, replicas, cash, submit, play };

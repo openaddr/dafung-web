@@ -23,6 +23,23 @@
   color: color-mix(in srgb, var(--color-danger) 53%, var(--color-paper));
 }
 
+.city-fire-source,
+.city-fire-shield {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-paper);
+  line-height: 1;
+}
+
+.city-fire-source .font-brush {
+  padding: 0.05em;
+  border-radius: 0.12em;
+}
+
+.city-fire-shield {
+  gap: 0.12em;
+}
+
 .fx-city-delta:empty {
   display: none;
 }
@@ -103,8 +120,74 @@
 }
 
 :where(html:not([data-reduced-motion])) {
+  .fx-fire-tick {
+    transform-origin: 11px 27px;
+    transform-box: fill-box;
+    animation: city-fire-tick var(--city-hit) var(--ease-out) both;
+  }
+  .fx-fire-wick {
+    stroke-dasharray: 1;
+    animation: city-fire-wick var(--city-hit) var(--ease-out) both;
+  }
+  .fx-grade-out {
+    animation: city-grade-out var(--city-level) var(--ease-out) both;
+  }
+  .fx-grade-in {
+    animation: city-grade-in var(--city-level) var(--ease-out) both;
+  }
+  /* 按新量程整排落下，与修缮沿原防御值向右延展区分。 */
+  .fx-city-rebuilt .city-defense-fill {
+    transform-box: fill-box;
+    transform-origin: center top;
+    animation: city-level-full var(--city-level) var(--ease-out) both;
+  }
   .fx-city-takeover[data-stage="vacated"] .city-former .font-brush {
     animation: city-seal-withdraw var(--city-vacate) var(--ease-out) both;
+  }
+}
+
+@keyframes city-fire-tick {
+  30% {
+    scale: 1.12 1.2;
+  }
+  to {
+    scale: 0.55 0.2;
+    opacity: 0;
+  }
+}
+
+@keyframes city-fire-wick {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+
+@keyframes city-grade-out {
+  45%,
+  to {
+    translate: 0 20px;
+    opacity: 0;
+  }
+}
+
+@keyframes city-grade-in {
+  from,
+  40% {
+    translate: 0 -16px;
+    opacity: 0;
+  }
+  82% {
+    translate: 0 1px;
+  }
+}
+
+@keyframes city-level-full {
+  from {
+    scale: 1 0;
   }
 }
 

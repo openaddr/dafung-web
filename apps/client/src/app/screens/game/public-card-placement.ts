@@ -71,7 +71,7 @@ function coveredArea(rect: BoardRect, boxes: readonly BoardRect[]) {
 
 /** 按整链找空位，先两沿再盘内。原尺寸与缩小后都放不下时，优先让出出手、目标和操作。 */
 export function publicCardPlacement(
-  table: PublicCardTable | PublicExploration,
+  table: PublicCardTable | Pick<PublicExploration, "kind" | "tileIndex">,
   size: Pick<BoardRect, "width" | "height">,
   board: BoardOccupancy,
 ): CardPlacement {

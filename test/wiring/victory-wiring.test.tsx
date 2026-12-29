@@ -47,7 +47,7 @@ import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import rawMap from "../../packages/core/maps/guanzhong.json";
-import { grantIncomeCity, unownedRoute } from "../city-route";
+import { grantIncomeCity } from "../city-route";
 import { finishTurn } from "../turn-end";
 import { prepareContestDuel } from "../contest-duel";
 import { androidBack } from "./android-back";
@@ -172,10 +172,14 @@ afterEach(async () => {
 
 afterAll(releaseHappyDom);
 
-function makeSetupEngine(guohaos: string[], seed = 1416): GameEngine {
+function makeSetupEngine(
+  guohaos: string[],
+  seed = 1416,
+  targetNetWorth = map.targetNetWorth,
+): GameEngine {
   const engine = new GameEngine(map.board, map.catalog, createDice(seed), {
     seats: guohaos.map((guohao) => ({ name: guohao, guohao, isBot: false })),
-    targetNetWorth: map.targetNetWorth,
+    targetNetWorth,
     startingCash: map.startingCash,
     startingTreasures: map.startingTreasures,
     seed,
@@ -185,8 +189,8 @@ function makeSetupEngine(guohaos: string[], seed = 1416): GameEngine {
   return engine;
 }
 
-function seedEngine(guohaos: string[], seed?: number): GameEngine {
-  const engine = makeSetupEngine(guohaos, seed);
+function seedEngine(guohaos: string[], seed?: number, targetNetWorth?: number): GameEngine {
+  const engine = makeSetupEngine(guohaos, seed, targetNetWorth);
   while (engine.phase === "Setup") {
     const result = engine.pickCapital(
       engine.currentSetupPlayerIndex,
@@ -343,6 +347,7 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   expect(find(T.victoryTitle)?.textContent).toBe("蜀获胜");
   expect(find(T.victoryInfo)?.textContent).toContain("身价达标");
   expect(find(T.victoryInfo)?.textContent).toContain("终局现金 32000 两");
+  expect(find(T.victoryStandings)?.textContent).toContain(`目标身价 ${engine.targetNetWorth} 两`);
   expect(find(T.victoryInfo)?.textContent).toContain("第 1 轮");
   const capital = engine.board.at(engine.players[1].capitalIndex);
   const victory = find(T.victoryScreen)!;
@@ -678,11 +683,14 @@ it("决胜时长按已定位席查看单席，判词仍在原拍揭晓", async (
   await clock.advance(DUEL.windupMs);
   await clock.advance(DUEL.shakeMs);
   act(() => seat.dispatchEvent(new PointerEvent("pointerup", touch)));
-  expect(find(TESTIDS.warlordsOverview, document)).not.toBeNull();
+  const detail = find(TESTIDS.warlordsOverview, document)!;
+  expect(detail.textContent).toContain("达标待结算");
   await clock.advance(DUEL.clackGapMs);
   expect(winner()).not.toBe("吴 · 胜者");
   await readDuel(DUEL.verdictMs);
   expect(winner()).toBe("吴 · 胜者");
+  expect(detail.textContent).not.toContain("待结算");
+  expect(detail.textContent).toContain("胜者");
 });
 
 it("旁观席留在战报时，已收到的胜者随签面判词揭晓", async () => {
@@ -796,10 +804,11 @@ it("破产清算首帧早于归账时，两席余额从原值单向滚到实付�
 
 it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和唯一实收", async () => {
   const engine = seedEngine(["魏", "蜀"]);
-  const [start, city] = unownedRoute(engine, 2);
-  armPhase(engine, { activeIndex: 0, turnPhase: "Roll" });
-  placePlayer(engine, 0, start.index);
-  grantProperty(engine, 1, city.propertyId, 2);
+  const city = "prop-hanzhong";
+  armPhase(engine, { activeIndex: 0, turnPhase: "Roll", round: 8, turnNumber: 15 });
+  armFirstTrend(engine, "百业兴旺");
+  placePlayer(engine, 0, engine.tileIndexOfProperty(city) - 1);
+  grantProperty(engine, 1, city, 2);
   giveTreasure(engine, 1, [{ id: "hubing", name: "胡饼", level: 1 }]);
   setCash(engine, 0, 40);
   setCash(engine, 1, 4100);
@@ -811,13 +820,20 @@ it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和�
   });
   expect(engine.turnPhase).toBe("AwaitingBankruptcySettle");
   const controller = mount(engine);
+  const sellerHand = engine.players[1].jinnangHand.length;
   await act(async () => {
     engine.submitCommand({ type: "declareBankruptcy" });
     controller.playDuelBatch(0);
   });
   const verdict = host.querySelector('[aria-label="事件播报"]')?.textContent;
   expect(verdict).toMatch(/魏破产.*胡饼未成交.*蜀收余银 \+40 两/);
-  expect(verdict).toContain(`${city.name}保留三级`);
+  const returned = find(TESTIDS.treasureTransfer);
+  expect(returned?.getAttribute("aria-label")).toMatch(
+    /汉中保留三级.*魏破产.*未成交.*胡饼归还牌堆.*蜀收余银 40 两/,
+  );
+  expect(returned?.textContent).toMatch(/汉中.*3 级.*余银 \+40 两/);
+  expect(verdict).toContain("汉中保留三级");
+  expect(engine.players[1].jinnangHand).toHaveLength(sellerHand);
   const receipt = [
     ...host.querySelectorAll<HTMLButtonElement>(
       '[aria-label="最近回合播报"] button[aria-expanded]',
@@ -827,7 +843,10 @@ it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和�
   expect(find(TESTIDS.citySettlement)?.textContent).toMatch(/胡饼.*归.*堆/);
   await clock.advance(CEREMONY.settleMs);
   await act(async () => controller.resync(true));
-  expect(find(T.victoryScreen)?.textContent).toMatch(/魏破产.*胡饼未成交.*蜀收余银 40 两/);
+  expect(find(T.victoryInfo)?.textContent).toMatch(
+    /魏破产.*胡饼未成交.*回到牌堆.*蜀收余银 40 两.*汉中保留三级/,
+  );
+  expect(find(TESTIDS.treasureTransfer) === null).toBe(true);
   expect(find(T.victoryRankSeat(1))?.textContent).toContain("4140 两");
   expect(find(T.victoryRankSeat(0))?.textContent).toContain("0 两");
   expect(engine.treasureDeck.filter(({ id }) => id === "hubing")).toHaveLength(1);
@@ -942,6 +961,7 @@ it("末席破产判胜时，先播同次结算的破产仪式", async () => {
   const winnerMark = () =>
     find(survivor === 0 ? TESTIDS.seatSelf : TESTIDS.seat(survivor))?.getAttribute("aria-label");
   expect(winnerMark()).toBeNull();
+  expect(find(TESTIDS.seatLocate(survivor))?.getAttribute("aria-label")).not.toContain("还差");
   await clock.advance(CEREMONY.blotAtMs);
   await clock.advance(CEREMONY.coinsAtMs - CEREMONY.blotAtMs);
   expect(sounds).toEqual(["bankrupt", "coinsBox"]);
@@ -1041,14 +1061,16 @@ it("横征后回前台立即显示实收，断线期间再出牌只校准余额�
   expect(sounds).toEqual([]);
 });
 
-it("两席先后横征回到守城后的余额，浮标只报最后一笔横征", async () => {
+it("横征到账才达标，反向征收跌回线下，浮标只报最后一笔横征", async () => {
   const engine = seedEngine(["魏", "蜀"]);
   armPhase(engine, { activeIndex: 1 - engine.roundAnchor, turnPhase: "AwaitingDecision" });
   armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
   grantProperty(engine, 0, "prop-youzhou", 1);
+  setCash(engine, 1, engine.targetNetWorth - 20);
   for (const seat of [0, 1]) giveJinnang(engine, seat, ["横征暴敛"]);
   const controller = mount(engine);
   const float = () => find(TESTIDS.seatSelf)?.querySelector(".game-cash-float")?.textContent;
+  const leader = () => find(TESTIDS.seatLocate(1))!.getAttribute("aria-label");
   await act(async () => {
     engine.submitCommand({ type: "endDecision" });
     controller.playDuelBatch(0);
@@ -1061,11 +1083,54 @@ it("两席先后横征回到守城后的余额，浮标只报最后一笔横征"
       engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
       controller.playDuelBatch(0);
     });
+    expect(leader()).toContain(seat === 1 ? "还差 20 两" : "达标，待结算");
     await arriveLevy(seat);
+    expect(leader()).toContain(seat === 1 ? "达标，待结算" : "还差 20 两");
+    expect(leader()).not.toContain("胜者");
     if (seat === 1) expect(float()).toBe("−20 两");
   }
   expect(engine.players[0].cash).toBe(balance);
   expect(float()).toBe("+20 两");
+});
+
+it("减动八席屏外收款并列领跑，归座保留本局差额和手动阅读位置", async () => {
+  changeMotion("reduce");
+  const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"], 1416, 22000);
+  armPhase(engine, { activeIndex: 7, turnPhase: "AwaitingJinnang" });
+  for (const seat of engine.players.keys())
+    giveJinnang(engine, seat, seat === 7 ? ["横征暴敛"] : []);
+  setCash(engine, 0, 21920);
+  setCash(engine, 7, 21760);
+  const controller = mount(engine);
+  const rail = find(TESTIDS.seatRail)!;
+  Object.defineProperties(rail, { clientHeight: { value: 280 }, scrollHeight: { value: 320 } });
+  act(() => rail.dispatchEvent(new Event("scroll")));
+  const edge = () => find(TESTIDS.seatEdgeLead(7));
+  expect(edge()).toBeNull();
+  await act(async () => {
+    engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+    controller.playDuelBatch(0);
+  });
+  expect(rail.scrollTop).toBe(0);
+  expect(edge()?.textContent).toContain("秦");
+  expect(edge()?.textContent).toContain("100 两");
+  act(() => controller.resync(true));
+  for (const seat of [0, 7]) {
+    const reading = find(TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
+    expect(reading).toContain("目标身价 22000 两，还差 100 两，并列领跑");
+  }
+  expect(rail.scrollTop).toBe(0);
+  act(() => {
+    rail.scrollTop = 40;
+    rail.dispatchEvent(new Event("scroll"));
+  });
+  expect(edge()).toBeNull();
+  await act(async () => find<HTMLButtonElement>(TESTIDS.topbarOverview)!.click());
+  for (const seat of [0, 7]) {
+    const row = find(TESTIDS.warlordsRow(seat), document)!;
+    expect(row.textContent).toContain("并列领跑");
+    expect(row.textContent).toContain("100 两");
+  }
 });
 
 // 关中固定首动为蜀，魏掷 5 点走 4 格回都。只有蜀能应答决胜拼点。
@@ -1397,6 +1462,7 @@ it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确�
   expect(controller.seatView.snapshot.players[0].cash).toBe(balance + 60);
   expect(useFxStore.getState().seals.filter(({ char }) => char === "得")).toHaveLength(1);
   expect(result()).toContain("魏 已领珍宝 3 件");
+  expect(result()).toContain("得陇望蜀 +60 两");
   expect(find(T.contestPrizeConfirm)).toBeNull();
   press(TESTIDS.worldTrend);
   await clock.settle();

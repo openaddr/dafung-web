@@ -3,7 +3,7 @@ import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { CityTier } from "@dafung/core/engine/economy";
-import type { CityShield } from "@dafung/core/engine/model";
+import type { CityBurning, CityShield } from "@dafung/core/engine/model";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 
@@ -21,6 +21,8 @@ export interface TileVisualState {
   /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
   shieldLoss?: number;
   defenseLoss?: number;
+  trendBonus?: number;
+  protectedBy?: string;
   /** 本击降至的等级。城匾换到这一级才描金，随整次受击的余量一起撤下。 */
   loweredLevel?: number;
   cityChangePreview?: string;
@@ -38,6 +40,10 @@ export interface TileVisualState {
   shieldExpiry: string | null;
   fireMarks: number;
   fireProgress: number;
+  fireSourceSeat: number | null;
+  fireSourceGuohao?: string;
+  fireSourceColorIndex?: number;
+  burningDue?: boolean;
 }
 
 export type CityHighlight = TileVisualState["firePreview"] | "focus";
@@ -69,6 +75,15 @@ export function shieldExpiryText(shield: CityShield, owner: string, round?: numb
   return `${batches.join("、")}，均在轮到${owner}时到期`;
 }
 
+/** 同一组火焰标记的进度与来源随城况一起揭晓。 */
+export function cityFireState(fire: CityBurning | null) {
+  return {
+    fireMarks: fire === null ? 0 : fire.marks,
+    fireProgress: fire === null ? 0 : fire.progress,
+    fireSourceSeat: fire === null ? null : fire.sourceSeat,
+  };
+}
+
 export function citySceneOf({ tile, property, owner, capital }: CitySceneSource): CityScene {
   return {
     tile,
@@ -96,8 +111,7 @@ export function citySceneOf({ tile, property, owner, capital }: CitySceneSource)
         owner === null || owner.shield === undefined
           ? null
           : shieldExpiryText(owner.shield, owner.guohao),
-      fireMarks: owner?.burning?.marks ?? 0,
-      fireProgress: owner?.burning?.progress ?? 0,
+      ...cityFireState(owner === null ? null : owner.burning),
     },
   };
 }
@@ -115,6 +129,7 @@ export function cityAccessibleDescription(
     defenseReadout,
     shieldLoss,
     defenseLoss,
+    protectedBy,
     occupants,
     isCityPicked,
     firePreview,
@@ -136,8 +151,13 @@ export function cityAccessibleDescription(
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("暂停行军，等待城主决定是否拦停");
   if (reactionTarget === "ambush") parts.push("已指定拦停，行人到达时打出半路杀出");
+  const { fireSourceGuohao, burningDue } = state;
+  if (burningDue)
+    parts.push(fireSourceGuohao === undefined ? "燃烧到期" : fireSourceGuohao + "施加的燃烧到期");
   if (shieldLoss !== undefined) parts.push(`扣盾 ${shieldLoss} 点`);
   if (defenseLoss !== undefined) parts.push(`扣防 ${defenseLoss} 点`);
+  if (state.trendBonus !== undefined) parts.push(`含东风已至加伤 ${state.trendBonus} 点`);
+  if (protectedBy !== undefined) parts.push(`${protectedBy}发动空城计，保留 1 点防御值`);
   if (state.level === null) return [...parts, "无主"].join("，");
   parts.push(
     state.isCapital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",
@@ -146,7 +166,10 @@ export function cityAccessibleDescription(
     "护盾 " + state.shieldPoints,
   );
   if (state.shieldPoints > 0 && state.shieldExpiry !== null) parts.push(state.shieldExpiry);
+  if (state.level === state.loweredLevel)
+    parts.push(state.defense === 0 ? "破防降级" : "降级后按新上限回满");
   if (state.fireMarks > 0) {
+    if (!burningDue && fireSourceGuohao !== undefined) parts.push(fireSourceGuohao + "施加燃烧");
     parts.push(`燃烧剩余 ${state.fireMarks} 次`);
     parts.push("距下次燃烧结算 " + cityBurnTurnsRemaining(state.fireProgress) + " 个实际回合");
   }

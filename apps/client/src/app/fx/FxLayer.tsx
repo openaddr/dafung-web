@@ -835,12 +835,16 @@ function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
       if (!el) throw new Error(`cash-fly:席位 #${seat} 的现金数字元素不存在(接线 bug)`);
       const r = visibleSeatAnchor(rail, el);
       if (r === null) return settleCashFly(fly.id);
+      const bounds = svg.getBoundingClientRect();
+      const cashY = r.top + r.height / 2;
       const { x, y, cx, cy, endX, endY } = cashArc(
-        fly.from.afterHit
-          ? boardToScreen(svg, city.x - CITY_RING_RADIUS, city.y - CITY_RING_RADIUS / 2)
-          : boardToScreen(svg, city.x, city.y),
-        svg.getBoundingClientRect(),
-        r.top + r.height / 2,
+        fly.from.nearSeat
+          ? { x: bounds.left + 3 * cashRadius, y: cashY }
+          : fly.from.afterHit
+            ? boardToScreen(svg, city.x - CITY_RING_RADIUS, city.y - CITY_RING_RADIUS / 2)
+            : boardToScreen(svg, city.x, city.y),
+        bounds,
+        cashY,
       );
       setPath(`path('M ${x} ${y} Q ${cx} ${cy} ${endX} ${endY}')`);
     };

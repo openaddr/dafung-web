@@ -39,6 +39,8 @@ export function publicMarchArrival(event: Extract<GameEvent, { kind: "marchArriv
 /** 历史只保留排版和结算需要的公开事实。回合和轮次沿用日志行，牌序以实际宣布为准。 */
 export function broadcastFact(event: GameEvent) {
   switch (event.kind) {
+    case "trendChanged":
+      return event.pursuitFrom === undefined ? null : event;
     case "jinnangDrawn":
     case "jinnangAnnounced":
     case "dismantleResolved":
@@ -63,6 +65,7 @@ export function broadcastFact(event: GameEvent) {
     case "turnStarted":
     case "turnEnded":
     case "roundEnded":
+    case "trendRestUnpaid":
     case "contestPrizeGranted":
     case "roundSkillDraftOpened":
     case "roundStarted":

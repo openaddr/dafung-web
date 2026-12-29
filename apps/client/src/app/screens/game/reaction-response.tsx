@@ -138,6 +138,13 @@ export function useReactionResponse(
     march,
     marchChoiceScope,
     waitForReaction: responding || awaitingReceipt,
+    // 识破和拼点只知道本席有没有受问。拦检的城主随行军公告公开。
+    responder:
+      reactionVisible && !reactionLocked
+        ? seatView.seat
+        : liveWindow?.kind === "march" && liveWindow.ownerSeat !== seatView.seat
+          ? liveWindow.ownerSeat
+          : null,
     reactionVisible,
     reactionLocked,
     openReaction,

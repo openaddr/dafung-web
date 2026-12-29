@@ -475,6 +475,7 @@ export function redactEvents(batch: readonly GameEvent[], seat: number): GameEve
       case "turnEnded":
       case "turnStarted":
       case "roundEnded":
+      case "trendRestUnpaid":
       case "trendChanged":
       case "trendContestChanged":
       case "contestPrizeGranted":

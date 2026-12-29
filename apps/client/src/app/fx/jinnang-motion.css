@@ -26,6 +26,16 @@
   .fx-spy-ray {
     animation-name: spy-ray;
   }
+  [data-card-motion="dismantle"] {
+    --grip: 5deg;
+  }
+  [data-card-motion="emptyGrip"] {
+    --grip: 23deg;
+  }
+  .fx-hook {
+    transform-origin: 0 -39px;
+    animation-name: hook-close;
+  }
   .fx-spy-eye {
     animation-name: spy-open;
   }
@@ -115,6 +125,20 @@
   12%,
   85% {
     opacity: 1;
+  }
+}
+/* 实弃钩起即收。空手时两钩合过中线，再弹开。 */
+@keyframes hook-close {
+  from,
+  21% {
+    rotate: -14deg;
+  }
+  51%,
+  71% {
+    rotate: var(--grip);
+  }
+  to {
+    rotate: -4deg;
   }
 }
 @keyframes spy-ray {

@@ -93,6 +93,45 @@
 .city-quick-burning {
   color: var(--color-danger);
 }
+.city-turn-damage {
+  margin-inline: 4px;
+  font: 13px / 1.4 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.city-turn-damage h3,
+.city-turn-damage p,
+.city-turn-damage ol {
+  margin: 0;
+}
+.city-turn-damage h3 {
+  color: var(--color-gold);
+  font: inherit;
+}
+.city-turn-damage ol {
+  padding: 0;
+  list-style: none;
+}
+.city-turn-damage > div > ol > li {
+  border-block-start: 1px solid var(--hairline);
+  padding-block: 3px;
+}
+.city-hit-origin {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 4px;
+  color: var(--color-paper-dim);
+}
+.city-hit-origin > span:first-child {
+  color: var(--color-paper);
+}
+.city-turn-damage [role="alert"] {
+  color: var(--color-danger);
+}
+.city-turn-damage .note-btn {
+  min-height: var(--touch-dialog-control);
+}
 .city-quick-damage {
   padding: 4px 5px;
   border: 1px solid var(--hairline);
@@ -128,6 +167,40 @@
 .city-quick-damage-track i {
   display: block;
   height: 100%;
+}
+
+/* 选定后沿牌文滚动，列出当前分数，保留题头的提交和撤选。 */
+.match-card-action-reading:has(.city-quick-damage[data-targeting]) {
+  display: block;
+}
+.city-quick-damage[data-targeting] {
+  flex-basis: 100%;
+  padding-block: 2px;
+  border: 0;
+  border-block-start: 1px solid var(--hairline);
+  font: 12px / 1.3 var(--font-wenkai);
+  color: var(--color-paper);
+}
+.city-quick-damage[data-targeting] h3 {
+  color: var(--color-gold-bright);
+}
+.city-quick-damage[data-targeting] ol {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75em;
+  padding: 0;
+  list-style: none;
+}
+.city-quick-damage[data-targeting] li > div {
+  display: flex;
+  gap: 2px;
+}
+.city-quick-damage[data-targeting] .city-quick-damage-track {
+  display: none;
+}
+.city-quick-damage[data-targeting] p {
+  margin: 0;
+  color: var(--color-paper-dim);
 }
 
 .city-quick-back {

@@ -1,11 +1,20 @@
-/* 金边金签独立于目标底色和定位内框。 */
+/* 回合方的左沿旗尾独立于右沿行动签。临时交给城主或受问者时，原旗留在回合方。 */
+.game-layout .seat[data-turn] .seat-readout::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 1px;
+  width: 5px;
+  height: 45%;
+  background: var(--color-gold-bright);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  pointer-events: none;
+}
+
 .game-layout .seat.active::after {
   content: "";
   position: absolute;
   inset: 0;
-  box-shadow:
-    inset 0 0 0 1px var(--color-gold-wash),
-    inset 3px 0 var(--color-gold);
+  box-shadow: inset 0 0 0 1px var(--color-gold);
   pointer-events: none;
 }
 
@@ -17,6 +26,19 @@
   height: 10px;
   clip-path: polygon(100% 0, 0 50%, 100% 100%);
   background: var(--color-gold-bright);
+  pointer-events: none;
+}
+
+/* 只有本席等到确认后，行动签才换作青色勾。 */
+.game-layout .seat[data-answered]::before {
+  content: "";
+  position: absolute;
+  inset: auto 4px 6px auto;
+  width: 12px;
+  height: 7px;
+  border: solid var(--color-money);
+  border-width: 0 0 3px 3px;
+  rotate: -45deg;
   pointer-events: none;
 }
 
@@ -84,6 +106,21 @@
 
 .game-layout .seat.located:not(.candidate, .picked) {
   background-color: color-mix(in srgb, var(--color-pawn-picked-edge) 50%, var(--color-panel));
+}
+
+.match-identity[data-located] .match-actor {
+  outline: 2px solid var(--color-pawn-picked-ring);
+}
+
+.match-decision-seat[data-separate] .match-actor {
+  outline: 1px solid var(--color-gold);
+}
+
+/* 极窄栏的完整出牌触区优先，行动签仍留在左翼。 */
+@container match-wing (width < 215px) {
+  .match-heading:has(.match-card-actions) .match-decision-seat {
+    display: none;
+  }
 }
 
 .game-layout .seat[data-seat-reaction-target] .pseal {

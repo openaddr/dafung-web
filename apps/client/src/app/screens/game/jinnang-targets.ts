@@ -9,13 +9,16 @@ import {
 } from "@dafung/core/engine/choices";
 import { jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { activeSkillById } from "@dafung/core/engine/skills";
+import { trendDamageBonus } from "@dafung/core/engine/world-trend";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { SeatView } from "@app/store/gameStore";
 
 /** 牌文、确认按钮和读屏共用本席草选。尚未选定时，候选清单只供读屏。 */
 export interface JinnangScope {
+  standings?: { seats: SeatBoard["seats"]; cities: SeatBoard["cities"] };
   label: string;
   summary?: string;
+  attack?: { base: number; bonus: number; wind: number; perCity: boolean };
   objects: { id: number; player: Pick<BoardSeat, "guohao" | "colorIndex">; city?: string }[];
   confirmation?:
     | { kind: "single"; action: string }
@@ -51,17 +54,34 @@ export function jinnangPreview(
   const chosen = picked !== undefined;
   const listed = (ids: readonly number[]) =>
     chosen ? [picked] : ids.length <= LIST_LIMIT ? ids : [];
+  const standings = (ids: readonly number[]) => ({
+    seats: seatBoard.seats,
+    cities: ids.map((id) => seatBoard.cities[id]),
+  });
   const cityObject = (id: number) => {
     const { tile, owner } = seatBoard.cities[id];
     if (owner === null) throw new Error(`候选城池 ${tile.name} 缺少城主`);
     return { id, player: owner, city: tile.name };
   };
-  const cityPreview = (ids: readonly number[], attack: boolean): JinnangPreview => ({
+  // 这里列出本击可用的加成。护盾、保城与实际损失由命中回执交代。
+  const attackPreview = (base: number, origin: "jinnang" | "fireBlast" | "fireWall") => {
+    const bonus = snapshot.cityDamageBonus;
+    const wind = trendDamageBonus(snapshot.trend, origin);
+    if (bonus + wind === 0) return;
+    if (origin === "fireBlast" && chosen && seatBoard.cities[picked].owner!.defense === 0) return;
+    return { base, bonus, wind, perCity: origin === "fireWall" };
+  };
+  const cityPreview = (
+    ids: readonly number[],
+    attack?: { base: number; origin: "jinnang" | "fireBlast" },
+  ): JinnangPreview => ({
     cityReadoutTiles: attack ? new Set(ids) : undefined,
     scope: {
       label: chosen ? "目标城池" : attack ? "可攻击城池" : "可选城池",
       summary: chosen ? "目标" : `${attack ? "可攻击" : "可选"} ${ids.length} 城`,
+      standings: chosen && attack ? standings([picked]) : undefined,
       objects: listed(ids).map(cityObject),
+      attack: attack && attackPreview(attack.base, attack.origin),
       confirmation:
         chosen && pendingJinnang !== null
           ? {
@@ -72,20 +92,19 @@ export function jinnangPreview(
           : undefined,
     },
   });
-  if (pendingSkill !== null) {
-    if (targets?.domain !== "city" || available === undefined)
-      throw new Error(`主动技 ${pendingSkill.skillId} 缺少城池选项`);
-    return cityPreview(available, true);
-  }
   const publicBoard = { board, players: snapshot.players, trend: snapshot.trend };
-  if (selectedOption !== null && isSkillOption(selectedOption)) {
-    const skill = activeSkillById(selectedOption.skillId);
+  const skillPlay =
+    pendingSkill ?? (selectedOption && isSkillOption(selectedOption) ? selectedOption : null);
+  if (skillPlay !== null) {
+    const skill = activeSkillById(skillPlay.skillId);
     if (skill.target === "hand") return {};
-    const cities = skillCityTargets(publicBoard, seat, skill);
-    return cityPreview(
-      cities.map(({ tileIndex }) => tileIndex),
-      true,
-    );
+    if (pendingSkill !== null && (targets?.domain !== "city" || available === undefined))
+      throw new Error(`主动技 ${pendingSkill.skillId} 缺少城池选项`);
+    const ids =
+      available === undefined
+        ? skillCityTargets(publicBoard, seat, skill).map(({ tileIndex }) => tileIndex)
+        : available;
+    return cityPreview(ids, { base: skill.params.damage, origin: skill.kind });
   }
   let cardId: string;
   if (pendingJinnang !== null) cardId = playedCardId(pendingJinnang);
@@ -93,10 +112,17 @@ export function jinnangPreview(
   else return {};
   const { effect, targetDomain } = jinnangCardOf(cardId);
   if (effect.kind === "fireWall") {
-    if (available === undefined) return {};
     const sourceTileIndex = picked;
+    const attack = attackPreview(effect.damage, effect.kind);
     if (sourceTileIndex === undefined)
-      return { scope: { label: "可选城池", summary: `可选 ${available.length} 城`, objects: [] } };
+      return {
+        scope: {
+          label: "可选城池",
+          summary: `可选 ${available === undefined ? board.tiles.length : available.length} 城`,
+          objects: [],
+          attack,
+        },
+      };
     const { affectedTiles, ownTiles } = fireWallArea(publicBoard, seat, sourceTileIndex);
     const affected = new Set(affectedTiles);
     const origin = seatBoard.cities[sourceTileIndex].tile.name;
@@ -106,12 +132,14 @@ export function jinnangPreview(
       fireWallPreview: { sourceTileIndex, own: new Set(ownTiles), affected },
       scope: {
         label: "受击城池",
+        attack: affected.size > 0 ? attack : undefined,
         summary: `${origin}起 · ${result}`,
         confirmation:
           ownTiles.length === 0
             ? { kind: "range" }
             : { kind: "own", cities: ownTiles.map((id) => seatBoard.cities[id].tile.name) },
         objects: affectedTiles.map(cityObject),
+        standings: standings(affectedTiles),
       },
     };
   }
@@ -120,7 +148,10 @@ export function jinnangPreview(
       available === undefined
         ? ownedJinnangCityTargets(publicBoard, seat, effect).map(({ tileIndex }) => tileIndex)
         : available;
-    return cityPreview(ids, effect.kind === "cityDamage");
+    return cityPreview(
+      ids,
+      effect.kind === "cityDamage" ? { base: effect.damage, origin: "jinnang" } : undefined,
+    );
   }
   if (targetDomain === "one" || selectedOption?.levy !== undefined) {
     const levy = selectedOption?.levy;

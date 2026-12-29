@@ -453,6 +453,7 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
     { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang", round: 8, turnNumber: 15 },
     { kind: "armFirstTrend", name: "急行千里" },
     { kind: "armHeldSkill", seat: 0, skillId: "jixing" },
+    { kind: "armHeldSkill", seat: 0, skillId: "yingzi" },
     { kind: "giveJinnang", seat: 0, cards: ["急行令", "急行令", "寻宝"] },
     { kind: "pinDice", channel: "march", values: [1] },
   ]);
@@ -460,6 +461,10 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
   expect(liveBroadcast(rail)?.textContent).toMatch(/疾行\+1.*急行千里\+1/);
   expect(host.querySelector(".seat-order")).toBeNull();
   click(TESTIDS.jinnangToggle);
+  const plan = () => rail.querySelector('[aria-label="行军准备"]')?.textContent;
+  expect(plan()).toMatch(/英姿.*1–7.*行军时.*疾行\+1.*急行千里\+1/);
+  expect(plan()).not.toContain("急行令");
+  expect(rail.querySelector('[aria-label^="掷骰 "]')).toBeNull();
   setSnapPin(false);
   const sounds = recordAudio();
   const boardCard = () =>
@@ -474,6 +479,7 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
     await time.frames(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
     click(TESTIDS.pileTreasures);
     expect(boardCard()).toContain("急行令");
+    expect(plan()).toContain(`急行令+${count}`);
     click(TESTIDS.pileBroadcast);
     expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
     expect(host.querySelector(".seat-order")?.textContent).toBe(`+${count}`);
@@ -485,9 +491,14 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
   expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   await act(nextFrame);
+  expect(plan()).toBeUndefined();
   expect(rail.textContent).toMatch(/骰 1\+4.*0\/5/);
-  expect(rail.textContent).not.toContain("急行令+2");
   expect(sounds).toEqual(["marchBonus", "marchBonus", "stamp", "diceLand"]);
+  expect(rail.textContent).toMatch(/急行令\+2.*疾行\+1.*急行千里\+1/);
+  expect(button(TESTIDS.actionButton("skip")).disabled).toBe(false);
+  changeMotion("reduce");
+  await time.settle();
+  expect(rail.textContent).toMatch(/骰 1\+4.*5\/5.*急行令\+2.*疾行\+1.*急行千里\+1/);
 });
 
 it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", async () => {
@@ -698,10 +709,13 @@ for (const motion of ["no-preference", "reduce"]) {
     setSnapPin(false);
     const sounds = recordAudio();
     click(TESTIDS.jinnangCard("挟天子以令诸侯"));
+    const turn = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
+    expect(turn()).not.toContain("额外回合");
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
     expect(sounds).toEqual(motion === "reduce" ? ["stamp"] : []);
+    expect(turn()).toContain("已预约额外回合");
     expect(button(TESTIDS.pileBroadcast).getAttribute("aria-selected")).toBe("true");
     await time.advance(AUTO_ROLL_DELAY_MS + 1);
     expect(sounds.filter((sound) => sound === "stamp" || sound === "diceLand")).toEqual(
@@ -720,6 +734,8 @@ for (const motion of ["no-preference", "reduce"]) {
     });
     expect(decisionPoint).not.toBeNull();
     expect(decisionOptions?.kind).toBe("playJinnang");
+    expect(turn()).toContain("当前回合 5，额外回合");
+    expect(turn()).not.toContain("已预约");
     const pawnTile = () =>
       host
         .querySelector(`[data-token-player="${snapshot.players[0].id}"]`)
@@ -873,7 +889,10 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   click(TESTIDS.pileTreasures);
   viewport.scrollTop = 123;
   expect(liveBroadcast(rail)?.textContent).toBeUndefined();
-  expect(die()?.textContent).toBeUndefined();
+  const progress = () => rail.querySelector('[aria-label="行军进度"]')?.textContent;
+  expect(progress()).toMatch(/骰 2.*2\/3.*疾行\+1/);
+  expect(progress()).toContain(checkpoint.name);
+  expect(progress()).not.toContain(tradeCity.name);
 
   act(() => {
     document.dispatchEvent(new Event("visibilitychange"));
@@ -883,6 +902,7 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
     origin: start.index,
     tileIndex: checkpoint.index,
   });
+  expect(progress()).toMatch(/骰 2.*2\/3.*疾行\+1/);
   click(TESTIDS.reactionEntry);
   expect(viewport.scrollTop).toBe(0);
   click(TESTIDS.reactionDecline);
@@ -935,6 +955,32 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   click(TESTIDS.actionbarPass);
   await time.settle();
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+});
+
+it("拦检超时后减动续行至己都，资源页保留三格实走和作废的一步", async () => {
+  const { controller, rail, time, home, roll } = await startSixStepTurn();
+  const checkpoint = map.board.at(home.index - 1);
+  await roll([
+    { kind: "armPhase", round: 2 },
+    { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 3).index },
+    { kind: "grantProperty", seat: 0, propertyId: checkpoint.propertyId, level: 1 },
+    { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
+    { kind: "giveJinnang", seat: 1, cards: [] },
+    { kind: "pinDice", channel: "march", values: [6, 4] },
+  ]);
+  setSnapPin(false);
+  changeMotion("reduce");
+  click(TESTIDS.actionButton("skip"));
+  await time.settle();
+  const deadline = controller.seatView.reactionDeadlineAt!;
+  click(TESTIDS.reactionMinimize);
+  click(TESTIDS.pileTreasures);
+  const progress = () => rail.querySelector('[aria-label="行军进度"]')?.textContent;
+  expect(progress()).toContain(`2/4暂驻${checkpoint.name}等待魏`);
+  await time.advance(deadline - performance.now() + 1);
+  expect(controller.seatView.snapshot.pendingReaction).toBeNull();
+  expect(controller.seatView.snapshot.players[0].jinnangHand).toContain("半路杀出");
+  expect(progress()).toContain(`3/4驻跸${home.name}余 1 步作废`);
 });
 
 it("切到锦囊收到新行动后，回播报保留上一席行军的位置并可回到最新", async () => {

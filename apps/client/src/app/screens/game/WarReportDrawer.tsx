@@ -20,6 +20,7 @@ import { RoundClose } from "@app/screens/shared/RoundClose";
 import { InkBreathe } from "@app/screens/shared/ArtifactEmpty";
 import { recordFrameWork } from "@app/frameDiag";
 import type { ActionProgress } from "@app/fx/presentation";
+import { useFxStore } from "@app/fx/fxStore";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { visibleWarReport, type BroadcastGroup } from "@app/fx/recent-broadcast";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
@@ -78,10 +79,28 @@ export function useWarReport({
     }
     return groups.some((group) => group.actions.some((action) => action.lastSeq > seq));
   }, [open, snapshot.log, snapshot.logCount, groups]);
-  const warReport = useMemo(
-    () => visibleWarReport(reportEntries, snapshot.log, groups, playback, progress),
-    [reportEntries, snapshot.log, groups, playback, progress],
-  );
+  const changes = useFxStore((s) => s.pendingSeatChanges);
+  const warReport = useMemo(() => {
+    const visible = visibleWarReport(reportEntries, snapshot.log, groups, playback, progress);
+    // 途经城的实收后紧接触发。实收行挂触发事实，下一行是该技能的简报。
+    const pending = new Set(changes.filter((row) => row.passed).map((row) => row.seq + 1));
+    if (!pending.size) return visible;
+    const hidden = new Set<number>();
+    for (const { offset } of visible) {
+      if (
+        snapshot.log[offset].broadcast?.some(
+          (fact) =>
+            fact.kind === "skillFired" &&
+            fact.moment === "MarchPassedCity" &&
+            pending.has(fact.seq),
+        )
+      ) {
+        hidden.add(offset);
+        hidden.add(offset + 1);
+      }
+    }
+    return visible.filter(({ offset }) => !hidden.has(offset));
+  }, [reportEntries, snapshot.log, groups, playback, progress, changes]);
   const [warReadOffset, setWarReadOffset] = useState(-1);
   const warUnread = useMemo(() => {
     const readIndex = warReport.findIndex(({ offset }) => offset === warReadOffset);

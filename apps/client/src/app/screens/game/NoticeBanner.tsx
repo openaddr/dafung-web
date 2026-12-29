@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { Board } from "@dafung/core/engine/board";
 import { JINNANG_VERDICT, type BroadcastNotice } from "@app/fx/broadcast-notice";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
@@ -15,6 +16,8 @@ import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
+import { useMotionBeat } from "@app/fx/use-motion-beat";
+import type { BroadcastGroup } from "@app/fx/recent-broadcast";
 import { seatRail, visibleSeatAnchor } from "@app/fx/seat-cash";
 import {
   ownFire,
@@ -44,7 +47,16 @@ import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { publicCardPlacement, publicCardStack } from "./public-card-placement";
 import { TESTIDS } from "./testids";
+import { MatchSeal } from "./MatchHeading";
+import { ExchangeCards, exchangeReading, useBorrowedCard } from "./SkillTransfer";
+import { Sym } from "../shared/Sym";
 import { TreasureExploration } from "./TreasureExploration";
+import {
+  TreasureTransfer,
+  StolenTreasure,
+  useBoardTrade,
+  type BoardTrade,
+} from "./TreasureTransfer";
 
 /** 公开出牌从国号飞入，探宝成功沿相同锚点反向交给得宝席。 */
 function cardFlight(
@@ -53,13 +65,21 @@ function cardFlight(
   duration: number,
   rail = seatRail(),
   scale = 1,
+  fromHand = false,
 ) {
-  const seatCash = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
-  const origin = seatCash?.closest(".seat")?.querySelector(".pseal");
+  const origin = fromHand
+    ? rail.querySelector(`[data-hand-count-seat="${seat}"]`)
+    : rail
+        .querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`)
+        ?.closest(".seat")
+        ?.querySelector(".pseal");
   if (origin == null || target === null) throw new Error(`亮牌缺少席位 ${seat} 或牌面锚点`);
   const from = visibleSeatAnchor(rail, origin);
   if (from === null) return null;
-  const to = target.getBoundingClientRect();
+  return cardLanding(from, target.getBoundingClientRect(), duration, scale);
+}
+
+function cardLanding(from: DOMRect, to: DOMRect, duration: number, scale: number) {
   return {
     left: to.x,
     top: to.y,
@@ -67,7 +87,7 @@ function cardFlight(
     "--public-card-from-x": `${(from.x + from.width / 2 - to.x - to.width / 2) / scale}px`,
     "--public-card-from-y": `${(from.y + from.height / 2 - to.y - to.height / 2) / scale}px`,
     animationDuration: `${duration}ms`,
-  } as CSSProperties;
+  };
 }
 
 function PublicCardFace({
@@ -77,6 +97,7 @@ function PublicCardFace({
   scale,
   player,
   enterMs,
+  discardDelay,
 }: {
   card: PublicCard | SkillPublicCard["root"];
   root: boolean;
@@ -84,7 +105,10 @@ function PublicCardFace({
   scale: number;
   player: GameSnapshot["players"][number];
   enterMs: number | null;
+  /** 实弃从目标公开张数离手，绝不定位原手牌。 */
+  discardDelay?: number;
 }) {
+  const discarded = discardDelay !== undefined;
   const target = useRef<HTMLDivElement>(null);
   const seal = playerSealPaint(player.colorIndex);
   // 当前环可先于串行播放器到达。每张牌只在首次入叠时起飞，恢复的静牌不会补飞。
@@ -97,8 +121,8 @@ function PublicCardFace({
   useLayoutEffect(() => {
     if (duration === null || flightScale === 0) return;
     // 识破在叠牌内入位，位移同样经过外层缩放。原牌在全屏飞行层，用屏幕坐标。
-    setFlight(cardFlight(target.current, card.seat, duration, seatRail(), flightScale));
-  }, [duration, card.seat, flightScale]);
+    setFlight(cardFlight(target.current, card.seat, duration, seatRail(), flightScale, discarded));
+  }, [duration, card.seat, flightScale, discarded]);
   useLayoutEffect(() => {
     if (flight === null) return;
     if (enterMs === null) {
@@ -125,7 +149,10 @@ function PublicCardFace({
   );
   const face =
     "cardId" in card ? (
-      <MatchJinnangCardFace cardId={card.cardId}>{source}</MatchJinnangCardFace>
+      <MatchJinnangCardFace cardId={card.cardId} data-discarded={discarded || undefined}>
+        {source}
+        {discarded && <span className="public-discard-count">−1</span>}
+      </MatchJinnangCardFace>
     ) : (
       <MatchSkillCardFace skill={activeSkillById(card.skillId)}>{source}</MatchSkillCardFace>
     );
@@ -135,7 +162,13 @@ function PublicCardFace({
     <div
       className="public-card-flight"
       aria-hidden
-      style={reply ? { ...flight, left: 0, top: 0 } : flight}
+      style={
+        reply
+          ? { ...flight, left: 0, top: 0 }
+          : discarded
+            ? { ...flight, animationDelay: `${discardDelay}ms` }
+            : flight
+      }
       ref={overlay}
     >
       {face}
@@ -150,12 +183,17 @@ function PublicCardFace({
       aria-hidden
     >
       {face}
+      {reply && (
+        <svg className="counter-link" viewBox="0 0 10 16">
+          <path d="M1 8 9 1 7 8l2 7Z" />
+        </svg>
+      )}
       {reply ? moving : flying && createPortal(moving, document.body)}
     </div>
   );
 }
 
-function useCardPosition(table: PublicCardTable | PublicExploration) {
+function useCardPosition(table: Parameters<typeof publicCardPlacement>[0]) {
   const slot = useRef<HTMLDivElement>(null);
   const [announcement] = useState(table);
   const [position, setPosition] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
@@ -208,8 +246,94 @@ function useCardPosition(table: PublicCardTable | PublicExploration) {
     const occupied = opened.map((choice) => choice.getBoundingClientRect());
     if (boardClearance(node.getBoundingClientRect(), occupied) < 0) place(board);
   });
-  const style = position && { left: position.left, top: position.top, scale: position.scale };
+  const style = position
+    ? { left: position.left, top: position.top, scale: position.scale }
+    : undefined;
   return { slot, position, style };
+}
+
+function TradeNotice({
+  trade,
+  snapshot,
+  board,
+}: {
+  trade: BoardTrade;
+  snapshot: GameSnapshot;
+  board: Board;
+}) {
+  const { slot, style, position } = useCardPosition({
+    kind: "treasure",
+    tileIndex: trade.tileIndex,
+  });
+  return (
+    <div
+      ref={slot}
+      className="public-card-slot treasure-transfer-slot"
+      style={style}
+      data-edge={position?.edge}
+    >
+      <TreasureTransfer
+        transfer={trade}
+        snapshot={snapshot}
+        city={board.at(trade.tileIndex).name}
+      />
+    </div>
+  );
+}
+
+function BorrowedCardFace({
+  frame,
+  cardId,
+  player,
+}: {
+  frame: StrikeFrame;
+  cardId: string;
+  player: GameSnapshot["players"][number];
+}) {
+  const { tileIndex, cityName } = frame.strike;
+  const { slot, position, style } = useCardPosition({ kind: "treasure", tileIndex });
+  const reduced = usePrefersReducedMotion();
+  const moved = useRef(false);
+  useLayoutEffect(() => {
+    if (!position || moved.current) return;
+    moved.current = true;
+    if (reduced || frame.aligned) return;
+    const target = slot.current!;
+    const source = target
+      .closest(".board-area")!
+      .querySelector(`#bv-tiles ${TESTIDS.city(tileIndex)}`)!;
+    const face = target.querySelector<HTMLElement>(".match-card-frame")!;
+    const landing = cardLanding(
+      source.getBoundingClientRect(),
+      face.getBoundingClientRect(),
+      FX.handDrawMs,
+      position.scale,
+    );
+    face.style.setProperty("--public-card-from-x", landing["--public-card-from-x"]);
+    face.style.setProperty("--public-card-from-y", landing["--public-card-from-y"]);
+    face.style.animationDuration = landing.animationDuration;
+    face.classList.add("borrowed-card");
+    return () => face.classList.remove("borrowed-card");
+  }, [position, tileIndex, slot, reduced, frame.aligned]);
+  return (
+    <div
+      ref={slot}
+      className="public-card-slot treasure-transfer-slot"
+      style={style}
+      data-edge={position?.edge}
+    >
+      <div
+        className="treasure-transfer"
+        role="status"
+        aria-label={`${player.guohao}草船借箭，从${cityName}收下${cardId}`}
+      >
+        {cityName}
+        <Sym name="back" className="rotate-180" size={16} />
+        <MatchJinnangCardFace cardId={cardId} />
+        <MatchSeal player={player} />
+      </div>
+    </div>
+  );
 }
 
 function ExplorationNotice({ table }: { table: PublicExploration }) {
@@ -292,6 +416,24 @@ function PublicCardsNotice({
           ? []
           : [table.response];
   const count = cards.length;
+  const discard = table.kind === "jinnang" ? table.dismantle : undefined;
+  const grip = useMotionBeat(discard && !reducedMotion ? frame?.pawnBeat : undefined);
+  const effect = table.kind === "jinnang" ? jinnangCardOf(table.root.cardId).effect.kind : null;
+  const exchange = table.kind === "skill" ? table.exchange : frame?.replacement;
+  let outcome = exchange ? exchangeReading(exchange) : "";
+  if (
+    table.kind === "jinnang" &&
+    table.targets.kind === "seat" &&
+    (table.stage === "played" || table.stage === "restored")
+  ) {
+    if (discard) {
+      const name = snapshot.players[discard.targetSeat].guohao;
+      outcome = `，${name}${discard.discardedCardId === null ? "无牌可弃" : "弃置" + discard.discardedCardId}`;
+    } else if (effect === "peek" || effect === "skipDraw") {
+      const name = snapshot.players[table.targets.ids[0]].guohao;
+      outcome = effect === "peek" ? `，窥探${name}的锦囊` : `，${name}跳过下次摸牌`;
+    }
+  }
   const layout = publicCardStack(table, count);
   const style: CSSProperties & Record<`--${string}`, number> = {
     ...placement,
@@ -301,10 +443,15 @@ function PublicCardsNotice({
     "--stamp-space": layout.stamp,
   };
   const label = cards
-    .map((card) => {
-      const action =
-        "skillId" in card ? `发动${activeSkillById(card.skillId).name}` : `打出${card.cardId}`;
-      return snapshot.players[card.seat].guohao + action;
+    .map((card, index) => {
+      const actor = snapshot.players[card.seat].guohao;
+      if ("skillId" in card) return `${actor}发动${activeSkillById(card.skillId).name}`;
+      if (table.kind !== "jinnang" || index === 0) return `${actor}打出${card.cardId}`;
+      // 按整叠的公开顺序读出所指，不把同席的两张同名牌合并。
+      const owner = snapshot.players[cards[index - 1].seat].guohao;
+      const target =
+        index === 1 ? `${owner}的${table.root.cardId}` : `第${index - 1}张识破（${owner}）`;
+      return `${actor}用${card.cardId}应对${target}`;
     })
     .join("，");
 
@@ -330,13 +477,21 @@ function PublicCardsNotice({
           ? frame.enterMs
           : null;
   return (
-    <div className="public-card-slot" style={style} ref={slot} data-edge={position?.edge}>
+    <div
+      className="public-card-slot"
+      style={style}
+      ref={slot}
+      data-exchange={exchange && true}
+      data-edge={position?.edge}
+      data-theft={effect === "stealTreasure" || undefined}
+      data-dismantle={effect === "dismantle" || undefined}
+    >
       {position !== null && (
         <div
           className="public-card-table"
           // 活窗由应答公告通知。整叠按序可查，只在揭晓后主动报告判词。
           role={table.stage === "waiting" ? "img" : "status"}
-          aria-label={label + result + (emptyFire ? "，无城受击" : "")}
+          aria-label={label + result + outcome + (emptyFire ? "，无城受击" : "")}
           aria-description={
             table.stage === "waiting"
               ? "等待响应"
@@ -383,6 +538,28 @@ function PublicCardsNotice({
             </span>
           )}
         </div>
+      )}
+      {position !== null &&
+        discard &&
+        (discard.discardedCardId === null ? (
+          <div className="empty-grip" aria-hidden>
+            <MatchSeal player={snapshot.players[discard.targetSeat]} />
+            <span>0</span>
+          </div>
+        ) : (
+          <PublicCardFace
+            card={{ seat: discard.targetSeat, cardId: discard.discardedCardId }}
+            player={snapshot.players[discard.targetSeat]}
+            root={false}
+            reply={false}
+            scale={position.scale}
+            enterMs={grip && grip.delay > -grip.duration ? grip.duration : null}
+            discardDelay={grip ? grip.delay : 0}
+          />
+        ))}
+      {exchange && <ExchangeCards exchange={exchange} aligned={frame?.aligned} />}
+      {table.kind === "jinnang" && table.theft && (
+        <StolenTreasure snapshot={snapshot} thiefSeat={table.root.seat} {...table.theft} />
       )}
     </div>
   );
@@ -642,6 +819,7 @@ function StrikeReceipt({
 
 /** 放到桌面的公开牌，独立于播报页的文字记录。 */
 export function NoticeBanner({
+  groups,
   table,
   frame,
   snapshot,
@@ -649,6 +827,7 @@ export function NoticeBanner({
   verdict,
   broadcastVisible,
 }: {
+  groups: readonly BroadcastGroup[];
   broadcastVisible: boolean;
   table: PublicCardTable | null;
   frame: PublicCardsFx | null;
@@ -657,6 +836,8 @@ export function NoticeBanner({
   verdict: BroadcastNotice | null;
 }) {
   const cue = useFxStore((state) => state.treasureExploration);
+  const trade = useBoardTrade(snapshot, board, groups);
+  const borrowed = useBorrowedCard(groups);
   // 摘要可能已经含下一张寻宝。只让未读完的识破终判优先，上席仍在行军时可立即静读。
   const readingCounter = useFxStore(
     (state) =>
@@ -681,6 +862,22 @@ export function NoticeBanner({
     );
   return (
     <div className="notice-slot" data-testid={TESTIDS.noticeBanner}>
+      {table === null && trade !== null && (
+        <TradeNotice
+          key={`${trade.tileIndex}/${trade.kind}`}
+          trade={trade}
+          snapshot={snapshot}
+          board={board}
+        />
+      )}
+      {snapshot.pendingReaction === null && borrowed && (
+        <BorrowedCardFace
+          key={borrowed.id}
+          frame={borrowed.frame}
+          cardId={borrowed.cardId}
+          player={snapshot.players[borrowed.seat]}
+        />
+      )}
       {snapshot.pendingReaction === null && (
         <StrikeReceipt
           table={table}
@@ -695,7 +892,9 @@ export function NoticeBanner({
           key={
             table.kind === "jinnang" && table.rootSeq !== null
               ? `${snapshot.gameId}:${table.rootSeq}`
-              : frame?.id
+              : frame?.replacement
+                ? `swap-${frame.id}`
+                : frame?.id
           }
           table={table}
           frame={frame}

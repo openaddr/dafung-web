@@ -5,22 +5,24 @@ import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
-import { formatCashChange } from "@dafung/core/engine/money";
+import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
-import { pendingStrikeCash, strikeCashReceipt, visibleCityCount } from "@app/fx/city-strike";
+import { pendingStrikeCash, strikeCashReceipt } from "@app/fx/city-strike";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { FX } from "@app/fx/timings";
-import { useSeatCash } from "@app/fx/seat-cash";
+import { skillIncomeLabel, useSeatCash } from "@app/fx/seat-cash";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { LONG_PRESS_MS } from "@app/hooks/use-long-press";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { getController } from "@app/controllers/registry";
+import type { CashStanding, CashStandings } from "./cash-standings";
 import { observeSeatEdgeReceipts, useSeatEdgeDelta } from "./seat-edge-receipts";
 import { cashChangeClass, useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
+import type { useBroadcastStatus } from "./broadcast-status";
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
 interface SeatTargetState {
@@ -37,10 +39,12 @@ interface SeatCellProps {
   skipNextDraw: boolean;
   receiptEdge?: HTMLDivElement;
   self: boolean;
-  active: boolean;
-  extraTurn: number | null;
+  active: "当前行动" | "待答" | null;
+  turn: SeatRailProps["turn"];
+  confirmed: string | null;
   marchOrder: { text: string; orderSteps: number } | null;
   winner: boolean;
+  standing: CashStanding;
   hosted: boolean;
   located: boolean;
   reactionTarget: boolean;
@@ -66,9 +70,13 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.receiptEdge === b.receiptEdge &&
     a.self === b.self &&
     a.active === b.active &&
-    a.extraTurn === b.extraTurn &&
+    a.turn?.number === b.turn?.number &&
+    a.turn?.extra === b.turn?.extra &&
+    a.turn?.reserved === b.turn?.reserved &&
+    a.confirmed === b.confirmed &&
     a.marchOrder?.text === b.marchOrder?.text &&
     a.winner === b.winner &&
+    a.standing?.description === b.standing?.description &&
     a.hosted === b.hosted &&
     a.located === b.located &&
     a.reactionTarget === b.reactionTarget &&
@@ -91,9 +99,11 @@ const SeatCell = memo(function SeatCell({
   receiptEdge,
   self,
   active,
-  extraTurn,
+  turn,
+  confirmed,
   marchOrder,
   winner,
+  standing,
   hosted,
   located,
   reactionTarget,
@@ -108,9 +118,11 @@ const SeatCell = memo(function SeatCell({
     self && "本席",
     located && "已定位",
     hosted && "托管中",
-    p.isBankrupt ? "已破产" : active && "当前行动",
+    turn && `当前回合 ${turn.number}${turn.extra ? "，额外回合" : ""}`,
+    turn?.reserved && "已预约额外回合",
+    confirmed && `${confirmed}，等待其他席`,
+    p.isBankrupt ? "已破产" : active,
     winner && "胜者",
-    extraTurn !== null && "额外回合",
     marchOrder?.text,
   ]
     .filter(Boolean)
@@ -135,15 +147,18 @@ const SeatCell = memo(function SeatCell({
   });
   const handCount = p.jinnangHandCount;
   const treasureCount = p.treasures.length;
-  const cityCount = useFxStore((s) => visibleCityCount(s.strike, seat, p.properties.length));
+  const cityCount = p.properties.length;
   const source = useFxStore((state) => cardSourceSeat(state) === seat);
   const seatSkill = useFxStore((s) => s.seatSkills.get(seat));
+  const origin = seatSkill?.kind === "passiveSkill" && seatSkill.source;
+  const skillName = seatSkill && skillById(seatSkill.skillId).name;
   const exit = useFxStore(({ bankruptcyExit }) =>
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
-  const cash = held === null ? p.cash : held;
+  const cash = p.cash;
   const drawStatus = skipNextDraw ? "，兵粮寸断，跳过下次摸牌" : "";
   const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张${drawStatus}，珍宝 ${treasureCount} 件`;
+  const reading = standing ? `${assets}，${standing.description}` : assets;
   const income = useFxStore(({ strike }) =>
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
   );
@@ -152,6 +167,7 @@ const SeatCell = memo(function SeatCell({
     const cue = publicCards?.pawnBeat;
     if (cue?.kind === "stealTreasure" && (cue.target === seat || cue.source === seat)) return cue;
     if (cue?.kind === "skipDraw" && cue.target === seat && skipNextDraw) return cue;
+    if (cue?.kind === "dismantle" && cue.target === seat && cue.discarded) return cue;
     return undefined;
   });
   const timing = useMotionBeat(beat);
@@ -191,13 +207,23 @@ const SeatCell = memo(function SeatCell({
     if (frame?.group) return "城池收支合计";
     return receipt < 0 ? "都城失守扣款" : "城池奖励";
   });
-  const cashFloats = useDeltaFloat(staticReceipt ? null : cash, change, reduced);
-  // 屏外只转显席位已经揭晓的同一笔收支。查阅、减动和校准仍由原回执控制。
-  const delta = useSeatEdgeDelta(staticReceipt ? change : cashFloats[0]);
+  const cashFloats = useDeltaFloat(staticReceipt ? null : cash, change, reduced, seat);
+  const formatDelta = (value: number) =>
+    cashFloats[0]?.levy && value === 0 ? formatMoney(value) : formatCashChange(value);
+  // 城旁已完整显示的实扣只保留席位余额和读屏。合计净额与旁人的收益仍各自显示。
+  const payment = staticReceipt ? change : cashFloats[0];
+  const delta = useSeatEdgeDelta(payment);
+  const splitCash =
+    seatSkill && (cashFloats[0]?.levy || (origin && origin.kind === "loss" && receipt !== null));
   const receiptDigits = staticReceipt
     ? String(Math.abs(receipt)).length
     : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
   const seal = playerSealPaint(p.colorIndex);
+  const cashGap = standing && (
+    <span className="cash-gap" data-lead={standing.lead} aria-hidden>
+      {standing.caption}
+    </span>
+  );
   // 长按只查阅，不改变定位或出牌目标。出局席已无棋可定位，保留轻点查阅。
   const onPress = p.isBankrupt ? onInspectSeat : onLocateSeat;
   const touch = useButtonTouch(
@@ -212,8 +238,11 @@ const SeatCell = memo(function SeatCell({
       data-strike-source={source || undefined}
       data-march-source={moving || undefined}
       data-exiting={exit !== null || undefined}
+      data-split-cash={splitCash || undefined}
       aria-label={winner ? `${p.guohao} · 胜者` : undefined}
       data-seat-reaction-target={reactionTarget || undefined}
+      data-turn={turn?.number}
+      data-answered={confirmed !== null || undefined}
       className={
         "seat" +
         (self ? " self" : "") +
@@ -237,9 +266,27 @@ const SeatCell = memo(function SeatCell({
       <div className="seat-readout" data-long-cash={cash >= 100000 || undefined} aria-hidden>
         <span className="pseal" data-long={p.guohao.length > 1 || undefined}>
           {p.guohao}
-          {extraTurn !== null && (
-            <svg key={extraTurn} className="seat-extra-turn" viewBox="0 0 40 40" aria-hidden>
-              <path d="M6 29A17 17 0 1 1 33 31L38 28 29 39 28 25 31 29A14 14 0 1 0 8 28Z" />
+          {turn && (turn.extra || turn.reserved) && (
+            <svg
+              className="seat-extra-turn"
+              data-current={turn.extra || undefined}
+              viewBox="0 0 40 40"
+              aria-hidden
+            >
+              {turn.extra ? (
+                <path d="M6 29A17 17 0 1 1 33 31L38 28 29 39 28 25 31 29A14 14 0 1 0 8 28Z" />
+              ) : (
+                <circle
+                  cx="20"
+                  cy="20"
+                  r="16"
+                  fill="none"
+                  stroke="var(--color-gold-bright)"
+                  strokeWidth="3"
+                  strokeDasharray="6 4"
+                />
+              )}
+              {turn.reserved && <path d="M4 23h4v5h5v4H8v5H4v-5H0v-4h4Z" />}
             </svg>
           )}
           {hosted && (
@@ -285,8 +332,11 @@ const SeatCell = memo(function SeatCell({
           </span>
           <span
             className="ai"
-            data-scheme-cue={beat?.kind === "skipDraw" ? "cut" : undefined}
-            style={beat?.kind === "skipDraw" ? emphasis : undefined}
+            key={beat?.kind === "dismantle" ? beat.at : "hand"}
+            data-scheme-cue={
+              beat?.kind === "skipDraw" ? "cut" : beat?.kind === "dismantle" ? "lose" : undefined
+            }
+            style={beat?.kind === "skipDraw" || beat?.kind === "dismantle" ? emphasis : undefined}
             data-testid={TESTIDS.seatAttr(seat, "hand")}
             aria-label={`锦囊手牌 ${handCount}`}
           >
@@ -333,6 +383,31 @@ const SeatCell = memo(function SeatCell({
           </span>
         </div>
       </div>
+      {standing && (
+        <span
+          className="cash-progress"
+          aria-hidden
+          data-lead={standing.lead}
+          data-reached={standing.reached || undefined}
+        >
+          <span style={{ width: `${100 * standing.ratio}%` }} />
+        </span>
+      )}
+      {(standing?.lead || standing?.reached || self) &&
+        !seatSkill &&
+        !marchOrder &&
+        !confirmed &&
+        !payment &&
+        cashGap}
+      {receiptEdge &&
+        standing?.lead &&
+        createPortal(
+          <span data-testid={TESTIDS.seatEdgeLead(seat)} data-cash-lead={seat}>
+            <span>{p.guohao}</span>
+            {cashGap}
+          </span>,
+          receiptEdge,
+        )}
       {receiptEdge &&
         delta !== undefined &&
         createPortal(
@@ -342,11 +417,15 @@ const SeatCell = memo(function SeatCell({
             className={cashChangeClass(delta)}
           >
             <span>{p.guohao}</span>
-            {formatCashChange(delta)}
+            {formatDelta(delta)}
           </span>,
           receiptEdge,
         )}
-      {staticReceipt ? (
+      {payment?.capitalLoss && delta === undefined ? (
+        <span role="status" className="sr-only">
+          {p.guohao}都城失守扣款{formatCashChange(payment.delta)}
+        </span>
+      ) : staticReceipt ? (
         <span role="status" className={"seat-income " + cashChangeClass(receipt)}>
           <span className="sr-only">
             {p.guohao}
@@ -355,7 +434,7 @@ const SeatCell = memo(function SeatCell({
           {formatCashChange(receipt)}
         </span>
       ) : (
-        <DeltaFloats floats={cashFloats} fmt={formatCashChange} />
+        <DeltaFloats floats={cashFloats} fmt={formatDelta} guohao={p.guohao} />
       )}
       {marchOrder && !seatSkill && receipt === null && cashFloats.length === 0 && (
         <span className="seat-order" key={marchOrder.orderSteps} aria-hidden>
@@ -365,23 +444,41 @@ const SeatCell = memo(function SeatCell({
           +{marchOrder.orderSteps}
         </span>
       )}
-      {seatSkill && !staticReceipt && (
+      {seatSkill && (!staticReceipt || splitCash) && (
         <div
           role="status"
           className="seat-skill"
           key={seatSkill.id}
           data-replaced={seatSkill.kind === "skillReplaced" || undefined}
-          data-changed={seatSkill.cash || seatSkill.steps ? true : undefined}
+          data-changed={
+            seatSkill.skillId !== "suifeng" && (seatSkill.cash || seatSkill.steps)
+              ? true
+              : undefined
+          }
+          data-source={origin && seatSkill.showingSource ? origin.kind : undefined}
         >
           <span>
             <span className="sr-only">
+              {origin &&
+                (origin.kind === "loss"
+                  ? `${origin.capital === undefined ? "" : skillIncomeLabel(origin) + "，"}${origin.guohao}失去${origin.amount}两，`
+                  : `${origin.kind === "card" ? origin.guohao : ""}${skillIncomeLabel(origin)}，`)}
               {p.guohao}
               {seatSkill.kind === "skillReplaced" ? "换入" : "触发"}
+              {skillName}
             </span>
-            {skillById(seatSkill.skillId).name}
+            <span aria-hidden>
+              {origin && seatSkill.showingSource ? skillIncomeLabel(origin) : skillName}
+            </span>
           </span>
           {seatSkill.cash !== undefined && (
-            <span className="text-money">
+            <span
+              className={
+                origin && origin.kind === "loss" && seatSkill.showingSource
+                  ? "sr-only"
+                  : "text-money"
+              }
+            >
               +{seatSkill.cash}
               <span className="sr-only">两</span>
             </span>
@@ -395,10 +492,10 @@ const SeatCell = memo(function SeatCell({
           type="button"
           data-testid={TESTIDS.seatLocate(seat)}
           className="seat-target"
-          aria-current={active || undefined}
+          aria-current={active !== null || undefined}
           disabled={onPress === undefined}
           aria-pressed={p.isBankrupt ? undefined : located}
-          aria-label={`${p.isBankrupt ? "查看玩家详情" : located ? "取消定位" : "沙盘定位"} · ${seatLabel}，${assets}`}
+          aria-label={`${p.isBankrupt ? "查看玩家详情" : located ? "取消定位" : "沙盘定位"} · ${seatLabel}，${reading}`}
           aria-haspopup={p.isBankrupt ? "dialog" : undefined}
           aria-description={description || undefined}
           onClick={onPress && (() => onPress(seat))}
@@ -410,12 +507,13 @@ const SeatCell = memo(function SeatCell({
           type="button"
           data-testid={TESTIDS.seatTarget(seat)}
           className="seat-target"
+          aria-current={active !== null || undefined}
           disabled={target.locked}
           aria-pressed={target.available || target.selected ? target.selected : undefined}
           aria-label={
             target.available
-              ? `${target.selected ? "取消指定" : "指定"} ${seatLabel} 为目标，${assets}`
-              : `查看 ${seatLabel} · ${target.reason}，${assets}`
+              ? `${target.selected ? "取消指定" : "指定"} ${seatLabel} 为目标，${reading}`
+              : `查看 ${seatLabel} · ${target.reason}，${reading}`
           }
           aria-description={description || undefined}
           onClick={() => target.onPick(seat)}
@@ -433,9 +531,12 @@ interface SeatRailProps {
   warlords: readonly (WarlordDetails & { skipNextDraw: boolean })[];
   selfSeat: number;
   activeSeat: number | null;
-  extraTurn: { seat?: number; turn: number } | null;
+  asking: boolean;
+  turn: ReturnType<typeof useBroadcastStatus>["turn"];
+  confirmed: string | null;
   marchOrder: { seat: number; text: string; orderSteps: number } | null;
   winner: string | null;
+  standings: CashStandings;
   locatedSeat?: number;
   announcedSeats?: readonly number[];
   onLocateSeat: (seat: number) => void;
@@ -450,9 +551,12 @@ export function SeatRail({
   warlords,
   selfSeat,
   activeSeat,
-  extraTurn,
+  asking,
+  turn,
+  confirmed,
   marchOrder,
   winner,
+  standings,
   locatedSeat,
   announcedSeats,
   onLocateSeat,
@@ -519,19 +623,20 @@ export function SeatRail({
     return () => observer.disconnect();
   }, [count, onRoundInHeadingChange, updateSeatGauge]);
 
-  // 只把新行动席带进可见范围。到账、翻页和定位都不改变手动阅读的位置。
+  // 限时应答只移交金签。原回合内暂收、确认和换窗都保持手动滚动的位置。
+  const followSeat = asking && turn !== null ? turn.seat : activeSeat;
   useLayoutEffect(() => {
     const list = rail.current!;
-    if (activeSeat === null || list.scrollHeight <= list.clientHeight) return;
+    if (followSeat === null || list.scrollHeight <= list.clientHeight) return;
     const height = list.scrollHeight / count;
     // 换席可能赶在手动滚动吸附前，按整行上下沿判断是否被裁掉。
-    const top = activeSeat * height;
+    const top = followSeat * height;
     const bottom = top + height;
     if (top < list.scrollTop) list.scrollTop = top;
     else if (bottom > list.scrollTop + list.clientHeight)
       list.scrollTop = bottom - list.clientHeight;
     updateSeatGauge(list);
-  }, [activeSeat, count, updateSeatGauge]);
+  }, [followSeat, count, updateSeatGauge]);
 
   return (
     <aside
@@ -561,10 +666,12 @@ export function SeatRail({
             skipNextDraw={p.skipNextDraw}
             receiptEdge={edges[seat]}
             self={seat === selfSeat}
-            active={seat === activeSeat}
-            extraTurn={extraTurn?.seat === seat ? extraTurn.turn : null}
+            active={seat === activeSeat ? (asking ? "待答" : "当前行动") : null}
+            turn={seat === turn?.seat ? turn : null}
+            confirmed={seat === selfSeat ? confirmed : null}
             marchOrder={marchOrder?.seat === seat ? marchOrder : null}
             winner={winner === p.id}
+            standing={standings && standings[seat]}
             hosted={hosted(seat)}
             located={locatedSeat === seat}
             reactionTarget={announcedSeats?.includes(seat) === true}
@@ -576,7 +683,12 @@ export function SeatRail({
       </ol>
       <div className="seat-edge-receipts" ref={above} aria-hidden />
       <div className="seat-edge-receipts below" ref={below} aria-hidden />
-      <span className="seat-scroll-gauge" ref={gauge} aria-hidden hidden />
+      <span className="seat-scroll-gauge" ref={gauge} aria-hidden hidden>
+        {standings?.some((row, seat) => row?.lead && edges[seat] === above.current) && <i />}
+        {standings?.some((row, seat) => row?.lead && edges[seat] === below.current) && (
+          <i className="below" />
+        )}
+      </span>
       {round !== null && (
         <div className="match-round">
           第 <span>{round}</span> 轮

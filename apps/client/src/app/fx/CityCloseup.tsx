@@ -1,5 +1,7 @@
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
+import { FireGlyph } from "@app/components/board/CityBurningBadge";
+import type { TileVisualState } from "@app/components/board/city-scene";
 import { cityLevelReading } from "./city-settlement";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 
@@ -19,7 +21,7 @@ export function CapitalLoss({ stage, loss }: { stage: Stage; loss: StrikeLoss })
   );
 }
 
-function CitySeal({ guohao, color }: { guohao: string; color: number }) {
+export function CitySeal({ guohao, color }: { guohao: string; color: number }) {
   const seal = playerSealPaint(color);
   return (
     <span
@@ -28,6 +30,58 @@ function CitySeal({ guohao, color }: { guohao: string; color: number }) {
     >
       {guohao}
     </span>
+  );
+}
+
+/** 风纹随该城减数揭晓，贴在实扣旁，静显时仍可辨认来源。 */
+export function EastWind({ bonus }: { bonus: number }) {
+  return (
+    <span className="city-east-wind" aria-hidden="true">
+      <svg
+        width="1.25em"
+        height="0.65em"
+        viewBox="0 0 25 20"
+        preserveAspectRatio="none"
+        fill="none"
+      >
+        <path
+          d="M22 7H12C4 7 11 -2 14 4M23 11H5C-1 11 3 4 6 7M19 15H9C5 15 7 21 11 18"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="2.3"
+        />
+      </svg>
+      +{bonus}
+    </span>
+  );
+}
+
+/** 火纹贴施火者的印，白盾与实扣防御分开。沿用原城的减数位置。 */
+export function BurningLoss({ state }: { state: TileVisualState }) {
+  const { fireSourceGuohao, fireSourceColorIndex, shieldLoss, defenseLoss } = state;
+  return (
+    <>
+      <span className="city-fire-source">
+        <svg width="0.9em" height="1.1em" viewBox="-1 0 24 30" aria-hidden="true">
+          <FireGlyph />
+        </svg>
+        {fireSourceGuohao !== undefined && fireSourceColorIndex !== undefined && (
+          <CitySeal guohao={fireSourceGuohao} color={fireSourceColorIndex} />
+        )}
+      </span>
+      {shieldLoss !== undefined && shieldLoss > 0 && (
+        <span className="city-fire-shield">
+          <svg width="0.85em" height="1em" viewBox="0 0 16 18" aria-hidden="true">
+            <path d="M8 0L15 3V9Q15 14 8 18Q1 14 1 9V3Z" fill="currentColor" />
+          </svg>
+          −{shieldLoss}
+        </span>
+      )}
+      {defenseLoss !== undefined && defenseLoss > 0 && (
+        <span className="city-damage-total">−{defenseLoss}</span>
+      )}
+      {shieldLoss === 0 && defenseLoss === 0 && <span className="text-paper">0</span>}
+    </>
   );
 }
 

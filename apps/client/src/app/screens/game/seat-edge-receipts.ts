@@ -158,11 +158,13 @@ export function observeSeatEdgeReceipts(above: HTMLElement, below: HTMLElement) 
   let stop: (() => void) | undefined;
   const refresh = () => {
     if (stop) stop();
-    const rows = [above, below].map((edge) =>
-      Array.from(edge.querySelectorAll<HTMLElement>("[data-seat]")).sort(
+    // 先给实际收支留位，剩余空间再显示屏外领跑席的差额。
+    const rows = [above, below].map((edge) => [
+      ...Array.from(edge.querySelectorAll<HTMLElement>("[data-seat]")).sort(
         (a, b) => Number(a.dataset.seat) - Number(b.dataset.seat),
       ),
-    );
+      ...edge.querySelectorAll<HTMLElement>("[data-cash-lead]"),
+    ]);
     stop = rows.some((row) => row.length > 0) ? watchBoard(board, rows) : undefined;
   };
   const receipts = new MutationObserver(refresh);

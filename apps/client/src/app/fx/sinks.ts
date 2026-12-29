@@ -91,6 +91,7 @@ export function createEngineSink(): EngineSink {
   }
   // 城损、印章等同步演出会把同拨进账拆成多次下发。按起飞分组，按抵达归账。
   let launching: CashWave | undefined;
+  const marches = new WeakMap<object, CashWave>();
   function cashWave() {
     if (launching !== undefined) return launching;
     const wave = new CashWave();
@@ -116,6 +117,7 @@ export function createEngineSink(): EngineSink {
         }));
       }
       const settled = cue.sellerCash;
+      if (cue.levy) useFxStore.getState().showLevy(cue.levy);
       if (settled || cue.levy) {
         useFxStore.setState(({ strike }) => ({
           strike: {
@@ -306,11 +308,16 @@ export function createEngineSink(): EngineSink {
     cashFly(ev: CashFlyEvent, signal?: PlaybackSignal) {
       if (signal?.aborted) return;
       const reduced = prefersReducedMotion();
+      const cue = ev.arrivalCues?.[0];
       // 攻城发奖只等本枚抵达，收齐时才响。所有铜钱共用撤回和释放路径。
       const flight: CashFlight = { cues: new Map() };
+      // 岁俸只在本席原位更新，不能抢走同拨补给或攻城奖励的抵达声。
+      const salary = cue?.skill?.skillId === "suifeng";
       let onArrival = () => finishFlight(flight);
       if (ev.arrivalCues !== undefined) {
-        const wave = cashWave();
+        const group = cue?.marchWave;
+        const wave = (group && marches.get(group)) || cashWave();
+        if (group) marches.set(group, wave);
         const audio = getAudio();
         for (const cue of ev.arrivalCues) flight.cues.set(cue, audio.defer(cue.event));
         flight.withdraw = wave.add(
@@ -320,20 +327,29 @@ export function createEngineSink(): EngineSink {
         onArrival = () => {
           const { cashTransfer, coin } = claimArrival(flight);
           if (cashTransfer) cashTransfer();
-          else if (coin) {
+          else if (coin && !salary) {
             if (reduced) wave.staticCoin = coin;
             else cashSound.settle(wave, coin);
           }
         };
       }
       // 静态归账共用同拨收款回执，不能让下一笔清偿或判胜等动画结束。
-      if (reduced) {
+      if (reduced || cue?.marchWave || salary) {
         onArrival();
         return;
       }
+      // 旁席渔利从实际失银者起飞，与汇总款共用撤回信号。只由汇总款揭晓整笔收支。
+      if (cue?.levy)
+        for (const { playerId, from, skill } of cue.levy.bonuses)
+          if (playerId !== ev.playerId)
+            void this.cashFly(
+              { playerId, from: { ...from, nearSeat: true }, amount: skill.cash! },
+              signal,
+            );
       flights.set(onArrival, flight);
-      const cue = ev.arrivalCues?.[0];
-      useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, ev.from, onArrival, cue?.levy);
+      const from =
+        cue?.skill?.source && !cue.gainSeal ? { ...ev.from, nearSeat: true as const } : ev.from;
+      useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, from, onArrival, cue?.levy);
       const supply = cue?.supply;
       if (signal === undefined && !supply) return;
       const arrival = new Promise<void>((resolve) => {
@@ -420,7 +436,10 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
     },
     async marchToken(playerId: string, keyframes: readonly MarchSegmentFrames[], cues: MarchCues) {
       calls.push({ op: "march", playerId, keyframes: [...keyframes] });
-      for (const index of keyframes.keys()) cues.arrive(index);
+      for (const index of keyframes.keys()) {
+        cues.leave?.(index);
+        cues.arrive(index);
+      }
     },
     setMarchReadout(readout) {
       calls.push({ op: "marchReadout", readout });

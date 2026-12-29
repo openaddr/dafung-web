@@ -1,3 +1,10 @@
+.city-east-wind {
+  display: inline-grid;
+  justify-items: center;
+  color: var(--color-gold-bright);
+  line-height: 0.9;
+}
+
 :where(html:not([data-reduced-motion])) {
   .fx-fire-road {
     stroke-dasharray: 1;

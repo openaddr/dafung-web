@@ -17,6 +17,7 @@ import {
   type CardAim,
   type PendingPayment,
   type StrikeResult,
+  cityHit,
   cityImprovement,
   cityStatusChange,
   cityStatusBefore,
@@ -26,7 +27,12 @@ import {
   type CityStrike,
   type StrikeLoss,
 } from "./city-strike";
-import { createPublicCardReader, pawnEffect, pawnSound } from "./public-cards";
+import {
+  createPublicCardReader,
+  pawnEffect,
+  pawnSound,
+  type JinnangPublicCards,
+} from "./public-cards";
 import { createMarchExtractor, type MarchCursors } from "./march-extract";
 import { openMarchBatch } from "./useMarch";
 import { duelSide, settledDuelSides } from "./presentation";
@@ -182,10 +188,20 @@ export function extractBatchEvents(
   const { tokens, tokenAnchor } = march;
   const cash = createCashExtractor(state, events, cursors, march, pendingPayments);
   const board = state.board;
+  const beforeCity = (index: number, propertyId: string) =>
+    cityStatusBefore(
+      state.previousPlayers,
+      events,
+      index,
+      eventSeat(state.players, events[index]),
+      propertyId,
+    );
   const readPublicCard = createPublicCardReader(state.gameId, events, previousReaction, tokens);
   let duelShown =
     previousReaction?.view.kind === "pindian" && previousReaction.view.preview.kind !== "treasure";
   let gainSeal: SealEvent | undefined;
+  let theftCard: JinnangPublicCards | null = null;
+  let dismantleCard: JinnangPublicCards | null = null;
   const sharedPrizeSeal = new Set<string>();
   let fireSource: CityStrike["fireSource"];
   let burningTurn: number | undefined;
@@ -209,6 +225,11 @@ export function extractBatchEvents(
       const { table, enter } = cardCue;
       if (enter === "root") cursors.strike = null;
       if (table.kind === "jinnang") {
+        if (table.stage === "played" || table.stage === "restored") {
+          const effect = jinnangCardOf(table.root.cardId).effect.kind;
+          if (effect === "stealTreasure") theftCard = table;
+          if (effect === "dismantle") dismantleCard = table;
+        }
         if (
           enter === "root" ||
           cursors.jinnang?.rootSeq !== table.rootSeq ||
@@ -318,7 +339,7 @@ export function extractBatchEvents(
         break;
       }
       case "propertyUpgraded": {
-        const result = cityImprovement(state, ev, i);
+        const result = cityImprovement(state, ev, i, null, beforeCity(i, ev.propertyId));
         events_.push({
           strike: result.strike,
           kind: "propertyChanged",
@@ -333,6 +354,13 @@ export function extractBatchEvents(
         break;
       }
       case "propertyDamaged": {
+        // 实时批多一条燃烧计时，历史直接相邻的两条公开事实是保城与城损。
+        const prior = events[i - 1];
+        const hit = cityHit(
+          state,
+          ev,
+          prior?.kind === "propertyBurningTicked" ? events[i - 2] : prior,
+        );
         const owner = eventSeat(state.players, ev);
         const fromCard = ev.origin === "jinnang" || ev.origin === "fireBlast";
         if (fromCard) cursors.strike = null;
@@ -354,17 +382,12 @@ export function extractBatchEvents(
             : cityDamageSound(ev.impact, action);
         // 攻陷的播报条目由易主回执创建，其余城损即时报出。
         const eventIndex = ev.impact === "conquest" ? nextReceiptIndex(events, i) : i;
-        const loss = strikeLoss(state, action, ev, events, eventIndex, sound);
+        const loss = strikeLoss(state, action, hit, events, eventIndex, sound);
         if (fromCard && ev.shieldLoss > 0 && ev.defenseLoss === 0) loss.sound = "shieldHit";
-        if (loss.beforeShield > 0)
-          loss.beforeShieldBatches = cityStatusBefore(
-            state.previousPlayers,
-            events,
-            i,
-            owner,
-            ev.propertyId,
-          ).shield;
-        cash.recordHit(ev.propertyId, loss);
+        const before = beforeCity(i, ev.propertyId);
+        loss.beforeHolding = before.beforeHolding;
+        if (loss.beforeShield > 0) loss.beforeShieldBatches = before.shield;
+        cash.recordHit(hit, loss);
         const result = {
           kind: "strikeResult",
           turn: ev.turn,
@@ -386,17 +409,7 @@ export function extractBatchEvents(
         break;
       }
       case "propertyDefenseRestored": {
-        const batches =
-          ev.shieldPoints === 0
-            ? null
-            : cityStatusBefore(
-                state.previousPlayers,
-                events,
-                i,
-                eventSeat(state.players, ev),
-                ev.propertyId,
-              ).shield;
-        events_.push(cityImprovement(state, ev, i, strike, batches));
+        events_.push(cityImprovement(state, ev, i, strike, beforeCity(i, ev.propertyId)));
         cursors.strike = null;
         break;
       }
@@ -404,13 +417,7 @@ export function extractBatchEvents(
       case "propertyShieldChanged": {
         if (ev.kind === "propertyBurningChanged" && ev.burning !== null) break;
         if (ev.kind === "propertyBurningChanged" || ev.reason !== "ownershipChanged") {
-          const before = cityStatusBefore(
-            state.previousPlayers,
-            events,
-            i,
-            eventSeat(state.players, ev),
-            ev.propertyId,
-          );
+          const before = beforeCity(i, ev.propertyId);
           const result = cityStatusChange(state, ev, i, strike, before);
           if (result.loss.origin === "expired")
             appendCity(`expired/${ev.round}/${ev.seat}`, result);
@@ -455,7 +462,13 @@ export function extractBatchEvents(
         const seat = eventSeat(state.players, ev);
         if (sharedPrizeSeal.delete(ev.treasureId)) break;
         const transfer = transfers.transferredGains.get(ev);
-        if (transfer === "treasureTraded") break;
+        if (transfer?.kind === "treasureTraded") break;
+        if (transfer) {
+          if (!theftCard || theftCard.root.seat !== seat)
+            throw new Error("夺宝回执缺少生效的窃玉偷香");
+          theftCard.theft = { victimSeat: transfer.victimSeat, treasure: ev.treasure };
+          theftCard = null;
+        }
         const seal = sealEvent(tokens[seat].position, "得", "gold", transfer ? null : "stamp");
         if (!transfer) gainSeal = seal;
         events_.push(seal);
@@ -574,8 +587,10 @@ export function extractBatchEvents(
           events_.push({ kind: "sound", event: "jinnangRestored" });
         break;
       case "peekApplied": {
-        // 仅在提取时复制按席裁剪的手牌。空手牌也可窥探，弹层按窥方座位判断可见性。
+        // 旁观席沿用公开亮牌和指向。裁空的牌列不能在换席时被当成真正的空手窥探。
         const viewerSeat = eventSeat(state.players, ev);
+        if (ev.viewerSeat !== viewerSeat) throw new Error("窥探授权与出牌席不符");
+        if (selfSeat !== viewerSeat) break;
         const { guohao, colorIndex } = eventSeatPlayer(
           state.players,
           ev.targetSeat,
@@ -631,6 +646,7 @@ export function extractBatchEvents(
             kind: "skillReplaced",
             seat: eventSeat(state.players, ev),
             skillId: ev.skillId,
+            replacedSkillId: ev.replacedSkillId,
           });
         break;
       case "jinnangInflicted":
@@ -644,8 +660,21 @@ export function extractBatchEvents(
           skipNextDraw: false,
         });
         break;
-      // 公开牌已处理应答扣牌和主动技亮牌，弃牌随手牌变动和播报，夺宝在同批 treasureGained 中静音盖印。
       case "dismantleResolved":
+        if (
+          !dismantleCard ||
+          dismantleCard.root.seat !== ev.seat ||
+          dismantleCard.targets.kind !== "seat" ||
+          dismantleCard.targets.ids[0] !== ev.targetSeat
+        )
+          throw new Error("弃牌回执与生效的过河拆桥不符");
+        dismantleCard.dismantle = {
+          targetSeat: ev.targetSeat,
+          discardedCardId: ev.discardedCardId,
+        };
+        dismantleCard = null;
+        break;
+      // 公开牌已处理应答扣牌和主动技亮牌，夺宝在同批 treasureGained 中静音盖印。
       case "reactionAnswered":
       case "skillActivated":
         break;

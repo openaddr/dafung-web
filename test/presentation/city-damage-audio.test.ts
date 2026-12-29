@@ -1046,6 +1046,40 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
   }
 });
 
+it("魏误烧晋阳回到无主，合批后蜀的购地奖励仍只随购地入账", () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  grantProperty(engine, 0, JINYANG, 1);
+  setDefense(engine, 0, JINYANG, 2);
+  armFirstTrend(engine, "开疆拓土");
+  giveJinnang(engine, 0, ["火烧连营"]);
+  placePlayer(engine, 0, jinyangIndex);
+  placePlayer(engine, 1, jinyangIndex - 1);
+  pinDice(engine, "march", [1, 1]);
+  const { submit } = watchJinyang(engine);
+  const fire = { type: "useJinnang", cardId: "火烧连营" } as const;
+  const events = submit(
+    fire,
+    { ...fire, targets: [jinyangIndex] },
+    { type: "rollAndMove" },
+    { type: "endDecision" },
+    { type: "useJinnang", cardId: null },
+    { type: "rollAndMove" },
+    { type: "buyProperty" },
+  );
+  expect(events.filter((event) => event.kind === "strikeResult")).toMatchObject([
+    { loss: { takeover: { toSeat: null }, rewards: [] } },
+  ]);
+  expect(events.filter((event) => event.kind === "cashDelta")).toMatchObject([
+    { playerId: engine.players[1].id, amount: 500 },
+  ]);
+  const { groups } = readBroadcastHistory(seatReplicaForTest(engine, 2).snapshot, board);
+  expect(broadcastReceipts(groups).filter((row) => row.kind === "city")).toMatchObject([
+    { actorSeat: 1, cash: [{ kind: "purchase" }, { seat: 1, kind: "expansion", amount: 500 }] },
+    { actorSeat: 0, holding: null, cash: [] },
+  ]);
+});
+
 it("同批连发冲车，先保留初值，主动查阅只吸附至末次实收，旧回调不能改回", async () => {
   const { submit, replica } = attackJinyang(["冲车", "冲车"]);
   const before = replica.snapshot;
