@@ -79,8 +79,9 @@ function emitLandingResolved(g: GameEngine, turnPhase: LandingResolvedBody["turn
 /** 抽签 → 移动 → 经过自己都城必停(补给+结束回合);否则落格结算。
  *  主路途经遍历(#281):每格途经棋子派发;他人城主城池可被半路杀出拦检,窗挂起时
  *  本调用返回,respondReaction 应答后续走/落格。 */
-export function rollAndMove(g: GameEngine): void {
-  if (!g.assertPhase("Roll", "RollAndMove")) return;
+export function rollAndMove(g: GameEngine): string | void {
+  const phaseError = g.phaseRejection("Roll", "RollAndMove");
+  if (phaseError !== undefined) return phaseError;
   const mover = g.activePlayer;
   g.dispatchMoment("BeforeMarch", { subject: g.activeIndex }); // 时机·BeforeMarch:掷骰前(行军加成挂点,如疾行)
   g.dispatchMoment("BeforeRoll", { subject: g.activeIndex }); // 时机·BeforeRoll:掷骰前、BeforeMarch 之后(骰子机制系技能挂点,与 BeforeMarch 的语义区分见 timing.ts)
@@ -283,54 +284,61 @@ const PROPERTY_TRANSACTION_WARNING = {
 } satisfies Record<Exclude<TransactionResult["status"], "Ok">, CommandWarningCode>;
 
 /** 购地成功后记录战报并派发 PropertyBought。 */
-export function buyProperty(g: GameEngine): void {
-  if (!g.assertPhase("AwaitingDecision", "BuyProperty")) return;
+export function buyProperty(g: GameEngine): string | void {
+  const phaseError = g.phaseRejection("AwaitingDecision", "BuyProperty");
+  if (phaseError !== undefined) return phaseError;
   const def = pendingLandDef(g);
   const buyer = g.activePlayer;
   const r = buy(buyer, def);
-  if (r.status === "Ok") {
-    g.logEvent(
-      "buy",
-      buyer.guohao,
-      `${buyer.guohao} 购「${g.tileName(def)}」(${formatMoney(def.purchasePrice)})`,
-      `buy player=${buyer.id} prop=${def.id} price=${def.purchasePrice} cash=${buyer.cash}`,
-      -def.purchasePrice,
+  if (r.status !== "Ok") {
+    return g.rejectCommand(
+      PROPERTY_TRANSACTION_WARNING[r.status],
+      `购地 ${def.id} 失败（${r.status}）`,
     );
-    g.dispatchMoment("PropertyBought", { subject: g.activeIndex, propertyId: def.id }); // 时机·PropertyBought:购城成功尾
-    rewardExpansion(g, g.activeIndex, def.id);
-  } else {
-    g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `购地 ${def.id} 失败（${r.status}）`);
   }
+  g.logEvent(
+    "buy",
+    buyer.guohao,
+    `${buyer.guohao} 购「${g.tileName(def)}」(${formatMoney(def.purchasePrice)})`,
+    `buy player=${buyer.id} prop=${def.id} price=${def.purchasePrice} cash=${buyer.cash}`,
+    -def.purchasePrice,
+  );
+  g.dispatchMoment("PropertyBought", { subject: g.activeIndex, propertyId: def.id }); // 时机·PropertyBought:购城成功尾
+  rewardExpansion(g, g.activeIndex, def.id);
   g.endTurn();
 }
 
 /** 城防升级免费升一级，记录实际升级结果。 */
-export function upgradeProperty(g: GameEngine): void {
-  if (!g.assertPhase("AwaitingDecision", "UpgradeProperty")) return;
+export function upgradeProperty(g: GameEngine): string | void {
+  const phaseError = g.phaseRejection("AwaitingDecision", "UpgradeProperty");
+  if (phaseError !== undefined) return phaseError;
   const def = pendingLandDef(g);
   const r = upgrade(g.activePlayer, def);
-  if (r.status === "Ok") {
-    const holding = requireHolding(g.activePlayer, def.id);
-    g.logEvent(
-      "upgrade",
-      g.activePlayer.guohao,
-      `${g.activePlayer.guohao}将「${g.tileName(def)}」${formatCityUpgrade(holding)}`,
-      `upgrade player=${g.activePlayer.id} prop=${def.id} level=${r.newLevel} cash=${g.activePlayer.cash}`,
+  if (r.status !== "Ok") {
+    return g.rejectCommand(
+      PROPERTY_TRANSACTION_WARNING[r.status],
+      `城防升级 ${def.id} 失败（${r.status}）`,
     );
-    g.dispatchMoment("PropertyUpgraded", {
-      subject: g.activeIndex,
-      propertyId: def.id,
-      beforeUpgrade: r.previous,
-    });
-  } else {
-    g.warnCommand(PROPERTY_TRANSACTION_WARNING[r.status], `城防升级 ${def.id} 失败（${r.status}）`);
   }
+  const holding = requireHolding(g.activePlayer, def.id);
+  g.logEvent(
+    "upgrade",
+    g.activePlayer.guohao,
+    `${g.activePlayer.guohao}将「${g.tileName(def)}」${formatCityUpgrade(holding)}`,
+    `upgrade player=${g.activePlayer.id} prop=${def.id} level=${r.newLevel} cash=${g.activePlayer.cash}`,
+  );
+  g.dispatchMoment("PropertyUpgraded", {
+    subject: g.activeIndex,
+    propertyId: def.id,
+    beforeUpgrade: r.previous,
+  });
   g.endTurn();
 }
 
 /** 放弃购地或城防升级，结束回合。 */
-export function endDecision(g: GameEngine): void {
-  if (!g.assertPhase("AwaitingDecision", "EndDecision")) return;
+export function endDecision(g: GameEngine): string | void {
+  const phaseError = g.phaseRejection("AwaitingDecision", "EndDecision");
+  if (phaseError !== undefined) return phaseError;
   g.logEvent(
     "system",
     g.activePlayer.guohao,

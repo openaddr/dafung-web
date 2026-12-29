@@ -587,8 +587,8 @@ describe("RoomRegistry · 观测事件(RoomObserver,可观测性基建)", () => 
 
   it("无观察者 → 一切行为不变(空操作)", async () => {
     const { reg, roomId } = await setupStartedRoom(hostVsBot());
-    await reg.applyCommand(roomId, { type: "rollAndMove" }); // 不抛错即通过
-    expect(reg.get(roomId)!.engine!.phase).toBe("Playing");
+    await reg.applyCommand(roomId, { type: "useJinnang", cardId: null });
+    expect(reg.get(roomId)!.engine!.turnPhase).toBe("Roll");
   });
 });
 
@@ -770,12 +770,22 @@ describe("RoomRegistry · 鉴权(validateSeat)", () => {
 });
 
 describe("RoomRegistry · 命令 + onUpdate 直播", () => {
-  it("applyCommand 的 onUpdate 至少回调一次(保留逐步直播语义)", async () => {
+  it("出牌阶段拒绝提前起摇，保留决策点，受理收卷后才通知更新", async () => {
     const { reg, roomId } = await setupStartedRoom(twoHumansAndBot);
+    const room = reg.get(roomId)!;
+    const seat = room.engine!.activeIndex;
+    const point = seatDecisionPointOf(room, seat);
+    expect(point).not.toBeNull();
     let calls = 0;
-    await reg.applyCommand(roomId, { type: "rollAndMove" }, () => {
+    const update = () => {
       calls++;
-    });
+    };
+    await expect(reg.applyCommand(roomId, { type: "rollAndMove" }, update)).rejects.toThrow(
+      "阶段不符",
+    );
+    expect(seatDecisionPointOf(room, seat)).toBe(point);
+    expect(calls).toBe(0);
+    await reg.applyCommand(roomId, { type: "useJinnang", cardId: null }, update);
     expect(calls).toBeGreaterThanOrEqual(1);
   });
 });

@@ -11,7 +11,13 @@ import {
 import type { ActiveSkillCommand } from "./active-skill-command";
 import { tileIndexOfProperty, type Board, type MovePath } from "./board";
 import type { Dice, DiceRoll } from "./dice";
-import { LOG_WARNING_PREFIX, type CommandWarningCode, type Player, type LogEvent } from "./model";
+import {
+  LOG_WARNING_PREFIX,
+  publicWarningReason,
+  type CommandWarningCode,
+  type Player,
+  type LogEvent,
+} from "./model";
 import type { PropertyDef } from "./economy";
 import type { TreasureDef } from "./treasures";
 import {
@@ -423,8 +429,8 @@ export class GameEngine {
   // 行军、落格和都城补给由 movement-flow.ts 结算。响应窗关闭后可从暂驻城续走。
 
   /** 抽签 → 移动 → 落格结算:薄委托 → movement-flow.rollAndMove。 */
-  rollAndMove(): void {
-    rollAndMove(this);
+  rollAndMove(): string | void {
+    return rollAndMove(this);
   }
 
   /** 拦检应答后从本次行军已走到的城池继续结算。 */
@@ -455,18 +461,18 @@ export class GameEngine {
   }
 
   /** 购地(决策命令):薄委托 → movement-flow.buyProperty。 */
-  buyProperty(): void {
-    buyProperty(this);
+  buyProperty(): string | void {
+    return buyProperty(this);
   }
 
   /** 到达己城后选择城防升级。 */
-  upgradeProperty(): void {
-    upgradeProperty(this);
+  upgradeProperty(): string | void {
+    return upgradeProperty(this);
   }
 
   /** 放弃购地或城防升级，结束回合。 */
-  endDecision(): void {
-    endDecision(this);
+  endDecision(): string | void {
+    return endDecision(this);
   }
 
   tileName(def: PropertyDef): string {
@@ -507,8 +513,8 @@ export class GameEngine {
   }
 
   /** 城主抉择:公道买卖/坐地起价/跳过(escrow 托管语义见 treasure-flow.resolveTreasureOwner)。薄委托。 */
-  resolveTreasureOwner(action: TreasureOwnerAction): void {
-    resolveTreasureOwner(this, action);
+  resolveTreasureOwner(action: TreasureOwnerAction): string | void {
+    return resolveTreasureOwner(this, action);
   }
 
   /** 为当前诸侯结算商市行情。 */
@@ -545,17 +551,17 @@ export class GameEngine {
   }
 
   /** 明确认破产(命令):薄委托 → bankruptcy.declareBankruptcy。 */
-  declareBankruptcy(): void {
-    declareBankruptcy(this);
+  declareBankruptcy(): string | void {
+    return declareBankruptcy(this);
   }
 
   /** 整批变卖并清偿(命令):完整校验后执行,薄委托 → bankruptcy.confirmBankruptcySettle。 */
-  confirmBankruptcySettle(assets: BankruptcyAsset[]): void {
-    confirmBankruptcySettle(this, assets);
+  confirmBankruptcySettle(assets: BankruptcyAsset[]): string | void {
+    return confirmBankruptcySettle(this, assets);
   }
 
   // 房间校验玩家提交的座位和决策点，再将对局命令交给引擎裁决。
-  /** 被拒的反应窗应答返回原因，供房间编排回执。 */
+  /** 受理时无返回值，拒绝时直接返回可交付给本席的理由。审计原文只写入权威日志。 */
   submitCommand(cmd: GameCommand): string | void {
     if (!Object.hasOwn(CMD_BRIEF, cmd.type)) throw new Error(`未知对局命令：${cmd.type}`);
     beginGameEventBatch(this); // 事件流(#375):命令=一次转移,入口开新批(弃上一命令的批)
@@ -674,20 +680,17 @@ export class GameEngine {
       ...(warning === undefined ? {} : { warning }),
     });
   }
-  assertPhase(expected: TurnPhase, label: string): boolean {
-    if (this.turnPhase !== expected) {
-      this.warn(`${label} 在非 ${expected} 阶段(${this.turnPhase})被调用`, {
-        kind: "phaseMismatch",
-        expected,
-        actual: this.turnPhase,
-      });
-      return false;
-    }
-    return true;
+  phaseRejection(expected: TurnPhase, label: string): string | undefined {
+    if (this.turnPhase === expected) return undefined;
+    const warning = { kind: "phaseMismatch", expected, actual: this.turnPhase } as const;
+    this.warn(`${label} 在非 ${expected} 阶段(${this.turnPhase})被调用`, warning);
+    return publicWarningReason(warning);
   }
   /** 命令守卫选用固定的公开理由，并保留权威日志的原文。 */
-  warnCommand(code: CommandWarningCode, msg: string): void {
-    this.warn(msg, { kind: "commandGuard", code });
+  rejectCommand(code: CommandWarningCode, detail: string): string {
+    const warning = { kind: "commandGuard", code } as const;
+    this.warn(detail, warning);
+    return publicWarningReason(warning);
   }
   warn(msg: string, warning?: LogEvent["warning"]): void {
     this.logEvent(
@@ -717,20 +720,20 @@ export class GameEngine {
   }
 
   /** 普通锦囊可按牌名操作，指定手牌位置和妙计时传完整命令。 */
-  resolveJinnang(command: UseJinnangCommand): void;
-  resolveJinnang(cardId: string | null, targets?: number[], cancel?: boolean): void;
+  resolveJinnang(command: UseJinnangCommand): string | void;
+  resolveJinnang(cardId: string | null, targets?: number[], cancel?: boolean): string | void;
   resolveJinnang(
     card: UseJinnangCommand | string | null,
     targets?: number[],
     cancel?: boolean,
-  ): void {
+  ): string | void {
     if (typeof card === "object" && card !== null) return resolveJinnang(this, card);
-    resolveJinnang(this, { type: "useJinnang", cardId: card, targets, cancel });
+    return resolveJinnang(this, { type: "useJinnang", cardId: card, targets, cancel });
   }
 
   /** 按技能 ID 发动主动技。 */
-  resolveSkill(skillId: string, targets?: number[], cancel?: boolean): void {
-    resolveSkill(this, { skillId, targets, cancel });
+  resolveSkill(skillId: string, targets?: number[], cancel?: boolean): string | void {
+    return resolveSkill(this, { skillId, targets, cancel });
   }
 
   /** 用牌收尾(#122/T3):薄委托 → jinnang-execution.settleJinnangExit(反应窗续结算亦经此)。 */

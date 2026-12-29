@@ -16,7 +16,7 @@ import { nextSkillDraftRound } from "../engine/round-skill-draft";
 import { publicTrend } from "../engine/world-trend";
 import { skillSwapUnavailable } from "../engine/skill-swap";
 import {
-  publicLogWarningReason,
+  publicWarningReason,
   isLogWarning,
   isPrivateLogLine,
   LOG_WARNING_PREFIX,
@@ -210,7 +210,7 @@ function projectGameLogLine(line: LogEvent): LogEvent | null {
     return { ...line, detail: announcement };
   }
   if (isLogWarning(line)) {
-    const reason = `${publicLogWarningReason(line)}，原文见服务器日志`;
+    const reason = `${publicWarningReason(line.warning)}，原文见服务器日志`;
     const { warning: _warning, ...publicLine } = line;
     return { ...publicLine, brief: `[警告] ${reason}`, detail: `${LOG_WARNING_PREFIX}${reason}` };
   }

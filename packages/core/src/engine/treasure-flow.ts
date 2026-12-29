@@ -102,8 +102,9 @@ export function finishTreasureExploration(
  *  公道买卖获受理 → 城池 +1 级(满级封顶)。两种方式都由访客向城主付银。
  *  获受理后珍宝先进交割托管区(escrowTreasure),
  *  买家付清价款才交货。托管中的珍宝不可变卖抵债，买家破产时该珍宝回到牌堆。 */
-export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction): void {
-  if (!g.assertPhase("AwaitingTreasureOwner", "ResolveTreasureOwner")) return;
+export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction): string | void {
+  const phaseError = g.phaseRejection("AwaitingTreasureOwner", "ResolveTreasureOwner");
+  if (phaseError !== undefined) return phaseError;
   const { def, ownerIdx, owner } = currentTreasureTrade(g);
   const mover = g.activePlayer;
 
@@ -117,8 +118,7 @@ export function resolveTreasureOwner(g: GameEngine, action: TreasureOwnerAction)
 
   const tIdx = owner.treasures.findIndex((t) => t.id === action.treasureId);
   if (tIdx < 0) {
-    g.warnCommand("tradeTreasureUnavailable", `珍宝 ${action.treasureId} 不在手中`);
-    return;
+    return g.rejectCommand("tradeTreasureUnavailable", `珍宝 ${action.treasureId} 不在手中`);
   }
   const holding = requireHolding(owner, def.id);
   const guidePrice = guidePriceOf(owner.treasures[tIdx].level);

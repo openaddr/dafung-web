@@ -315,6 +315,20 @@ describe("地产规则(等级 1–4 级 / 购入即 1 级 / 无过路费升级�
     expect(mover.properties.find((x) => x.propertyId === def.id)!.level).toBe(1);
   });
 
+  it("无主城拒绝城防升级后保留购地选择", () => {
+    const e = makeEngine(5);
+    finishSetup(e);
+    const { tile, def } = freeProperty(e);
+    landActiveAt(e, tile.index);
+    const seat = e.activeIndex;
+    const reason = e.submitCommand({ type: "upgradeProperty" });
+    expect(e.activeIndex).toBe(seat);
+    expect(e.turnPhase).toBe("AwaitingDecision");
+    expect(reason).toBe("未持有该城");
+    expect(e.submitCommand({ type: "buyProperty" })).toBeUndefined();
+    expect(e.findOwner(def.id)).toBe(e.players[seat]);
+  });
+
   function gameWithOpponentCity() {
     const e = makeEngine(5);
     finishSetup(e);

@@ -485,9 +485,11 @@ describe("锦囊使用回路(T2)", () => {
     finishSetup(e);
     e.submitCommand({ type: "useJinnang", cardId: null });
     expect(e.turnPhase).toBe("Roll");
-    // 非相位用牌:静默拒绝(命令流已记 cmd 行)
+    // 非相位用牌只返回公开理由，不消耗手牌。
     const handBefore = e.players[1].jinnangHand.length;
-    e.submitCommand({ type: "useJinnang", cardId: "随机应变" });
+    expect(e.submitCommand({ type: "useJinnang", cardId: "随机应变" })).toBe(
+      "阶段不符（需要 AwaitingJinnang，当前 Roll）",
+    );
     expect(e.players[1].jinnangHand.length).toBe(handBefore); // 未消耗
   });
 });
@@ -830,7 +832,7 @@ describe("锦囊目标与牌位校验", () => {
       expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "targetStepMismatch" });
       expect(e.pendingJinnang).toEqual({ cardId: right.cardId, handIndex: 2 });
     }
-    e.submitCommand({ ...right, targets: [99] });
+    expect(e.submitCommand({ ...right, targets: [99] })).toBe("所选目标不可用");
     expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "targetUnavailable" });
     e.submitCommand({ ...right, cancel: true });
     expect(e.pendingJinnang).toBeNull();

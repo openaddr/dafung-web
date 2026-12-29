@@ -59,7 +59,7 @@ export interface Player {
 }
 
 /** 命令守卫允许进回执和座位日志的固定理由。 */
-export const COMMAND_WARNING_REASONS = {
+const COMMAND_WARNING_REASONS = {
   targetStepMismatch: "命令与当前操作步骤不符",
   targetUnavailable: "所选目标不可用",
   cancelUnavailable: "当前操作无法取消",
@@ -138,7 +138,7 @@ export function isPrivateLogLine(line: LogEvent) {
 }
 
 /** 回执和座位日志只取显式公开的告警分类。 */
-export function publicLogWarningReason({ warning }: LogEvent): string {
+export function publicWarningReason(warning: LogEvent["warning"]): string {
   if (warning?.kind === "phaseMismatch") {
     return `阶段不符（需要 ${warning.expected}，当前 ${warning.actual}）`;
   }

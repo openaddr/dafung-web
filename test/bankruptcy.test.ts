@@ -155,12 +155,17 @@ describe("破产清算", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
-    const capProp = e.board.at(p.capitalIndex)?.propertyId!;
-    p.cash = 0;
-    p.treasures.push({ id: "t1", name: "宝", level: 1, count: 1, desc: "" }); // 有珍宝才能进清算
+    const capProp = e.board.at(p.capitalIndex).propertyId;
+    setCash(e, e.activeIndex, 0);
+    giveTreasure(e, e.activeIndex, [{ id: "t1", name: "宝", level: 1 }]);
     e.payOrLiquidate(p, null, 99999);
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
-    e.confirmBankruptcySettle([{ kind: "property", id: capProp }]);
+    const reason = e.submitCommand({
+      type: "confirmBankruptcySettle",
+      assets: [{ kind: "property", id: capProp }],
+    });
+    expect(reason).toBe("都城不可变卖");
+    expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
     expect(p.properties.some((h) => h.propertyId === capProp)).toBe(true); // 都城仍在
     expect(p.cash).toBe(0); // 没卖成都城
   });
