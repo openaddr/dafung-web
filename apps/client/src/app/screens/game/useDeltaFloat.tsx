@@ -1,4 +1,4 @@
-// 席位格用跨快照现金差值显示上浮金额，动画时长取 --dur-fx。
+// 席位格用跨快照现金差值显示收支，淡出时长取 --dur-fx。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Motion } from "@dafung/core/engine/theme";
 import type { StrikeCashReceipt } from "@app/fx/city-strike";

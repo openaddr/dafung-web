@@ -55,7 +55,7 @@ import {
   type EffectBox,
 } from "./effect-viewport";
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
-import { bumpSeatCash, seatRail, visibleSeatAnchor } from "./seat-cash";
+import { highlightSeatCash, seatRail, visibleSeatAnchor } from "./seat-cash";
 import { CITY_STRIKE, FX } from "./timings";
 
 /** 破产撒币枚数上限(每枚随机落点;超过不再加密度)。 */
@@ -807,15 +807,15 @@ function boardToScreen(svg: SVGSVGElement, x: number, y: number): { x: number; y
   return { x: p.x, y: p.y };
 }
 
-/** 屏外和减动都直接交接，只有真飞抵的铜钱触发回弹。旧动画结束时不能重复认领。 */
+/** 屏外和减动都直接交接，只有真飞抵的铜钱点亮余额。旧动画结束时不能重复认领。 */
 function settleCashFly(id: number, visibleSeat?: number): void {
   const arrived = useFxStore.getState().removeCashFly(id);
   if (!arrived) return;
-  if (visibleSeat !== undefined) bumpSeatCash(visibleSeat);
+  if (visibleSeat !== undefined) highlightSeatCash(visibleSeat);
   arrived.onArrival?.();
 }
 
-/** 从发生城飞到收款席旁。抵达时数字回弹，提前收起与重排沿用同一笔归账。 */
+/** 从发生城飞到收款席旁。提前收起与重排沿用同一笔归账。 */
 function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
   const snap = useGameStore((s) => s.snapshot);
   // 快照缺位 = 对局屏接线 bug(本件只在对局屏挂载),炸出不兜底(零兜底)。

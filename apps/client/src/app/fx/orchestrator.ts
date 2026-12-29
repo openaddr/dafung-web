@@ -471,7 +471,7 @@ export async function present(
                 payment.rewards.some((reward) => reward.seat === seat),
               ),
           );
-        const hold = sink.showStrike(final, sameSeatIncome ? FX.cashBumpMs : 0, strikeSignal);
+        const hold = sink.showStrike(final, sameSeatIncome ? FX.cashGlowMs : 0, strikeSignal);
         if (coin && strikeCurrent()) coin();
         if (hold !== undefined) await hold;
         break;

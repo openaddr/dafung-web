@@ -1048,20 +1048,13 @@
   }
 }
 
-/* ── 席位现金数字归账 bump(#764):铜钱抵达拍纵向弹起，不向两侧越过席位边缘(--dur-fast
-   token,--ease-out)。类由 seat-cash.ts 挂摘到席位现金 testid span(该 span 无
-   className 属性,React 不覆写);span 是 inline,补 display:inline-block 使
-   transform 生效(tabular-nums 已由 layout.css .seat .cash 提供,滚动不抖)。 ── */
-.fx-cash-bump {
-  display: inline-block;
-  animation: fx-cash-bump var(--dur-fast) var(--ease-out);
+/* 铜钱抵达时只点亮数字，保持余额的基线和字形大小。 */
+.fx-cash-glow {
+  animation: fx-cash-glow var(--dur-fast) var(--ease-out);
 }
-@keyframes fx-cash-bump {
-  0% {
-    transform: scaleY(1.15);
-  }
-  100% {
-    transform: scale(1);
+@keyframes fx-cash-glow {
+  from {
+    text-shadow: 0 0 5px var(--color-gold-bright);
   }
 }
 

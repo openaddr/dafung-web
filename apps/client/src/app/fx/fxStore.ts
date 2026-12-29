@@ -294,7 +294,7 @@ interface FxState extends TimedQueues {
     onArrival?: () => void,
     levy?: LevyPayment,
   ): void;
-  /** 认领并摘除抵达的铜钱，旧回调无法再次触发数字回弹和音效。 */
+  /** 认领并摘除抵达的铜钱，旧回调无法再次点亮余额或触发音效。 */
   removeCashFly(id: number): CashFlyFx | undefined;
   setVictoryPresentation(presentation: VictoryPresentation | null): void;
   addMarching(id: string): void;

@@ -1987,7 +1987,7 @@ it.each([
     await click(TESTIDS.modalMinimize);
     expect(container.textContent).not.toContain("珍宝成交");
     expect(coin.isConnected).toBe(true);
-    // 快档追帧时席位数字仍按 --dur-fast 回弹，下一笔守城收益不能覆盖本笔成交。
+    // 快档追帧时席位余额仍按 --dur-fast 亮起，下一笔守城收益不能覆盖本笔成交。
     setCatchupScale(LAG.scaleMax);
     try {
       await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));

@@ -1114,7 +1114,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   });
   const received = controller.seatView.snapshot.players[1].cash;
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4500");
-  await time.advance(FX.cashBumpMs);
+  await time.advance(FX.cashGlowMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(
     String(received),
   );
