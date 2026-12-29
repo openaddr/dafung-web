@@ -13,7 +13,6 @@
 // 回调(天然稀疏);每个前台窗口和卡顿快照读 store(零 DOM 查询);缓冲全有界。
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
-import { useFxStore } from "./fx/fxStore";
 import { readMotion, type MotionReading } from "./hooks/use-media-query";
 import type { PressTrace } from "./hooks/use-long-press";
 
@@ -228,6 +227,7 @@ interface WindowHighlights {
 }
 
 interface DiagSession {
+  readContext: () => PerfCtx;
   gameId?: string;
   longestWork: LongestWork;
   startedAt: number;
@@ -262,18 +262,6 @@ interface DiagSession {
 let session: DiagSession | null = null;
 let lastDump: FrameDiagDump | null = null;
 
-function snapCtx(): PerfCtx {
-  const s = useFxStore.getState();
-  return {
-    marching: s.marching.size,
-    coinRains: s.coinRains.length,
-    seals: s.seals.length,
-    cashFlies: s.cashFlies.length,
-    jinnangLines: s.jinnangLines.length,
-    pulses: s.pulses.length,
-  };
-}
-
 function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlights): FrameWindow {
   const stats = summarizeDeltas(s.deltas);
   const window: FrameWindow = {
@@ -291,7 +279,7 @@ function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlight
     loafScriptMs: +s.curLoaf.scriptMs.toFixed(1),
     loafStyleLayoutMs: +s.curLoaf.styleLayoutMs.toFixed(1),
     longestWork: { ...s.longestWork },
-    ctx: snapCtx(),
+    ctx: s.readContext(),
   };
   if (stats.frames > 0) {
     if (highlights.firstWindow === null) highlights.firstWindow = window;
@@ -389,7 +377,10 @@ export function recordAttack(card: string, reason: AttackTrace["reason"]) {
 }
 
 /** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
-export function startFrameDiag(gameId?: string): {
+export function startFrameDiag(
+  readContext: () => PerfCtx,
+  gameId?: string,
+): {
   collect(): FrameDiagDump;
   stop(): FrameDiagDump;
 } {
@@ -397,6 +388,7 @@ export function startFrameDiag(gameId?: string): {
   const startedAt = performance.now();
   const entryTypes = globalThis.PerformanceObserver?.supportedEntryTypes;
   const s: DiagSession = {
+    readContext,
     gameId,
     longestWork: {},
     startedAt,
@@ -447,7 +439,7 @@ export function startFrameDiag(gameId?: string): {
       if (delta > JANK_MS) {
         s.jankCount++;
         s.jankMs += delta;
-        const event = { t: now, deltaMs: +delta.toFixed(1), ctx: snapCtx() };
+        const event = { t: now, deltaMs: +delta.toFixed(1), ctx: s.readContext() };
         s.omitted.jank += appendRecent(s.jank, event, JANK_CAP);
         if (delta > worstDelta) {
           worstDelta = delta;

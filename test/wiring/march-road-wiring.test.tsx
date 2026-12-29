@@ -6,7 +6,7 @@ import { BoardHost } from "@app/components/board/boardHost";
 import { readBoardOccupancy } from "@app/components/board/board-occupancy";
 import { computeBoardLayout, type CityCenters } from "@app/components/board/board-viewport";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
-import { useFxStore } from "@app/fx/fxStore";
+import { readEffectCounts, useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { MARCH, nextFrame } from "@app/fx/timings";
 import { syncMarchPosition } from "@app/fx/useMarch";
@@ -137,7 +137,7 @@ function delayFirstPaint(view: ReturnType<typeof mountMarch>, playerId: string) 
 }
 
 function captureFrames() {
-  const frames = startFrameDiag();
+  const frames = startFrameDiag(readEffectCounts);
   return { collect: frames.collect, [Symbol.dispose]: frames.stop };
 }
 

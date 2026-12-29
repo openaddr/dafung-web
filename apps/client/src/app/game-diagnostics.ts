@@ -1,6 +1,7 @@
 import type { GameController } from "./controllers/controller";
 import { startFrameDiag, type FrameDiagDump } from "./frameDiag";
 import { subscribeAudioPlayback } from "./fx/audio";
+import { readEffectCounts } from "./fx/fxStore";
 import type {
   GameArchiveIdentity,
   GameDiagnosticCapture,
@@ -290,7 +291,7 @@ export function mountGameDiagnostics(
     finish(active);
   }
   if (active === null) {
-    const frames = startFrameDiag(gameId);
+    const frames = startFrameDiag(readEffectCounts, gameId);
     const timeline = new GameDiagnosticTimeline({ ...scene.state, controls });
     let replayingAnchor = true;
     const unsubscribeController = controller.subscribeDiagnostics(
