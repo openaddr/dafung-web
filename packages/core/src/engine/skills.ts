@@ -80,7 +80,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "jixing",
     name: "疾行",
-    desc: "每次行军掷骰前，你的行军步数加 1。",
+    desc: "行军掷骰前，你的步数 +1。",
     when: "BeforeMarch",
     stage: "during",
     effect: "moveBonus",
@@ -90,7 +90,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yuli",
     name: "渔利",
-    desc: "每轮首次有其他玩家实际失去银子时，你获得 20 两。主动花费银两不触发。",
+    desc: "每轮首次有对手失去银子时，你获得 20 两。主动支出不计。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
@@ -101,7 +101,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "zhijin",
     name: "掷金",
-    desc: "任一玩家行军掷出 6 点时，你获得 20 两。只看骰点，不计步数加成。",
+    desc: "任一玩家行军掷出 6 点时，你获得 20 两。",
     when: "DieRolled",
     stage: "during",
     effect: "gainIfFace",
@@ -111,7 +111,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "delongwangshu",
     name: "得陇望蜀",
-    desc: "每获得一件珍宝，你额外获得 20 两。",
+    desc: "每得一件珍宝，你获得 20 两。",
     when: "TreasureGained",
     stage: "during",
     effect: "gainCash",
@@ -121,7 +121,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "其他玩家行军途中每经过一座你的城池并继续前进，你获得 20 两。停在城中不触发。",
+    desc: "对手每经过你的一座城池，你获得 20 两。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
@@ -132,7 +132,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "其他玩家打出锦囊指向你或你名下的城池时，你立即获得 10 两。每张只触发一次，即使锦囊随后被识破。",
+    desc: "你或己城成为对手锦囊的目标时，你立即获得 10 两。每张锦囊限一次。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
@@ -143,7 +143,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "kongchengji",
     name: "空城计",
-    desc: "你的城池即将因敌方攻击或敌方引发的燃烧失去最后 1 点防御值时，保留这 1 点防御值。",
+    desc: "敌方的攻击或燃烧将使己城破防时，该城保留 1 点防御值。",
     when: "PropertyThreatened",
     stage: "during",
     effect: "preserveLastDefense",
@@ -153,7 +153,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "caochuanjiejian",
     name: "草船借箭",
-    desc: "敌方的投石或冲车使你的城池损失护盾或防御值后，你获得对方打出的原牌。",
+    desc: "己城受到【投石】或【冲车】的伤害后，你获得对方打出的原牌。",
     when: "SiegeHit",
     stage: "during",
     effect: "borrowArrows",
@@ -163,7 +163,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "suifeng",
     name: "岁俸",
-    desc: "每个回合开始时，你获得 2 两。其他玩家的回合和额外回合也算。",
+    desc: "任一玩家的回合开始时，你获得 2 两。",
     when: "TurnStart",
     stage: "during",
     effect: "gainCash",
@@ -174,7 +174,7 @@ export const SKILLS: SkillDef[] = [
   {
     id: "yingzi",
     name: "英姿",
-    desc: "此技常驻。你在行军、拼点和探宝时改掷七面骰，可掷出 1 至 7 点。",
+    desc: "你行军、拼点或探宝时，改掷七面骰。",
   },
   // ── 主动技(出牌阶段手动,#188 档 3)──
   {
@@ -182,7 +182,7 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "你的出牌阶段，可免费对 5 格内的一座敌城造成 10 点火焰伤害。若该城在原等级仍有防御，施加燃烧。火攻无法被识破。",
+    desc: "出牌阶段，你可对 5 格内的一座敌城造成 10 点火焰伤害。若该城未破防，令其燃烧。",
     target: "city",
     kind: "fireBlast",
     params: { range: 5, damage: 10 },
@@ -191,7 +191,7 @@ export const SKILLS: SkillDef[] = [
     id: "zhiheng",
     name: "制衡",
     cooldown: 2,
-    desc: "出牌阶段，你可以弃置一张或多张锦囊，再摸取等量的锦囊。",
+    desc: "出牌阶段，你可弃置至少一张锦囊，再摸等量锦囊。",
     target: "hand",
     kind: "exchange",
   },
