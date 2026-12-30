@@ -600,20 +600,28 @@ describe("锦囊目标段(T3)", () => {
     expect(victim.treasures.length).toBe(1);
   });
 
-  it("火烧连营整段须在三格内，末格无主也不能越界，跨首尾可从己城起火", () => {
+  it("火烧连营拒绝第 4 格后，仍可从第 3 格己城起火，跨首尾烧到第 5 格", () => {
     const e = makeEngine(42);
     armPhase(e, { phase: "Playing", activeIndex: 0 });
-    grantProperty(e, 0, e.board.at(23).propertyId, 1);
-    grantProperty(e, 1, e.board.at(2).propertyId, 1);
+    placePlayer(e, 0, 20);
+    const city = (i: number) => e.board.at(i).propertyId;
+    grantProperty(e, 0, city(23), 1);
+    grantProperty(e, 1, city(0), 1);
+    grantProperty(e, 1, city(1), 1);
     armJinnang(e, ["火烧连营"]);
     const command = { type: "useJinnang", cardId: "火烧连营" } as const;
     expect(e.submitCommand(command)).toBeUndefined();
     const opts = e.choicesFor().filter((o) => o.targetTileIndex != null);
-    expect(opts.map((o) => o.targetTileIndex)).toEqual([0, 1, 21, 22, 23]);
-    expect(e.submitCommand({ ...command, targets: [2] })).toBe("所选目标不可用");
+    expect(opts.map((o) => o.targetTileIndex)).toEqual([17, 18, 19, 20, 21, 22, 23]);
+    expect(e.submitCommand({ ...command, targets: [0] })).toBe("所选目标不可用");
     expect(e.activePlayer.jinnangHand).toEqual(["火烧连营"]);
+    expect(e.attackJinnangPlayed).toBe(0);
     expect(e.submitCommand({ ...command, targets: [23] })).toBeUndefined();
-    expect(e.activePlayer.properties).toMatchObject([{ defense: 37, burning: { marks: 3 } }]);
+    expect(e.gameEvents.filter(({ kind }) => kind === "propertyDamaged")).toMatchObject([
+      { propertyId: city(23), defense: 37, burning: { marks: 3 } },
+      { propertyId: city(0), defense: 37, burning: { marks: 3 } },
+      { propertyId: city(1), defense: 37, burning: { marks: 3 } },
+    ]);
   });
 
   it("无主城作火源，前方 1、2 格有主城各受 3 点火焰伤害并燃烧", () => {
@@ -863,7 +871,7 @@ describe("锦囊目标与牌位校验", () => {
     expect(() => invalid.restoreFromSnapshot(saved)).toThrow("缺有效牌位");
   });
 
-  it("火烧连营不能让第四格的零防都城越界，整段免伤仍可用", () => {
+  it("火烧连营从第 2 格波及第 4 格的零防御都城，整段免伤仍可用", () => {
     const e = makeEngine(42);
     finishSetup(e);
     const capital = e.players[1].capitalIndex;
@@ -872,8 +880,9 @@ describe("锦囊目标与牌位校验", () => {
     armJinnang(e, ["火烧连营"]);
     const command = { type: "useJinnang", cardId: "火烧连营" } as const;
     expect(e.submitCommand(command)).toBeUndefined();
-    expect(e.submitCommand({ ...command, targets: [capital - 2] })).toBe("所选目标不可用");
-    expect(e.submitCommand({ ...command, targets: [capital - 3] })).toBeUndefined();
+    expect(
+      e.submitCommand({ ...command, targets: [e.board.at(capital - 2).index] }),
+    ).toBeUndefined();
     expect(e.gameEvents.find(({ kind }) => kind === "jinnangAnnounced")).toMatchObject({
       targetTiles: [],
     });

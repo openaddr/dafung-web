@@ -509,11 +509,11 @@ it("布防经真实房间拒绝非法目标，房间恢复后的同一提交只�
   }
 });
 
-it("在真实房间确认火源城格，两席观察相邻两座有主城各受击一次", async () => {
+it("在真实房间确认第 3 格火源，两席观察第 4、5 格各受击一次", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["火烧连营"]);
     const [source, own, enemy] = unownedRoute(engine, 3);
-    placePlayer(engine, 0, engine.board.at(source.index - 1).index);
+    placePlayer(engine, 0, engine.board.at(source.index - 3).index);
     grantProperty(engine, 0, own.propertyId, 2);
     setDefense(engine, 0, own.propertyId, 12);
     grantProperty(engine, 1, enemy.propertyId, 2);

@@ -182,7 +182,7 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("火烧连营只比较整段合法的火源，依次按命中敌城数、等级和与格序选择", () => {
+  it("火烧连营按命中敌城数、等级和与格序选择火源，可从第 3 格起火", () => {
     const e = makeEngine(42, SEATS3);
     armPhase(e, { phase: "Playing", activeIndex: 0 });
     const city = (i: number) => e.board.at(i).propertyId;
@@ -195,7 +195,9 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(jinnangIntent(e, "火烧连营")).toEqual({ use: false, targets: [] });
 
     placePlayer(e, 0, 5);
-    expect(jinnangIntent(e, "火烧连营")).toEqual({ use: true, targets: [4, 5, 3, 6, 2] });
+    expect(jinnangIntent(e, "火烧连营")).toEqual({ use: true, targets: [4, 5, 7, 8, 3, 6, 2] });
+    // 移到 1 后，只有从前方第 3 格起火才能同时命中 5 和 6。
+    placePlayer(e, 0, 1);
     botAct(e);
     expect(e.players[1].properties).toMatchObject([
       { propertyId: city(2), defense: 30 },
