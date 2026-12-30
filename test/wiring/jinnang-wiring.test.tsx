@@ -1514,7 +1514,7 @@ it("长按已定位席直达单席，返回保留定位和分类位置，选人�
   viewport.scrollTop = 36;
   click(fire);
   const reading = q(document, TESTIDS.skillReading)!;
-  expect(reading.textContent).toContain("火焰伤害");
+  expect(reading.textContent).toContain(skillById("huogong").desc);
   expect(q(reading, TESTIDS.actionbarPlay)).toBeNull();
   expect(engine.pendingSkill).toBeNull();
   click(reading.querySelector('[aria-label="关闭"]')!);
@@ -2461,7 +2461,7 @@ it("东风中磨枪后火烧连营跨页保留目标，取消恢复牌架滚动�
   expect(attackPreviews(el)).toEqual([]);
   click(q(el, TESTIDS.actionbarReturn)!);
   const reading = q(viewport, TESTIDS.skillReading)!;
-  expect(reading.textContent).toContain("火焰伤害");
+  expect(reading.textContent).toContain(skillById("huogong").desc);
   expect(reading.textContent).toContain("预计伤害 10＋2＋1＝13");
   expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("选择目标");
   click(q(el, TESTIDS.actionbarPlay)!);
@@ -2791,7 +2791,7 @@ describe("手牌架内容与临时显隐", () => {
     await clock.advance(500);
     const inspection = q(document, TESTIDS.skillReading);
     expect(inspection?.getAttribute("aria-label")).toBe("火攻");
-    expect(inspection?.textContent).toContain("火焰伤害");
+    expect(inspection?.textContent).toContain(skillById("huogong").desc);
     act(() => fire.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
     expect(selected()?.id).toBe("横征暴敛");
     expect(engine.pendingSkill).toBeNull();
@@ -2805,7 +2805,7 @@ describe("手牌架内容与临时显隐", () => {
     expect(passive.getAttribute("aria-label")).toContain("英姿");
     click(passive);
     expect(reading()!.getAttribute("aria-label")).toContain("英姿");
-    expect(reading()!.textContent).toContain("常驻");
+    expect(reading()!.textContent).toContain(skillById("yingzi").desc);
     expect(passive.closest("[hidden]")).not.toBeNull();
     expect(q(el, TESTIDS.actionbarPlay)).toBeNull();
     expect(engine.pendingSkill).toBeNull();
@@ -3256,7 +3256,7 @@ it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢�
     click(q(held, TESTIDS.skillCard("jixing"))!);
     await settle();
     const heldReading = modalQ(TESTIDS.skillReading)!;
-    expect(heldReading.textContent).toContain("你的行军步数加 1。");
+    expect(heldReading.textContent).toContain(skillById("jixing").desc);
     click(heldReading.querySelector('[aria-label="关闭"]')!);
     await settle();
     click(q(held, TESTIDS.modalClose)!);
