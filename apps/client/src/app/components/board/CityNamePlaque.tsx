@@ -1,7 +1,9 @@
 import { useId, type CSSProperties } from "react";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
+import { formatCashChange } from "@dafung/core/engine/money";
 import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
-import { CITY_PLAQUE, cityPlaqueSize, plaqueBottom } from "./city-plaque-geometry";
+import { CityAttackReadout } from "./CityAttackReadout";
+import { CITY_PLAQUE, cityPlaqueSize, plaqueBottom, readoutTop } from "./city-plaque-geometry";
 import type { CityHighlight, TileVisualState } from "./city-scene";
 
 const colors = Theme.cityArt.nameplate;
@@ -53,8 +55,11 @@ export function CityNamePlaque({
 }) {
   const { level, defense, shieldPoints, isCityPicked } = state;
   const seat = state.ownerColorIndex === null ? null : playerSealPaint(state.ownerColorIndex);
+  const former =
+    state.formerOwnerColorIndex === undefined ? null : playerSealPaint(state.formerOwnerColorIndex);
   const owned = seat !== null && level !== null && defense !== null;
-  const lowered = state.defenseReadout === "result" && level === state.loweredLevel;
+  const protectedBy = state.defenseReadout === "result" ? state.protectedBy : undefined;
+  const lowered = level === state.loweredLevel;
   const { width, gradeWidth, textLength } = cityPlaqueSize(name, maxWidth, owned);
   const { y, height, nameY, nameFontSize, barHeight } = CITY_PLAQUE;
   const frame = { x: -width / 2, y, width, height: owned ? height + barHeight : height, rx: 3.5 };
@@ -138,6 +143,28 @@ export function CityNamePlaque({
       />
       {owned && (
         <>
+          {/* 交接后两道箭羽从旧席色接到新席色，只占等级印上方的空位。 */}
+          {former && (
+            <g
+              transform={`translate(${frame.x} ${y - 17})`}
+              strokeWidth={3}
+              strokeLinejoin="round"
+              paintOrder="stroke"
+              pointerEvents="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M0 0H7L14 7L7 14H0L7 7Z"
+                fill={rgba(former.fill)}
+                stroke={rgba(former.ink)}
+              />
+              <path
+                d="M11 0H18L25 7L18 14H11L18 7Z"
+                fill={rgba(seat.fill)}
+                stroke={rgba(seat.ink)}
+              />
+            </g>
+          )}
           <rect
             x={frame.x + 1}
             y={y + 1}
@@ -168,38 +195,59 @@ export function CityNamePlaque({
             <text
               className={departingLevel === undefined ? undefined : "fx-grade-in"}
               {...levelLabel}
+              y={lowered ? levelLabel.y - 2 : levelLabel.y}
             >
               {level}
             </text>
           </g>
           {lowered && (
             <path
-              transform={`translate(${levelLabel.x} ${y + frame.height - 6})`}
-              d="M-5 -2L0 1L5 -2"
+              transform={`translate(${levelLabel.x} ${y + frame.height - 5})`}
+              d="M-6 -3L0 0L6 -3"
               stroke={rgba(seat.ink)}
-              strokeWidth={2.5}
+              strokeWidth={3}
               fill="none"
             />
           )}
-          <CityDefensePaint
-            left={frame.x + gradeWidth}
-            width={width - gradeWidth}
-            transition={transition}
-            defense={defense}
-            level={level}
-            shieldPoints={shieldPoints}
-          />
-          {state.cityChangePreview !== undefined ? (
+          {!state.attackPreview && (
+            <CityDefensePaint
+              left={frame.x + gradeWidth}
+              width={width - gradeWidth}
+              transition={transition}
+              defense={defense}
+              level={level}
+              lowered={lowered}
+              protectedLastPoint={protectedBy !== undefined}
+              shieldPoints={shieldPoints}
+            />
+          )}
+          {state.attackPreview ? (
+            <CityAttackReadout
+              width={width}
+              gradeWidth={gradeWidth}
+              defense={defense}
+              shield={shieldPoints}
+              hit={state.attackPreview}
+            />
+          ) : state.cityChangePreview !== undefined ? (
             <CityDefenseReadout width={width} value={state.cityChangePreview} />
+          ) : state.income ? (
+            <CityIncomeReadout
+              guohao={state.ownerGuohao!}
+              seat={seat}
+              width={width}
+              amount={state.income.amount}
+            />
           ) : state.defenseReadout ? (
             <CityDefenseReadout
               width={width}
               value={defense}
               shieldPoints={shieldPoints}
               shieldLoss={state.shieldLoss}
-              protection={
-                state.defenseReadout === "result" && state.protectedBy !== undefined
-                  ? { guohao: state.protectedBy, seat }
+              protection={protectedBy === undefined ? undefined : { guohao: protectedBy, seat }}
+              retainedOwner={
+                lowered && defense > 0 && state.ownerGuohao !== null
+                  ? { guohao: state.ownerGuohao, seat }
                   : undefined
               }
               highlight={
@@ -235,6 +283,8 @@ function CityDefensePaint({
   width,
   defense,
   level,
+  lowered,
+  protectedLastPoint,
   shieldPoints,
   transition,
 }: {
@@ -242,6 +292,8 @@ function CityDefensePaint({
   width: number;
   defense: number;
   level: number;
+  lowered: boolean;
+  protectedLastPoint: boolean;
   shieldPoints: number;
   transition?: PlaqueTransition;
 }) {
@@ -280,7 +332,26 @@ function CityDefensePaint({
       ...(rescale && { "--bar-end-width": `${endWidth}px` }),
       animationDuration: `${transition.duration}ms`,
     } as CSSProperties);
-  const ticks = Math.floor(Math.max(before ? before.value : defense, defense) / 5);
+  // 降级时先在空槽刻出新一级的量程，下一拍才整排落下满防。
+  const emptyScale = lowered && defense === 0;
+  const range = emptyScale
+    ? fullDefenseOf(level)
+    : Math.max(before ? before.value : defense, defense);
+  const ticks = Array.from({ length: Math.floor(range / 5) }, (_, i) => {
+    const value = (i + 1) * 5;
+    const x = (step: number) => fill.x + value * step - 1.5;
+    return (
+      <rect
+        key={value}
+        x={x(unit)}
+        y={fill.y}
+        width={1.5}
+        height={fill.height * (value % 10 === 0 ? 0.74 : 0.4)}
+        fill={rgba(emptyScale ? Theme.gold : colors.empty)}
+        style={before && slide(x(before.unit), 1.5)}
+      />
+    );
+  });
   return (
     <g data-city-defense-bar data-rescale={rescale || undefined} pointerEvents="none">
       <defs>
@@ -297,25 +368,24 @@ function CityDefensePaint({
       </defs>
       <g clipPath={`url(#${clipId})`}>
         <rect {...fill} fill={rgba(colors.empty)} />
+        {emptyScale && <g className="fx-lowered-scale">{ticks}</g>}
         <g className="city-defense-fill" clipPath={`url(#${clipId}-defense)`}>
           <rect {...fill} fill={rgba(colors.defense)} />
           <rect {...fill} height={1.5} fill={rgba(colors.defenseLight)} />
-          {Array.from({ length: ticks }, (_, i) => {
-            const value = (i + 1) * 5;
-            const x = (step: number) => fill.x + value * step - 1.5;
-            return (
-              <rect
-                key={value}
-                x={x(unit)}
-                y={fill.y}
-                width={1.5}
-                height={fill.height * (value % 10 === 0 ? 0.74 : 0.4)}
-                fill={rgba(colors.empty)}
-                style={before && slide(x(before.unit), 1.5)}
-              />
-            );
-          })}
+          {!emptyScale && ticks}
         </g>
+        {/* 只认本击空城计回执。金色挡口抵在实余绿段右缘，自然剩一点时不画。 */}
+        {protectedLastPoint && (
+          <g transform={`translate(${fill.x + defenseWidth} ${fill.y})`}>
+            <path
+              className="fx-protected-stop"
+              d="M7 1.5H1.5V8.5H7"
+              fill="none"
+              stroke={rgba(Theme.goldBright)}
+              strokeWidth={3}
+            />
+          </g>
+        )}
         {/* 白盾只在与绿段相接处留下暗边，盾耗尽时随宽度一同消失。 */}
         <rect
           {...fill}
@@ -373,25 +443,119 @@ function CityDefensePaint({
   );
 }
 
-function CityDefenseReadout({
+export function plaqueSealWidth(guohao: string) {
+  return [...guohao].length === 1 ? 22 : 34;
+}
+
+export function PlaqueSeal({
+  guohao,
+  seat,
+  width,
+}: {
+  guohao: string;
+  seat: ReturnType<typeof playerSealPaint> | null;
+  width: number;
+}) {
+  return (
+    <>
+      {seat && (
+        <rect
+          x={1 - width / 2}
+          y={-10}
+          width={width - 2}
+          height={20}
+          rx={2}
+          fill={rgba(seat.fill)}
+        />
+      )}
+      <text
+        dominantBaseline="central"
+        fontFamily={seat ? "var(--font-brush)" : "var(--font-wenkai)"}
+        fontSize={19}
+        textLength={width - 4}
+        lengthAdjust="spacingAndGlyphs"
+        fill={rgba(seat ? seat.ink : Theme.paper)}
+        stroke="none"
+      >
+        {guohao}
+      </text>
+    </>
+  );
+}
+
+type OwnerSeal = { guohao: string; seat: ReturnType<typeof playerSealPaint> };
+
+function ReadoutSurface({ width }: { width: number }) {
+  return (
+    <rect
+      x={-width / 2}
+      y={readoutTop}
+      width={width}
+      height={plaqueBottom(1) - readoutTop}
+      rx={3.5}
+      fill={rgba(colors.empty)}
+    />
+  );
+}
+
+/** 守城实收与席位格同色。国号印对齐等级，窄城格只收字宽，不移动城名和触区。 */
+function CityIncomeReadout({
+  guohao,
+  seat,
+  width,
+  amount,
+}: OwnerSeal & { width: number; amount: number }) {
+  const seal = Math.min(plaqueSealWidth(guohao), width * 0.36);
+  const change = formatCashChange(amount);
+  return (
+    <>
+      <ReadoutSurface width={width} />
+      <g transform={`translate(${(seal - width) / 2} ${CITY_PLAQUE.readoutY - 1})`}>
+        <PlaqueSeal guohao={guohao} seat={seat} width={seal} />
+      </g>
+      <text
+        x={seal / 2}
+        y={CITY_PLAQUE.readoutY}
+        dominantBaseline="central"
+        fontSize={CITY_PLAQUE.readoutSize}
+        fontWeight={400}
+        style={{ fontVariantNumeric: "tabular-nums" }}
+        textLength={Math.min(width - seal - 4, change.length * 12)}
+        lengthAdjust="spacingAndGlyphs"
+        fill={rgba(Theme.money)}
+      >
+        {change}
+      </text>
+    </>
+  );
+}
+
+export function CityDefenseReadout({
   value,
   shieldPoints = 0,
   shieldLoss = 0,
   highlight,
   protection,
+  retainedOwner,
   width,
 }: {
   value: number | string;
   shieldPoints?: number;
   shieldLoss?: number;
   highlight?: "shield" | "defense";
-  protection?: { guohao: string; seat: ReturnType<typeof playerSealPaint> };
+  protection?: OwnerSeal;
+  retainedOwner?: OwnerSeal;
   width: number;
 }) {
   // 以命中前的盾位定下防御数字的中心。盾位变短或整段撤下时，防御读数不重新居中。
   const digits = (n: number | string) => String(n).length * 15;
   const beforeShield = shieldPoints + shieldLoss;
-  const reserve = beforeShield > 0 ? 18 + digits(beforeShield) : 0;
+  const seal = protection === undefined ? retainedOwner : protection;
+  const sealWidth = seal ? plaqueSealWidth(seal.guohao) : 0;
+  const reserve = Math.max(
+    beforeShield > 0 ? 18 + digits(beforeShield) : 0,
+    retainedOwner ? sealWidth + 2 : 0,
+  );
   const scale = Math.min(1, (width - 4) / (digits(value) + reserve));
   const edge = (digits(value) - reserve) / 2;
   const slot = (x: number, size: number) => ({
@@ -401,48 +565,38 @@ function CityDefenseReadout({
   });
   // 「19→20」等操作预览保留墨字纸边。当前值在薄条下共用墨底，收口不超过原有留位。
   const changePreview = typeof value === "string";
-  const top = CITY_PLAQUE.y + CITY_PLAQUE.height + CITY_PLAQUE.barHeight - 0.7;
   const center = (-reserve / 2) * scale;
-  // 最窄城格只收印与角框，保留数字的原字号和中心。
-  const sealScale = Math.min(1, width / 70);
+  // 保城数字不挪位，印只占角框以右的空位。回满时数字与原主印按同一比例收窄。
+  const cornerScale = Math.min(1, width / 70);
+  const sealScale = protection
+    ? Math.min(1, (width / 2 - center - 12 * cornerScale) / (sealWidth + 1))
+    : scale;
   return (
     <>
-      {!changePreview && (
-        <rect
-          x={-width / 2}
-          y={top}
-          width={width}
-          height={plaqueBottom(1) - top}
-          rx={3.5}
-          fill={rgba(colors.empty)}
-        />
-      )}
-      {/* 保城只占已空出的盾位。国号印接住金色角框，不挪动余防和等级上方的火纹。 */}
-      {protection && (
+      {!changePreview && <ReadoutSurface width={width} />}
+      {/* 只有保住最后一点才收拢金角框。降级回满只留原主席色，与易主换印区分。 */}
+      {seal && (
         <g
-          data-city-protection=""
+          data-city-protection={protection ? "" : undefined}
           transform={`translate(0 ${CITY_PLAQUE.readoutY - 1})`}
-          stroke={rgba(Theme.goldBright)}
+          stroke={protection ? rgba(Theme.goldBright) : "none"}
           strokeWidth={2}
           fill="none"
         >
-          <path
-            transform={`translate(${center} 0) scale(${sealScale} 1)`}
-            d="M-5 -9H-10V-4M5 -9H10V-4M-5 9H-10V4M5 9H10V4"
-          />
-          <g transform={`translate(${width / 2 - 12 * sealScale} 0) scale(${sealScale})`}>
-            <rect x={-10} y={-10} width={20} height={20} rx={2} fill={rgba(protection.seat.fill)} />
-            <text
-              dominantBaseline="central"
-              fontFamily="var(--font-brush)"
-              fontSize={19}
-              textLength={18}
-              lengthAdjust="spacingAndGlyphs"
-              fill={rgba(protection.seat.ink)}
-              stroke="none"
-            >
-              {protection.guohao}
-            </text>
+          {protection && (
+            <g transform={`translate(${center} 0) scale(${cornerScale} 1)`}>
+              <path
+                className="fx-protected-corners"
+                d="M-5 -9H-10V-4M5 -9H10V-4M-5 9H-10V4M5 9H10V4"
+              />
+            </g>
+          )}
+          <g
+            transform={`translate(${width / 2 - (sealWidth / 2 + 1) * sealScale} 0) scale(${sealScale} 1)`}
+          >
+            <g className={retainedOwner ? "fx-retained-owner" : undefined}>
+              <PlaqueSeal {...seal} width={sealWidth} />
+            </g>
           </g>
         </g>
       )}

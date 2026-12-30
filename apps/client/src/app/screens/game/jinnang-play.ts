@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import { shieldAfterFortification, shieldPointsOf } from "@dafung/core/engine/city-shield";
-import { defenseAfterRecovery, defenseAfterSiege } from "@dafung/core/engine/defense";
+import { defenseAfterRecovery } from "@dafung/core/engine/defense";
 import { recoveryAmount } from "@dafung/core/engine/trend-recovery";
 import type { SeatBoard, SeatBoardMap, SeatCity } from "@dafung/core/protocol/seat-queries";
 import {
@@ -41,29 +41,16 @@ export function jinnangUnavailableReason(option: ChoiceOption): string {
   return option.reason;
 }
 
-/** 目标城匾下预览本次操作对该城的实际变化。 */
+/** 守牌只在选中城匾预览补防或叠盾。 */
 export function cityChangePreview(
   cardId: string,
   { owner, tile }: SeatCity,
-  snapshot: Pick<
-    SeatView["snapshot"],
-    "round" | "cityDamageBonus" | "activeIndex" | "players" | "trend"
-  >,
+  snapshot: Pick<SeatView["snapshot"], "round" | "trend">,
 ) {
   const { effect } = jinnangCardOf(cardId);
-  if (
-    effect.kind !== "cityDamage" &&
-    effect.kind !== "cityDefenseRecovery" &&
-    effect.kind !== "fortify"
-  )
-    return undefined;
+  if (effect.kind !== "cityDefenseRecovery" && effect.kind !== "fortify") return undefined;
   if (owner === null) throw new Error(`${cardId}目标城池 ${tile.name} 缺少城主`);
   const { defense, shield } = owner;
-  if (effect.kind === "cityDamage") {
-    // 有盾时保留防御＋护盾两项。这里只预估本击，不推演破城后的重建与归属。
-    if (snapshot.cityDamageBonus === 0 || shield !== undefined) return undefined;
-    return `${defense}→${defenseAfterSiege(owner, effect.damage, snapshot)}`;
-  }
   if (effect.kind === "fortify") {
     const after = shieldAfterFortification(shield, effect.amount, snapshot.round);
     return `${shieldPointsOf(shield)}→${shieldPointsOf(after)}`;
@@ -185,6 +172,7 @@ export function useJinnangPlay(
     targetStep: targets,
     action: {
       ...preview,
+      cityAttacks: canConfirm ? preview.scope?.estimate?.cityAttacks : undefined,
       targeting: jinnang.stage !== "hand",
       skillCard,
       targetCard:

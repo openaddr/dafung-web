@@ -48,6 +48,7 @@ export class PlaybackProgress {
   constructor(
     private readonly read: () => PlaybackState,
     private readonly publish: (changes: Partial<PlaybackState>) => void,
+    private readonly cityChanged: (tile: number) => void,
   ) {}
 
   /** 事件可能合批或只改变席位。队列已有前序时，把本批变更留给对应公开序号。 */
@@ -87,6 +88,8 @@ export class PlaybackProgress {
       const reveal = () => {
         // 等读牌或补给时可能恰好查阅了本次结算。不能用已交还的事件推进公开进度。
         if (!active()) return false;
+        // 购地、变卖与破产交割可直接换主，不经过下一击。
+        if (event.kind === "propertyChanged") this.cityChanged(event.tileIndex);
         this.advance(event);
         return true;
       };

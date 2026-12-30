@@ -134,11 +134,11 @@ function sealEvent(
   };
 }
 
-function departingCapitalIndex(
+function departingCities(
   { board, previousPlayers }: BatchState,
   seat: number,
   preceding: readonly GameEvent[],
-): number | null {
+) {
   let index: number | null = null;
   if (previousPlayers != null) {
     const { capitalIndex, properties } = previousPlayers[seat];
@@ -149,11 +149,21 @@ function departingCapitalIndex(
       index = capitalIndex;
     }
   }
-  // 合批时也可能在本批前段才建都，倒旗只取出局前的城格。
+  // 合批时也可能在本批前段才建都。同席较早的攻陷和变卖不属于这次交回。
+  const releasedCities: number[] = [];
   for (const event of preceding) {
-    if (event.seat === seat && event.kind === "capitalSelected") index = event.tileIndex;
+    if (event.seat !== seat) continue;
+    if (event.kind === "capitalSelected") index = event.tileIndex;
+    if (
+      event.kind === "assetTransferred" &&
+      event.conquest === undefined &&
+      event.toSeat === null
+    ) {
+      const tile = tileIndexOfProperty(board, event.propertyId);
+      if (tile !== index) releasedCities.push(tile);
+    }
   }
-  return index;
+  return { capitalIndex: index, ...(releasedCities.length > 0 && { releasedCities }) };
 }
 
 // ─────────────────────── 主提取 ───────────────────────
@@ -531,7 +541,7 @@ export function extractBatchEvents(
           playerId: id,
           guohao,
           colorIndex,
-          capitalIndex: departingCapitalIndex(state, seat, events.slice(0, i)),
+          ...departingCities(state, seat, events.slice(0, i)),
           pawn: tokenAnchor(seat),
         });
         tokens[seat].isBankrupt = true;

@@ -18,6 +18,7 @@ import { recordFrameWork } from "@app/frameDiag";
 import { Sym } from "@app/screens/shared/Sym";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeBoardLayout } from "./board-viewport";
+import type { BurningRisk } from "./burning-risk";
 import { CanvasBoard, SeatLocationOutline } from "./CanvasBoard";
 import { BoardHost } from "./boardHost";
 import { citySceneOf, TILE_SCALE, type CityScene, type TileVisualState } from "./city-scene";
@@ -32,10 +33,13 @@ import {
 import { useFxStore } from "@app/fx/fxStore";
 import type { CityRangeRejection } from "@app/fx/city-range-rejection";
 import { cityDamageReadouts } from "@app/fx/city-visibility";
-import { CITY_STRIKE } from "@app/fx/timings";
+import type { RoundSettlement } from "@app/fx/city-settlement";
+import { CITY_STRIKE, siegeWeapon } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { marchPos, useMarchSteps, visibleTokenTile } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
+import type { CityAttackPreview } from "./city-attack-preview";
+import { CityAttackForecast } from "./CityAttackReadout";
 
 export type BoardPlayer = BoardSeat;
 
@@ -66,6 +70,8 @@ interface BoardViewProps {
   inert?: boolean;
   mapId: string | null;
   seatBoard: SeatBoard;
+  income?: RoundSettlement;
+  fireRisks?: ReadonlyMap<number, BurningRisk>;
   /** 当前视角玩家 id(L47:自己棋子加玩家色微光圈;未开局不传)。 */
   viewSeat?: string;
   /** 点击城池回调(索引)。 */
@@ -77,6 +83,8 @@ interface BoardViewProps {
   rangeRejection?: CityRangeRejection;
   /** 本席当前需要比较防御值和护盾的城池。与命中范围、可点城格分别投影。 */
   cityReadoutTiles?: ReadonlySet<number>;
+  /** 本席草选后逐城预览的实扣，与已揭晓的受击回执分开。 */
+  cityAttacks?: ReadonlyMap<number, CityAttackPreview>;
   /** 草选补防或布防时，只给点中的城预览实际前后值。 */
   cityChangePreview?: string;
   /** 已草选的都城或目标城。 */
@@ -116,7 +124,7 @@ interface BoardViewProps {
   className?: string;
 }
 
-/** TileVisualState 值等(#1023 链 A):键循环浅等,全字段皆原始值——引擎每次 sync
+/** TileVisualState 值等(#1023 链 A):键循环浅等,原始值与本轮不可变回执——引擎每次 sync
  *  产出新 players 数组,按引用算必然 44 城全新对象、逐城击穿 Tile 的 React.memo;
  *  值等判定让「内容没变的城」复用上一份对象引用,memo 不再被击穿。键循环而非手抄
  *  字段表:类型增字段自动纳入比较,手抄会在类型增长时静默漏比(评审修复)。 */
@@ -133,7 +141,10 @@ function tileStateEqual(a: TileVisualState, b: TileVisualState): boolean {
 function useDamageReadout(frame: StrikeFrame | null) {
   const reduced = usePrefersReducedMotion();
   const [expired, setExpired] = useState<StrikeFrame | null>(null);
-  const result = frame?.loss && (!frame.aligned || reduced) ? frame : null;
+  // 投石和冲车的末拍由播放器保留，操作、插窗都不重新计算它的停留时长。
+  const retained =
+    frame && siegeWeapon(frame.strike.cardId) && frame.stage === finalStrikeFrame(frame).stage;
+  const result = frame?.loss && !retained && (!frame.aligned || reduced) ? frame : null;
   useEffect(() => {
     // 保旗、接城后还可能有飞钱。只从最终一拍计时，途中不能先消失再闪回。
     if (!result || result.stage !== finalStrikeFrame(result).stage) return;
@@ -143,18 +154,37 @@ function useDamageReadout(frame: StrikeFrame | null) {
   return result === expired ? null : result;
 }
 
+/** 本轮各城与左翼合计同拍静显，共用一次退场。减动时随归账回执留到下一次行动。 */
+function useIncomeReadouts(income: RoundSettlement | undefined) {
+  const reduced = usePrefersReducedMotion();
+  const round = income?.number;
+  const [expired, setExpired] = useState<number>();
+  useEffect(() => {
+    if (round === undefined || round === expired || reduced) return;
+    const id = window.setTimeout(() => setExpired(round), CITY_STRIKE.feedbackMs);
+    return () => window.clearTimeout(id);
+  }, [round, expired, reduced]);
+  return useMemo(() => {
+    if (!income || income.number === expired) return undefined;
+    return new Map(income.cash.map((payment) => [payment.tileIndex, payment]));
+  }, [income, expired]);
+}
+
 export const BoardView = memo(function BoardView({
   gameId,
   board,
   inert,
   mapId,
   seatBoard,
+  income,
+  fireRisks,
   viewSeat,
   onTileClick,
   onFirstPaint,
   cityTargetTiles,
   rangeRejection,
   cityReadoutTiles,
+  cityAttacks,
   cityChangePreview,
   cityPickedTileIndex,
   candidateTiles,
@@ -284,13 +314,25 @@ export const BoardView = memo(function BoardView({
   // 城池的绘制输入值等时复用原对象，银两等变化不会触发棋盘重新绘制。
   const frame = useFxStore((s) => s.strike.frame);
   const damage = useDamageReadout(frame);
+  const payments = useIncomeReadouts(income);
+  const siegeResults = useFxStore((s) => s.siegeResults);
+  const releasedCities = useFxStore((s) => s.releasedCities);
   const previousCities = useRef<CityScene[]>([]);
   const cities = useMemo(() => {
     const previous = previousCities.current;
     const hits = fireWallResult && strikeFrames(fireWallResult);
     const opening =
       frame?.stage === "source" || frame?.stage === "card" ? frame.strike.readoutTiles : undefined;
-    const damaged = damage && cityDamageReadouts(damage);
+    const damaged = damage ? cityDamageReadouts(damage) : [];
+    const formerSeats = new Map<number, TileVisualState["releasedBy"]>();
+    for (const { event } of releasedCities) {
+      if (event.capitalIndex !== null) formerSeats.set(event.capitalIndex, event);
+      if (event.releasedCities)
+        for (const tile of event.releasedCities) formerSeats.set(tile, event);
+    }
+    for (const result of siegeResults) {
+      if (result.strike !== damage?.strike) damaged.push(...cityDamageReadouts(result));
+    }
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
       const { owner } = seatCity;
@@ -325,7 +367,21 @@ export const BoardView = memo(function BoardView({
       else if (targeted) reactionTarget = announcedFire === undefined ? "city" : "fire";
       const preview =
         targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index);
-      const result = preview ? undefined : damaged?.find((hit) => hit.tile === tile.index);
+      const result = preview ? undefined : damaged.find((hit) => hit.tile === tile.index);
+      const isCityTarget = cityTargetTiles?.has(tile.index) ?? false;
+      const payment =
+        preview || isCityTarget || reactionTarget || firePreview
+          ? undefined
+          : payments?.get(tile.index);
+      const paid = payment && payment.seat === owner?.seat ? payment : undefined;
+      // 交接动画交还原城后，只认同一击短留的接城回执。旧战报和无主交割都不落印。
+      const former =
+        result && owner && owner.burning === null
+          ? siegeResults.find(
+              ({ strike, loss }) =>
+                strike === result.strike && loss.takeover?.toSeat === owner.seat,
+            )?.loss
+          : undefined;
       const visible = {
         ...holding,
         isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
@@ -335,21 +391,28 @@ export const BoardView = memo(function BoardView({
       const source = sourceSeat === null ? null : seatBoard.seats[sourceSeat];
       const state: TileVisualState = {
         ...visible,
+        formerOwnerGuohao: former?.ownerGuohao,
+        formerOwnerColorIndex: former?.ownerColorIndex,
+        releasedBy: owner === null ? formerSeats.get(tile.index) : undefined,
         burningDue: result?.burning !== undefined,
+        // 实扣与攻城草选优先。此时仍保留火纹进度，避免把下次可能保城读成本击触发。
+        fireRisk: preview || result ? undefined : fireRisks?.get(tile.index),
         fireSourceGuohao: source?.guohao,
         fireSourceColorIndex: source?.colorIndex,
         isActive: activeTileIndex === tile.index,
         isTaken: isSetupPhase && seatCity.capital !== null,
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
-        isCityTarget: cityTargetTiles?.has(tile.index) ?? false,
-        // 公开后各环沿用原计实际影响的城池，无主火源和免伤城只标范围。
-        defenseReadout: preview ? "preview" : result ? "result" : null,
+        isCityTarget,
+        // 旧火收尾后，守城实收接过同一行，交接与降级痕迹保留在等级印上。
+        defenseReadout: preview ? "preview" : result && !paid ? "result" : null,
+        income: paid,
         shieldLoss: result?.shieldLoss,
         defenseLoss: result?.defenseLoss,
         trendBonus: result?.trendBonus,
         protectedBy: result?.protectedBy,
         loweredLevel: result?.loweredLevel,
         cityChangePreview: cityPickedTileIndex === tile.index ? cityChangePreview : undefined,
+        attackPreview: cityAttacks?.get(tile.index),
         isCityPicked: cityPickedTileIndex === tile.index || sourceTileIndex === tile.index,
         isSeatLocation: seatLocations.has(tile.index),
         occupants: occupants.map((player) => player.guohao).join("、"),
@@ -369,13 +432,18 @@ export const BoardView = memo(function BoardView({
   }, [
     seatBoard.cities,
     seatBoard.seats,
+    fireRisks,
     damage,
+    payments,
+    siegeResults,
+    releasedCities,
     frame,
     activeTileIndex,
     isSetupPhase,
     candidateOrder,
     cityTargetTiles,
     cityReadoutTiles,
+    cityAttacks,
     cityChangePreview,
     cityPickedTileIndex,
     locatedSeat,
@@ -389,6 +457,20 @@ export const BoardView = memo(function BoardView({
     sourceTileIndex,
     inspectionTile,
   ]);
+
+  // 操作占用确数行后，撤销草选也不再补显上一击。
+  useLayoutEffect(() => {
+    if (!siegeResults.length) return;
+    useFxStore.getState().yieldSiegeResults((tile) => {
+      const { state } = cities[tile];
+      return (
+        state.defenseReadout === "preview" ||
+        state.isCityTarget ||
+        state.reactionTarget !== null ||
+        (state.isCityPicked && state.firePreview === null)
+      );
+    });
+  }, [cities, siegeResults]);
 
   function locationAt(tileIndex: number) {
     // 城匾按公开交接逐城换主，不能提前读出座位副本的批末归属。
@@ -519,6 +601,19 @@ export const BoardView = memo(function BoardView({
         draftLine={draftLine}
         rangeRejection={rangeRejection}
       />
+      {cityAttacks && cityAttacks.size > 0 && (
+        <BoardHost id="bv-attack-forecast">
+          {Array.from(cityAttacks, ([index, hit]) => (
+            <CityAttackForecast
+              key={index}
+              index={index}
+              layout={layout}
+              capital={cities[index].state.isCapital}
+              label={hit.forecast.label}
+            />
+          ))}
+        </BoardHost>
+      )}
       {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
         centers={layout.centers}

@@ -1,5 +1,6 @@
 import { type CSSProperties, useLayoutEffect } from "react";
 import type { BoardPos } from "@dafung/core/engine/board";
+import { playerSealPaint } from "@dafung/core/engine/theme";
 import {
   CapitalFlag,
   capitalFlagBox,
@@ -13,10 +14,48 @@ import {
   type ViewBox,
 } from "@app/components/board/board-viewport";
 import { CITY_PLAQUE } from "@app/components/board/city-plaque-geometry";
+import { PlaqueSeal, plaqueSealWidth } from "@app/components/board/CityNamePlaque";
 import { TILE_SCALE, cityTransform, type CityScene } from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
 import { FxViewport } from "./FxViewport";
+
+/** 无主城没有防御条。空出的位置短留原主席印，斜划与左翼的退场印相同。 */
+function ReleasedCity({
+  center,
+  scale,
+  event,
+}: {
+  center: BoardPos;
+  scale: number;
+  event: NonNullable<CityScene["state"]["releasedBy"]>;
+}) {
+  const unit = TILE_SCALE * scale;
+  const width = plaqueSealWidth(event.guohao);
+  const x = center.x;
+  const y = center.y + CITY_PLAQUE.y * TILE_SCALE + (CITY_PLAQUE.height + 14) * unit;
+  return (
+    <FxViewport
+      className="fx-released-city"
+      box={{ x: x - (width * unit) / 2, y: y - 12 * unit, width: width * unit, height: 24 * unit }}
+    >
+      <g transform={`translate(${x} ${y}) scale(${unit})`} textAnchor="middle">
+        <g className="city-bankrupt-seal">
+          <PlaqueSeal
+            guohao={event.guohao}
+            width={width}
+            seat={playerSealPaint(event.colorIndex)}
+          />
+        </g>
+        <path
+          d={`M${1 - width / 2} 9L${width / 2 - 1} -9`}
+          stroke="var(--color-danger)"
+          strokeWidth={3}
+        />
+      </g>
+    </FxViewport>
+  );
+}
 
 function FallingFlag({
   capital,
@@ -72,9 +111,22 @@ export function BankruptcyExit({
   useLayoutEffect(() => {
     if (reduced && exit !== null) exit.finish();
   }, [exit, reduced]);
-  if (exit === null || reduced || !layout.projection) return null;
-  const { event, fallMs, settleMs } = exit;
+  if (!layout.projection) return null;
   const { centers, fit: view } = layout;
+  const { scale } = layout.projection.plaque;
+  const seals = cities.map(
+    ({ state: { releasedBy }, tile }) =>
+      releasedBy && (
+        <ReleasedCity
+          key={tile.index}
+          center={centers[tile.index]}
+          scale={scale}
+          event={releasedBy}
+        />
+      ),
+  );
+  if (exit === null || reduced) return seals;
+  const { event, fallMs, settleMs } = exit;
   const { x, y } = anchorPosition(centers, event.pawn);
   const center = view.x + view.w / 2;
   const middle = view.y + view.h / 2;
@@ -134,6 +186,7 @@ export function BankruptcyExit({
           view={view}
         />
       )}
+      {seals}
     </div>
   );
 }

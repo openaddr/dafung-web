@@ -82,6 +82,14 @@ export function dismissInFlightPresentation(snap?: {
 // ─────────────────────── 播放器 ───────────────────────
 type CashFlights = Map<string, { amount: number; from: BoardAnchor; cues: Set<CashArrivalCue> }>;
 
+function tradeLoss(event: PresentationEvent | undefined) {
+  if (event?.kind !== "cashDelta" || !event.sound || event.sound === "pay") return;
+  const source = event.sound.skill?.source;
+  return source?.kind === "loss" && source.payment.kind === "treasureTraded"
+    ? source.payment
+    : undefined;
+}
+
 /** 只有下一张公开牌要等探宝让位。沿用探宝自身的退场和提前收束，连探中途不抢牌。 */
 function waitForExploration(signal: PlaybackSignal) {
   const reading = ({
@@ -157,6 +165,7 @@ export async function present(
     .getState()
     .playback.begin(() => isCurrent() && (forVictory || !sealed), settlement, boardPlayback);
   const flyPend: CashFlights = new Map();
+  const tradeFlights: Promise<void>[] = [];
   const waitForCardBeat = (stop: PlaybackSignal = queueSignal) => {
     // 下一次主行动才交接，留给同组渔利与汇总款并发。跨批共用这次抵达或撤回。
     const { levyArrival } = publicCardsTiming;
@@ -239,7 +248,9 @@ export async function present(
       ev.sound !== "pay" &&
       ev.sound.skill
     ) {
-      useFxStore.getState().showSeatSkill(ev.sound.skill);
+      // 未起飞的交易技能已经随各自的待账回执一起静显。
+      if (!ev.sound.sellerCash?.some((row) => row.tradeSkill))
+        useFxStore.getState().showSeatSkill(ev.sound.skill);
       continue;
     }
     const strikeCurrent = () => canPlay() && !strikeSignal.aborted;
@@ -357,11 +368,21 @@ export async function present(
       case "supplyRain": {
         const { playerId, from, amount, sound } = ev;
         const supply = ev.kind === "supplyRain";
-        // 卖家交割及紧接的收支各自归账，抵达才接下一笔。查阅或操作时直接对齐。
+        // 货款先到。同笔实付触发的渔利同时起飞，各席独立归账，整拨只等一次。
         if (sound && sound !== "pay" && sound.sellerCash) {
           flushFlies(deferSync);
-          if (!strikeSignal.aborted)
-            await sink.cashFly({ playerId, from, amount, arrivalCues: [sound] }, strikeSignal);
+          if (strikeSignal.aborted) break;
+          const flight = sink.cashFly(
+            { playerId, from, amount, arrivalCues: [sound] },
+            strikeSignal,
+          );
+          const payment = tradeLoss(ev);
+          if (payment && tradeLoss(events[i + 1]) === payment) {
+            if (flight) tradeFlights.push(flight);
+          } else if (tradeFlights.length) {
+            await Promise.all([...tradeFlights, flight]);
+            tradeFlights.length = 0;
+          } else await flight;
           break;
         }
         if (sound && sound !== "pay" && sound.levy) {

@@ -8,6 +8,7 @@ import type {
   StrikeLoss,
   StrikePlayback,
 } from "./city-strike";
+import type { PublicCardTable } from "./public-cards";
 import {
   CITY_STRIKE,
   fireTravelMs,
@@ -47,6 +48,19 @@ export type AttackBeat =
       id: number;
       siege: SiegeContact | null;
     };
+
+/** 只读正在展示的这一击。待答和生效都用 target 拍，零实扣的终判也停在这一拍。 */
+export function siegeFocus(
+  frame: StrikeFrame | null,
+  verdict: PublicCardTable["stage"] | undefined,
+) {
+  if (!frame || !siegeWeapon(frame.strike.cardId)) return null;
+  if (frame.stage === "source" || frame.stage === "card") return frame.stage;
+  if (frame.loss !== null) return "result";
+  if (frame.stage === "voided" || verdict === "voided" || verdict === "failed") return "withdraw";
+  if (verdict === "waiting" || verdict === "settling") return "waiting";
+  return verdict === "played" || verdict === "restored" ? "approach" : null;
+}
 
 function attackName({ strike, loss }: Contact) {
   if (loss?.origin === "fireWall" || strike.cardId === "火烧连营") return "火烧连营";

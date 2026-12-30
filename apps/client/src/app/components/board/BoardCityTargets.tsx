@@ -88,6 +88,7 @@ const CityReadout = memo(function CityReadout({
           !state.isSeatLocation &&
           !state.reactionTarget &&
           !state.firePreview &&
+          !state.income &&
           !state.defenseReadout &&
           !state.cityChangePreview && (
             <path
@@ -106,6 +107,7 @@ const CityReadout = memo(function CityReadout({
           width={projection.width}
           marks={state.fireMarks}
           progress={state.fireProgress}
+          risk={state.fireRisk}
         />
       </g>
     </>

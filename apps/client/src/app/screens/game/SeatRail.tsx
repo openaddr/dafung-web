@@ -8,17 +8,21 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
+import { shallow } from "zustand/vanilla/shallow";
 import { Button } from "@base-ui/react/button";
 import { skillById } from "@dafung/core/engine/skills";
 import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
+import { useGameStore } from "@app/store/gameStore";
 import { strikeCashReceipt } from "@app/fx/city-strike";
+import { CityRewardMarks, SeatReward } from "@app/fx/CityRewardMarks";
 import { isSalaryIncome, useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { FX } from "@app/fx/timings";
@@ -32,6 +36,8 @@ import { observeSeatEdgeReceipts, useSeatEdgeDelta } from "./seat-edge-receipts"
 import { cashChangeClass, useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
 import type { SeatRoles } from "./seat-roles";
+import type { SeatTrade } from "./match-seats";
+import { TradeSourceMark } from "./TreasureTransfer";
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
 interface SeatTargetState {
@@ -42,7 +48,12 @@ interface SeatTargetState {
   onPick: (seat: number) => void;
 }
 
-type RailPlayer = WarlordDetails & { cashHeld: boolean; skipNextDraw: boolean };
+type RailPlayer = WarlordDetails & {
+  cashHeld: boolean;
+  skillIncome: ReadonlyMap<number, number>;
+  trade?: SeatTrade;
+  skipNextDraw: boolean;
+};
 
 type SeatCellProps = SeatRoles["rows"][number] & {
   p: RailPlayer;
@@ -67,6 +78,8 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.isBankrupt === b.p.isBankrupt &&
     a.p.cash === b.p.cash &&
     a.p.cashHeld === b.p.cashHeld &&
+    shallow(a.p.skillIncome, b.p.skillIncome) &&
+    a.p.trade?.seq === b.p.trade?.seq &&
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
     a.p.skipNextDraw === b.p.skipNextDraw &&
@@ -119,6 +132,28 @@ function HandIcon({ crossed }: { crossed: boolean }) {
   );
 }
 
+/** 矮屏只给副行一行高度。随实收位数、技名与可用宽度变化收窄整行，保留字高。 */
+function SeatFeedback({ children }: { children: ReactNode }) {
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const content = line.current!;
+    const slot = content.parentElement!;
+    const resize = new ResizeObserver(() => {
+      const width = content.offsetWidth;
+      const available = slot.clientWidth;
+      content.style.transform = width > available ? `scaleX(${available / width})` : "";
+    });
+    resize.observe(slot);
+    resize.observe(content);
+    return () => resize.disconnect();
+  }, []);
+  return (
+    <div className="seat-feedback">
+      <div ref={line}>{children}</div>
+    </div>
+  );
+}
+
 /** 单张席位格。目标段点选目标，其余时间在沙盘定位。 */
 const SeatCell = memo(function SeatCell({
   p,
@@ -157,8 +192,27 @@ const SeatCell = memo(function SeatCell({
   ]
     .filter(Boolean)
     .join(" · ");
+  const responding = useGameStore((s) => s.snapshot?.turnPhase === "AwaitingReaction");
+  const dismantle = useFxStore(({ dismantleResults, publicCards }) =>
+    dismantleResults.find(
+      (result) => result.seat === seat && (responding || result.table !== publicCards?.table),
+    ),
+  );
+  const shifts = useFxStore((s) => (standing ? s.cashShifts.get(seat) : undefined));
+  const lastShift = shifts?.at(-1);
   const description = [
+    shifts
+      ?.map((shift, i) =>
+        shift.total !== undefined &&
+        (i === 0 ||
+          shifts[i - 1].actionId !== shift.actionId ||
+          shifts[i - 1].total !== shift.total)
+          ? `合计 ${formatCashChange(shift.total)}，其中${shift.description}`
+          : shift.description,
+      )
+      .join("。"),
     reactionTarget && "本次锦囊的公开目标，待结算",
+    dismantle?.description,
     onInspectSeat && (!p.isBankrupt || target) && "长按查看玩家详情",
   ]
     .filter(Boolean)
@@ -222,30 +276,33 @@ const SeatCell = memo(function SeatCell({
     ),
   );
   const receipt = change === null ? null : change.delta;
-  const rolling = useFxStore(
-    ({ strike: { frame }, victoryPresentation }) =>
-      !reduced &&
-      !income &&
-      receipt !== null &&
-      receipt > 0 &&
-      frame?.stage === "paid" &&
-      !frame.aligned &&
-      victoryPresentation === null,
-  );
+  const rewardMotion = useFxStore(({ strike: { frame }, victoryPresentation }) => {
+    if (!change?.reward) return null;
+    // 中途减动已把在途奖励对齐。重新开启动效后仍保留这笔静态实收。
+    if (frame?.aligned) return "static";
+    return !reduced && change.delta > 0 && victoryPresentation === null ? "roll" : null;
+  });
   useSeatCash(
     seat,
     cash,
-    rolling ? "reward" : p.cashHeld || receipt !== null ? "held" : "live",
+    rewardMotion === "roll" ? "reward" : p.cashHeld || receipt !== null ? "held" : "live",
     reduced,
   );
-  const staticReceipt = receipt !== null && (reduced || receipt === 0);
+  const staticReceipt = receipt !== null && (reduced || receipt === 0 || rewardMotion === "static");
   const receiptLabel = useFxStore(({ strike: { frame } }) => {
     if (!staticReceipt) return null;
     if (income) return "守城收益";
     if (frame?.group) return "城池收支合计";
     return receipt < 0 ? "都城失守扣款" : "城池奖励";
   });
-  const cashFloats = useDeltaFloat(staticReceipt ? null : cash, change, reduced, seat);
+  const cashFloats = useDeltaFloat(
+    staticReceipt ? null : cash,
+    change,
+    reduced,
+    seat,
+    p.skillIncome,
+    p.trade,
+  );
   const formatDelta = (value: number) =>
     cashFloats[0]?.levy && value === 0 ? formatMoney(value) : formatCashChange(value);
   // 城旁已完整显示的实扣只保留席位余额和读屏。合计净额与旁人的收益仍各自显示。
@@ -253,11 +310,65 @@ const SeatCell = memo(function SeatCell({
   const showSalary =
     salary && !target && !paying && receipt === null && (!payment || payment.delta > 0);
   const delta = useSeatEdgeDelta(payment);
-  const splitCash =
-    seatSkill && (cashFloats[0]?.levy || (origin && origin.kind === "loss" && receipt !== null));
-  const receiptDigits = staticReceipt
-    ? String(Math.abs(receipt)).length
-    : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
+  // 补给与守城分列。多城同次归账时只给合计加收付符号，转折分项在括号中跟随原标记。
+  const highlight = (amount: number) => {
+    if (!shifts || !lastShift) return formatDelta(amount);
+    // 同拍的技能另有技名和金额。即使它再度改变名次，原货款也只显示一次。
+    const payments = shifts.filter((step) => !step.skill);
+    const parts = payments.filter(
+      (step) => step.total === amount && step.actionId === lastShift.actionId,
+    );
+    const current = parts.length
+      ? undefined
+      : payments.filter((step) => step.amount === amount).at(-1);
+    const earlier = payments.filter((step) => !parts.includes(step) && step !== current);
+    return (
+      <>
+        {earlier.length > 0 && (
+          <span className="cash-steps" aria-hidden>
+            {earlier.map((step) => (
+              <span
+                key={step.id}
+                className={cashChangeClass(step.amount)}
+                data-crossing={step.signal}
+              >
+                {formatCashChange(step.amount)}
+              </span>
+            ))}
+          </span>
+        )}
+        {formatDelta(amount)}
+        {parts.length > 0 && (
+          <span className="cash-steps subtotal" aria-hidden>
+            (含
+            {parts.map((step) => (
+              <span
+                key={step.id}
+                className={cashChangeClass(step.amount)}
+                data-crossing={step.signal}
+              >
+                {step.amount < 0 ? "−" : ""}
+                {Math.abs(step.amount)}
+              </span>
+            ))}
+            )
+          </span>
+        )}
+      </>
+    );
+  };
+  // 只沿用席位格已经公开的角色与本拍回执，不读取尚未揭晓的抉择或交易。
+  const related =
+    moving ||
+    source !== undefined ||
+    reactionTarget ||
+    payment?.capitalLoss !== undefined ||
+    payment?.reward?.parts.some(({ kind }) => kind === "conquest") ||
+    (!staticReceipt && cashFloats[0]?.tradeLabel !== undefined);
+  // 屏外仍报本拍合计。格内技能自带金额，与同拍补给、实扣等分开显示。
+  const seatFloats = cashFloats.flatMap((f) =>
+    f.seatAmount === null ? [] : [{ ...f, delta: f.seatAmount }],
+  );
   const seal = playerSealPaint(p.colorIndex);
   const standingMark = (standing?.lead || standing?.reached) && (
     <span className="cash-gap" data-lead={standing.lead} aria-hidden>
@@ -278,11 +389,14 @@ const SeatCell = memo(function SeatCell({
       data-strike-source={source}
       data-march-source={moving || undefined}
       data-exiting={exit !== null || undefined}
-      data-split-cash={splitCash || undefined}
       aria-label={winner ? `${p.guohao} · 胜者` : undefined}
       data-seat-reaction-target={reactionTarget || undefined}
       data-turn={turn?.number}
       data-answered={confirmed !== null || undefined}
+      data-cash-shift={lastShift?.signal}
+      data-shift-skill={
+        (seatSkill?.cash && shifts?.some((step) => step.skill === skillName)) || undefined
+      }
       className={
         "seat" +
         (self ? " self" : "") +
@@ -298,7 +412,6 @@ const SeatCell = memo(function SeatCell({
         ["--pc" as string]: rgba(seal.fill),
         ["--pc-seal" as string]: rgba(seal.ink),
         ["--cash-digits" as string]: String(cash).length,
-        ["--receipt-digits" as string]: receiptDigits,
         ["--flag-fall" as string]: exit === null ? undefined : `${exit.fallMs}ms`,
       }}
     >
@@ -378,6 +491,7 @@ const SeatCell = memo(function SeatCell({
             }
             style={beat?.kind === "skipDraw" || beat?.kind === "dismantle" ? emphasis : undefined}
             data-testid={TESTIDS.seatAttr(seat, "hand")}
+            data-dismantle-result={dismantle?.outcome}
             aria-label={`锦囊手牌 ${handCount}`}
           >
             <HandIcon crossed={skipNextDraw} />
@@ -417,96 +531,115 @@ const SeatCell = memo(function SeatCell({
           <span style={{ width: `${100 * standing.ratio}%` }} />
         </span>
       )}
-      {!seatSkill && !marchOrder && !confirmed && !payment && standingMark}
+      {draw === undefined && !seatSkill && !marchOrder && !confirmed && !payment && standingMark}
       {receiptEdge &&
         standing?.lead &&
         createPortal(
-          <span data-testid={TESTIDS.seatEdgeLead(seat)} data-cash-lead={seat}>
+          <span data-testid={TESTIDS.seatEdgeLead(seat)} data-seat={seat} data-cash-lead>
             <span>{p.guohao}</span>
             {standingMark}
           </span>,
           receiptEdge,
         )}
       {receiptEdge &&
-        delta !== undefined &&
+        (active !== null || delta !== undefined) &&
         createPortal(
           <span
-            data-testid={TESTIDS.seatEdgeReceipt(seat)}
+            data-testid={delta === undefined ? undefined : TESTIDS.seatEdgeReceipt(seat)}
             data-seat={seat}
-            className={cashChangeClass(delta)}
+            data-decision={active}
+            data-cash-shift={delta !== undefined ? lastShift?.signal : undefined}
+            data-related={related || undefined}
+            data-amount={delta}
+            className={delta === undefined ? undefined : cashChangeClass(delta)}
           >
             <span>{p.guohao}</span>
-            {formatDelta(delta)}
+            {delta !== undefined && (
+              <>
+                {payment?.reward && <CityRewardMarks rewards={[payment.reward]} onSeat />}
+                <span className="seat-edge-amount">{highlight(delta)}</span>
+                <span data-direction={delta > 0 ? "+" : delta < 0 ? "−" : "0"} />
+              </>
+            )}
           </span>,
           receiptEdge,
         )}
-      {payment?.capitalLoss && delta === undefined ? (
-        <span role="status" className="sr-only">
-          {p.guohao}都城失守扣款{formatCashChange(payment.delta)}
-        </span>
-      ) : staticReceipt ? (
-        <span role="status" className={"seat-income " + cashChangeClass(receipt)}>
-          <span className="sr-only">
-            {p.guohao}
-            {receiptLabel}
-          </span>
-          {formatCashChange(receipt)}
-        </span>
-      ) : (
-        <DeltaFloats floats={cashFloats} fmt={formatDelta} guohao={p.guohao} />
-      )}
-      {draw !== undefined && !seatSkill && receipt === null && cashFloats.length === 0 && (
-        <span className="seat-income flex items-center justify-center text-gold-bright" aria-hidden>
-          <HandIcon crossed={draw === null} />
-          {draw !== null && (draw === 0 ? "0" : `+${draw}`)}
-        </span>
-      )}
-      {marchOrder && !seatSkill && receipt === null && cashFloats.length === 0 && (
-        <span className="seat-order" key={marchOrder.orderSteps} aria-hidden>
-          <svg viewBox="0 0 20 14" width={16} height={12}>
-            <path fill="currentColor" d="M0 0H5L11 7 5 14H0L6 7ZM9 0H14L20 7 14 14H9L15 7Z" />
-          </svg>
-          +{marchOrder.orderSteps}
-        </span>
-      )}
-      {seatSkill && (!staticReceipt || splitCash) && (
-        <div
-          role="status"
-          className="seat-skill"
-          key={seatSkill.id}
-          data-replaced={seatSkill.kind === "skillReplaced" || undefined}
-          data-changed={seatSkill.cash || seatSkill.steps ? true : undefined}
-          data-source={origin && seatSkill.showingSource ? origin.kind : undefined}
-        >
-          <span>
-            <span className="sr-only">
-              {origin &&
-                (origin.kind === "loss"
-                  ? `${origin.capital === undefined ? "" : skillIncomeLabel(origin) + "，"}${origin.guohao}失去${origin.amount}两，`
-                  : `${origin.kind === "card" ? origin.guohao : ""}${skillIncomeLabel(origin)}，`)}
-              {p.guohao}
-              {seatSkill.kind === "skillReplaced" ? "换入" : "触发"}
-              {skillName}
-            </span>
-            <span aria-hidden>
-              {origin && seatSkill.showingSource ? skillIncomeLabel(origin) : skillName}
-            </span>
-          </span>
-          {seatSkill.cash !== undefined && (
-            <span
-              className={
-                origin && origin.kind === "loss" && seatSkill.showingSource
-                  ? "sr-only"
-                  : "text-money"
-              }
-            >
-              +{seatSkill.cash}
-              <span className="sr-only">两</span>
-            </span>
+      <SeatFeedback>
+        {standing?.lead &&
+          (draw !== undefined || seatSkill || marchOrder || confirmed || payment) && (
+            <span className="cash-gap" data-lead={standing.lead} aria-hidden />
           )}
-          {seatSkill.steps !== undefined && <span>+{seatSkill.steps}步</span>}
-        </div>
-      )}
+        {draw !== undefined && (
+          <span className="seat-draw" aria-hidden>
+            <HandIcon crossed={draw === null} />
+            {draw !== null && (draw === 0 ? "0" : `+${draw}`)}
+          </span>
+        )}
+        {marchOrder && (
+          <span className="seat-order" key={`order-${marchOrder.orderSteps}`} aria-hidden>
+            <svg viewBox="0 0 20 14" width={16} height={12}>
+              <path fill="currentColor" d="M0 0H5L11 7 5 14H0L6 7ZM9 0H14L20 7 14 14H9L15 7Z" />
+            </svg>
+            +{marchOrder.orderSteps}
+          </span>
+        )}
+        {payment?.capitalLoss && delta === undefined ? (
+          <span role="status" className="sr-only">
+            {p.guohao}都城失守扣款{formatCashChange(payment.delta)}
+          </span>
+        ) : staticReceipt ? (
+          <span role="status" className={"seat-income " + cashChangeClass(receipt)}>
+            {payment?.reward ? (
+              <SeatReward reward={payment.reward} deducted={payment.deducted} />
+            ) : (
+              <span className="sr-only">
+                {p.guohao}
+                {receiptLabel}
+              </span>
+            )}
+            {highlight(receipt)}
+          </span>
+        ) : (
+          <DeltaFloats floats={seatFloats} fmt={highlight} guohao={p.guohao} />
+        )}
+        {seatSkill && (
+          <div
+            role="status"
+            className="seat-skill"
+            key={seatSkill.id}
+            data-replaced={seatSkill.kind === "skillReplaced" || undefined}
+            data-changed={seatSkill.cash || seatSkill.steps ? true : undefined}
+            data-source={origin && seatSkill.showingSource ? origin.kind : undefined}
+          >
+            {origin &&
+              (origin.kind === "treasure" ||
+                (origin.kind === "loss" && origin.payment.kind === "treasureTraded")) && (
+                <TradeSourceMark kind={origin.kind} />
+              )}
+            <span>
+              <span className="sr-only">
+                {origin &&
+                  (origin.kind === "loss"
+                    ? `${origin.capital === undefined ? "" : skillIncomeLabel(origin) + "，"}${origin.guohao}失去${origin.amount}两，`
+                    : `${origin.kind === "card" ? origin.guohao : ""}${skillIncomeLabel(origin)}，`)}
+                {p.guohao}
+                {seatSkill.kind === "skillReplaced" ? "换入" : "触发"}
+                {skillName}
+              </span>
+              <span aria-hidden>
+                {origin && seatSkill.showingSource ? skillIncomeLabel(origin) : skillName}
+              </span>
+            </span>
+            {seatSkill.cash !== undefined && (
+              <span className="text-money">
+                +{seatSkill.cash}
+                <span className="sr-only">两</span>
+              </span>
+            )}
+            {seatSkill.steps !== undefined && <span>+{seatSkill.steps}步</span>}
+          </div>
+        )}
+      </SeatFeedback>
       {onLocateSeat && (
         <Button
           {...touch}

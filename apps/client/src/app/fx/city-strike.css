@@ -7,6 +7,29 @@
   animation: none;
 }
 
+/* 完整行仍参与测量。空间不足时在原城匾下沿并列本击与余量，不挪动触区。 */
+.fx-city-compact {
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.fx-city-delta[data-in-plaque] + .fx-city-compact {
+  visibility: visible;
+}
+
+.city-successor > span {
+  width: 1em;
+}
+
+.city-bankrupt-seal {
+  filter: grayscale(1);
+}
+
+/* 接城刻度与归账印分栏。领奖印紧跟实际领到攻陷奖励的末击席。 */
+.fx-city-takeover > .city-reward-marks {
+  border-inline-start: calc(1px / var(--bv-world-scale)) solid var(--color-gold-wash);
+}
+
 .fx-city-delta[data-leader]::before {
   content: "";
   position: absolute;

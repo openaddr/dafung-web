@@ -11,7 +11,7 @@ import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import type { CityDamageSound, LevyPayment, PresentationEvent, SellerCash } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
-import { nextReceiptIndex } from "./settlement-receipt";
+import { cityRewardOrigin, nextReceiptIndex, type CityRewardKind } from "./settlement-receipt";
 
 type Tokens = readonly Pick<
   SeatPresentationState["players"][number],
@@ -78,12 +78,33 @@ export interface CityStrike {
   nearby: boolean;
 }
 
-export interface StrikeReward {
+interface SeatReward {
   seat: number;
   playerId: string;
   guohao: string;
   amount: number;
   cashAfter: number;
+}
+
+/** 铜钱和余额按席合计，分项按原城、原收款顺序保留。 */
+export interface StrikeReward extends SeatReward {
+  colorIndex: number;
+  parts: readonly {
+    tileIndex: number;
+    cityName: string;
+    kind: CityRewardKind;
+    amount: number;
+    defenseLoss: number;
+  }[];
+}
+
+/** 只取本城相应的实收分项。同一席可能既分到银两，也领到扣防的即时奖励。 */
+export function capitalRecipients(rewards: readonly StrikeReward[], kind: "pool" | "damage") {
+  return rewards.flatMap(({ seat, guohao, colorIndex, parts }) =>
+    parts
+      .filter((part) => part.kind === kind)
+      .map(({ amount }) => ({ seat, guohao, colorIndex, amount })),
+  );
 }
 
 interface StrikeChange {
@@ -106,7 +127,7 @@ interface StrikeChange {
   /** 空城计实际生效，包含原有 1 点、实扣为零。 */
   protected?: boolean;
   sound: CityDamageSound | null;
-  takeover: ReturnType<typeof cityTakeover> | null;
+  takeover: ReturnType<typeof strikeTakeover> | null;
   capitalLoss: { amount: number; cashAfter: number; toTreasury: boolean } | null;
   rewards: StrikeReward[];
 }
@@ -484,11 +505,13 @@ export function cityTakeover(
   const { toSeat, holding, succession } = transfer;
   if (succession === "unowned" && toSeat === null && holding === null)
     return {
+      succession,
       toSeat,
       ownerColorIndex: null,
       ownerGuohao: null,
       level: null,
       defense: null,
+      ownerDamage: null,
       reason: "无人符合接城条件",
       decision: null,
     } as const;
@@ -501,29 +524,66 @@ export function cityTakeover(
     throw new Error(`攻陷缺少接城依据：${hit.propertyId}`);
   const { guohao, colorIndex } = eventSeatPlayer(state.players, toSeat, "攻陷接城");
   const reason = succession === "firstToReach" ? "同分先达到" : "累计伤害最高";
-  let decision: CityDecision | null = null;
-  if (hit.sourceSeat !== toSeat) {
-    const owner = hit.damageRanking.find(({ seat }) => seat === toSeat);
-    if (!owner) throw new Error(`伤害榜缺少接城人：${hit.propertyId}`);
-    const source = hit.damageRanking.find(({ seat }) => seat === hit.sourceSeat);
-    decision = {
-      reason,
-      ownerDamage: owner.damage,
-      sourceDamage: source === undefined ? null : source.damage,
-    };
-  }
+  const owner = hit.damageRanking.find(({ seat }) => seat === toSeat);
+  if (!owner) throw new Error(`伤害榜缺少接城人：${hit.propertyId}`);
+  const source = hit.damageRanking.find(({ seat }) => seat === hit.sourceSeat);
+  const decision: CityDecision | null =
+    hit.sourceSeat === toSeat
+      ? null
+      : {
+          reason,
+          ownerDamage: owner.damage,
+          sourceDamage: source === undefined ? null : source.damage,
+        };
   return {
+    succession,
     toSeat,
     ownerColorIndex: colorIndex,
     ownerGuohao: guohao,
     level: holding.level,
     defense: holding.defense,
+    ownerDamage: owner.damage,
     reason,
     decision,
   } as const;
 }
 
-/** 同一城的奖励按实收席合计。保留首笔前值，避免把中途技能收益算进城池奖励。 */
+/** 交割已经定了归属。城边只取一席对照，优先解释榜首出局或同分的顺位。
+ *  合批后有人在交割之后才出局，不能把那次破产印盖在这一击上。 */
+function strikeTakeover(
+  state: SeatPresentationState,
+  hit: Hit,
+  events: readonly GameEvent[],
+  eventIndex: number,
+) {
+  const takeover = cityTakeover(state, hit, events[eventIndex]);
+  const { toSeat, ownerDamage, succession } = takeover;
+  const bankrupt = (seat: number) =>
+    state.players[seat].isBankrupt &&
+    !events.some(
+      (event, i) => i > eventIndex && event.kind === "playerBankrupt" && event.seat === seat,
+    );
+  const [leader] = hit.damageRanking;
+  const other =
+    leader && leader.seat !== toSeat
+      ? leader
+      : succession === "firstToReach"
+        ? hit.damageRanking.find(
+            ({ seat, damage }) =>
+              seat !== hit.seat && seat !== toSeat && damage === ownerDamage && !bankrupt(seat),
+          )
+        : hit.damageRanking.find(({ seat }) => seat === hit.sourceSeat && seat !== toSeat);
+  if (!other && succession === "firstToReach")
+    throw new Error(`同分接城缺少对照：${hit.propertyId}`);
+  if (!other) return { ...takeover, rival: null };
+  const { guohao, colorIndex } = eventSeatPlayer(state.players, other.seat, "接城对照");
+  return {
+    ...takeover,
+    rival: { guohao, colorIndex, damage: other.damage, bankrupt: bankrupt(other.seat) },
+  };
+}
+
+/** 同一城的奖励只合计真实收款，避免把中途技能收益算进城池奖励。 */
 export function addStrikeReward(
   state: SeatPresentationState,
   loss: StrikeLoss,
@@ -538,21 +598,35 @@ export function addStrikeReward(
   )
     throw new Error("攻城奖励缺少实收金额");
   const seat = eventSeat(state.players, event);
-  const { id, guohao } = state.players[seat];
+  const { id, guohao, colorIndex } = state.players[seat];
+  const tileIndex = tileIndexOfProperty(state.board, cityReward.propertyId);
+  const { kind } = cityRewardOrigin(event);
   addReward(loss.rewards, {
     seat,
     playerId: id,
     guohao,
+    colorIndex,
     amount: delta,
     cashAfter: cityReward.cashAfter,
+    parts: [
+      {
+        tileIndex,
+        cityName: state.board.at(tileIndex).name,
+        kind,
+        amount: delta,
+        defenseLoss: loss.defenseLoss,
+      },
+    ],
   });
 }
 
-export function addReward(rewards: StrikeReward[], payment: StrikeReward) {
+export function addReward<T extends SeatReward | StrikeReward>(rewards: T[], payment: NoInfer<T>) {
   const prior = rewards.find((reward) => reward.seat === payment.seat);
   if (prior) {
     prior.amount += payment.amount;
     prior.cashAfter = payment.cashAfter;
+    // 合并多城时第一笔仍属于原城，不能往原有分项里再写入别城的实收。
+    if ("parts" in prior && "parts" in payment) prior.parts = prior.parts.concat(payment.parts);
   } else rewards.push({ ...payment });
 }
 
@@ -574,7 +648,8 @@ export function strikeLoss(
     )
   )
     throw new Error(`攻城缺少城况或实扣：${hit.propertyId}`);
-  const takeover = hit.impact === "conquest" ? cityTakeover(state, hit, events[eventIndex]) : null;
+  const takeover =
+    hit.impact === "conquest" ? strikeTakeover(state, hit, events, eventIndex) : null;
   if (hit.origin === "jinnang" && defenseLoss > 0 && hit.impact !== "capitalBreached") {
     const payment = events[nextReceiptIndex(events, eventIndex)];
     if (
@@ -621,7 +696,7 @@ export interface CityIncome {
   complete: boolean;
   /** 跨批时，主动查阅可先结清至本轮已收到的末城。 */
   throughTile?: number;
-  rewards: StrikeReward[];
+  rewards: SeatReward[];
 }
 
 export type PendingPayment =
@@ -636,21 +711,26 @@ export interface StrikePlayback {
   frame: StrikeFrame | null;
 }
 
-/** 同拍退盾、扣防。轮到一座城破防时，前面的城已落定，后面的仍停在见底拍。 */
+/** 同拍扣盾、扣防或归账时不单独突出某城。逐城揭晓时，城况与占位共用播放器当前这一击。 */
+export function strikeFocus({ strike, group, stage }: StrikeFrame) {
+  return group &&
+    (stage === "shield" || stage === "defense" || stage === "expired" || stage === "paid")
+    ? null
+    : strike;
+}
+
+/** 轮到一座城破防时，前面的城已落定，后面的仍停在见底拍。 */
 export function strikeFrames(frame: StrikeFrame): StrikeFrame[] {
   const { group, stage } = frame;
   if (!group) return [frame];
-  const focus = group.cities.findIndex(({ strike }) => strike === frame.strike);
+  const focus = strikeFocus(frame);
+  const current = group.cities.findIndex(({ strike }) => strike === focus);
   return group.cities.map(({ strike, loss }, index) => {
-    if (
-      stage === "paid" ||
-      stage === "shield" ||
-      stage === "defense" ||
-      stage === "expired" ||
-      index === focus
-    )
-      return { strike, loss, stage, aligned: frame.aligned };
-    return { strike, loss, stage: index < focus ? "paid" : "defense", aligned: true };
+    if (focus === null || strike === focus) return { strike, loss, stage, aligned: frame.aligned };
+    // 先交接的城已经落定，实收仍等整组归账。
+    if (index < current)
+      return { strike, loss: { ...loss, rewards: [] }, stage: "paid", aligned: true };
+    return { strike, loss, stage: "defense", aligned: true };
   });
 }
 
@@ -660,9 +740,11 @@ export function ownFire({ loss }: StrikeFrame) {
   );
 }
 
-/** 先按结算次序确定每城已揭晓的结果，再让误伤的己城优先占位。 */
+/** 先按结算次序确定每城已揭晓的结果。连营特写先占位，其余仍优先照顾误伤的己城。 */
 export function strikeReceiptFrames(frame: StrikeFrame) {
-  return strikeFrames(frame).sort((a, b) => Number(ownFire(b)) - Number(ownFire(a)));
+  const focus = frame.strike.fireSource ? strikeFocus(frame) : null;
+  const priority = (city: StrikeFrame) => (city.strike === focus ? 2 : Number(ownFire(city)));
+  return strikeFrames(frame).sort((a, b) => priority(b) - priority(a));
 }
 
 export function pendingCities(item: StrikePlayback["pending"][number]): StrikeCity[] {
@@ -673,6 +755,9 @@ export function pendingCities(item: StrikePlayback["pending"][number]): StrikeCi
 
 export interface StrikeCashReceipt {
   delta: number;
+  reward?: StrikeReward;
+  /** 同拍实收与都城扣款一起揭晓，席位显示净额。 */
+  deducted?: number;
   /** 只有单独揭晓的实扣才与城上的扣银是同一笔。按席净额仍须另显。 */
   capitalLoss?: NonNullable<StrikeLoss["capitalLoss"]>;
 }
@@ -707,9 +792,11 @@ export function strikeCashReceipt(
     }
     if (after !== cash) return null;
     if (!reward) return debit;
-    return { delta: reward.amount + (debit ? debit.delta : 0) };
+    return debit
+      ? { delta: reward.amount + debit.delta, reward, deducted: -debit.delta }
+      : { delta: reward.amount, reward };
   }
-  if (reward && reward.cashAfter === cash) return { delta: reward.amount };
+  if (reward && reward.cashAfter === cash) return { delta: reward.amount, reward };
   if (loss.owner === seat && loss.capitalLoss !== null && loss.capitalLoss.cashAfter === cash)
     return capitalDebit(loss.capitalLoss);
   return null;

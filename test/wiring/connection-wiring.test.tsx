@@ -1051,30 +1051,95 @@ it("兵粮寸断生效和跳过摸牌合批时，行军途中仍可读中计状�
   ]);
 });
 
-it("行军、交涉及破产合批时，旁观席到倒旗才看见锦囊清空", async () => {
-  const game = playingAuthority(2, ["甲", "乙", "丙"]);
-  const owner = game.players[0];
-  armPhase(game, { activeIndex: 2, turnPhase: "Roll" });
-  placePlayer(game, 2, owner.capitalIndex - 1);
-  giveJinnang(game, 2, ["急行令"]);
-  setCash(game, 2, 0);
-  pinDice(game, "march", [1]);
-  const { deliver, clock } = await mountSettlement(game);
-  game.submitCommand({ type: "rollAndMove" });
-  const events = [...game.gameEvents];
-  game.submitCommand({
-    type: "resolveTreasureOwner",
-    action: { type: "fair", treasureId: owner.treasures[0].id },
-  });
-  events.push(...game.gameEvents);
-  expect(game.submitCommand({ type: "declareBankruptcy" })).toBeUndefined();
-  await deliver(events.concat(game.gameEvents));
-  const count = () => control(TESTIDS.seatAttr(2, "hand")).textContent;
-  expect(count()).toBe("1");
-  await act(nextFrame);
-  await clock.frames(MARCH.maxSegMs);
-  expect(count()).toBe("0");
-});
+it.each(["倒旗", "减动", "追平"])(
+  "行军、交涉及破产合批时，旁观席同步看见锦囊清空、汉中退宝、无主与余银（%s）",
+  async (mode) => {
+    if (mode === "减动") device().prefersReducedMotion = "reduce";
+    const game = playingAuthority(2, ["甲", "乙", "丙"]);
+    const owner = game.players[0];
+    const buyer = game.players[2];
+    const capital = buyer.capitalIndex;
+    const city = game.tileIndexOfProperty("prop-hanzhong");
+    grantProperty(game, 0, "prop-hanzhong", 2);
+    const released = grantIncomeCity(game, 2, "县");
+    giveTreasure(game, 0, takeTreasures(game, "胡饼"));
+    giveTreasure(game, 2, takeTreasures(game, "草帽", "小斛"));
+    armPhase(game, { activeIndex: 2, turnPhase: "Roll" });
+    placePlayer(game, 2, city - 1);
+    giveJinnang(game, 2, ["急行令"]);
+    setCash(game, 0, 3000);
+    setCash(game, 2, 40);
+    pinDice(game, "march", [1]);
+    const { deliver, clock, sounds, socket, summary } = await mountSettlement(game);
+    await click(TESTIDS.pileTreasures);
+    game.submitCommand({ type: "rollAndMove" });
+    const events = [...game.gameEvents];
+    game.submitCommand({
+      type: "resolveTreasureOwner",
+      action: { type: "fair", treasureId: owner.treasures[0].id },
+    });
+    events.push(...game.gameEvents);
+    expect(game.submitCommand({ type: "declareBankruptcy" })).toBeUndefined();
+    setSnapPin(mode === "追平");
+    try {
+      await deliver(events.concat(game.gameEvents));
+    } finally {
+      setSnapPin(false);
+    }
+    const count = () => control(TESTIDS.seatAttr(2, "hand")).textContent;
+    const seller = () => control(TESTIDS.seatLocate(0)).getAttribute("aria-label");
+    const transfer = () => document.querySelector(`[data-testid="${TESTIDS.treasureTransfer}"]`);
+    const original = (tile: number) =>
+      container.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description");
+    if (mode === "倒旗") {
+      expect(original(released.index)).not.toContain("破产");
+      expect(count()).toBe("1");
+      expect(seller()).toContain("现金 3000 两");
+      expect(transfer()).toBeNull();
+      expect(control(TESTIDS.seatLocate(2)).getAttribute("aria-label")).not.toContain("破产");
+      expect(control(TESTIDS.seatAttr(2, "city")).textContent).toBe("2");
+      expect(control(TESTIDS.seatAttr(2, "treasure")).textContent).toBe("2");
+      await act(nextFrame);
+      await clock.frames(MARCH.maxSegMs);
+    }
+    expect(count()).toBe("0");
+    expect(control(TESTIDS.seatAttr(2, "city")).textContent).toBe("0");
+    expect(control(TESTIDS.seatAttr(0, "treasure")).textContent).toBe("2");
+    expect(seller()).toContain("现金 3040 两");
+    expect(transfer()?.getAttribute("aria-label")).toMatch(
+      /汉中保留三级.*破产.*胡饼归还牌堆.*收余银 40 两/,
+    );
+    expect(transfer()?.textContent).toMatch(/余银 \+40 两.*−40 两/);
+    expect(transfer()?.textContent).not.toContain("100 两");
+    for (const tile of [capital, released.index])
+      expect(original(tile)).toContain(`${buyer.guohao}破产，归无主`);
+    expect(original(city)).not.toContain("破产");
+    if (mode === "倒旗")
+      expect(useFxStore.getState().bankruptcyExit?.event).toMatchObject({
+        playerId: buyer.id,
+        capitalIndex: capital,
+        releasedCities: [released.index],
+      });
+    else {
+      expect(useFxStore.getState().bankruptcyExit).toBeNull();
+      await clock.advance(CEREMONY.settleMs);
+      expect(original(released.index)).not.toContain("破产");
+    }
+    act(() => socket.disconnect());
+    await click(TESTIDS.connectionRetry);
+    await act(async () => {
+      sockets[1].open();
+      sockets[1].receive(summary());
+    });
+    expect(seller()).toContain("现金 3040 两");
+    expect(control(TESTIDS.seatAttr(2, "treasure")).textContent).toBe("0");
+    expect(useFxStore.getState().bankruptcyExit).toBeNull();
+    expect(original(capital)).not.toContain("破产");
+    expect(sounds.filter((sound) => sound === "bankrupt" || sound === "cashTransfer")).toEqual(
+      mode === "倒旗" ? ["bankrupt"] : [],
+    );
+  },
+);
 
 it.each(["合批", "跨批切页", "减动", "追平"])(
   "第 41、42 回合火烧颍川与洛阳，%s题头与播报逐次揭晓，末笔才交魏摸牌",
@@ -1697,9 +1762,8 @@ it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦�
 async function mountRoundIncome() {
   const authority = playingAuthority(5, ["甲", "乙", "丙"]);
   for (const seat of [0, 1, 2]) setCash(authority, seat, 10000);
-  grantIncomeCity(authority, 0, "县");
-  grantIncomeCity(authority, 0, "县");
-  const prefecture = grantIncomeCity(authority, 1, "郡").propertyId;
+  const counties = [grantIncomeCity(authority, 0, "县"), grantIncomeCity(authority, 0, "县")];
+  const prefecture = grantIncomeCity(authority, 1, "郡");
   giveJinnang(authority, 1, ["识破诡计"]);
   // 后续只分批交付轮末收入，首份摘要就应处在末席回合。
   const count = authority.players.length;
@@ -1715,7 +1779,10 @@ async function mountRoundIncome() {
     [0, 1, 2].map((seat) => Number(control(TESTIDS.seatCash(seat)).textContent));
   return {
     authority,
+    counties,
     prefecture,
+    readCity: (tile: number) =>
+      container.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description"),
     summary,
     closeRound,
     deliver,
@@ -1729,8 +1796,17 @@ it.each(["reduce", "no-preference", "snap"])(
   "守城收益跨批按席合计，末笔到达才同拍归账一次（%s）",
   async (motion) => {
     device().prefersReducedMotion = motion === "snap" ? "no-preference" : motion;
-    const { authority, prefecture, closeRound, deliver, balances, coins, advance } =
-      await mountRoundIncome();
+    const {
+      authority,
+      counties,
+      prefecture,
+      readCity,
+      closeRound,
+      deliver,
+      balances,
+      coins,
+      advance,
+    } = await mountRoundIncome();
     expect(balances()).toEqual([10000, 10000, 10000]);
     const incomes = closeRound();
     setSnapPin(motion === "snap");
@@ -1742,6 +1818,7 @@ it.each(["reduce", "no-preference", "snap"])(
     expect(controller.seatView.snapshot.players[0].cash).toBe(10150);
     expect(balances()).toEqual([10000, 10000, 10000]);
     expect(control(TESTIDS.seatRail).textContent).not.toContain("+150");
+    for (const city of counties) expect(readCity(city.index)).not.toContain("守城收益");
     expect(container.textContent).not.toContain("守城收益");
     expect(coins()).toHaveLength(0);
     await click(TESTIDS.jinnangToggle);
@@ -1755,12 +1832,22 @@ it.each(["reduce", "no-preference", "snap"])(
     expect(control(TESTIDS.seat(0)).textContent).toContain("+150 两");
     expect(control(TESTIDS.seatSelf).textContent).toContain("+115 两");
     expect(control(TESTIDS.seat(2)).textContent).not.toContain("+");
-    grantProperty(authority, 1, prefecture, 2);
+    const [first, second] = authority.players;
+    for (const city of counties)
+      expect(readCity(city.index)).toContain(`${first.guohao} · 1 级守城收益 +75 两`);
+    expect(readCity(prefecture.index)).toContain(`${second.guohao} · 1 级守城收益 +115 两`);
+    expect(readCity(first.capitalIndex)).not.toContain("守城收益");
+    grantProperty(authority, 1, prefecture.propertyId, 2);
     await deliver(closeRound());
     expect(balances()).toEqual([10300, 10345, 10000]);
     expect(control(TESTIDS.seatSelf).textContent).toContain("+230 两");
     expect(control(TESTIDS.seatSelf).textContent).not.toContain("+115 两");
+    expect(readCity(prefecture.index)).toContain(`${second.guohao} · 2 级守城收益 +230 两`);
     expect(coins()).toHaveLength(2);
+    if (motion === "no-preference") {
+      await advance(Motion.dur.fx);
+      expect(readCity(prefecture.index)).not.toContain("守城收益");
+    }
     await click(TESTIDS.pileBroadcast);
     const row = Array.from(
       container.querySelectorAll<HTMLButtonElement>('[aria-label="最近回合播报"] button'),
@@ -2108,7 +2195,7 @@ it.each(["玩家详情", "战报", "收支"])(
   },
 );
 
-async function mountTreasureSale(seller: number) {
+async function mountTreasureSale(seller: number, otherRecipient?: number) {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
   const buyer = 3;
   const city = grantIncomeCity(game, seller, "郡", 3);
@@ -2116,6 +2203,7 @@ async function mountTreasureSale(seller: number) {
   giveTreasure(game, seller, [treasure]);
   game.gainSkill(buyer, "delongwangshu");
   game.gainSkill(seller, "yuli");
+  if (otherRecipient !== undefined) game.gainSkill(otherRecipient, "yuli");
   for (const seat of [seller, buyer]) setCash(game, seat, 3500);
   armPhase(game, { activeIndex: buyer, turnPhase: "Roll" });
   placePlayer(game, buyer, (city.index + game.board.count - 1) % game.board.count);
@@ -2139,6 +2227,95 @@ async function mountTreasureSale(seller: number) {
   };
   return { ...session, game, buyer, seller, city, sell, balances, arrive };
 }
+
+it("减动清偿时变卖与货款相抵，席位仍分列原额与交易两项技能", async () => {
+  device().prefersReducedMotion = "reduce";
+  const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
+  const city = grantIncomeCity(game, 2, "郡");
+  const [bread, hat] = takeTreasures(game, "胡饼", "草帽");
+  giveTreasure(game, 2, [bread]);
+  giveTreasure(game, 0, [hat]);
+  game.gainSkill(0, "delongwangshu");
+  game.gainSkill(2, "yuli");
+  setCash(game, 0, 40);
+  armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
+  placePlayer(game, 0, (city.index + game.board.count - 1) % game.board.count);
+  pinDice(game, "march", [1]);
+  expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  const { deliver } = await mountSettlement(game);
+  await click(TESTIDS.pileTreasures);
+  const buyer = control(TESTIDS.seat(0));
+  const seller = control(TESTIDS.seat(2));
+  expect(
+    game.submitCommand({
+      type: "resolveTreasureOwner",
+      action: { type: "fair", treasureId: bread.id },
+    }),
+  ).toBeUndefined();
+  await deliver(game.gameEvents);
+  const transfer = () => control(TESTIDS.treasureTransfer);
+  expect(transfer().getAttribute("aria-label")).toMatch(/胡饼托管.*待付.*100 两.*40 两.*60 两/);
+  expect(transfer().getAttribute("aria-description")).toContain(game.players[0].guohao);
+  expect(controller.seatView.bankruptcy).toBeNull();
+  expect(buyer.textContent + seller.textContent).not.toMatch(/得陇望蜀|渔利/);
+  expect(
+    game.submitCommand({
+      type: "confirmBankruptcySettle",
+      assets: [{ kind: "treasure", id: hat.id }],
+    }),
+  ).toBeUndefined();
+  await deliver(game.gameEvents);
+  expect(control(TESTIDS.seatCash(0)).textContent).toBe("60");
+  expect(transfer().getAttribute("aria-description")).toContain("变卖后付清");
+  expect(transfer().getAttribute("aria-label")).toContain(
+    `${game.players[2].guohao}交付胡饼给${game.players[0].guohao}`,
+  );
+  expect(useFxStore.getState().bankruptcyExit).toBeNull();
+  expect(buyer.querySelector(".game-cash-float")?.textContent).toBe("−100 两");
+  expect(seller.querySelector(".game-cash-float")?.textContent).toBe("+100 两");
+  expect(buyer.textContent).toContain("胡饼+20");
+  expect(seller.textContent).toContain("渔利+20");
+  expect(transfer().textContent).toContain(`${game.players[2].guohao}渔利 +20 两`);
+  expect(buyer.querySelector(".game-cash-float")?.getAttribute("aria-label")).toBe(
+    `${game.players[0].guohao}向${game.players[2].guohao}买入胡饼，实付 100 两`,
+  );
+});
+
+it("同笔实付触发多席渔利，同时起飞，各自抵达才显示技能实收", async () => {
+  const { game, city, sell, arrive, sounds, clock } = await mountTreasureSale(1, 2);
+  const bystander = game.players[2].guohao;
+  const seller = game.players[1].guohao;
+  const reading = () => control(TESTIDS.treasureTransfer).getAttribute("aria-label");
+  const receipt = () => control(TESTIDS.treasureTransfer).textContent;
+  await click(TESTIDS.pileTreasures);
+  await sell();
+  await arrive();
+  expect(reading()).not.toContain("渔利");
+  expect(receipt()).not.toContain("渔利");
+  expect(control(TESTIDS.seatCash(2)).textContent).toBe("3500");
+  const origins = useFxStore
+    .getState()
+    .cashFlies.map(({ from }) => (from.nearSeat ? null : from.tileIndex));
+  expect(origins).toEqual([city.index, city.index]);
+  const coin = control(TESTIDS.cashFly(2));
+  setCatchupScale(LAG.scaleMax);
+  try {
+    await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
+    expect(control(TESTIDS.seat(2)).textContent).toContain("渔利+20");
+    await clock.advance(CITY_STRIKE.feedbackMs);
+    expect(control(TESTIDS.seat(2)).textContent).not.toContain("+20");
+  } finally {
+    setCatchupScale(1);
+  }
+  expect(reading()).toContain(`${bystander}渔利 +20 两`);
+  expect(receipt()).toContain(`${bystander}渔利 +20 两`);
+  expect(reading()).not.toContain(`${seller}渔利`);
+  expect(control(TESTIDS.seatCash(2)).textContent).toBe("3520");
+  await arrive();
+  expect(reading()).toContain(`${seller}渔利 +20 两`);
+  expect(receipt()).toContain(`${seller}、${bystander}渔利 各+20 两`);
+  expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
+});
 
 it("旁观席停在战报，卖家货款到账后仍要等渔利的铜钱才见技能收入和触发", async () => {
   const { sell, balances, arrive } = await mountTreasureSale(2);
@@ -2171,6 +2348,7 @@ it("旁观席在卖家渔利途中展开成交，本笔技能随余额一起揭�
   const detail = document.getElementById(row.getAttribute("aria-controls")!)!;
   expect(detail.textContent).toContain("渔利");
   expect(balances()).toEqual(["4220", "2820"]);
+  expect(control(TESTIDS.seat(2)).textContent).toContain("渔利+20");
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
   const before = sounds.slice();
   await act(async () => stale());
@@ -2187,17 +2365,26 @@ it("买宝、得陇望蜀、渔利与守城收益逐笔归账，换席、归座�
   await click(TESTIDS.pileTreasures);
   await click(TESTIDS.topbarOverview);
   const ledger = await readSeatCash(game, seller);
+  const trade = () => control(TESTIDS.treasureTransfer).getAttribute("aria-label");
   await sell();
   expect(balances()).toEqual(["3500", "3500"]);
   expect(ledger.textContent).not.toContain("胡饼");
   await arrive();
   expect(balances()).toEqual(["4200", "2820"]);
   expect(ledger.textContent).toContain("+700 两");
+  expect(trade()).toContain(`${game.players[buyer].guohao}得陇望蜀 +20 两`);
+  expect(trade()).not.toContain("渔利");
   expect(ledger.textContent).not.toContain("渔利");
   expect(ledger.textContent).not.toContain("+345 两");
   await arrive();
   expect(balances()).toEqual(["4220", "2820"]);
   expect(ledger.textContent).toContain("渔利");
+  expect(trade()).toContain(`${game.players[seller].guohao}渔利 +20 两`);
+  // 即使卖家印已在左翼屏外，成交原位仍同时列出货款和实付触发的技能。
+  const visible = control(TESTIDS.treasureTransfer).textContent;
+  expect(visible.match(/\+700 两/g)).toHaveLength(1);
+  expect(visible).toContain(`${game.players[seller].guohao}渔利 +20 两`);
+  expect(control(TESTIDS.seatSelf).querySelector(".game-cash-float")?.textContent).toBe("+700 两");
   expect(ledger.textContent).not.toContain("+345 两");
   await clock.advance(Motion.dur.fast);
   expect(balances()).toEqual(["4565", "2820"]);
@@ -2693,6 +2880,30 @@ it.each([
     expect(sounds.filter((sound) => sound === "coin")).toHaveLength(2);
   },
 );
+
+it.each(["合批", "分批"])("两席先后回都，连收两次岁俸不挤掉首席补给（%s）", async (mode) => {
+  device().prefersReducedMotion = "reduce";
+  const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
+  const first = game.activeIndex;
+  game.gainSkill(first, "suifeng");
+  for (const seat of [first, (first + 1) % game.players.length])
+    placePlayer(game, seat, game.board.at(game.players[seat].capitalIndex - 1).index);
+  armPhase(game, { turnPhase: "Roll" });
+  pinDice(game, "march", [1, 1]);
+  const { deliver } = await mountSettlement(game);
+  expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  const opening = [...game.gameEvents];
+  if (mode === "分批") await deliver(opening);
+  expect(game.submitCommand({ type: "useJinnang", cardId: null })).toBeUndefined();
+  const pass = [...game.gameEvents];
+  expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  await deliver([...(mode === "合批" ? opening : []), ...pass, ...game.gameEvents]);
+  expect(control(TESTIDS.seatCash(first)).textContent).toBe("4504");
+  expect(control(TESTIDS.seatLocate(first)).getAttribute("aria-label")).toContain("岁俸到账 4 两");
+  expect(control(TESTIDS.seat(first)).querySelector(".game-cash-float")?.textContent).toBe(
+    "+1000 两",
+  );
+});
 
 it("减动下查阅和轮首选技立即对齐已确认的守城收益，重连不补播", async () => {
   device().prefersReducedMotion = "reduce";

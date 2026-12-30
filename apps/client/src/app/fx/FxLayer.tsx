@@ -26,13 +26,16 @@ import { pawnDiameter, pawnSlot } from "@app/components/board/pawn-geometry";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import {
   cardAimOf,
+  strikeFocus,
   strikeFrames,
   type CardAim,
   type CardLine,
   type StrikeFrame,
 } from "./city-strike";
 import { CityStrikeMark } from "./CityStrikeMark";
+import { CityStrikePlaque } from "./CityStrikePlaque";
 import { CityStrikeMotion } from "./CityStrikeMotion";
+import { siegeFocus } from "./attack-motion";
 import { FireWall } from "./FireWall";
 import { CityRangeRejection } from "./CityRangeRejection";
 import type { CityRangeRejection as RangeRejection } from "./city-range-rejection";
@@ -58,7 +61,7 @@ import {
 } from "./effect-viewport";
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
 import { highlightSeatCash, seatRail, visibleSeatAnchor } from "./seat-cash";
-import { CITY_STRIKE, FX } from "./timings";
+import { CITY_STRIKE, FX, siegeWeapon } from "./timings";
 
 /** 破产撒币枚数上限(每枚随机落点;超过不再加密度)。 */
 const COIN_BURST_MAX = 12;
@@ -429,6 +432,7 @@ function CardDirection({
   aim,
   current,
   frame,
+  siege,
   pending,
   fireWall,
   spreadMs,
@@ -437,6 +441,7 @@ function CardDirection({
   aim: CardAim;
   current: PublicCardsFx | null;
   frame: StrikeFrame | null;
+  siege: ReturnType<typeof siegeFocus>;
   pending: boolean;
   fireWall: boolean;
   spreadMs: number;
@@ -480,6 +485,7 @@ function CardDirection({
     ));
   }
   const starting = stage === "source" || stage === "card";
+  const showSource = siege === null ? starting : siege === "source";
   const grow =
     !frame?.aligned &&
     !current?.aligned &&
@@ -496,9 +502,10 @@ function CardDirection({
       <AimRing
         {...anchorPosition(centers, aim.from)}
         radius={aim.radius + RING_STROKE}
-        stage={starting ? "source" : mode}
+        stage={showSource ? "source" : siege ? "trace" : mode}
       />
       {aim.lines.map((anchors, index) => {
+        if (siege === "source") return null;
         if (
           levy &&
           current?.table.kind === "jinnang" &&
@@ -519,13 +526,15 @@ function CardDirection({
               waitMs={waitMs}
               entering={!frame && current?.enter === "root"}
             />
-            {!levy && (starting || (!fireWall && (aim.seatRadii !== null || frame === null))) && (
-              <AimRing
-                {...anchorPosition(centers, anchors.to)}
-                radius={radius}
-                stage={starting ? "pending" : mode}
-              />
-            )}
+            {!levy &&
+              !siege &&
+              (starting || (!fireWall && (aim.seatRadii !== null || frame === null))) && (
+                <AimRing
+                  {...anchorPosition(centers, anchors.to)}
+                  radius={radius}
+                  stage={starting ? "pending" : mode}
+                />
+              )}
           </Fragment>
         );
       })}
@@ -571,8 +580,15 @@ export const BoardFxLayer = memo(function BoardFxLayer({
     live !== null && (current ?? queued)?.strike !== s.strike.frame?.strike ? null : s.strike.frame,
   );
   const strike = frame && frame.stage !== "source" && frame.stage !== "card" ? frame.strike : null;
+  const siege = siegeFocus(frame, table?.stage);
+  const results = useFxStore((s) => s.siegeResults);
+  const target = siege === "approach" || siege === "waiting" ? strike : null;
   const pending = table?.stage === "waiting" || table?.stage === "settling";
-  const hits = frame && strike && frame.stage !== "voided" ? strikeFrames(frame) : [];
+  const focus = frame && strikeFocus(frame);
+  const hits =
+    frame && strike && frame.stage !== "voided" && (!siege || siege === "result")
+      ? strikeFrames(frame)
+      : [];
   const spreadMs =
     fireTiles.length > 0 && frame?.stage === "target" && !frame.aligned && current?.enter === "root"
       ? CITY_STRIKE.line(frame.strike.nearby) / 2
@@ -585,7 +601,9 @@ export const BoardFxLayer = memo(function BoardFxLayer({
         ? frame.strike.fireSource
           ? frame.strike.fireSource.aim
           : frame.strike.aim
-        : current?.aim;
+        : live === null && siegeWeapon(current?.strike?.cardId)
+          ? undefined
+          : current?.aim;
   const pulses = useFxStore((s) => s.pulses);
   const inkBlots = useFxStore((s) => s.inkBlots);
   const coinBursts = useFxStore((s) => s.coinBursts);
@@ -725,6 +743,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           cities={cities}
           tiles={fireTiles}
           pending={pending}
+          focus={focus}
           hits={frame?.loss?.origin === "fireWall" && !frame.aligned ? hits : []}
           spreadMs={spreadMs}
         />
@@ -751,6 +770,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           layout={layout}
           aim={aim}
           frame={frame}
+          siege={siege}
           current={current}
           pending={pending}
           fireWall={fireTiles.length > 0}
@@ -766,17 +786,37 @@ export const BoardFxLayer = memo(function BoardFxLayer({
         />
       ))}
       <AmbushMotion centers={centers} />
-      <CityStrikeMotion board={board} centers={centers} />
+      <CityStrikeMotion board={board} centers={centers} target={target} />
+      {results.map(({ id, strike, loss, stage }) => {
+        const { tileIndex } = strike;
+        const { state } = cities[tileIndex];
+        if (
+          !layout.projection ||
+          state.defenseReadout !== "result" ||
+          hits.some((hit) => hit.strike.tileIndex === tileIndex)
+        )
+          return null;
+        const result = {
+          stage,
+          damage: loss.shieldLoss + loss.defenseLoss,
+          closeup: loss.takeover !== null || loss.impact === "capitalBreached",
+          loss,
+        };
+        return (
+          <div key={id} data-siege-result={tileIndex}>
+            <CityStrikePlaque
+              center={centers[tileIndex]}
+              plaque={layout.projection.plaque}
+              state={state}
+              {...result}
+            />
+          </div>
+        );
+      })}
       {current && <PawnCardMotion key={`motion-${current.id}`} card={current} layout={layout} />}
       {frame &&
         hits.map((city) => {
           const { tileIndex } = city.strike;
-          const focus =
-            !frame.group ||
-            (city.strike === frame.strike &&
-              city.stage !== "defense" &&
-              city.stage !== "shield" &&
-              city.stage !== "paid");
           return (
             <Fragment key={tileIndex}>
               {fireTiles.length === 0 && (
@@ -792,7 +832,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
                   frame={city}
                   loss={city.loss}
                   cities={cities}
-                  focus={focus}
+                  focus={city.strike === focus}
                 />
               )}
             </Fragment>

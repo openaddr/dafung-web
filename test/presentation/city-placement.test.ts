@@ -24,7 +24,7 @@ it("晋阳退印与交接共用一整行，中心仍对准实扣，不能移到�
   expect(boardClearance(row, [youzhou])).toBeGreaterThan(0);
 });
 
-it("成都的长金额能放在上排城匾和都城旗之间时，整行仍居中，放不下才转交播报", () => {
+it("成都保旗的长金额先在旗顶居中，拥挤时改用原城匾，空位恢复后仍只有一处结果", () => {
   const chengdu = { left: 16, top: 292, width: 70, height: 85 };
   const jiange = { ...chengdu, top: 199 };
   const jiangzhou = { ...chengdu, left: 95 };
@@ -46,8 +46,10 @@ it("成都的长金额能放在上排城匾和都城旗之间时，整行仍居�
   expect(boardClearance(row, [flag, jiange, jiangzhou])).toBeGreaterThanOrEqual(1);
   board.occupied.push({ left: 0, top: 284, width: 95, height: 50 });
   const crowded = cityPlacement(board, [mark], receipt);
-  expect(crowded.deltas.has(21)).toBe(false);
+  expect(crowded.deltas.get(21)).toBeNull();
   expect(crowded.receipt).toBeNull();
+  board.occupied.pop();
+  expect(cityPlacement(board, [mark], receipt).deltas).toEqual(new Map([[21, row]]));
 });
 
 it("成都保旗扣款与旗顶相撞时，整行可向左让开旗，仍对着成都", () => {

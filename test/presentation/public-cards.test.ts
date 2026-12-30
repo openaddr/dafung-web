@@ -51,6 +51,20 @@ function match(secondIsBot = false, thirdSeat = false) {
 
 afterEach(resetFxOrchestration);
 
+it("直接对齐已生效的过河拆桥，缺少弃牌回执不能当作空手", () => {
+  const game = match();
+  giveJinnang(game, 0, ["过河拆桥"]);
+  giveJinnang(game, 1, ["冲车"]);
+  const play = { type: "useJinnang", cardId: "过河拆桥" } as const;
+  expect(game.submitCommand(play)).toBeUndefined();
+  expect(game.submitCommand({ ...play, targets: [1] })).toBeUndefined();
+  const broken = game.gameEvents.filter((e) => e.kind !== "dismantleResolved");
+  const card = extractBatchEvents(game, broken).find((cue) => cue.kind === "publicCards")!;
+  expect(() => useFxStore.getState().showPublicCards(card, true)).toThrow(
+    "生效的过河拆桥缺少弃牌回执",
+  );
+});
+
 it("横征无人能应答时保留本次来源和实际目标，下一次主行动才收起", async () => {
   const game = match();
   placePlayer(game, 0, 1);

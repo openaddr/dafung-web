@@ -7,6 +7,7 @@ import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { BoardView } from "@app/components/board/BoardView";
+import { burningRisks } from "@app/components/board/burning-risk";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { useGameStore, type SeatAction, type SeatView } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
@@ -23,6 +24,7 @@ import { LiveDuel } from "./DuelReceipts";
 import { useDuelOverlay } from "@app/fx/DuelSignsOverlay";
 import { CityInspectionContext, useCityInspection } from "./city-inspection";
 import { CityDamageRecap, useCityDamageRecap } from "@app/fx/city-damage-recap";
+import { settledCityIncome } from "@app/fx/city-visibility";
 import { useFxStore } from "@app/fx/fxStore";
 import { trendDraws } from "@app/fx/hand-draw";
 import { contestStandings } from "@app/fx/contest-standings";
@@ -284,6 +286,10 @@ function GameScreenLive({
 
   const roles = useSeatRoles(seatView, seats, decisions, groups, opening);
   const { visibleRound, visibleTurn, marchOrder, actingSeat, actor } = roles;
+  const fireRisks = useMemo(
+    () => burningRisks(tokenBoard.cities, snapshot, seats.playback, visibleRound, visibleTurn),
+    [tokenBoard.cities, snapshot, seats.playback, visibleRound, visibleTurn],
+  );
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
   const focus = useSeatFocus(seatView, seats, roles, {
     capital,
@@ -528,6 +534,8 @@ function GameScreenLive({
             mapId={controller.mapId}
             board={board}
             seatBoard={tokenBoard}
+            income={settledCityIncome(seats.cashGroups, seats.playback.income)}
+            fireRisks={fireRisks}
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
@@ -535,6 +543,7 @@ function GameScreenLive({
             }
             {...citySelection}
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
+            cityAttacks={jinnangAction?.cityAttacks}
             cityChangePreview={jinnangAction?.cityChangePreview}
             fireWallPreview={jinnangAction?.fireWallPreview}
             announcedCities={announcedTargets?.kind === "city" ? announcedTargets : undefined}

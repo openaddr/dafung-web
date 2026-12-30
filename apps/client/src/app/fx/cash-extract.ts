@@ -237,9 +237,14 @@ export function createCashExtractor(
   let levyBonuses: LevyPayment["bonuses"] = [];
   // 只续记交割仍在途的卖家。横征逐席实扣与收款席的汇总铜钱同拍揭晓。
   const pendingSellers = new Set<number>();
-  for (const row of pendingPayments)
-    if (row.kind === "treasureTraded" || row.kind === "sellerChange")
-      pendingSellers.add(row.sellerSeat);
+  for (const row of pendingPayments) {
+    if (row.kind === "treasureTraded") pendingSellers.add(row.sellerSeat);
+    if (
+      row.kind === "sellerChange" &&
+      (row.payment?.kind !== "treasureTraded" || row.payment.sellerSeat === row.seat)
+    )
+      pendingSellers.add(row.seat);
+  }
   let levyPayments: SellerCash[] = [];
   let levyStart: number | undefined;
   function levyReceipt(end: number): CashArrivalCue {
@@ -280,7 +285,7 @@ export function createCashExtractor(
       event: "cashTransfer",
       ...(skill && { skill }),
       gainSeal: { tileIndex, char: "得", tone: "gold" },
-      sellerCash: [{ ...ev, payment: ev, treasure }],
+      sellerCash: [{ ...ev, payment: ev, treasure, tradeSkill: skill }],
     });
   }
 
@@ -290,12 +295,16 @@ export function createCashExtractor(
   ): CashPresentationEvent | CityIncome | undefined {
     const seat = eventSeat(state.players, ev);
     let change: SellerCash | undefined;
-    if (pendingSellers.has(seat) && ev.delta !== 0) {
+    const income = cursors.skillIncomes.get(ev);
+    if (
+      (pendingSellers.has(seat) || income?.loss?.payment.kind === "treasureTraded") &&
+      ev.delta !== 0
+    ) {
       if (ev.reason === "levyAll" || ev.reason === "skill") {
         change = {
           kind: "sellerChange",
           turn: ev.turn,
-          sellerSeat: seat,
+          seat,
         };
       } else pendingSellers.delete(seat);
     }
@@ -319,7 +328,6 @@ export function createCashExtractor(
       ev.reason === "supply",
       ev.reason === "levyAll" && ev.delta > 0 ? levyReceipt(i) : cashChangeSound(ev, cursors),
     );
-    const income = cursors.skillIncomes.get(ev);
     if (income && cash.sound && cash.sound !== "pay") {
       const { trigger: next, loss, gain } = income;
       paidSkill = next;
@@ -329,6 +337,7 @@ export function createCashExtractor(
         skillId: next.skillId,
         cash: ev.delta,
       };
+      income.cue = skill;
       // 得陇望蜀只认本次实际入手的珍宝。
       if (gain) {
         skill.source = { kind: "treasure", treasure: gain.treasure };
@@ -386,6 +395,7 @@ export function createCashExtractor(
       }
       if (change) {
         if (loss) change.payment = loss.payment;
+        if (loss?.payment.kind === "treasureTraded") change.tradeSkill = skill;
         cash.sound = { ...cash.sound, sellerCash: [change] };
       }
     }

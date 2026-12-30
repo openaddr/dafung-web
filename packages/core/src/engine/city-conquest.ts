@@ -23,8 +23,21 @@ export interface ConquestBoard extends Pick<GameEngine, "activeIndex" | "board" 
   players: readonly Pick<Player, "cash" | "capitalIndex" | "isBankrupt">[];
 }
 
-function eligibleDamage(g: ConquestBoard, ownerSeat: number, ranking: readonly CityDamageEntry[]) {
-  return ranking.filter(({ seat }) => seat !== ownerSeat && !g.players[seat].isBankrupt);
+/** 先按榜上顺序定接城人，分奖时才把合资格的副本按座次重排。 */
+export function cityConquestStanding(
+  players: readonly Pick<Player, "isBankrupt">[],
+  ownerSeat: number,
+  ranking: readonly CityDamageEntry[],
+) {
+  const eligible = ranking.filter(({ seat }) => seat !== ownerSeat && !players[seat].isBankrupt);
+  const winner = eligible.at(0);
+  const succession: CitySuccession =
+    winner === undefined
+      ? "unowned"
+      : eligible.at(1)?.damage === winner.damage
+        ? "firstToReach"
+        : "highestDamage";
+  return { eligible, winner, succession };
 }
 
 function seatOrderFromActor({ activeIndex, players }: ConquestBoard) {
@@ -43,7 +56,7 @@ export function planCapitalConquest(
   const amount = Math.floor(g.players[ownerSeat].cash / 2);
   if (amount === 0) return { cashLoss: null, rewards: [] };
 
-  const eligible = eligibleDamage(g, ownerSeat, ranking);
+  const { eligible } = cityConquestStanding(g.players, ownerSeat, ranking);
   if (eligible.length === 0) return { cashLoss: { amount, toTreasury: true }, rewards: [] };
 
   eligible.sort(seatOrderFromActor(g));
@@ -61,12 +74,8 @@ export function planCityConquest(
   attackerSeat: number | null,
   tileIndex: number,
 ): { toSeat: number | null; succession: CitySuccession; rewards: CityReward[] } {
-  const eligible = eligibleDamage(g, ownerSeat, ranking);
-  const winner = eligible[0];
+  const { eligible, winner, succession } = cityConquestStanding(g.players, ownerSeat, ranking);
   if (winner === undefined) return { toSeat: null, succession: "unowned", rewards: [] };
-  // 只和合格接城者比较，在改按发奖顺序排列之前定格。
-  const succession =
-    eligible.length > 1 && eligible[1].damage === winner.damage ? "firstToReach" : "highestDamage";
 
   const { propertyId } = g.board.at(tileIndex);
   const property = g.catalog.get(propertyId);

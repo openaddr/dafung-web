@@ -777,6 +777,9 @@ it("县城燃烧奖励与守城收益同拍合响再决胜，切回前台保留�
     coin.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   expect([balance(0), balance(1)]).toEqual([15000, 15000]);
+  expect(find(TESTIDS.seatLocate(1))!.getAttribute("aria-description")).toContain(
+    "即时奖励 +5 两，达标待结算",
+  );
   expect(curtain()).not.toBeNull();
   expect(sounds).toEqual(["cityBreach", "coin"]);
   simulateBackgroundReturn();
@@ -1080,22 +1083,25 @@ it("横征后回前台立即显示实收，断线期间再出牌只校准余额�
   expect(sounds).toEqual([]);
 });
 
-it("横征到账才达标，反向征收跌回线下，浮标只报最后一笔横征", async () => {
-  const engine = seedEngine(["魏", "蜀"]);
+it("横征实付让出领跑，到账才达标，反向征收跌回线下，实收反超", async () => {
+  const engine = seedEngine(["魏", "蜀"], 1416, 22000);
   armPhase(engine, { activeIndex: 1 - engine.roundAnchor, turnPhase: "AwaitingDecision" });
   armLanding(engine, { kind: "PropertyAvailable", propertyId: "prop-wujun" });
   grantProperty(engine, 0, "prop-youzhou", 1);
+  setCash(engine, 0, engine.targetNetWorth - 85);
   setCash(engine, 1, engine.targetNetWorth - 20);
   for (const seat of [0, 1]) giveJinnang(engine, seat, ["横征暴敛"]);
   const controller = mount(engine);
   const float = () => find(TESTIDS.seatSelf)?.querySelector(".game-cash-float")?.textContent;
   const leader = () => find(TESTIDS.seatLocate(1))!.getAttribute("aria-label");
+  const change = (seat: number) => find(TESTIDS.seatLocate(seat))!.getAttribute("aria-description");
   await act(async () => {
     engine.submitCommand({ type: "endDecision" });
     controller.playDuelBatch(0);
   });
   const balance = engine.players[0].cash;
   expect(float()).toBe("+75 两");
+  expect(change(0)).toContain("守城收益 +75 两，魏领跑");
   for (const seat of [1, 0]) {
     armPhase(engine, { activeIndex: seat, turnPhase: "AwaitingJinnang" });
     await act(async () => {
@@ -1103,13 +1109,70 @@ it("横征到账才达标，反向征收跌回线下，浮标只报最后一笔�
       controller.playDuelBatch(0);
     });
     expect(leader()).toContain(seat === 1 ? "还差 20 两" : "达标，待结算");
+    if (seat === 1) expect(change(1)).not.toContain("横征暴敛");
     await arriveLevy(seat);
     expect(leader()).toContain(seat === 1 ? "达标，待结算" : "还差 20 两");
     expect(leader()).not.toContain("胜者");
-    if (seat === 1) expect(float()).toBe("−20 两");
+    if (seat === 1) {
+      expect(float()).toBe("−20 两");
+      expect(change(0)).toContain("横征暴敛 −20 两，蜀领跑");
+      expect(change(1)).toContain("横征暴敛 +20 两，达标待结算");
+    }
   }
+  expect(change(1)).toContain("横征暴敛 −20 两，跌回目标以下");
+  expect(change(0)).toContain("横征暴敛 +20 两，魏领跑");
   expect(engine.players[0].cash).toBe(balance);
   expect(float()).toBe("+20 两");
+});
+
+it("减动八席横征，第三席停靠时上沿保住决策席的长款方向，下沿先报同额中靠前的大笔实付", async () => {
+  changeMotion("reduce");
+  const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"]);
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  for (const seat of engine.players.keys())
+    giveJinnang(engine, seat, seat === 0 ? ["横征暴敛", "急行令"] : []);
+  setCash(engine, 5, 6);
+  const controller = mount(engine);
+  const rail = find(TESTIDS.seatRail)!;
+  Object.defineProperties(rail, { clientHeight: { value: 120 }, scrollHeight: { value: 320 } });
+  // happy-dom 不排版，棋子左侧只够完整显示两位数，底沿有城匾。只核对公开结果的取舍。
+  host.querySelector("#board-wrap")!.getBoundingClientRect = () => new DOMRect(0, 0, 220, 120);
+  host.querySelector(".bv-pawn")!.getBoundingClientRect = () => new DOMRect(55, 0, 165, 120);
+  host.querySelector("#bv-tiles [data-tile]")!.getBoundingClientRect = () =>
+    new DOMRect(0, 78, 55, 36);
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  using _size = spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const edge = this.closest(".seat-edge-receipts");
+    if (!edge) return measure.call(this);
+    const width = Math.max(1, this.textContent.length) * 8;
+    return new DOMRect(0, edge.classList.contains("below") ? 104 : 0, width, 16);
+  });
+  const scroll = (top: number) =>
+    act(() => {
+      rail.scrollTop = top;
+      rail.dispatchEvent(new Event("scroll"));
+    });
+  scroll(80);
+  await act(async () => {
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+    controller.playDuelBatch(0);
+  });
+  await clock.settle();
+  const note = (seat: number) => find(TESTIDS.seatEdgeReceipt(seat))!;
+  expect(note(0).style.visibility).toBe("visible");
+  expect(note(0).dataset.decision).toBe("当前行动");
+  expect(note(0).dataset.signal).toBe("+");
+  expect(note(0).textContent).toBe("魏+126 两");
+  expect(note(6).style.visibility).toBe("visible");
+  expect(note(6).dataset.signal).toBeUndefined();
+  expect(note(6).textContent).toBe("楚−20 两");
+  for (const seat of [5, 7]) expect(note(seat).style.visibility).toBe("hidden");
+  expect(rail.scrollTop).toBe(80);
+  scroll(0);
+  expect(find(TESTIDS.seatEdgeReceipt(0)) === null).toBe(true);
+  expect(find(TESTIDS.seatSelf)!.querySelector('[role="status"]')!.textContent).toBe("+126 两");
 });
 
 it("减动八席屏外收款并列领跑，归座保留手动阅读位置，总览可查差额", async () => {
@@ -1132,6 +1195,10 @@ it("减动八席屏外收款并列领跑，归座保留手动阅读位置，总�
   });
   expect(rail.scrollTop).toBe(0);
   expect(edge()?.textContent).toBe("秦");
+  expect(find(TESTIDS.seatEdgeReceipt(7))?.textContent).toBe("秦+140 两");
+  expect(find(TESTIDS.seatLocate(7))!.getAttribute("aria-description")).toContain(
+    "横征暴敛 +140 两，魏、秦并列领跑",
+  );
   act(() => controller.resync(true));
   for (const seat of [0, 7]) {
     const reading = find(TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
@@ -1183,6 +1250,8 @@ it.each([
     const controller = mount(engine);
     const sounds = observeSounds();
     const balances = () => [0, 1].map((seat) => Number(find(TESTIDS.seatCash(seat))?.textContent));
+    const shift = (seat: number) =>
+      find(TESTIDS.seatLocate(seat))!.getAttribute("aria-description");
     const decline = async () => {
       await act(async () => {
         engine.submitCommand({ type: "respondReaction", seat: 1, use: false });
@@ -1210,6 +1279,7 @@ it.each([
     expect(host.textContent).toContain("驻跸");
     expect(host.textContent).toContain("4/5");
     expect(host.textContent).not.toContain("补给 +1000");
+    expect(shift(0)).not.toContain("都城补给");
     expect(sounds).toEqual(["diceLand"]);
     await act(async () => {
       coin.dispatchEvent(new Event("animationend", { bubbles: true }));
@@ -1217,14 +1287,42 @@ it.each([
     if (when === "到账后") await decline();
     expect(balances()).toEqual([15000, 15000]);
     expect(host.textContent).toContain("补给 +1000");
+    if (income > 0) {
+      expect(shift(0)).toContain("都城补给 +1000 两，达标待结算，魏领跑");
+      expect(shift(1)).toContain("守城收益 +75 两，达标待结算，魏、蜀并列领跑");
+    } else expect(shift(0)).toContain("都城补给 +1000 两，达标待结算，魏、蜀并列领跑");
     // 补给与守城分账，后者在补给抵达同拍揭晓，两笔普通收入合响一次。
     expect(sounds).toEqual(["diceLand", "coin"]);
     await clock.advance(DUEL.curtainMs);
     expect(find(TESTIDS.duelSign(0), document.body)?.textContent?.trim()).toBe("魏五");
     await readDuel(DUEL.verdictMs);
+    expect(shift(0)).not.toContain("待结算");
     expect(sounds.at(-1)).toBe("verdictChimeWin");
   },
 );
+
+it("同席补给越线后再领守城收益，减动保留实际越线款，归座不再提示", async () => {
+  changeMotion("reduce");
+  const engine = capitalDuel(0, false);
+  grantIncomeCity(engine, 0, "县");
+  setCash(engine, 1, 15075);
+  const controller = mount(engine);
+  await act(async () => {
+    engine.submitCommand({ type: "rollAndMove" });
+    controller.playDuelBatch(8000);
+  });
+  const note = () => find(TESTIDS.seatLocate(0))!.getAttribute("aria-description");
+  expect(find(TESTIDS.seatCash(0))!.textContent).toBe("15075");
+  expect(find(TESTIDS.seatSelf)!.textContent).toContain("+1000 两+75 两");
+  expect(note()).toContain("都城补给 +1000 两，达标待结算，现金 15000 两");
+  expect(note()).toContain("守城收益 +75 两，魏、蜀并列领跑");
+  const before = note();
+  await act(async () => root!.render(<GameScreen key="重挂" />));
+  expect(note()).toBe(before);
+  act(() => controller.resync(true));
+  expect(note()).not.toContain("都城补给");
+  expect(find(TESTIDS.seatLocate(0))!.getAttribute("aria-label")).toContain("并列领跑");
+});
 
 it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后再结守城收益", async () => {
   const engine = capitalDuel(0, true);

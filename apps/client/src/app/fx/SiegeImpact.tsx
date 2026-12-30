@@ -3,6 +3,7 @@ import type { SiegeContact } from "./attack-motion";
 import type { SiegeApproach } from "./siege-approach";
 import { FxViewport } from "./FxViewport";
 import { StoneChip } from "./StoneShot";
+import { getCatchupScale } from "./timings";
 
 const INK = "var(--color-bg-deep)";
 const BRASS = "var(--color-card-gold)";
@@ -11,6 +12,55 @@ const TIMBER = "var(--color-match-wood-rim)";
 const WOOD = "var(--color-match-wood-surface)";
 const RED = "var(--color-danger)";
 const STEEL = "var(--color-defense-shield)";
+
+/** 只围住这一击的接触点。待答留两段虚弧，放行后金锋内收，给城门和受力留空。 */
+export function SiegeTarget({
+  path: { point },
+  tile,
+  duration,
+}: {
+  path: SiegeApproach;
+  tile: number;
+  duration?: number;
+}) {
+  const waiting = duration === undefined;
+  const move = !waiting && getCatchupScale() === 1;
+  return (
+    <FxViewport
+      className="fx-siege-target"
+      box={{ x: point.x - 182, y: point.y - 78, width: 364, height: 156 }}
+    >
+      <g clipPath="url(#fx-line-clip)" data-siege-target={tile}>
+        {[-1, 1].map((side) => (
+          <g key={side} transform={`translate(${point.x} ${point.y}) scale(${side} 1)`}>
+            <g
+              className={move ? "fx-siege-aim" : undefined}
+              style={move ? { animationDuration: `${duration}ms` } : undefined}
+              stroke={INK}
+              strokeWidth={8}
+              strokeLinejoin="round"
+            >
+              {waiting ? (
+                <path
+                  d="M112 -64Q180 0 112 64"
+                  fill="none"
+                  stroke="var(--color-gold-bright)"
+                  strokeDasharray="24 16"
+                  strokeLinecap="round"
+                />
+              ) : (
+                <>
+                  <path d="M103 -69Q195 0 103 69L132 16L105 0L132 -16Z" fill={BRASS} />
+                  <path d="M145 -26L130 0L145 26L151 0Z" fill={LIGHT} stroke="none" />
+                </>
+              )}
+            </g>
+          </g>
+        ))}
+      </g>
+    </FxViewport>
+  );
+}
 
 /** 沿盾脊开裂，露出咬合的断面。整盾仍保留中央菱钉，减动时也沿用这两种盾形。 */
 export function ImpactShield({ broken }: { broken: boolean }) {

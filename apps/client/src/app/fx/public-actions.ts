@@ -566,8 +566,8 @@ class PublicActionCursor {
           event.kind === "cashChanged" &&
           (event.reason === "skill" || event.reason === "contest-prize")
         ) {
-          const sound = first?.kind === "cashDelta" && first.sound;
-          const skill = sound && sound !== "pay" && sound.skill;
+          const skill = skillIncomes.get(event)?.cue;
+          if (skill) skill.cashSeq = this.seq;
           changes.push({
             seq: this.seq,
             seat: eventSeat(state.players, event),

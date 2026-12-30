@@ -90,6 +90,10 @@
   animation: fx-falling-flag var(--ease-in) both;
 }
 
+.fx-bankruptcy-exit .fx-released-city {
+  animation: fx-bankruptcy-ink var(--exit-time) var(--ease-sine) both;
+}
+
 @keyframes fx-falling-flag {
   from {
     transform: rotate(0);

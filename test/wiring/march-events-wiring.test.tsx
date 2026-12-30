@@ -324,6 +324,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
   expect(host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!.textContent).toContain(
     "+230 两",
   );
+  expect(city.getAttribute("aria-description")).not.toContain("守城收益");
   expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
   click(TESTIDS.actionButton("buy"));
   await time.settle();
@@ -336,6 +337,14 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
     [first.index, [-1500]],
     [second.index, [5, 75, 150]],
   ]);
+  // 攻陷的县城归新主，和刚买的县城一起产出，前一笔攻城实收不算在内。
+  expect(host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!.textContent).toContain(
+    "+150 两",
+  );
+  for (const tile of [first, second])
+    expect(
+      host.querySelector(TESTIDS.city(tile.index))!.getAttribute("aria-description"),
+    ).toContain("魏 · 1 级守城收益 +75 两");
 });
 
 it("火攻攻陷后自动掷骰到同城，首次升级交还棋子和归属，不补播攻陷", async () => {
@@ -818,13 +827,49 @@ it.each(["回都", "成交"])("%s接额外回合，提前选牌即落位，铜�
   if (!coin) throw new Error(`额外回合的草选撤掉了${action}铜钱`);
   const cash = () => host.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`)!.textContent;
   expect(cash()).toBe(String(players[seat].cash));
+  const own = host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!;
+  // 补给在途时已经揭晓额外回合摸牌。成交仍停在卖家交割前。
+  expect(/\+2(?!\d)/.test(own.textContent!)).toBe(supply);
   click(TESTIDS.actionbarPlay);
   await time.settle();
   click(TESTIDS.seatTarget(1));
   expect(coin.isConnected).toBe(true);
   await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
   expect(cash()).toBe(String(received));
+  expect(button(TESTIDS.seatTarget(0)).getAttribute("aria-label")).toContain("摸牌 2 张");
+  expect(own.textContent).toMatch(/\+2(?!\d)/);
   expect(controller.seatView.jinnang?.targets?.selected).toEqual([1]);
+});
+
+it("回都补给和摸牌分列，岁俸由席位读屏合计，接出急行令只替换摸牌", async () => {
+  changeMotion("reduce");
+  const { time, plant, capital } = await startLastSeat();
+  plant([
+    { kind: "placePlayer", seat: 0, position: map.board.at(capital.index - 2).index },
+    { kind: "armHeldSkill", seat: 0, skillId: "suifeng" },
+    { kind: "giveJinnang", seat: 0, cards: ["挟天子以令诸侯", "急行令"] },
+    { kind: "setJinnangPiles", deck: ["横征暴敛", "寻宝"], discard: [] },
+    { kind: "pinDice", channel: "march", values: [2] },
+  ]);
+  setSnapPin(false);
+  click(TESTIDS.jinnangCard("挟天子以令诸侯"));
+  click(TESTIDS.actionbarPlay);
+  await time.settle();
+  await time.advance(AUTO_ROLL_DELAY_MS + 1);
+  const own = host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!;
+  expect(own.textContent).toContain("+1000 两");
+  const reading = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
+  expect(reading()).toContain("岁俸到账 2 两");
+  expect(own.textContent).not.toContain("岁俸");
+  expect(own.textContent?.match(/\+2(?!\d)/g)).toHaveLength(1);
+  expect(own.textContent).not.toMatch(/\+1(?!\d)/);
+  click(TESTIDS.jinnangCard("急行令"));
+  click(TESTIDS.actionbarPlay);
+  await time.settle();
+  expect(own.textContent).toContain("+1000 两");
+  expect(reading()).toContain("岁俸到账 2 两");
+  expect(own.textContent).not.toMatch(/\+2(?!\d)/);
+  expect(own.textContent).toMatch(/\+1(?!\d)/);
 });
 
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {

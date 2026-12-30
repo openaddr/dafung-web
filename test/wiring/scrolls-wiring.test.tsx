@@ -56,6 +56,7 @@ import {
   giveJinnang,
   grantProperty,
   placePlayer,
+  setCash,
   setDefense,
   setJinnangPiles,
   setTreasureDeck,
@@ -77,6 +78,7 @@ import { finishTurn } from "../turn-end";
 import { installControlledClock } from "./controlled-clock";
 import { cardPaints, changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
+import { compactStrike, measureStrikeBoard } from "./city-plaque";
 import { withIndexedDb } from "../infra/indexed-db";
 
 aroundEach(withIndexedDb);
@@ -1591,7 +1593,61 @@ it("停留在快查时，同批两次投石按命中逐笔更新防御和当前�
   expect(detail()).toMatch(/37→34.*当前伤害排行榜.*蜀.*6 点/);
 });
 
-it("晋阳快查到交接才以吴的累计伤害定主，魏最后一击与两席分奖等铜钱同到", async () => {
+it("蜀都城失守，城匾先保旗扣银，魏吴同时到账才接上两席的分池", async () => {
+  using _board = measureStrikeBoard();
+  const game = seedPlayingEngine(
+    [..."蜀魏吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+  );
+  const city = game.board.at(game.players[0].capitalIndex);
+  setDefense(game, 0, city.propertyId, 5);
+  applyCityDamage(game, game.players[0], city.propertyId, 3, game.players[2]);
+  game.endTurn();
+  placePlayer(game, 1, city.index);
+  game.players.forEach((_, i) => {
+    setCash(game, i, i === 0 ? 101 : 100);
+    giveJinnang(game, i, i === 1 ? ["投石"] : []);
+  });
+  const { controller, el } = mountScrolls(game);
+  click(q(el, TESTIDS.pileSkills)!);
+  const stone = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
+  game.submitCommand(stone);
+  game.submitCommand({ ...stone, targets: [city.index] });
+  await act(async () => controller.receiveEvents());
+  const amount = (seat: number) => q(el, TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
+  const mark = `[data-strike-tile="${city.index}"]`;
+  const compact = () => compactStrike(el, city.index);
+  for (const ms of [
+    CITY_STRIKE.source(true, "投石"),
+    CITY_STRIKE.card(true, "投石"),
+    CITY_STRIKE.line(true, "投石"),
+    CITY_STRIKE.breachMs,
+    CITY_STRIKE.retainedMs,
+  ])
+    await clock.advance(ms);
+  for (const seat of [2, 1]) {
+    expect(amount(0)).toContain("现金 51 两");
+    expect(amount(1)).toContain("现金 100 两");
+    expect(amount(2)).toContain("现金 100 两");
+    expect(compact()).toContain("蜀−50 两");
+    expect(compact()).not.toMatch(/魏|吴/);
+    await act(async () =>
+      docQ(TESTIDS.cashFly(seat))!.dispatchEvent(new Event("animationend", { bubbles: true })),
+    );
+  }
+  expect(compact()).toMatch(/蜀−50 两.*魏.*吴/);
+  expect(el.querySelector(mark)!.textContent).toContain("魏+20 两吴+30 两魏+10 两");
+  for (const seat of [1, 2]) expect(amount(seat)).toContain("现金 130 两");
+  screen.cleanup();
+  const resumed = mountScrolls(game).el;
+  expect(resumed.querySelector(mark)).toBeNull();
+  expect([0, 1, 2].map((seat) => q(resumed, TESTIDS.seatCash(seat))!.textContent)).toEqual([
+    "51",
+    "130",
+    "130",
+  ]);
+});
+
+it.each(["正常", "中途减动"])("晋阳快查吴接城、魏末击，两席同时归账 · %s", async (mode) => {
   const game = seedPlayingEngine(
     [..."蜀魏吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
   );
@@ -1628,12 +1684,52 @@ it("晋阳快查到交接才以吴的累计伤害定主，魏最后一击与两�
   expect(detail()).toMatch(/吴持有.*魏.*最后一击.*吴接城.*累计伤害最高.*吴.*24 点.*魏.*16 点/);
   expect(detail()).not.toMatch(/14 点|奖励/);
   await clock.advance(CITY_STRIKE.takeoverMs);
+  const receipt = (seat: number) =>
+    q(el, TESTIDS.seat(seat))!.querySelector('[role="status"]')?.textContent;
+  const rewards = () => {
+    const { strike, progress } = useFxStore.getState();
+    const { log } = seatSummary(game, 0);
+    return visibleWarReport(
+      readWarReport(log),
+      log,
+      controller.publicActions.getState(),
+      strike,
+      progress,
+    )
+      .filter(
+        ({ offset }) => log[offset].turn === game.turnNumber && log[offset].amount !== undefined,
+      )
+      .map(({ offset, player }) => [player, log[offset].amount]);
+  };
   for (const seat of [2, 1]) {
     expect(detail()).not.toContain("奖励");
-    await act(async () =>
-      docQ(TESTIDS.cashFly(seat))!.dispatchEvent(new Event("animationend", { bubbles: true })),
-    );
+    expect(receipt(1)).toBeUndefined();
+    expect(receipt(2)).toBeUndefined();
+    expect(rewards()).toEqual([]);
+    const coin = docQ(TESTIDS.cashFly(seat))!;
+    if (mode === "中途减动" && seat === 1) {
+      try {
+        changeMotion("reduce");
+        await settle();
+        expect(receipt(1)).toContain("+145 两");
+        expect(receipt(2)).toContain("+90 两");
+      } finally {
+        changeMotion("no-preference");
+      }
+    }
+    await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
   }
+  expect(receipt(1)).toMatch(
+    /魏.*晋阳.*扣防 2 点.*即时奖励 10 两.*攻陷奖励 75 两.*结算奖励 60 两.*\+145 两/,
+  );
+  expect(receipt(2)).toMatch(/吴.*晋阳.*结算奖励.*\+90 两/);
+  expect(receipt(2)).not.toMatch(/即时奖励|攻陷奖励/);
+  expect(rewards()).toEqual([
+    ["魏", 10],
+    ["魏", 75],
+    ["魏", 60],
+    ["吴", 90],
+  ]);
   expect(detail()).toMatch(/即时奖励 · 魏 \+10 两.*攻陷奖励 · 魏 \+75 两/);
   expect(detail()).toMatch(/结算奖励 · 魏 \+60 两.*结算奖励 · 吴 \+90 两/);
   // 魏随后破产。蜀再次行动时，攻陷记录仍按当时的资格显示。
@@ -1644,6 +1740,8 @@ it("晋阳快查到交接才以吴的累计伤害定主，魏最后一击与两�
     game.submitCommand({ type: "chooseRoundSkill", seat, skillId: candidates[0] });
   act(() => controller.resync());
   expect(detail()).toMatch(/魏.*最后一击.*吴接城.*魏 \+75 两/);
+  expect(receipt(1)).toBeUndefined();
+  expect(receipt(2)).toBeUndefined();
   expect(detail()).not.toContain("已破产");
 });
 
@@ -2614,6 +2712,36 @@ describe("右栏珍宝交易", () => {
     expect(snap().players[1].treasures.some((t) => t.id === SMALL_HU.id)).toBe(true);
     await clock.advance(0);
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
+  });
+
+  it("买家先付货款才得宝，得陇望蜀不能在实付前虚报达标", async () => {
+    const engine = seedEngine();
+    engine.gainSkill(1, "delongwangshu");
+    setCash(engine, 1, 14990);
+    setCash(engine, 0, 14800);
+    grantProperty(engine, 0, "prop-hanzhong", 2);
+    applyPlant(engine, { kind: "giveTreasure", seat: 0, treasures: [HU_BING] });
+    armPhase(engine, { activeIndex: 1, turnPhase: "Roll" });
+    placePlayer(engine, 1, engine.tileIndexOfProperty("prop-hanzhong") - 1);
+    applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
+    engine.submitCommand({ type: "rollAndMove" });
+    mountScrolls(engine);
+    const buyer = () => docQ(TESTIDS.seatLocate(1))!;
+    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+    click(docQ(TESTIDS.treasureTradeConfirm)!);
+    await settle();
+    expect(buyer().getAttribute("aria-label")).toContain("现金 14990 两");
+    expect(buyer().getAttribute("aria-description")).not.toContain("成交");
+    await act(async () =>
+      docQ(TESTIDS.cashFly(0))!.dispatchEvent(new Event("animationend", { bubbles: true })),
+    );
+    expect(buyer().getAttribute("aria-label")).toContain("现金 14910 两");
+    expect(docQ(TESTIDS.seat(1))!.querySelector(".game-cash-float")?.textContent).toBe("−100 两");
+    const changes = buyer().getAttribute("aria-description");
+    expect(changes).toMatch(
+      /胡饼成交 −100 两，魏领跑，现金 14890 两。得陇望蜀 \+20 两，.+领跑，现金 14910 两/,
+    );
+    expect(changes).not.toMatch(/达标|跌回/);
   });
 
   it("百业兴旺清算期间仅升级，恢复后付清才在同笔成交中列出货款和补牌", async () => {
