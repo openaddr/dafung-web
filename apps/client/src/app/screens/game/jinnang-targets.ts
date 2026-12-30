@@ -1,6 +1,7 @@
 import type { Board } from "@dafung/core/engine/board";
 import {
   fireWallArea,
+  fireWallSources,
   isSkillOption,
   jinnangTargetOk,
   ownedJinnangCityTargets,
@@ -114,15 +115,18 @@ export function jinnangPreview(
   if (effect.kind === "fireWall") {
     const sourceTileIndex = picked;
     const attack = attackPreview(effect.damage, effect.kind);
-    if (sourceTileIndex === undefined)
+    if (sourceTileIndex === undefined) {
+      const count =
+        available === undefined ? fireWallSources(publicBoard, seat).length : available.length;
       return {
         scope: {
           label: "可选城池",
-          summary: `可选 ${available === undefined ? board.tiles.length : available.length} 城`,
+          summary: `可选 ${count} 城`,
           objects: [],
           attack,
         },
       };
+    }
     const { affectedTiles, ownTiles } = fireWallArea(publicBoard, seat, sourceTileIndex);
     const affected = new Set(affectedTiles);
     const origin = seatBoard.cities[sourceTileIndex].tile.name;

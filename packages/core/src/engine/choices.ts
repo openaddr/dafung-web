@@ -299,14 +299,10 @@ export function fireWallSplashTiles(board: Board, centerTileIndex: number) {
   return Array.from({ length }, (_, step) => board.at(centerTileIndex + step));
 }
 
-/** 先检查整段的距离，再按城况判断受击。无主或免伤城格同样计入射程。 */
+/** 只限制火源与出牌者的距离，火势可沿行军方向越过射程。 */
 export function fireWallSources({ board, players }: CityTargetBoard, userSeat: number) {
   const from = players[userSeat].position;
-  return board.tiles.filter(({ index }) =>
-    fireWallSplashTiles(board, index).every(
-      (tile) => board.distance(from, tile.index) <= CITY_JINNANG_RANGE,
-    ),
-  );
+  return board.tiles.filter(({ index }) => board.distance(from, index) <= CITY_JINNANG_RANGE);
 }
 
 /** 宣布席按座位序包含免伤都城的城主。受击城与城主按驿道顺序列出，供草选、识破和电脑选城。 */

@@ -2184,9 +2184,12 @@ it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受�
   click(q(el, TESTIDS.jinnangToggle)!);
   click(q(el, TESTIDS.jinnangCard("火烧连营"))!);
   expect(attackPreviews(el)).toEqual([]);
+  const handSummary = preview().textContent;
   click(q(el, TESTIDS.actionbarPlay)!);
   expect(attackPreviews(el)).toEqual([]);
-  expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(5);
+  const sources = el.querySelectorAll(TESTIDS.cityTargetAny);
+  expect(sources).toHaveLength(7);
+  expect(handSummary).toContain(`可选 ${sources.length} 城`);
   pick(source.index);
   expect(attackPreviews(el)).toEqual([own.index, enemy.index].sort((a, b) => a - b));
   expect(preview().textContent).toContain(`${source.name}起 · 2 城受击，含己城${own.name}`);
@@ -2212,14 +2215,14 @@ it.each([
   { reply: "识破", counter: true, defense: 40, burning: null, discard: ["布防", "识破诡计"] },
   { reply: "放行", counter: false, defense: 37, burning: { sourceSeat: 0 }, discard: ["布防"] },
 ])(
-  "布防当火烧连营，预览己城误伤，城主$reply，按整张结算",
+  "布防当火烧连营，从第 3 格起火预览己城误伤，第 5 格城主$reply，按整张结算",
   async ({ counter, defense, burning, discard }) => {
     let route: TileDef[];
     const { el, engine, snap, writeEngine } = startGame((e) => {
       armPhase(e, { round: 13, activeIndex: 0, turnPhase: "AwaitingJinnang" });
       armStratagem(e, "火烧连营");
       route = unownedRoute(e, 3);
-      placePlayer(e, 0, e.board.at(route[0].index - 1).index);
+      placePlayer(e, 0, e.board.at(route[0].index - 3).index);
       grantProperty(e, 0, route[1].propertyId, 1);
       grantProperty(e, 1, route[2].propertyId, 1);
       setBot(e, 1, false);
