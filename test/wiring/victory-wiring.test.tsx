@@ -1093,7 +1093,7 @@ it("横征到账才达标，反向征收跌回线下，浮标只报最后一笔�
   expect(float()).toBe("+20 两");
 });
 
-it("减动八席屏外收款并列领跑，归座保留本局差额和手动阅读位置", async () => {
+it("减动八席屏外收款并列领跑，归座保留手动阅读位置，总览可查差额", async () => {
   changeMotion("reduce");
   const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"], 1416, 22000);
   armPhase(engine, { activeIndex: 7, turnPhase: "AwaitingJinnang" });
@@ -1112,8 +1112,7 @@ it("减动八席屏外收款并列领跑，归座保留本局差额和手动阅�
     controller.playDuelBatch(0);
   });
   expect(rail.scrollTop).toBe(0);
-  expect(edge()?.textContent).toContain("秦");
-  expect(edge()?.textContent).toContain("100 两");
+  expect(edge()?.textContent).toBe("秦");
   act(() => controller.resync(true));
   for (const seat of [0, 7]) {
     const reading = find(TESTIDS.seatLocate(seat))!.getAttribute("aria-label");

@@ -158,7 +158,7 @@ export function observeSeatEdgeReceipts(above: HTMLElement, below: HTMLElement) 
   let stop: (() => void) | undefined;
   const refresh = () => {
     if (stop) stop();
-    // 先给实际收支留位，剩余空间再显示屏外领跑席的差额。
+    // 先给实际收支留位，剩余空间再标出屏外领跑席。
     const rows = [above, below].map((edge) => [
       ...Array.from(edge.querySelectorAll<HTMLElement>("[data-seat]")).sort(
         (a, b) => Number(a.dataset.seat) - Number(b.dataset.seat),
