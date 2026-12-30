@@ -26,8 +26,8 @@ function restoreGame(game: GameEngine): GameEngine {
   return restored;
 }
 
-it("全场满防时恢复增援妙计，投石后可把兵粮寸断当作增援且不再计攻", () => {
-  const game = prepareHand(["投石", "兵粮寸断"]);
+it("全场满防时恢复增援妙计，投石后可把冲车当作增援且不再计攻", () => {
+  const game = prepareHand(["投石", "冲车"]);
   const seat = game.activeIndex;
   const enemy = 1 - seat;
   armPhase(game, { round: 13 });
@@ -35,7 +35,7 @@ it("全场满防时恢复增援妙计，投石后可把兵粮寸断当作增援�
   giveJinnang(game, enemy, []);
   const restored = restoreGame(game);
   const target = restored.players[enemy].capitalIndex;
-  const play = { type: "useJinnang", cardId: "兵粮寸断", asCardId: "增援" } as const;
+  const play = { type: "useJinnang", cardId: "冲车", asCardId: "增援" } as const;
   expect(restored.choicesFor()).toContainEqual(
     expect.objectContaining({ asCardId: "增援", available: false }),
   );
@@ -51,7 +51,7 @@ it("全场满防时恢复增援妙计，投石后可把兵粮寸断当作增援�
   restored.submitCommand({ ...play, handIndex: 0, targets: [target] });
   expect(restored.players[enemy].properties).toMatchObject([{ defense: 40 }]);
   expect(restored.attackJinnangPlayed).toBe(1);
-  expect(restored.jinnangDiscard).toEqual(["投石", "兵粮寸断"]);
+  expect(restored.jinnangDiscard).toEqual(["投石", "冲车"]);
   expect(restored.trend?.stratagem?.usedSeats).toEqual([seat]);
 });
 

@@ -2574,20 +2574,27 @@ it("五谷丰登只标实得加摸，兵粮跳过、余牌不足与活动结束�
   expect(result()).toBeUndefined();
 });
 
-it("休养生息选择兵粮目标仍可取消，确认打出才失去补给，归座后仍无资格", async () => {
+it("休养生息打出兵粮寸断仍可领补给，确认投石才失去资格，归座后保持", async () => {
   const engine = seedPlayingEngine();
-  applyPlant(engine, { kind: "armPhase", round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armPhase(engine, { round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
   armFirstTrend(engine, "休养生息");
-  applyPlant(engine, { kind: "giveJinnang", seat: 0, cards: ["兵粮寸断", "急行令"] });
-  applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: [] });
+  giveJinnang(engine, 0, ["兵粮寸断", "投石", "急行令"]);
+  giveJinnang(engine, 1, []);
   const { controller, el, snap } = mountBattle(engine);
   const notice = () => q(el, TESTIDS.worldTrend)!;
-  const select = () => {
-    click(q(el, TESTIDS.jinnangCard("兵粮寸断"))!);
-    click(q(el, TESTIDS.actionbarPlay)!);
-    click(q(el, TESTIDS.seatTarget(1))!);
-  };
   click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("兵粮寸断"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  click(q(el, TESTIDS.seatTarget(1))!);
+  click(q(el, TESTIDS.actionbarTarget)!);
+  await settle();
+  expect(snap().players[1].skipNextDraw).toBe(true);
+  expect(notice().textContent).toContain("本席未进攻");
+  const select = () => {
+    click(q(el, TESTIDS.jinnangCard("投石"))!);
+    click(q(el, TESTIDS.actionbarPlay)!);
+    click(el.querySelector(TESTIDS.cityTarget(engine.players[1].capitalIndex))!);
+  };
   select();
   expect(notice().textContent).toContain("本席未进攻");
   click(q(el, TESTIDS.actionbarCancel)!);
@@ -2595,7 +2602,6 @@ it("休养生息选择兵粮目标仍可取消，确认打出才失去补给，�
   select();
   click(q(el, TESTIDS.actionbarTarget)!);
   await settle();
-  expect(snap().players[1].skipNextDraw).toBe(true);
   expect(notice().textContent).toContain("本席已进攻");
   act(() => controller.resync(undefined, true));
   expect(notice().getAttribute("aria-label")).toContain("本席已进攻");

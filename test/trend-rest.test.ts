@@ -138,7 +138,7 @@ it("预告轮的进攻和活动轮的旧燃烧不影响补给，额外回合首�
   ]);
 });
 
-it("兵粮寸断与反攻均算主动出手，恢复时不能丢失记录给任一席补发", () => {
+it("兵粮寸断和横征暴敛都不影响休养，恢复后双方照领轮末补给", () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", turnPhase: "AwaitingJinnang", round: 8 });
   armFirstTrend(g, "休养生息");
@@ -146,12 +146,12 @@ it("兵粮寸断与反攻均算主动出手，恢复时不能丢失记录给任�
   giveJinnang(g, 0, ["兵粮寸断"]);
   giveJinnang(g, 1, ["横征暴敛"]);
   const skip = { type: "useJinnang", cardId: "兵粮寸断" } as const;
-  g.submitCommand(skip);
-  g.submitCommand({ ...skip, targets: [1] });
+  expect(g.submitCommand(skip)).toBeUndefined();
+  expect(g.submitCommand({ ...skip, targets: [1] })).toBeUndefined();
   armPhase(g, { turnPhase: "AwaitingDecision" });
   g.submitCommand({ type: "endDecision" });
   expect(g.activePlayer.jinnangHand).toEqual(["横征暴敛"]);
-  g.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  expect(g.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
 
   const snapshot = g.snapshot();
   const restored = makeEngine();
@@ -159,6 +159,8 @@ it("兵粮寸断与反攻均算主动出手，恢复时不能丢失记录给任�
   armPhase(restored, { turnPhase: "AwaitingDecision" });
   restored.submitCommand({ type: "endDecision" });
   expect(restored.gameEvents.filter((e) => e.kind === "jinnangDrawn")).toMatchObject([
+    { round: 8, seat: 0, origin: "trend-rest", count: 3 },
+    { round: 8, seat: 1, origin: "trend-rest", count: 3 },
     { round: 9, seat: 0, count: 2 },
   ]);
   expect(() =>

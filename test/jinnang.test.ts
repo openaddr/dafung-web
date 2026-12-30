@@ -6,6 +6,7 @@ import { makeEngine, finishSetup } from "./guanzhong-opening";
 import { recordMomentCtx } from "./moment-trace";
 import { armUnopposedJinnang as armJinnang } from "./jinnang-hand";
 import { createDice } from "@dafung/core/engine/dice";
+import { TREASURES } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch } from "@dafung/core/engine/game-events";
 import {
   JINNANG_CARDS,
@@ -33,10 +34,7 @@ describe("锦囊目录(数据校验)", () => {
     }
   });
 
-  it("兵粮寸断是唯一双标签牌(谋+攻)，即时牌都只能在响应窗使用", () => {
-    const multi = JINNANG_CARDS.filter((c) => c.tags.length === 2);
-    expect(multi.map((c) => c.id)).toEqual(["兵粮寸断"]);
-    expect(multi[0].tags).toEqual(["谋", "攻"]);
+  it("即时牌都只能在响应窗使用", () => {
     const instant = JINNANG_CARDS.filter((c) => c.tags.includes("即时"));
     expect(instant.map((c) => c.id).sort()).toEqual(["半路杀出", "略胜一筹", "识破诡计"]);
     for (const c of instant) {
@@ -281,13 +279,13 @@ describe("锦囊快照往返(恢复/联机一致性)", () => {
 import { botAct } from "@dafung/core/engine/bot";
 import { hasUsableJinnang } from "@dafung/core/engine/choices";
 
-describe("过河拆桥", () => {
-  function play(game: GameEngine, cardId: string, target: number) {
-    const card = { type: "useJinnang", cardId } as const;
-    expect(game.submitCommand(card)).toBeUndefined();
-    expect(game.submitCommand({ ...card, targets: [target] })).toBeUndefined();
-  }
+function play(game: GameEngine, cardId: string, target: number) {
+  const card = { type: "useJinnang", cardId } as const;
+  expect(game.submitCommand(card)).toBeUndefined();
+  expect(game.submitCommand({ ...card, targets: [target] })).toBeUndefined();
+}
 
+describe("过河拆桥", () => {
   it.each([
     { action: "不出", target: ["识破诡计"], result: "弃置【识破诡计】" },
     { action: "识破", target: ["识破诡计"], result: "此计落空" },
@@ -399,21 +397,28 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("混合标签与同名「攻」锦囊合计最多出三张，取消选目标不占次数", () => {
+  it("取消选城不计次，打满三张「攻」后仍可断粮、征银和夺宝", () => {
     const e = makeEngine();
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, 0, ["兵粮寸断", "横征暴敛", "横征暴敛", "火烧连营", "急行令"]);
-    const skipDraw = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+    grantProperty(e, 1, e.board.at(1).propertyId, 1);
+    giveTreasure(e, 1, [TREASURES[0]]);
+    const attacks = ["投石", "投石", "冲车"];
+    const plans = ["兵粮寸断", "横征暴敛", "窃玉偷香"];
+    giveJinnang(e, 0, [...attacks, "火烧连营", ...plans]);
+    const stone = { type: "useJinnang", cardId: "投石" } as const;
+    expect(e.submitCommand(stone)).toBeUndefined();
+    expect(e.submitCommand({ ...stone, cancel: true })).toBeUndefined();
+    for (const id of attacks) play(e, id, 1);
 
-    e.submitCommand(skipDraw);
-    e.submitCommand({ ...skipDraw, cancel: true });
-    e.submitCommand(skipDraw);
-    e.submitCommand({ ...skipDraw, targets: [1] });
-    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
-    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
-
-    expect(e.jinnangDiscard).toEqual(["兵粮寸断", "横征暴敛", "横征暴敛"]);
-    expect(e.choicesFor().find(({ id }) => id === "火烧连营")).toMatchObject({
+    expect(e.jinnangDiscard).toEqual(attacks);
+    expect(e.turnPhase).toBe("AwaitingJinnang");
+    const choices = e.choicesFor();
+    for (const id of plans)
+      expect(choices.find((option) => option.id === id)).toMatchObject({
+        available: true,
+        cardTags: ["谋"],
+      });
+    expect(choices.find(({ id }) => id === "火烧连营")).toMatchObject({
       available: false,
       reason: "本回合已打出 3 张「攻」锦囊",
     });
@@ -421,7 +426,10 @@ describe("锦囊使用回路(T2)", () => {
     expect(e.log.at(-1)?.warning).toEqual({ kind: "commandGuard", code: "jinnangUnavailable" });
     expect(e.pendingJinnang).toBeNull();
 
-    e.submitCommand({ type: "useJinnang", cardId: "急行令" });
+    play(e, "兵粮寸断", 1);
+    e.resolveJinnang("横征暴敛");
+    play(e, "窃玉偷香", 1);
+    expect(e.attackJinnangPlayed).toBe(3);
     expect(e.activePlayer.jinnangHand).toEqual(["火烧连营"]);
     expect(e.turnPhase).toBe("Roll");
   });
@@ -429,13 +437,13 @@ describe("锦囊使用回路(T2)", () => {
   it("被识破的「攻」锦囊占用次数，存档恢复后保留次数，额外回合重新计算", () => {
     const e = makeEngine();
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
-    giveJinnang(e, 0, ["横征暴敛", "横征暴敛", "兵粮寸断", "火烧连营", "挟天子以令诸侯"]);
+    grantProperty(e, 1, e.board.at(1).propertyId, 1);
+    giveJinnang(e, 0, ["投石", "投石", "投石", "火烧连营", "挟天子以令诸侯"]);
     setJinnangPiles(e, ["急行令"], []);
-    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
-    e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+    play(e, "投石", 1);
+    play(e, "投石", 1);
     giveJinnang(e, 1, ["识破诡计"]);
-    e.submitCommand({ type: "useJinnang", cardId: "兵粮寸断" });
-    e.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", targets: [1] });
+    play(e, "投石", 1);
     expect(e.turnPhase).toBe("AwaitingReaction");
 
     const restored = makeEngine();
@@ -497,6 +505,7 @@ describe("锦囊使用回路(T2)", () => {
 import {
   armPhase,
   giveJinnang,
+  giveTreasure,
   grantProperty,
   placePlayer,
   setCash,

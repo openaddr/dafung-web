@@ -388,7 +388,8 @@ it("兵粮寸断经真实下行进入和取消目标段，提交合法目标才�
 
 it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后一张", async () => {
   const card = "过河拆桥";
-  const hand = ["军情密探", card, card, "兵粮寸断", "冲车", "冲车", card, card, "投石", "急行令"];
+  const attacks = ["投石", "投石", "冲车"];
+  const hand = ["军情密探", card, card, "兵粮寸断", ...attacks, card, card, "投石", "急行令"];
   const { connections, room, token, engine, replica, sendCommand } = await playingRoom(
     (game) => {
       armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -423,9 +424,9 @@ it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后�
     await play(card, 1);
     expect(replica().snapshot.players[1].jinnangHandCount).toBe(1);
     await play("兵粮寸断", 1);
+    expect(replica().snapshot.attackJinnangPlayed).toBe(0);
     const city = (engine.players[0].position + 1) % engine.board.count;
-    await play("冲车", city);
-    await play("冲车", city);
+    for (const id of attacks) await play(id, city);
     await play(card, 1);
 
     const { players, choices, jinnangDiscard, turnPhase } = replica().snapshot;
