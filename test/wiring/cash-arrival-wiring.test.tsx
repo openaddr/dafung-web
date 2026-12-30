@@ -3,7 +3,9 @@ import { computeBoardLayout, type CityCenters } from "@app/components/board/boar
 import { TokenLayer } from "@app/components/board/TokenLayer";
 import { getAudio, MediaAudioPlayer, setAudio, type SoundEvent } from "@app/fx/audio";
 import { setSnapPin } from "@app/fx/catchup";
-import { pendingStrikeCash } from "@app/fx/city-strike";
+import { readCashVisibility } from "@app/fx/cash-visibility";
+import { seatCashEntries } from "@app/fx/seat-cash-history";
+import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
@@ -148,6 +150,18 @@ function mountPresentation(
   });
   return {
     screen,
+    cash(seat: number) {
+      const { strike, progress, pendingSeatChanges, pendingSupplies } = useFxStore.getState();
+      const { players } = source.read();
+      const cash = readCashVisibility(effects.publicActions.store.getState(), players, {
+        playback: strike,
+        progress,
+        changes: pendingSeatChanges,
+        supplies: pendingSupplies,
+      });
+      const held = cash.heldBalances.get(seat);
+      return { balance: held === undefined ? players[seat].cash : held, groups: cash.groups };
+    },
     moveCity(tileIndex: number) {
       const centers = [...computeBoardLayout(source.board).centers];
       centers[tileIndex] = { x: 120, y: 310 };
@@ -753,9 +767,9 @@ it.each([
       if (stage === "易主") await view.advance(CITY_STRIKE.vacateMs);
     }
     expect(engine.players[0].cash).toBeGreaterThan(before);
-    expect(pendingStrikeCash(useFxStore.getState().strike, 0)).toBe(before);
+    expect(view.cash(0).balance).toBe(before);
     view.selectNextCard();
-    expect(pendingStrikeCash(useFxStore.getState().strike, 0)).toBeNull();
+    expect(view.cash(0).balance).toBe(engine.players[0].cash);
     expect(view.played).not.toContain("coin");
     const early = stage === "亮牌" && reduce;
     if (early) {
@@ -859,20 +873,16 @@ it.each(["合批", "分批"])(
       await view.present(events.slice(0, split));
       await view.present(events.slice(split));
     } else await view.present(events);
-    const balance = () => {
-      const held = pendingStrikeCash(useFxStore.getState().strike, 0);
-      return held === null ? engine.players[0].cash : held;
-    };
     const coins = () => view.recordings("coin");
     for (const ms of [CITY_STRIKE.breachMs, CITY_STRIKE.vacateMs, CITY_STRIKE.takeoverMs])
       await view.advance(ms);
-    expect(balance()).toBe(3500);
+    expect(view.cash(0).balance).toBe(3500);
     finishCashFly(cashFly(0));
     await view.advance(0);
-    expect(balance()).toBe(3730);
+    expect(view.cash(0).balance).toBe(3730);
     expect(coins()).toHaveLength(1);
     await view.advance(FX.cashGlowMs);
-    expect(balance()).toBe(3805);
+    expect(view.cash(0).balance).toBe(3805);
     expect(coins()).toHaveLength(2);
     expect(coins()[1]).not.toBe(coins()[0]);
   },
@@ -1084,11 +1094,20 @@ it.each(["起飞前", "飞行中"])("成交卖家%s滚出左翼，立即交接�
       action: { type: "premium", treasureId: "hat" },
     }),
   ).toBeUndefined();
+  // 此批从交割开始，没有前序造访。得宝技能仍须能回查它对应的那笔货款。
   await view.present(engine.snapshot().events);
-  const heldCash = () => pendingStrikeCash(useFxStore.getState().strike, seller);
+  const { players, log } = projectSeatSummary(engine, buyer);
+  const board = readSeatBoard(players, engine);
+  const entries = () =>
+    view
+      .cash(buyer)
+      .groups.flatMap((group) =>
+        group.actions.flatMap((action) => seatCashEntries(buyer, board, group, action, log)),
+      );
   if (stage === "飞行中") {
-    expect(heldCash()).toBe(before);
-    expect(pendingStrikeCash(useFxStore.getState().strike, buyer)).toBe(buyerBefore);
+    expect(entries()).toEqual([]);
+    expect(view.cash(seller).balance).toBe(before);
+    expect(view.cash(buyer).balance).toBe(buyerBefore);
     expect(useFxStore.getState().seatSkills.get(buyer)).toBeUndefined();
     const coin = cashFly(seller);
     await act(async () => {
@@ -1098,7 +1117,12 @@ it.each(["起飞前", "飞行中"])("成交卖家%s滚出左翼，立即交接�
     expect(coin.isConnected).toBe(false);
     finishCashFly(coin);
   }
-  expect(heldCash()).toBeNull();
+  expect(view.cash(seller).balance).toBe(engine.players[seller].cash);
+  expect(view.cash(buyer).balance).toBe(engine.players[buyer].cash);
+  expect(entries().find(({ reason }) => reason === "得陇望蜀")).toMatchObject({
+    amount: 20,
+    receipts: [{ kind: "trade", buyerSeat: buyer, sellerSeat: seller }],
+  });
   expect(useFxStore.getState().seatSkills.get(buyer)).toMatchObject({
     skillId: "delongwangshu",
     cash: 20,

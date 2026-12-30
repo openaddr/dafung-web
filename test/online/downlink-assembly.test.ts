@@ -11,7 +11,7 @@
 import { startProjectionRoom } from "./projection-room";
 import { submitAutopilot } from "./room-autopilot";
 import { describe, it, expect, spyOn } from "bun:test";
-import { RecentBroadcast, readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { PublicActions, readPublicActions } from "@app/fx/public-actions";
 import { assembleDownlinkShot, assembleGameLogDelta } from "@dafung/core/room/seat-projection";
 import { unownedRoute } from "../city-route";
 import { sampleEvent as ev, publicEventBodies } from "./public-event-samples";
@@ -315,10 +315,10 @@ describe("assembleDownlinkShot · 座位下行", () => {
       await submit(0, "横征暴敛", { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 });
       const beforeAnswer = [summary(0), summary(1), summary(2)];
       const replicas = beforeAnswer.map((summary) => new SeatReplica(summary));
-      const broadcasts = replicas.map(({ snapshot }) => {
-        const broadcast = new RecentBroadcast();
-        broadcast.calibrate(snapshot, engine.board);
-        return broadcast;
+      const actionsBySeat = replicas.map(({ snapshot }) => {
+        const publicActions = new PublicActions();
+        publicActions.calibrate(snapshot, engine.board);
+        return publicActions;
       });
       const logCursor = assembleDownlinkShot(room, online, 0, [], true).logCursor;
       const answer = { seat: 1, use: true, cardId: "识破诡计", handIndex: 0 };
@@ -330,9 +330,9 @@ describe("assembleDownlinkShot · 座位下行", () => {
           const batch: EventBatchMsg = JSON.parse(shot.events!);
           expect(batch.events).toMatchObject([{ kind: "reactionAnswered", ...answer }]);
           replica.apply(batch);
-          const announced = broadcasts[seat].store.getState();
-          broadcasts[seat].accept({ ...replica.snapshot, board: engine.board }, batch.events);
-          expect(broadcasts[seat].store.getState()).toBe(announced);
+          const announced = actionsBySeat[seat].store.getState();
+          actionsBySeat[seat].accept({ ...replica.snapshot, board: engine.board }, batch.events);
+          expect(actionsBySeat[seat].store.getState()).toBe(announced);
           expect(snapshot.decisionPoint).toBeNull();
         } else {
           expect(shot.events).toBeNull();
@@ -371,9 +371,9 @@ describe("assembleDownlinkShot · 座位下行", () => {
         expect(replica.snapshot.players).toEqual(snapshot.players);
         expect(replica.snapshot.players[1].jinnangHandCount).toBe(0);
         expect(replica.snapshot.players[2].jinnangHand).toEqual(seat === 2 ? kept : []);
-        const broadcast = broadcasts[seat];
-        broadcast.accept({ ...replica.snapshot, board: engine.board }, batch.events);
-        const plays = broadcast.store
+        const publicActions = actionsBySeat[seat];
+        publicActions.accept({ ...replica.snapshot, board: engine.board }, batch.events);
+        const plays = publicActions.store
           .getState()
           .flatMap(({ actions }) => actions)
           .flatMap(({ receipts }) => receipts)
@@ -390,7 +390,7 @@ describe("assembleDownlinkShot · 座位下行", () => {
         expect(JSON.stringify(rejoined.snapshot.log)).not.toMatch(
           /handIndex|queriedBySeat|cardIds|reactionRespond/,
         );
-        const { groups } = readBroadcastHistory(rejoined.snapshot, engine.board);
+        const groups = readPublicActions(rejoined.snapshot, engine.board, 1);
         expect(
           groups
             .flatMap((group) => group.actions)
@@ -500,8 +500,8 @@ describe("assembleDownlinkShot · 座位下行", () => {
         expect(replica.appendLog(log)).not.toBeNull();
         expect(replica.appendLog(log)).toBeNull();
         expect(replica.snapshot.log).toEqual(summary(seat).log);
-        const trades = readBroadcastHistory(replica.snapshot, engine.board)
-          .groups.flatMap((group) => group.actions)
+        const trades = readPublicActions(replica.snapshot, engine.board, 1)
+          .flatMap((group) => group.actions)
           .filter((action) => action.source.kind === "trade");
         expect(trades).toMatchObject([
           {

@@ -5,12 +5,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@app/components/ui/collapsible";
-import { useGameStore } from "@app/store/gameStore";
 import { useFxStore, type ExplorationStep } from "@app/fx/fxStore";
-import { duelTitle } from "@app/fx/presentation";
+import { duelTitle, type ActionProgress } from "@app/fx/presentation";
 import { hasMarchTurn } from "@app/fx/useMarch";
-import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
-import { inspectedPayments } from "@app/fx/settlement-reading";
+import { visibleActions, visibleStrikeAction } from "@app/fx/action-visibility";
+import { counterReadout } from "@app/fx/counter-chain";
+import { bankruptcySummary, inspectedPayments } from "@app/fx/settlement-reading";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import {
   cityDecisionReading,
@@ -18,13 +18,12 @@ import {
   type CitySettlementRow,
 } from "@app/fx/city-settlement";
 import type { BroadcastNotice } from "@app/fx/broadcast-notice";
-import type { BroadcastAction, BroadcastGroup, BroadcastMarch } from "@app/fx/recent-broadcast";
+import type { PublicAction, PublicActionGroup, PublicMarch } from "@app/fx/public-actions";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatMoney } from "@dafung/core/engine/money";
 import { pindianValue } from "@dafung/core/engine/pindian";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useLayoutEffect, useMemo } from "react";
-import { useStore, type StoreApi } from "zustand";
 import { BroadcastLineCopy, type BroadcastLineSummary } from "./BroadcastLine";
 import type { useBroadcastReading } from "./broadcast-reading";
 import { TESTIDS } from "./testids";
@@ -42,7 +41,7 @@ import {
 } from "./MarchPanel";
 import { TreasureExploration, explorationSummary, pindianPoints } from "./TreasureExploration";
 
-function groupLabel({ kind, round, turn }: BroadcastGroup) {
+function groupLabel({ kind, round, turn }: PublicActionGroup) {
   if (kind === "opening") return "开局";
   if (kind === "roundStart") return `第 ${round} 轮开始`;
   if (kind === "roundEnd") return `第 ${round} 轮结算`;
@@ -56,11 +55,7 @@ function moneyFigure(amount: number): Pick<BroadcastLineSummary, "figure" | "fig
   };
 }
 
-function marchSummary(
-  march: BroadcastMarch,
-  board: SeatBoard,
-  supply?: number,
-): BroadcastLineSummary {
+function marchSummary(march: PublicMarch, board: SeatBoard, supply?: number): BroadcastLineSummary {
   const { arrival, die } = march;
   const seat = board.seats[march.seat];
   if (arrival === null) {
@@ -153,7 +148,7 @@ function SkillOutcome({ label, text }: { label: string; text: string }) {
 }
 
 function actionSummary(
-  action: BroadcastAction,
+  action: PublicAction,
   board: SeatBoard,
   supplyPending: boolean,
   explorationStep: ExplorationStep,
@@ -161,8 +156,10 @@ function actionSummary(
   const { source, receipts, march, exploration, duel } = action;
   const actor = source.seat === null ? undefined : board.seats[source.seat];
   if (action.bankruptcy) {
-    const { seat, title, secondary } = action.bankruptcy;
-    return { seat: board.seats[seat], title, secondary };
+    return {
+      seat: board.seats[action.bankruptcy.seat],
+      ...bankruptcySummary(action.bankruptcy, board.seats, action.tradeUpgrade),
+    };
   }
   const trade = receipts.find((entry) => entry.kind === "trade");
   if (trade !== undefined) {
@@ -214,13 +211,8 @@ function actionSummary(
   }
 
   const notices = receipts.filter((entry) => entry.kind === "notice");
-  const response = notices
-    .filter(
-      ({ response }) =>
-        response?.kind === "restored" ||
-        (response?.kind === "voided" && response.result.kind === "whole"),
-    )
-    .at(-1);
+  const { verdict } = action;
+  const response = verdict && notices.find((row) => row.seq === verdict.seq);
   const lead = response ?? notices[0];
   const cities = receipts.filter((entry) => entry.kind === "city");
   const firstCity = cities[0];
@@ -357,7 +349,7 @@ function actionSummary(
   };
 }
 
-function MarchReceipt({ march }: { march: BroadcastMarch }) {
+function MarchReceipt({ march }: { march: PublicMarch }) {
   const { arrival, die } = march;
   const intercepted = arrival === null ? null : marchInterceptionText(arrival);
   return (
@@ -380,8 +372,8 @@ function MarchReceipt({ march }: { march: BroadcastMarch }) {
 }
 
 /** 轮首和轮末沿用各自的因果序，仅在所属实际回合画一次题头。 */
-function turnSections(groups: readonly BroadcastGroup[]) {
-  const sections = new Map<number, BroadcastGroup[]>();
+function turnSections(groups: readonly PublicActionGroup[]) {
+  const sections = new Map<number, PublicActionGroup[]>();
   for (const group of groups) {
     const section = sections.get(group.turn);
     if (section === undefined) sections.set(group.turn, [group]);
@@ -395,8 +387,9 @@ function turnSections(groups: readonly BroadcastGroup[]) {
   }));
 }
 
-function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatBoard }) {
-  const { march, exploration, duel, receipts } = action;
+function ActionDetail({ action, board }: { action: PublicAction; board: SeatBoard }) {
+  const { march, exploration, duel } = action;
+  const receipts = counterReadout(action, board.seats);
   return (
     <>
       {action.targets && <p className="break-keep">目标 · {action.targets}</p>}
@@ -417,7 +410,10 @@ function ActionDetail({ action, board }: { action: BroadcastAction; board: SeatB
 }
 
 export function RecentBroadcastPanel({
-  store,
+  groups,
+  gameId,
+  progress,
+  strike,
   currentRound,
   currentTurn,
   history,
@@ -426,7 +422,10 @@ export function RecentBroadcastPanel({
   onExpandedActionChange,
   onLayout,
 }: {
-  store: StoreApi<readonly BroadcastGroup[]>;
+  groups: readonly PublicActionGroup[];
+  gameId: string;
+  progress: ActionProgress | null;
+  strike: StrikePlayback;
   currentRound: number;
   currentTurn: number | null;
   history: ReturnType<typeof useBroadcastReading>["history"];
@@ -438,19 +437,15 @@ export function RecentBroadcastPanel({
     pending: {
       march?: { seat: number; turn: number };
       payments: StrikePlayback["pending"];
-      exploration: BroadcastAction["exploration"];
+      exploration: PublicAction["exploration"];
     },
   ) => void;
   onLayout: () => void;
 }) {
-  const groups = useStore(store);
-  const progress = useFxStore((s) => s.progress);
   const sections = useMemo(
-    () => turnSections(visibleBroadcast(groups.concat(history.groups), progress)),
+    () => turnSections(visibleActions(groups.concat(history.groups), progress)),
     [groups, history.groups, progress],
   );
-  const gameId = useGameStore((state) => state.snapshot?.gameId);
-  const strike = useFxStore((s) => s.strike);
   const pendingCards = useFxStore((s) => s.pendingPublicCards);
   const marching = useFxStore((s) => s.marching);
   const supplies = useFxStore((s) => s.pendingSupplies);
@@ -510,19 +505,7 @@ export function RecentBroadcastPanel({
                 const { verdict } = action;
                 const card = verdict && pendingCards.find((cue) => cue.verdict === verdict.event);
                 const reading = !action.strike && !action.levy ? card?.reading : undefined;
-                const visible =
-                  card && !reading?.signal.aborted
-                    ? {
-                        ...action,
-                        receipts: verdict.before.filter(
-                          (row) =>
-                            row.kind !== "notice" ||
-                            row.seq === undefined ||
-                            !progress ||
-                            row.seq <= progress.seq,
-                        ),
-                      }
-                    : visibleStrikeAction(action, strike, progress?.seq);
+                const visible = visibleStrikeAction(action, strike, progress?.seq);
                 // 独立结算或尚未付清的公道买卖可能只有一条待揭晓的城况。
                 if (
                   visible !== action &&

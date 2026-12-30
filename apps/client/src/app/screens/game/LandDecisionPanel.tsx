@@ -8,7 +8,7 @@ import {
 } from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import type { ActionProgress } from "@app/fx/presentation";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { INITIAL_CITY_LEVEL } from "@dafung/core/engine/constants";
 import { defenseAfterUpgrade, fullDefenseOf } from "@dafung/core/engine/defense";
@@ -26,7 +26,7 @@ import { CityPortrait } from "./TileThumb";
 
 /** 换席和起步不撤回进驻结果。同城变化或下一次实际落地时交还上沿。 */
 export function landReceipt(
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   progress: ActionProgress | null,
   board: SeatBoard,
   movingTurn: number | undefined,

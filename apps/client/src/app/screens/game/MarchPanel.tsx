@@ -7,7 +7,7 @@ import { addMarchOrder, addMarchSkill, type MarchBonus } from "@app/fx/march-bon
 import { useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { useMarchSteps } from "@app/fx/useMarch";
-import { type BroadcastGroup, type BroadcastMarch } from "@app/fx/recent-broadcast";
+import type { PublicActionGroup, PublicMarch } from "@app/fx/public-actions";
 import {
   marchInspectionOf,
   sameMarchArrival,
@@ -22,14 +22,13 @@ import { BroadcastStatus } from "./BroadcastLine";
 import { MatchSeal } from "./MatchHeading";
 
 type MarchEnding = Pick<MarchArrival, "interceptedBy" | "capitalHalt">;
-type ProgressReadout = MarchReadout | NonNullable<MarchTrail["progress"]>;
 type MarchReceipt = MarchEnding &
   Pick<MarchArrival, "walked"> & {
     totalSteps: number | null;
   };
 
 /** 双箭只计已亮出的急行令。待掷的骰面和行军时的增步分列，不预判落点。 */
-export function pendingMarchOrder(turn: BroadcastGroup | undefined, snapshot: GameSnapshot) {
+export function pendingMarchOrder(turn: PublicActionGroup | undefined, snapshot: GameSnapshot) {
   const { turnPhase, turnNumber, activeIndex, players, trend } = snapshot;
   if (turnPhase !== "AwaitingJinnang" && turnPhase !== "Roll") return null;
   if (!turn || turn.turn !== turnNumber) return null;
@@ -62,8 +61,7 @@ export function pendingMarchOrder(turn: BroadcastGroup | undefined, snapshot: Ga
 }
 
 function arrivalAt(arrival: MarchArrival | MarchTrail | null, landing: ArrivalContext) {
-  const final = arrival?.stage === "restored" ? arrival.progress : arrival;
-  return final && sameMarchArrival(final, landing) ? final : null;
+  return arrival?.stage === "arrived" && sameMarchArrival(arrival, landing) ? arrival : null;
 }
 
 // 早到的应答可能已换窗或收窗。只从当前公开的拦检窗读待答席，不读选城和手牌。
@@ -76,12 +74,6 @@ function waitingMarchOwner(snapshot: GameSnapshot, readout: MarchReadout) {
       (readout.stage === "inspection" && view.tileIndex === readout.tileIndex))
     ? snapshot.players[view.ownerSeat]
     : null;
-}
-
-function marchStopVerb(stop: Exclude<ProgressReadout, { stage: "moving" }>) {
-  if (stop.stage === "inspection") return "暂驻";
-  if (stop.stage === "restored") return stop.walked < stop.totalSteps ? "止步" : "到达";
-  return marchArrivalVerb(stop);
 }
 
 /** 交易和购地、升级只读本次实际回合的行军。 */
@@ -99,7 +91,6 @@ export function useMarchProgress(landing: ArrivalContext) {
 
 export function ResourceMarch({
   snapshot,
-  board,
   order,
 }: {
   snapshot: GameSnapshot;
@@ -121,13 +112,11 @@ export function ResourceMarch({
   const flying = useFxStore((s) => supply !== undefined && s.pendingSupplies.includes(supply));
   if (readout !== null) {
     const { stage, walked, totalSteps, bonuses } = readout;
-    const ended = stage === "arrived" || stage === "restored";
-    const owner = stage === "inspection" ? waitingMarchOwner(snapshot, readout) : null;
+    const ended = stage === "arrived";
+    const owner = waitingMarchOwner(snapshot, readout);
     return (
       <div className="resource-march" role="group" aria-label="行军进度">
-        <MatchSeal
-          player={readout.stage === "restored" ? snapshot.players[readout.seat] : readout}
-        />
+        <MatchSeal player={readout} />
         <div>
           <div className="march-course">
             <MarchProgress readout={readout} compact />
@@ -153,15 +142,23 @@ export function ResourceMarch({
                 data-paused={stage === "inspection" || undefined}
                 data-supply={supply && (flying ? "pending" : "paid")}
               >
-                <span className="sr-only">{marchStopVerb(readout)}</span>
-                {stage === "restored" ? board.at(readout.tileIndex).name : readout.cityName}
-                {owner && (
+                <span className="sr-only">
+                  {stage === "inspection" ? "暂驻" : marchArrivalVerb(readout)}
+                </span>
+                {readout.cityName}
+                {stage === "arrived" && readout.interceptedBy && (
                   <>
-                    <span className="sr-only">等待</span>
-                    <MatchSeal player={owner} />
+                    <MatchSeal player={snapshot.players[readout.interceptedBy.seat]} />
+                    <span className="sr-only">打出「{readout.interceptedBy.cardId}」</span>
                   </>
                 )}
               </span>
+            )}
+            {owner && (
+              <>
+                <span className="sr-only">等待</span>
+                <MatchSeal player={owner} />
+              </>
             )}
             {ended && walked < totalSteps && (
               <span className="sr-only">余 {totalSteps - walked} 步作废</span>
@@ -224,7 +221,7 @@ export function marchBonusText(bonuses: readonly MarchBonus[]): string {
 export function marchReceiptText(
   arrival: MarchReceipt,
   supply?: string,
-  receipt?: BroadcastMarch | null,
+  receipt?: PublicMarch | null,
 ): string | null {
   const gains: string[] = [];
   const intercepted = marchInterceptionText(arrival);
@@ -246,7 +243,7 @@ export function MarchProgress({
 }: {
   stopStyle?: React.CSSProperties;
   compact?: boolean;
-  readout: ProgressReadout;
+  readout: MarchReadout;
 }) {
   const { die, walked, totalSteps, bonuses } = readout;
   const timeline = readout.stage === "moving" ? readout.timeline : undefined;
@@ -300,7 +297,7 @@ function MarchStatus({
 }: {
   readout: MarchReadout;
   snapshot: GameSnapshot;
-  receipt?: BroadcastMarch | null;
+  receipt?: PublicMarch | null;
   refusedBy?: string;
 }) {
   const { stage } = readout;
@@ -375,7 +372,7 @@ export function LandingProgress({
 interface MarchPanelProps {
   snapshot: GameSnapshot;
   board: Board;
-  receipt?: BroadcastMarch | null;
+  receipt?: PublicMarch | null;
   refusedBy?: string;
 }
 

@@ -23,7 +23,7 @@ import {
   present,
   resetFxOrchestration,
 } from "../../apps/client/src/app/fx/orchestrator";
-import { RecentBroadcast } from "../../apps/client/src/app/fx/recent-broadcast";
+import { PublicActions } from "../../apps/client/src/app/fx/public-actions";
 import { createEngineSink, createMemorySink } from "../../apps/client/src/app/fx/sinks";
 import {
   abandonMarch,
@@ -31,7 +31,8 @@ import {
   marchPos,
   marchStartTile,
 } from "../../apps/client/src/app/fx/useMarch";
-import { useFxStore } from "../../apps/client/src/app/fx/fxStore";
+import { queuePendingReceipts, useFxStore } from "../../apps/client/src/app/fx/fxStore";
+import { playbackStage } from "@app/fx/playback-progress";
 import { finalStrikeFrame, strikeCashReceipt } from "@app/fx/city-strike";
 import { markCapitalLossShown, seatEdgeDelta } from "@app/screens/game/seat-edge-receipts";
 import {
@@ -158,7 +159,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     });
     const arrival = marchReadouts().at(-1);
     expect(arrival?.stage === "arrived" ? arrival.interceptedBy : undefined).toEqual(
-      scene.use ? { guohao: e.players[owner].guohao, cardId: "半路杀出" } : undefined,
+      scene.use ? { seat: owner, guohao: e.players[owner].guohao, cardId: "半路杀出" } : undefined,
     );
     expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
   });
@@ -321,11 +322,11 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     armPhase(e, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
     setCash(e, 0, 25);
     giveTreasure(e, 0, [asset]);
-    const broadcast = new RecentBroadcast();
+    const publicActions = new PublicActions();
 
     expect(e.settleMarketSwing()).toBe("liquidating");
     expect(e.turnPhase).toBe("AwaitingBankruptcySettle");
-    broadcast.accept(e, e.gameEvents);
+    publicActions.accept(e, e.gameEvents);
 
     expect(
       e.submitCommand({
@@ -333,8 +334,8 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
         assets: [{ kind: "treasure", id: asset.id }],
       }),
     ).toBeUndefined();
-    broadcast.accept(e, e.gameEvents);
-    const receipt = broadcastReceipts(broadcast.store.getState()).find(
+    publicActions.accept(e, e.gameEvents);
+    const receipt = broadcastReceipts(publicActions.store.getState()).find(
       ({ kind }) => kind === "bankruptcy",
     );
     expect(receipt).toMatchObject({ seat: 0, saleProceeds: 200, cashAfter: 125 });
@@ -742,9 +743,9 @@ describe("事件→动效映射表(合成批)", () => {
     const observer = createMemorySink();
     await present(extractBatchEvents(e, events, undefined, 1), observer);
     expect(observer.calls).toEqual([{ op: "handDraw", seat: 0, count, self: false }]);
-    const broadcast = new RecentBroadcast();
-    broadcast.accept(e, events);
-    const [empty, current, prior] = broadcast.store.getState();
+    const publicActions = new PublicActions();
+    publicActions.accept(e, events);
+    const [empty, current, prior] = publicActions.store.getState();
     expect(empty.actions[0].receipts).toMatchObject([{ title: "锦囊已空" }]);
     expect(current.actions[0].receipts).toMatchObject([{ seat: 1, title: "跳过摸牌阶段" }]);
     expect(prior.actions[0].source).toMatchObject({ kind: "skill", seat: 0, skillId: "jixing" });
@@ -1500,6 +1501,16 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     expect(
       ops.filter((op) => op === "duelSigns" || op === "jinnangLine" || op === "march"),
     ).toEqual(["march", "march", "jinnangLine"]);
+    const readouts = sink.calls.filter((call) => call.op === "marchReadout");
+    expect(readouts.some(({ readout }) => readout.stage === "inspection")).toBe(false);
+    expect(readouts.at(-1)?.readout).toMatchObject({
+      stage: "arrived",
+      passed: [checkpoint.index],
+      tileIndex: destination.index,
+      walked: 2,
+      totalSteps: 3,
+      interceptedBy: { seat: 1 },
+    });
     expect(sink.calls.find((call) => call.op === "jinnangLine")).toMatchObject({
       from: { tileIndex: destination.index, offset: TOKEN_SLOT_OFFSETS[1] },
       to: { tileIndex: destination.index, offset: TOKEN_SLOT_OFFSETS[0] },
@@ -1608,6 +1619,138 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
   afterEach(() => setAudio(null));
+
+  it.each(["同局归座", "换局"])(
+    "%s后旧行军的迟到回调不能重开旧进度、飞钱或音效",
+    async (boundary) => {
+      const sink = createMemorySink();
+      const e = makeEngine(7);
+      const fx = new SnapshotEffects(
+        () => e,
+        () => null,
+      );
+      const first = { round: 1, turn: 1, seat: 0, actionId: 1, seq: 1, marching: true };
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const old = present(
+        [
+          moved("p1", marchFrames(2, 3)),
+          { kind: "diceRolled", die: 3, progress: { ...first, turn: 2, actionId: 9, seq: 9 } },
+          { kind: "supplyRain", playerId: "p1", amount: 5, from: { tileIndex: 3 } },
+        ],
+        { ...sink, marchToken: () => waiting },
+      );
+      if (boundary === "同局归座") fx.resetEventFace("reconnect");
+      else resetFxOrchestration();
+      await present([{ kind: "diceRolled", die: 4, progress: first }], sink);
+      release();
+      await old;
+      expect(useFxStore.getState().progress).toMatchObject(first);
+      expect(sink.calls).toEqual([{ op: "sound", event: "diceLand" }]);
+    },
+  );
+
+  function ramBeforeNextCard() {
+    const e = makeEngine(7);
+    finishSetup(e);
+    const [origin, city] = unownedRoute(e, 2);
+    placePlayer(e, e.activeIndex, origin.index);
+    grantProperty(e, 1 - e.activeIndex, city.propertyId, 1);
+    armUnopposedJinnang(e, ["冲车", "投石"]);
+    const play = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+    expect(e.submitCommand(play)).toBeUndefined();
+    expect(e.submitCommand({ ...play, targets: [city.index] })).toBeUndefined();
+    return e;
+  }
+
+  it("快查待播冲车只交还该城，不能把前一行动的进度拨到冲车", async () => {
+    const e = ramBeforeNextCard();
+    const events = extractBatchEvents(e, e.gameEvents);
+    const { strikes } = queuePendingReceipts(events, false);
+    const card = events.find((event) => event.kind === "publicCards")!;
+    const progress = {
+      round: 1,
+      turn: 1,
+      seat: e.activeIndex,
+      actionId: 1,
+      seq: 1,
+      marching: false,
+    };
+    const sink = createMemorySink();
+    const cues: PresentationEvent[] = [
+      { kind: "drawStatus", seat: e.activeIndex, skipNextDraw: false, progress },
+      { ...card, progress: { ...progress, actionId: 2, seq: 2 } },
+    ];
+    useFxStore.getState().playback.queue(cues, [], false);
+    expect(playbackStage(useFxStore.getState())).toBe("queued");
+    const playing = present(cues, sink, {
+      publicCardsTiming: { readUntil: 0, levyArrival: Promise.resolve() },
+    });
+    useFxStore.getState().inspectPayments(strikes);
+    await playing;
+    expect(useFxStore.getState().progress).toMatchObject({ ...progress, event: "drawStatus" });
+    expect(useFxStore.getState().strike.frame).toMatchObject({ stage: "paid", aligned: true });
+    expect(sink.calls).toEqual([]);
+  });
+
+  it("新响应窗抢占后，迟到的冲车亮牌不能再补命中和发奖", async () => {
+    const e = ramBeforeNextCard();
+    const events = extractBatchEvents(e, e.gameEvents);
+    queuePendingReceipts(events, false);
+    const sink = createMemorySink();
+    const action = present(events, sink);
+    useFxStore.getState().alignStrikes("align");
+    await present([{ kind: "reactionOpened", seq: 5 }], sink);
+    await action;
+    expect(useFxStore.getState()).toMatchObject({
+      incomingReactionSeq: 5,
+      publicCards: null,
+      strike: { pending: [], frame: { stage: "paid", aligned: true } },
+    });
+    expect(sink.calls.map(({ op }) => op)).toEqual(["siege"]);
+  });
+
+  it("冲车出手到实扣沿用同一行动，飞钱中接选立即交账且旧抵达不能再响", async () => {
+    const e = ramBeforeNextCard();
+    const fx = new SnapshotEffects(
+      () => e,
+      () => null,
+    );
+    const sounds = recordAudio();
+    const clock = withGlobal(globalThis).install({
+      toFake: ["setTimeout", "clearTimeout", "performance"],
+    });
+    try {
+      useNetStore.getState().pushEventBatch(e.gameEvents);
+      fx.play(e.players.map(({ position }) => position));
+      const { getState } = useFxStore;
+      await clock.tickAsync(0);
+      const source = getState().progress!;
+      expect(source).toMatchObject({ event: "publicCards", seat: e.activeIndex });
+      expect(playbackStage(getState())).toBe("source");
+      await clock.tickAsync(1000);
+      const hit = getState().progress!;
+      expect(hit).toMatchObject({ event: "strikeResult", actionId: source.actionId });
+      expect(hit.seq).toBeGreaterThan(source.seq);
+      expect(playbackStage(getState())).toBe("defense");
+      const [flight] = getState().cashFlies;
+      fx.alignStrikes("input");
+      expect(playbackStage(getState())).toBe("paid");
+      expect(getState().strike).toMatchObject({
+        pending: [],
+        frame: { stage: "paid", aligned: true },
+      });
+      flight.onArrival!();
+      await clock.runAllAsync();
+      expect(getState()).toMatchObject({ progress: null, cashFlies: [], pendingSeatChanges: [] });
+      expect(sounds).toEqual(["ramHit"]);
+    } finally {
+      fx.resetEventFace();
+      clock.uninstall();
+    }
+  });
 
   it("一条 events 消息只消费一次:seq 游标去重,新 seq 才再播", async () => {
     useFxStore.getState().resetFx();
@@ -1931,9 +2074,9 @@ describe("技能演出", () => {
       totalSteps: steps,
     });
     const fired = `${mover.guohao} 触发「疾行」`;
-    const broadcast = new RecentBroadcast();
-    broadcast.accept(e, e.gameEvents);
-    const action = broadcast.store
+    const publicActions = new PublicActions();
+    publicActions.accept(e, e.gameEvents);
+    const action = publicActions.store
       .getState()
       .flatMap(({ actions }) => actions)
       .find(({ march }) => march !== null);

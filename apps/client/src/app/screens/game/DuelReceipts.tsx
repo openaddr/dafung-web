@@ -1,28 +1,24 @@
-import { getController } from "@app/controllers/registry";
 import { AwaitingDuel } from "@app/fx/DuelSignsOverlay";
 import { useFxStore } from "@app/fx/fxStore";
 import { duelTitle, type DuelSignsEvent } from "@app/fx/presentation";
-import { duelTies } from "@app/fx/recent-broadcast";
+import { duelTies, type PublicActionGroup } from "@app/fx/public-actions";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { pindianValue, type PindianRoll } from "@dafung/core/engine/pindian";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
-import { useStore } from "zustand";
 import { pindianPoints } from "./TreasureExploration";
 
 /** 活窗及重连按已公开的拼点记录还原留在幕上的签。播报中各次重掷由新到旧排列。 */
 export function LiveDuel(
   props: {
     board: SeatBoard;
+    groups: readonly PublicActionGroup[];
     turn: number;
     contest: DuelSignsEvent["contest"];
   } & ({ rolls: readonly PindianRoll[] } | { overlay: HTMLDivElement }),
 ) {
-  const { board, turn, contest } = props;
-  const controller = getController();
-  if (controller === null) throw new Error("拼点缺少当前对局");
-  const groups = useStore(controller.broadcasts);
+  const { board, groups, turn, contest } = props;
   const pending = useFxStore((s) => s.pendingDuels);
   const ties = useMemo(() => {
     // 与播报按同一批原骰的身份揭晓，连平时不以点数猜测轮次。

@@ -15,8 +15,10 @@ import {
 import * as tauriApp from "@tauri-apps/api/app";
 import * as tauriCore from "@tauri-apps/api/core";
 import { useFxStore } from "@app/fx/fxStore";
+import { readCityDamage } from "@app/fx/city-damage-history";
+import { actionsInTurn, readPublicActions } from "@app/fx/public-actions";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
-import { visibleStrikeAction, visibleWarReport } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
@@ -34,6 +36,8 @@ import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { MANUAL_TID } from "@app/screens/manual/testids";
 import { GAME_DIAG_TID } from "@app/screens/shared/testids";
+import { seatCashEntries } from "@app/fx/seat-cash-history";
+import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useGameStore } from "@app/store/gameStore";
 import type { GameEngine, GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
@@ -124,6 +128,10 @@ function prepareTwoExplorations(engine: GameEngine) {
 
 function mountScrolls(engine: GameEngine) {
   return screen.mountPlaying(engine, newWiringController(engine), <GameScreen />);
+}
+
+function cityTrades() {
+  return docQ(T.tileDetailScroll)!.querySelector('[aria-label="本城交涉"]');
 }
 
 function startGame(ops: PlantOp[] = []) {
@@ -1257,6 +1265,11 @@ it("净化当冲车同时触发空城计和草船借箭，归账才从受击城�
   game.gainSkill(1, "kongchengji");
   game.gainSkill(1, "caochuanjiejian");
   setDefense(game, 1, city.propertyId, 3);
+  armPhase(game, { activeIndex: 1, round: 13, turnPhase: "AwaitingJinnang" });
+  giveJinnang(game, 1, ["布防"]);
+  const fortify = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  expect(game.submitCommand(fortify)).toBeUndefined();
+  expect(game.submitCommand({ ...fortify, targets: [city.index] })).toBeUndefined();
   armPhase(game, { activeIndex: 3, round: 13, turnNumber: 51 });
   game.endTurn();
   armStratagem(game, "冲车");
@@ -1274,12 +1287,22 @@ it("净化当冲车同时触发空城计和草船借箭，归账才从受击城�
   const owner = game.players[1].guohao;
   const hand = () => q(el, TESTIDS.seatAttr(1, "hand"))!.textContent;
   const collection = () => q(el, TESTIDS.noticeBanner)!.querySelector('[aria-label*="草船借箭"]');
+  const cityReadout = () =>
+    el.querySelector(TESTIDS.city(city.index))!.getAttribute("aria-description");
+  expect(cityReadout()).toContain("防御 3／40，护盾 6");
+  expect(history()).toContain("护盾6");
   for (const ms of [
     CITY_STRIKE.source(true, "冲车"),
     CITY_STRIKE.card(true, "冲车"),
     CITY_STRIKE.line(true, "冲车"),
   ])
     await clock.advance(ms);
+  expect(cityReadout()).toContain("防御 3／40，护盾 0");
+  expect(history()).not.toMatch(/护盾6|到期|空城计保城/);
+  expect(docQ(T.tileDetailDefense)!.textContent).toBe("3/40");
+  await clock.advance(CITY_STRIKE.barMs);
+  expect(cityReadout()).toContain("防御 1／40，护盾 0");
+  expect(docQ(T.tileDetailDefense)!.textContent).toBe("1/40");
   expect(collection()).toBeNull();
   expect(hand()).toBe("0");
   expect(history()).toContain("空城计保城");
@@ -1306,7 +1329,7 @@ it("净化当冲车同时触发空城计和草船借箭，归账才从受击城�
   expect(history()).toMatch(/冲车.*空城计保城.*草船借箭收下「净化」/);
 });
 
-it("幽州快查按命中、实收分拍核对冲车、旧火与守城收益，同局归座不重复也不混入辽东实收", async () => {
+it.each(["同批", "跨批", "中途减动"])("幽州快查%s两击，分拍归账，归座不重报", async (delivery) => {
   const game = seedPlayingEngine(
     [..."隋赵益幽"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
     3004,
@@ -1325,20 +1348,43 @@ it("幽州快查按命中、实收分拍核对冲车、旧火与守城收益，�
   game.submitCommand({ type: "useJinnang", cardId: "临阵磨枪", handIndex: 0 });
   const { controller, el } = mountScrolls(game);
   const open = () => click(el.querySelector(TESTIDS.city(tile))!);
+  const expectDefense = (level: number, defense: number, full: number) => {
+    expect(docQ(T.tileDetailDefense)!.textContent).toBe(`${defense}/${full}`);
+    expect(el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")).toContain(
+      `幽持有，${level} 级，防御 ${defense}／${full}`,
+    );
+  };
   const turnRows = () =>
     Array.from(
       docQ(T.tileDetailScroll)!.querySelectorAll('ol[aria-label^="本回合"] > li'),
       (li) => li.textContent,
     );
+  click(q(el, TESTIDS.jinnangToggle)!);
   open();
   const ram = { type: "useJinnang", cardId: "冲车", handIndex: 0 } as const;
+  const closeTurn = () => {
+    armPhase(game, { turnPhase: "AwaitingDecision" });
+    game.submitCommand({ type: "endDecision" });
+    return seatEventBatch(game, 0);
+  };
   await act(async () => {
     game.submitCommand(ram);
     game.submitCommand({ ...ram, targets: [tile] });
-    controller.receiveEvents();
+    const hit = seatEventBatch(game, 0);
+    if (delivery === "跨批") controller.receiveEvents(hit);
+    else {
+      const batch = closeTurn();
+      batch.events.unshift(...hit.events);
+      controller.receiveEvents(batch);
+    }
   });
+  const ramId = useFxStore.getState().progress!.actionId;
+  const ramAction = actionsInTurn(controller.publicActions.getState(), game.turnNumber).find(
+    ({ id }) => id === ramId,
+  );
+  expect(ramAction?.declaredTargets).toMatchObject({ kind: "city", ids: [tile] });
   expect(turnRows()).toEqual([]);
-  expect(docQ(T.tileDetailDefense)!.textContent).toBe("8/20");
+  expectDefense(3, 8, 20);
   for (const ms of [
     CITY_STRIKE.source(true, "冲车"),
     CITY_STRIKE.card(true, "冲车"),
@@ -1346,19 +1392,33 @@ it("幽州快查按命中、实收分拍核对冲车、旧火与守城收益，�
   ])
     await clock.advance(ms);
   expect(turnRows()).toEqual([expect.stringMatching(/赵.*冲车.*幽.*8→1.*空城计/)]);
+  expectDefense(3, 1, 20);
   expect(turnRows()[0]).not.toContain("35 两");
-  await act(async () =>
-    docQ(TESTIDS.cashFly(1))!.dispatchEvent(new Event("animationend", { bubbles: true })),
-  );
-  expect(turnRows()[0]).toContain("赵 +35 两");
-  armPhase(game, { turnPhase: "AwaitingDecision" });
-  await act(async () => {
-    game.submitCommand({ type: "endDecision" });
-    controller.receiveEvents();
-  });
-  expect(turnRows()).toHaveLength(1);
-  // 轮首选技前尚未换实际回合，主动查阅这座城可交还已确认的旧火。
-  await act(async () => open());
+  if (delivery === "中途减动") {
+    try {
+      changeMotion("reduce");
+      await settle();
+      expectDefense(2, 30, 30);
+    } finally {
+      changeMotion("no-preference");
+    }
+  } else {
+    await act(async () =>
+      docQ(TESTIDS.cashFly(1))!.dispatchEvent(new Event("animationend", { bubbles: true })),
+    );
+    expect(turnRows()[0]).toContain("赵 +35 两");
+    if (delivery === "跨批") await act(async () => controller.receiveEvents(closeTurn()));
+    expect(turnRows()).toHaveLength(1);
+    expectDefense(3, 0, 20);
+    await clock.advance(CITY_STRIKE.breachMs);
+    expectDefense(2, 0, 30);
+    expect(turnRows()).toHaveLength(1);
+    await clock.advance(CITY_STRIKE.levelMs);
+    expectDefense(2, 30, 30);
+    // 轮首选技前尚未换实际回合，主动查阅这座城可交还已确认的旧火。
+    await act(async () => open());
+  }
+  expectDefense(2, 30, 30);
   const revealed = turnRows();
   expect(revealed).toEqual([
     expect.stringMatching(/赵.*冲车.*8→1.*空城计.*即时奖励 · 赵 \+35 两/),
@@ -1366,11 +1426,35 @@ it("幽州快查按命中、实收分拍核对冲车、旧火与守城收益，�
     "幽 · 2 级守城收益+150 两",
   ]);
   expect(revealed.join("").match(/\+\d+ 两/g)).toEqual(["+35 两", "+5 两", "+150 两"]);
+  const { strike, progress } = useFxStore.getState();
+  const { hits } = readCityDamage(
+    controller.publicActions.getState(),
+    game.turnNumber,
+    tile,
+    strike,
+    progress,
+  );
+  expect(hits[0].actionId).toBe(ramId);
+  expect(hits.map((hit) => hit.source)).toEqual([
+    { kind: "jinnang", seat: 1, cardId: "冲车" },
+    { kind: "settlement", seat: 2 },
+  ]);
   click(docQ(T.scrollClose)!);
   screen.cleanup();
   const resumed = mountScrolls(game);
   click(resumed.el.querySelector(TESTIDS.city(tile))!);
   expect(turnRows()).toEqual(revealed);
+  const history = readPublicActions(resumed.snap(), game.board, game.turnNumber);
+  const restored = readCityDamage(
+    history,
+    game.turnNumber,
+    tile,
+    { pending: [], frame: null },
+    null,
+  );
+  expect(restored.hits.map(({ actionId, id }) => [actionId, id])).toEqual(
+    hits.map(({ actionId, id }) => [actionId, id]),
+  );
   for (const { seat, candidates } of game.pendingRoundSkillDraft!.offers)
     game.submitCommand({ type: "chooseRoundSkill", seat, skillId: candidates[0] });
   act(() => resumed.controller.resync());
@@ -1401,9 +1485,57 @@ it("旁观停留在无主城快查，购地回执先到也等行军落印才显�
   await act(async () => controller.receiveEvents(batch));
   expect(detail()).toContain("无主");
   expect(detail()).not.toContain("购地");
+  expect(q(el, TESTIDS.seatAttr(1, "city"))!.textContent).toBe("1");
   await act(nextFrame);
   await clock.frames(MARCH.maxSegMs);
   expect(detail()).toMatch(/蜀持有.*购地/);
+  expect(q(el, TESTIDS.seatAttr(1, "city"))!.textContent).toBe("2");
+});
+
+it("蜀误烧己城后同回合买回，防御见底仍归蜀，交割后无主，落印再归蜀", async () => {
+  const game = fourHumanSeats();
+  const [start, city] = unownedRoute(game, 4);
+  placePlayer(game, 1, start.index);
+  grantProperty(game, 1, city.propertyId, 1);
+  setDefense(game, 1, city.propertyId, 2);
+  game.players.forEach((_, i) => giveJinnang(game, i, i === 1 ? ["火烧连营"] : []));
+  applyPlant(game, { kind: "pinDice", channel: "march", values: [1] });
+  const { controller, el } = mountScrolls(game);
+  const tile = () => el.querySelector(TESTIDS.city(city.index))!;
+  click(tile());
+  const fire = { type: "useJinnang", cardId: "火烧连营", handIndex: 0 } as const;
+  const commands: GameCommand[] = [
+    fire,
+    { ...fire, targets: [city.index] },
+    { type: "rollAndMove" },
+    { type: "buyProperty" },
+  ];
+  const events = commands.flatMap((command) => {
+    expect(game.submitCommand(command)).toBeUndefined();
+    return game.gameEvents;
+  });
+  await act(async () => controller.receiveEvents(seatEventBatch(game, 0, events)));
+  const check = (owner: string, count: string) => {
+    expect(tile().getAttribute("aria-description")).toContain(owner);
+    expect(q(el, TESTIDS.seatAttr(1, "city"))!.textContent).toBe(count);
+  };
+  check("蜀持有，1 级，防御 2／40", "2");
+  for (const ms of [
+    CITY_STRIKE.source(true, "火烧连营"),
+    CITY_STRIKE.card(true, "火烧连营"),
+    CITY_STRIKE.line(true, "火烧连营"),
+  ])
+    await clock.advance(ms);
+  check("蜀持有，1 级，防御 0／40", "2");
+  await clock.advance(CITY_STRIKE.breachMs);
+  await clock.advance(CITY_STRIKE.vacateMs);
+  check("无主", "1");
+  expect(docQ(T.tileDetailScroll)!.textContent).toContain("无人符合接城条件");
+  await clock.advance(CITY_STRIKE.takeoverMs);
+  await act(nextFrame);
+  await clock.frames(MARCH.maxSegMs);
+  check("蜀持有，1 级，防御 40／40", "2");
+  expect(docQ(T.tileDetailScroll)!.textContent).toMatch(/蜀持有.*购地/);
 });
 
 it("停留在快查时，同批两次投石按命中逐笔更新防御和当前伤害榜", async () => {
@@ -1479,6 +1611,10 @@ it("晋阳快查到交接才以吴的累计伤害定主，魏最后一击与两�
   ])
     await clock.advance(ms);
   expect(detail()).toMatch(/蜀持有.*吴.*24 点.*魏.*14 点/);
+  expect(el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")).toContain(
+    "蜀持有，1 级，防御 0／40",
+  );
+  expect(docQ(T.tileDetailDefense)!.textContent).toBe("0/40");
   expect(detail()).not.toMatch(/吴接城|奖励|16 点/);
   await clock.advance(1);
   expect(detail()).toMatch(/吴持有.*魏.*最后一击.*吴接城.*累计伤害最高.*吴.*24 点.*魏.*16 点/);
@@ -1669,7 +1805,7 @@ it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完�
     { seat: 1, title: "摸锦囊", text: "两张新锦囊已经入手。", figure: { kind: "cards", count: 2 } },
   ] as const;
   act(() =>
-    controller.broadcasts.setState(
+    controller.publicActions.setState(
       [
         {
           id: `${round}/${turn}/turn`,
@@ -2253,6 +2389,7 @@ describe("右栏珍宝交易", () => {
       });
     await play({ type: "rollAndMove" });
     const [guest, owner] = controller.seatView.snapshot.players;
+    const visitTurn = engine.turnNumber;
     expect(status()).toBeUndefined();
     click(q(el, TESTIDS.pileBroadcast)!);
     expect(status()).toContain("决定是否交易");
@@ -2276,6 +2413,16 @@ describe("右栏珍宝交易", () => {
     expect(refusal?.querySelector(".match-treasure-card") === null).toBe(true);
     for (const [seat, { cash, treasures }] of [guest, owner].entries())
       expect(controller.seatView.snapshot.players[seat]).toMatchObject({ cash, treasures });
+
+    click(el.querySelector(TESTIDS.city(city.index))!);
+    const record = cityTrades()!.textContent;
+    expect(record).toContain(`第 ${visitTurn} 回合`);
+    expect(record).toContain(`城主${owner.guohao}`);
+    expect(record).toContain(`访客${guest.guohao}`);
+    expect(record).toContain("拒售");
+    expect(record).not.toMatch(/小斛|两|成交/);
+    click(el.querySelector(TESTIDS.city(start.index))!);
+    expect(cityTrades() === null).toBe(true);
   });
 
   it("比价按原触点时长判定，长帧先派松手、移出和系统取消均不误选珍宝", async () => {
@@ -2409,7 +2556,7 @@ describe("右栏珍宝交易", () => {
     expect(shelf.scrollTop).toBe(58);
     expect(item.getAttribute("aria-pressed")).toBe("true");
     expect(snap().players[0].properties.find((h) => h.propertyId === propertyId)?.level).toBe(2);
-    const mapCity = handles.el.querySelector(TESTIDS.city(10))!;
+    const mapCity = handles.el.querySelector(TESTIDS.city(city.index))!;
     click(mapCity);
     expect(docQ(T.tileDetailScroll) === null).toBe(true);
     click(docQ(TESTIDS.modalMinimize)!);
@@ -2424,7 +2571,9 @@ describe("右栏珍宝交易", () => {
     expect(panel.hasAttribute("hidden")).toBe(true);
     click(mapCity);
     expect(docQ(T.tileDetailScroll)).not.toBeNull();
-    click(docQ(T.scrollClose)!);
+    expect(cityTrades()?.textContent).toContain("等待城主答复");
+    expect(cityTrades()?.textContent).not.toMatch(/小斛|两|升级|拒售/);
+    back.press();
     expect(panel.hasAttribute("hidden")).toBe(false);
     expect(shelf.scrollTop).toBe(58);
     expect(item.getAttribute("aria-pressed")).toBe("true");
@@ -2499,6 +2648,9 @@ describe("右栏珍宝交易", () => {
     const reward = () => q(el, TESTIDS.worldTrend)!.textContent;
     expect(reward()).not.toContain("成交补牌");
     expect(docQ(TESTIDS.treasureTransfer)?.textContent).toMatch(/汉中.*2→3.*40.*100.*差 60 两/);
+    click(el.querySelector(TESTIDS.city(engine.tileIndexOfProperty(propertyId)))!);
+    expect(cityTrades()?.textContent).toMatch(/胡饼托管中.*待付 100 两.*汉中已升至三级/);
+    expect(cityTrades()?.textContent).not.toMatch(/成交|牌堆|草帽/);
     await act(async () => {
       engine.submitCommand({
         type: "confirmBankruptcySettle",
@@ -2510,28 +2662,54 @@ describe("右栏珍宝交易", () => {
     expect(el.textContent).not.toContain("珍宝成交");
     const coin = docQ(TESTIDS.cashFly(0))!;
     expect(transfer()).toBeUndefined();
+    expect(cityTrades()?.textContent).toContain("汉中已升至三级");
+    expect(cityTrades()?.textContent).not.toMatch(/成交|付清|得胡饼|退回牌堆|收货款/);
     const gains = () => {
       const { strike, progress } = useFxStore.getState();
-      const { log } = seatSummary(engine, 0);
-      const groups = controller.broadcasts.getState();
-      const action = groups.flatMap((group) => group.actions).find((row) => row.trade)!;
-      const notices = visibleStrikeAction(action, strike).receipts.filter(
-        (row) => row.kind === "notice" && row.title.includes("得陇望蜀"),
+      const { log, players } = seatSummary(engine, 0);
+      const groups = controller.publicActions.getState();
+      const group = groups.find(({ actions }) => actions.some((row) => row.trade))!;
+      const action = visibleStrikeAction(
+        group.actions.find((row) => row.trade)!,
+        strike,
+      );
+      const income = seatCashEntries(1, readSeatBoard(players, engine), group, action, log).filter(
+        ({ reason }) => reason === "得陇望蜀",
       );
       const entries = visibleWarReport(readWarReport(log), log, groups, strike, progress).filter(
         ({ brief }) => brief.includes("得陇望蜀") && brief.includes("20 两"),
       );
-      return [notices.length, entries.length];
+      return { income, reports: entries.length };
     };
-    expect(gains()).toEqual([0, 0]);
+    expect(gains()).toEqual({ income: [], reports: 0 });
     expect(docQ(TESTIDS.seatCash(1))?.textContent).toBe("140");
     await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
     expect(snap().players[0].cash).toBe(seller.cash + 100);
-    expect(gains()).toEqual([1, 1]);
+    expect(gains()).toMatchObject({
+      income: [
+        {
+          amount: 20,
+          city: engine.tileIndexOfProperty(propertyId),
+          receipts: [
+            {
+              kind: "trade",
+              buyerSeat: 1,
+              sellerSeat: 0,
+              price: 100,
+              treasure: { id: HU_BING.id },
+            },
+          ],
+        },
+      ],
+      reports: 1,
+    });
     expect(docQ(TESTIDS.seatCash(1))?.textContent).toBe("60");
     expect(snap().players[1].cash).toBe(60);
     expect(snap().players[1].treasures.map(({ id }) => id)).toEqual([HU_BING.id]);
-    expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两");
+    expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两，魏得陇望蜀 +20 两");
+    expect(cityTrades()?.textContent).toMatch(/第 29 回合.*变卖后付清.*魏得胡饼.*蜀收.*100 两/);
+    expect(cityTrades()!.children.length).toBe(1);
+    click(docQ(T.scrollClose)!);
     expect(reward()).toContain("蜀成交补牌 2 张");
     click(q(el, TESTIDS.pileBroadcast)!);
     click(broadcastTrigger(el, "珍宝成交"));
@@ -2539,6 +2717,48 @@ describe("右栏珍宝交易", () => {
     expect(receipt).toContain(`${visitor.guohao} −100 两`);
     expect(receipt.match(/蜀 \+100 两/g)).toHaveLength(1);
     expect(receipt).toMatch(/蜀.*百业兴旺.*2 张锦囊/);
+  });
+
+  it("汉中易主后再交涉，归座仍能区分吴的拒售与蜀的破产清算所得", async () => {
+    const engine = seedPlayingEngine(
+      [..."魏蜀吴晋"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
+    );
+    const propertyId = "prop-hanzhong";
+    const tile = engine.tileIndexOfProperty(propertyId);
+    const visit = () => {
+      armPhase(engine, { turnPhase: "Roll" });
+      placePlayer(engine, engine.activeIndex, tile - 1);
+      applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
+      expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    };
+    grantProperty(engine, 2, propertyId, 1);
+    visit();
+    engine.submitCommand({ type: "resolveTreasureOwner", action: { type: "skip" } });
+    applyCityDamage(engine, engine.players[2], propertyId, 40, engine.players[1]);
+    grantProperty(engine, 1, propertyId, 2);
+    applyPlant(engine, { kind: "giveTreasure", seat: 1, treasures: [HU_BING] });
+    applyPlant(engine, { kind: "setCash", seat: 0, cash: 40 });
+    visit();
+    engine.submitCommand({
+      type: "resolveTreasureOwner",
+      action: { type: "fair", treasureId: HU_BING.id },
+    });
+    mountScrolls(engine);
+    click(docQ(T.bankruptcyDeclare)!);
+    await settle();
+    click(docQ(T.confirmOk)!);
+    await settle();
+    screen.cleanup();
+    const resumed = mountScrolls(engine);
+    click(resumed.el.querySelector(TESTIDS.city(tile))!);
+    const records = [...cityTrades()!.children].map((entry) => entry.textContent);
+    expect(records).toEqual([
+      expect.stringMatching(
+        /第 2 回合.*城主蜀.*访客魏.*魏破产.*胡饼未成交.*退回牌堆.*蜀收余银 \+40 两.*汉中保留三级/,
+      ),
+      expect.stringMatching(/第 1 回合.*城主吴.*访客晋.*拒售/),
+    ]);
+    expect(records.join("")).not.toMatch(/货款|100 两|魏得胡饼/);
   });
 
   it.each([1, 0])("百业兴旺满级城公道成交，余 %i 张时按报价补牌一次", async (count) => {

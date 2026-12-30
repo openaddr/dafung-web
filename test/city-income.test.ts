@@ -1,7 +1,7 @@
 import { MAP } from "../scripts/engine-helpers";
 import { finishSetup, makeFactionGame } from "./guanzhong-opening";
 import { answerRoundSkillDraft } from "./round-skill-answers";
-import { RecentBroadcast } from "@app/fx/recent-broadcast";
+import { PublicActions } from "@app/fx/public-actions";
 import { afterEach, expect, it } from "bun:test";
 import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
@@ -227,9 +227,9 @@ it("轮末技能、守城收益、得银技能依序结清，轮首从锚点开�
   expect(e.players[anchor].cash).toBe(cashBefore[anchor] + 85);
   expect(e.players[later].cash).toBe(cashBefore[later] + 225);
   expect(e.round).toBe(2);
-  const broadcast = new RecentBroadcast();
-  broadcast.accept({ board, ...replica.snapshot }, replica.snapshot.events);
-  const settlement = broadcast.store
+  const publicActions = new PublicActions();
+  publicActions.accept({ board, ...replica.snapshot }, replica.snapshot.events);
+  const settlement = publicActions.store
     .getState()
     .find(({ kind }) => kind === "roundEnd")
     ?.actions.flatMap(({ receipts }) => receipts)

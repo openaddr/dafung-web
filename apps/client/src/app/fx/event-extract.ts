@@ -10,6 +10,7 @@ import { eventSeat, eventSeatPlayer, type FxPresentedKind } from "@dafung/core/e
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { createCashExtractor, type CashCursors, type BatchState } from "./cash-extract";
 import { nextReceiptIndex } from "./settlement-receipt";
+import { collectSkillIncomes, type SkillIncomes } from "./skill-income";
 import { treasureExplorationOf, treasureTransfers, type TreasureTrades } from "./treasure-receipts";
 import {
   addReward,
@@ -64,6 +65,7 @@ interface ExtractCursors extends MarchCursors, CashCursors {
   /** 本批各条权威事件对应的首个表现事件位置，供公开播报按原顺序交接。 */
   cueStarts: number[];
   trades: TreasureTrades;
+  skillIncomes: SkillIncomes;
   /** 合批时最后一个实际回合从哪条表现事件开始。 */
   lastTurnStart: number;
   strike: CityStrike | null;
@@ -74,6 +76,7 @@ export function createExtractCursors(): ExtractCursors {
   return {
     cueStarts: [],
     trades: new Map(),
+    skillIncomes: new Map(),
     lastTurnStart: 0,
     strike: null,
     jinnang: null,
@@ -177,6 +180,7 @@ export function extractBatchEvents(
   cursors.lastTurnStart = 0;
   const transfers = treasureTransfers(events);
   cursors.trades = transfers.trades;
+  cursors.skillIncomes = collectSkillIncomes(state, events, transfers);
   const march = createMarchExtractor(
     state,
     events,
@@ -202,7 +206,6 @@ export function extractBatchEvents(
   let gainSeal: SealEvent | undefined;
   let theftCard: JinnangPublicCards | null = null;
   let dismantleCard: JinnangPublicCards | null = null;
-  const sharedPrizeSeal = new Set<string>();
   let fireSource: CityStrike["fireSource"];
   let burningTurn: number | undefined;
   const groups = new Map<string, StrikeResult & { loss: StrikeLoss }>();
@@ -386,7 +389,6 @@ export function extractBatchEvents(
         if (fromCard && ev.shieldLoss > 0 && ev.defenseLoss === 0) loss.sound = "shieldHit";
         const before = beforeCity(i, ev.propertyId);
         loss.beforeHolding = before.beforeHolding;
-        if (loss.beforeShield > 0) loss.beforeShieldBatches = before.shield;
         cash.recordHit(hit, loss);
         const result = {
           kind: "strikeResult",
@@ -452,15 +454,13 @@ export function extractBatchEvents(
         gainSeal = undefined;
         break;
       }
-      case "contestPrizeGranted": {
-        // 同次领奖在获奖席的棋位只盖一次得印，各件触发的技能和银两仍逐笔处理。
-        if (ev.prize.kind === "treasure")
-          for (const { id } of ev.prize.treasures.slice(1)) sharedPrizeSeal.add(id);
+      case "contestPrizeGranted":
         break;
-      }
       case "treasureGained": {
         const seat = eventSeat(state.players, ev);
-        if (sharedPrizeSeal.delete(ev.treasureId)) break;
+        // 同次领奖在获奖席的棋位只盖一次得印，各件触发的技能和银两仍逐笔处理。
+        const prizeNumber = transfers.prizeNumbers.get(ev);
+        if (prizeNumber !== undefined && prizeNumber > 1) break;
         const transfer = transfers.transferredGains.get(ev);
         if (transfer?.kind === "treasureTraded") break;
         if (transfer) {
@@ -476,7 +476,7 @@ export function extractBatchEvents(
       }
       case "treasureTraded": {
         const treasure = transfers.trades.get(ev)!;
-        events_.push(cash.trade(ev, i, treasure));
+        events_.push(cash.trade(ev, treasure));
         break;
       }
       case "assetLiquidated": {

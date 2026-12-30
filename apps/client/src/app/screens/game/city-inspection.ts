@@ -3,18 +3,20 @@ import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameController } from "@app/controllers/controller";
 import { pendingCities, type StrikePlayback } from "@app/fx/city-strike";
 import type { ActionProgress } from "@app/fx/presentation";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { useFxStore } from "@app/fx/fxStore";
 import type { GameSnapshot } from "@app/store/gameStore";
 import type { useResourcePages } from "./resource-pages";
 import type { useCapitalPick } from "./useCapitalPick";
+import type { BoardTrade } from "./TreasureTransfer";
 
 /** 沙盘快查与玩家详情的查城子窗共读当前对局已经公开的回执。 */
 export const CityInspectionContext = createContext<{
-  groups: readonly BroadcastGroup[];
+  groups: readonly PublicActionGroup[];
   turn: number;
   playback: StrikePlayback;
   progress: ActionProgress | null;
+  pendingTrade: BoardTrade | null;
   log: GameSnapshot["log"];
   logFailure: { message: string; retry: () => void } | null;
 } | null>(null);

@@ -45,13 +45,11 @@ const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: 
 
 const CityReadout = memo(function CityReadout({
   city,
-  painted,
   projection,
   lost,
   dim,
 }: {
   city: CityScene;
-  painted: CityScene;
   projection: PlaqueProjection;
   lost: boolean;
   dim: boolean;
@@ -67,31 +65,16 @@ const CityReadout = memo(function CityReadout({
       />
     );
   }
-  // 草选和定位描边立即反映在匾上，归属与防御仍与当前可见的城楼一起更换。
-  const plaque =
-    city === painted
-      ? state
-      : {
-          ...painted.state,
-          capitalCandidateOrder: null,
-          isCityPicked: state.isCityPicked,
-          isCityTarget: state.isCityTarget,
-          isSeatHolding: state.isSeatHolding,
-          firePreview: state.firePreview,
-          reactionTarget: state.reactionTarget,
-          defenseReadout: state.defenseReadout,
-          cityChangePreview: state.cityChangePreview,
-        };
   return (
     <>
       {(state.isCityTarget || state.isSeatHolding) && (
-        <CityOutline tier={painted.tier} state={plaque} />
+        <CityOutline tier={city.tier} state={state} />
       )}
       <g transform={plaqueTransform(projection.scale)}>
         <CityNamePlaque
           name={tile.name}
-          state={plaque}
-          highlight={cityHighlight(plaque)}
+          state={state}
+          highlight={cityHighlight(state)}
           maxWidth={projection.width}
         />
         {/* 失城倒旗让位给选目标、定位和新受击读数。 */}
@@ -117,8 +100,8 @@ const CityReadout = memo(function CityReadout({
         <BoardCityBurning
           tileIndex={tile.index}
           width={projection.width}
-          marks={plaque.fireMarks}
-          progress={plaque.fireProgress}
+          marks={state.fireMarks}
+          progress={state.fireProgress}
         />
       </g>
     </>
@@ -130,11 +113,11 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   cities,
   onTileClick,
   targetsOnly,
-  paintedCities,
+  ready,
 }: {
   layout: BoardLayout;
   cities: readonly CityScene[];
-  paintedCities: readonly CityScene[];
+  ready: boolean;
   onTileClick?: (index: number) => void;
   targetsOnly?: boolean;
 }) {
@@ -180,17 +163,14 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   };
   return (
     <g id="bv-tiles">
-      {cities.map((city, index) => {
+      {cities.map((city) => {
         const { tile, state } = city;
-        const artwork = paintedCities[index];
-        // 命中层已经揭晓实扣。等待火路或高亮贴图时，城匾和读屏继续用同一次揭晓的读数。
-        const painted = artwork && state.defenseReadout === "result" ? city : artwork;
         const hit = projection?.targets[tile.index];
         const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
         const hidden = targetsOnly && !state.isCityTarget;
         const click = grouped || hidden ? undefined : onTileClick;
         const lost = recap.get(tile.index)?.lost === true;
-        const description = cityAccessibleDescription(painted ?? city, state);
+        const description = cityAccessibleDescription(city);
         return (
           <g
             className={
@@ -232,16 +212,15 @@ export const BoardCityTargets = memo(function BoardCityTargets({
                 stroke={rgba(Theme.goldBright)}
               />
             )}
-            {painted && projection ? (
+            {ready && projection ? (
               <g
                 aria-hidden="true"
                 pointerEvents="none"
-                data-level={painted.state.level === null ? undefined : painted.state.level}
+                data-level={state.level === null ? undefined : state.level}
               >
                 <CityLevelFlash tileIndex={tile.index} />
                 <CityReadout
                   city={city}
-                  painted={painted}
                   projection={projection.plaque}
                   lost={lost}
                   dim={lost && !highlighted}

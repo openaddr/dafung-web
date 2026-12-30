@@ -10,9 +10,10 @@ import {
   type StrikeBeats,
 } from "./strike-choreography";
 import { finishDuelSigns } from "./DuelSignsOverlay";
-import { settlementSignal } from "./settlement-reading";
+import type { BoardPlayback } from "./playback-progress";
 import { useFxStore } from "./fxStore";
 import { directLevy } from "./public-cards";
+import { MarchChoreography } from "./march-choreography";
 import { abandonMarch } from "./useMarch";
 import {
   cardImpactMs,
@@ -26,7 +27,6 @@ import {
 import type {
   CapitalSupply,
   CashArrivalCue,
-  CashFlyEvent,
   FxSink,
   PresentationEvent,
   TreasureExplorationEvent,
@@ -57,11 +57,10 @@ export function dismissInFlightPresentation(snap?: {
   keepStrike: boolean;
   keepVerdict: boolean;
 }): void {
+  useFxStore.getState().playback.reset();
   useFxStore.getState().bankruptcyExit?.finish();
   useFxStore.getState().alignCapitals();
   useFxStore.setState({
-    progress: null,
-    pendingSeatChanges: [],
     incomingReactionSeq: null,
     marchReadout: null,
     marchArrival: null,
@@ -103,11 +102,7 @@ function waitForExploration(signal: PlaybackSignal) {
   });
 }
 
-/** 同批可能跨回合。选牌时收回仍在播放的旧段，从本回合第一项继续。 */
-export interface BoardPlayback {
-  start: number;
-  stop: AbortController;
-}
+export type { BoardPlayback } from "./playback-progress";
 
 /** 播放一组表现事件:串行 await,顺序 = 数组顺序。所有外设经 FxSink 驱动
  *  (生产 = createEngineSink 单例组装;测试 = createMemorySink 录制)。
@@ -125,11 +120,11 @@ export async function present(
     onEvent,
     boardPlayback,
     priorStrike,
-    supplyBeforeDuel,
-    alignedMarchTurns,
+    settlementTurn,
+    marches = new MarchChoreography(sink),
     alignedSupplies,
     alignedExplorations,
-    strikeSignal: queueSignal = new AbortController().signal,
+    strikeSignal: settlement = useFxStore.getState().strikeAbort.signal,
     queuedAfter,
     publicCardsTiming = { readUntil: 0 },
     forVictory = false,
@@ -141,9 +136,9 @@ export async function present(
     boardPlayback?: BoardPlayback;
     /** 上一批已命中的攻城，只有本段行军可以与它并行。 */
     priorStrike?: Promise<void>;
-    /** 开窗与判胜分批时，决胜回合的补给也必须等铜钱抵达。 */
-    supplyBeforeDuel?: number;
-    alignedMarchTurns?: ReadonlyMap<number, "read" | "trade">;
+    /** 锁榜或拼点所在的回合，先等补给抵达再接领奖和判词，跨批同序。 */
+    settlementTurn?: number;
+    marches?: MarchChoreography;
     alignedSupplies?: WeakSet<CapitalSupply>;
     alignedExplorations?: WeakSet<TreasureExplorationEvent>;
     strikeSignal?: AbortSignal;
@@ -154,10 +149,14 @@ export async function present(
     forVictory?: boolean;
   } = {},
 ): Promise<void> {
-  const canPlay = () => isCurrent() && (forVictory || !sealed);
+  const {
+    current: canPlay,
+    queueSignal,
+    step,
+  } = useFxStore
+    .getState()
+    .playback.begin(() => isCurrent() && (forVictory || !sealed), settlement, boardPlayback);
   const flyPend: CashFlights = new Map();
-  // 实际离城回执在本段路径之前到达。按离城格交给同一只行军时钟。
-  const passed = new Map<number, CashFlyEvent>();
   const waitForCardBeat = (stop: PlaybackSignal = queueSignal) => {
     // 下一次主行动才交接，留给同组渔利与汇总款并发。跨批共用这次抵达或撤回。
     const { levyArrival } = publicCardsTiming;
@@ -208,40 +207,37 @@ export async function present(
     flyPend.clear();
   };
   for (const [i, ev] of events.entries()) {
-    if (!isCurrent()) return; // 作废边界已收回旧会话。
-    onEvent?.(i);
     if (sealed && !forVictory) {
+      if (!isCurrent()) return;
       for (const rest of events.slice(i)) {
         if (rest.kind === "tokenMoved") abandonMarch(rest.playerId);
       }
       return; // 终局封场收队:待飞账本/补发账本一并弃(对局已结束,无演出可言)
     }
+    if (!canPlay()) return;
+    onEvent?.(i);
     // 末轮签面开幕时冲账的飞行也要等到收场。
     const deferSync =
       i <= lastDuelIndex && (!boardPlayback || lastDuelIndex >= boardPlayback.start);
     if (ev.kind !== "cashDelta" && ev.kind !== "supplyRain") flushFlies(deferSync);
-    // 建都按席揭晓，补给、交易和轮末收入按实际抵达归账。按席交付的密探结果也保留。
-    const visual =
-      ev.kind !== "capitalFounded" &&
-      ev.kind !== "supplyRain" &&
-      ev.kind !== "cashDelta" &&
-      ev.kind !== "cityIncome" &&
-      ev.kind !== "peekRevealed";
-    if (visual && boardPlayback && i < boardPlayback.start) continue;
-    const stop = visual ? boardPlayback?.stop.signal : undefined;
+    const beat = step(ev, i);
+    if (!beat) continue;
     const { strike } = ev;
-    const local = settlementSignal(ev);
-    if (local?.aborted) continue;
-    const actionSignal = local ? playbackSignal(queueSignal, local) : queueSignal;
-    const strikeSignal = stop ? playbackSignal(actionSignal, stop) : actionSignal;
+    const { signal: strikeSignal } = beat;
+    if (
+      ev.kind === "cashDelta" &&
+      marches.holdIncome(ev, !!boardPlayback && i < boardPlayback.start)
+    ) {
+      beat.reveal();
+      continue;
+    }
     // 城况吸附后只静显技能，不补响。减少动态效果仍由归账出口同拍交接。
     if (
       strikeSignal.aborted &&
       ev.kind === "cashDelta" &&
       ev.sound &&
       ev.sound !== "pay" &&
-      ev.sound.skill &&
-      ev.sound.skill.source?.kind !== "city"
+      ev.sound.skill
     ) {
       useFxStore.getState().showSeatSkill(ev.sound.skill);
       continue;
@@ -265,7 +261,7 @@ export async function present(
         !alignedExplorations?.has(ev) &&
         useFxStore.getState().publicCards?.verdict) ||
       ev.kind === "duelSigns" ||
-      (ev.kind === "diceRolled" && !(ev.march && alignedMarchTurns?.has(ev.march.turn)))
+      (ev.kind === "diceRolled" && !marches.alignedEvent(ev))
     ) {
       const cardBeat = waitForCardBeat(strikeSignal);
       if (cardBeat !== undefined) await cardBeat;
@@ -274,21 +270,8 @@ export async function present(
         if (exploration) await exploration;
       }
       if (!canPlay()) break;
-      if (stop?.aborted) continue;
     }
-    if (ev.progress) {
-      // 入队会先定位首个公开行动。席位读数等播放器真的走到这一拍才揭晓。
-      const { progress, pendingSeatChanges } = useFxStore.getState();
-      const { seq } = ev.progress;
-      const reveal = pendingSeatChanges.length > 0 && pendingSeatChanges[0].seq <= seq;
-      if (!progress || seq > progress.seq || (seq === progress.seq && reveal))
-        useFxStore.setState({
-          progress: ev.progress,
-          ...(reveal && {
-            pendingSeatChanges: pendingSeatChanges.filter((row) => row.passed || row.seq > seq),
-          }),
-        });
-    }
+    if (!beat.reveal()) continue;
     if (ev.kind === "diceRolled" && !cardsAhead(i)) useFxStore.getState().dismissPublicCards();
     // 本回合火烧的逐城读数随行军留到落位。下一次出牌或另一回合掷骰照常收回。
     const fireMarch =
@@ -332,75 +315,20 @@ export async function present(
           ahead: (matches) => ahead(i, matches),
         });
         break;
-      case "diceRolled": {
-        if (ev.march && alignedMarchTurns?.has(ev.march.turn)) break;
-        if (ev.march !== undefined) sink.setMarchReadout(ev.march);
-        sink.playSound("diceLand");
-        break;
-      }
-      case "tokenMoved": {
-        // 不变量①哑渲染:逐帧坐标提取拍已烤进事件,present 只透传(零引擎读取)。
-        let readout = ev.march;
-        if (readout && alignedMarchTurns?.has(readout.turn)) break;
-        if (readout !== undefined) sink.setMarchReadout(readout);
-        await sink.marchToken(ev.playerId, ev.keyframes, {
-          start(timeline) {
-            if (readout === undefined || !canPlay()) return;
-            readout = { ...readout, timeline };
-            sink.setMarchReadout(readout);
-          },
-          leave(index) {
-            const tile = ev.keyframes[index].from;
-            const income = passed.get(tile);
-            if (!income || !canPlay()) return;
-            passed.delete(tile);
-            sink.landPulse(income.from);
-            sink.cashFly(income);
-          },
-          arrive() {
-            if (readout === undefined || !canPlay()) return;
-            readout = { ...readout, walked: readout.walked + 1 };
-            sink.setMarchReadout(readout);
-          },
-        });
-        break;
-      }
+      case "diceRolled":
+      case "tokenMoved":
       case "marchReadout": {
-        const { readout } = ev;
-        const aligned = alignedMarchTurns?.get(readout.turn);
-        // 走到这一格时若已放行或拦停，直接接续行或结算，避免再次显示「待拦检」。
-        if (
-          readout.stage === "inspection" &&
-          ahead(
-            i,
-            (next) =>
-              next.kind === "marchReadout" &&
-              next.readout.turn === readout.turn &&
-              next.readout.seat === readout.seat,
-          )
-        )
-          break;
-        const stopped = readout.stage === "arrived" && readout.interceptedBy;
-        // 同批交涉只提前交还棋子。实际拦停仍经这次落点交枪，查阅和重连保持静显。
-        if (!aligned || (aligned === "trade" && stopped)) {
-          sink.setMarchReadout(readout);
-          if (stopped) sink.playSound("ambushClash");
-        }
-        // 末次拦停与判胜合批时，先让落点、牌面和指示线一起可读，再交给轮末结算。
-        if (forVictory && stopped) {
-          const beat = waitForCardBeat();
-          if (beat) await beat;
-        }
+        const march = marches.play(
+          ev,
+          beat.active,
+          (matches) => ahead(i, matches),
+          forVictory ? waitForCardBeat : undefined,
+        );
+        if (march) await march;
         break;
       }
       case "publicCards": {
-        if (
-          !canPlay() ||
-          local?.aborted ||
-          ((strike || directLevy(ev.table)) && strikeSignal.aborted) ||
-          cardsAhead(i)
-        )
-          break;
+        if ((directLevy(ev.table) && strikeSignal.aborted) || cardsAhead(i)) break;
         // 整张作废没有实扣或到账接棒，给判词一段完整停留。新窗会撤销原计的停顿。
         const readMs = ev.table.stage === "voided" ? PUBLIC_CARDS.holdMs : PUBLIC_CARDS.readMs;
         if (strike) {
@@ -418,18 +346,16 @@ export async function present(
         publicCardsTiming.readUntil = performance.now();
         if (ev.enter !== null) publicCardsTiming.readUntil += PUBLIC_CARDS.enterMs;
         if (ev.retire) publicCardsTiming.readUntil += readMs;
+        // 制衡亮出时先弃置，技牌到位才接回实得。沿用原读牌窗口，下一行动不延后。
+        if (ev.table.kind === "skill" && ev.table.exchange && !ahead(i, opensWindow)) {
+          const enter = holdReadout(PUBLIC_CARDS.enterMs, strikeSignal);
+          if (enter) await enter;
+        }
         break;
       }
       case "cashDelta":
       case "supplyRain": {
         const { playerId, from, amount, sound } = ev;
-        if (sound && sound !== "pay" && sound.skill?.source?.kind === "city") {
-          const { march, tileIndex } = sound.skill.source;
-          if (alignedMarchTurns?.has(march.turn) || (boardPlayback && i < boardPlayback.start))
-            break;
-          passed.set(tileIndex, { playerId, from, amount, arrivalCues: [sound] });
-          break;
-        }
         const supply = ev.kind === "supplyRain";
         // 卖家交割及紧接的收支各自归账，抵达才接下一笔。查阅或操作时直接对齐。
         if (sound && sound !== "pay" && sound.sellerCash) {
@@ -467,7 +393,7 @@ export async function present(
             sound.supply &&
             !strikeSignal.aborted &&
             (forVictory ||
-              sound.supply.turn === supplyBeforeDuel ||
+              sound.supply.turn === settlementTurn ||
               events
                 .slice(i + 1)
                 .some(

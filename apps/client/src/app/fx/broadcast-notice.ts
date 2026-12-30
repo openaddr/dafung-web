@@ -11,6 +11,8 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { activeSkillById, skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
+import { bankruptcySummary } from "./settlement-reading";
+import type { CashLoss, SkillIncome } from "./skill-income";
 
 export const JINNANG_VERDICT = {
   voided: "原来的锦囊失效",
@@ -71,16 +73,19 @@ export interface BroadcastNotice {
   };
   /** 同一行动中随弃置、受击或收牌揭晓的简短结果。 */
   readonly outcome?:
-    | { kind: "dismantle"; text: string }
+    | { kind: "dismantle"; cardId: string | null; text: string }
+    | { kind: "exchange"; discarded: readonly string[]; text: string }
     | { kind: "borrow"; label: string; text: string; cardId: string }
     | { kind: "protection"; tileIndex: number; label: string; text: string };
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
-  /** 查收支沿用公开事实，金额与紧随的技能触发各占一行。 */
+  /** 金额与触发在播报各占一行。实收行也保留本次触发，查收支无须再配对。 */
   readonly cashReason?: string;
   readonly trigger?: {
     name: string;
     moment: Extract<GameEvent, { kind: "skillFired" }>["moment"];
     tileIndex?: number;
+    loss?: CashLoss;
+    gain?: SkillIncome["gain"];
   };
   readonly soldCity?: number;
 }
@@ -105,11 +110,17 @@ function preventedEffect(cardId: string) {
 export function formatBroadcastNotice(
   state: SeatPresentationState,
   event: BroadcastEvent,
+  income?: SkillIncome,
 ): BroadcastNotice | null {
   const { board, players } = state;
   const name = (seat: number) => eventSeatPlayer(players, seat, event.kind).guohao;
   const actor = () => eventSeat(players, event);
   const city = (propertyId: string) => board.at(tileIndexOfProperty(board, propertyId)).name;
+  const trigger = ({ skillId, moment, propertyId }: SkillIncome["trigger"]) => ({
+    name: skillById(skillId).name,
+    moment,
+    ...(propertyId !== undefined && { tileIndex: tileIndexOfProperty(board, propertyId) }),
+  });
   const notice = (
     title: string,
     seat: number | null = null,
@@ -196,6 +207,10 @@ export function formatBroadcastNotice(
         ),
         figure: { kind: "money", amount: delta },
         cashReason: reason,
+        ...(income && {
+          trigger: { ...trigger(income.trigger), loss: income.loss, gain: income.gain },
+        }),
+        ...(reason === "levyAll" && delta < 0 && { payment: event }),
       };
     }
     case "treasureTradeSkipped":
@@ -218,14 +233,10 @@ export function formatBroadcastNotice(
     }
     case "playerBankrupt": {
       const seat = actor();
-      const amount = formatMoney(event.sweptCash);
-      if (event.creditorSeat === null) return notice(`破产 · 余银 ${amount}归银行`, seat);
-      if (event.sweptCash === 0) return notice("破产", seat, `${name(seat)}破产 · 无余银`);
-      const destination = `${name(event.creditorSeat)}收余银 ${amount}`;
-      return {
-        ...notice("破产", seat, `${name(seat)}破产 · ${destination}`),
-        secondary: destination,
-      };
+      const { title, secondary } = bankruptcySummary(event, players);
+      if (event.creditorSeat === null) return notice(title, seat);
+      if (event.sweptCash === 0) return notice(title, seat, `${name(seat)}破产 · 无余银`);
+      return { ...notice(title, seat, `${name(seat)}破产 · ${secondary}`), secondary };
     }
     case "jinnangAnnounced":
       return notice(`打出「${event.cardId}」`, actor());
@@ -233,12 +244,10 @@ export function formatBroadcastNotice(
       const seat = actor();
       const title = `发动「${activeSkillById(event.skillId).name}」`;
       if (event.skillKind !== "exchange") return notice(title, seat);
+      const text = formatExchangeDiscard(event.discardedCardIds);
       return {
-        ...notice(
-          `${title}换牌`,
-          seat,
-          `${name(seat)} ${title}，${formatExchangeDiscard(event.discardedCardIds)}`,
-        ),
+        ...notice(`${title}换牌`, seat, `${name(seat)} ${title}，${text}`),
+        outcome: { kind: "exchange", discarded: event.discardedCardIds, text },
         figure: { kind: "cards", count: event.discardedCardIds.length },
       };
     }
@@ -260,13 +269,7 @@ export function formatBroadcastNotice(
       if (event.skillId !== "kongchengji")
         return {
           ...notice(title, seat),
-          trigger: {
-            name: skill,
-            moment: event.moment,
-            ...(event.propertyId !== undefined && {
-              tileIndex: tileIndexOfProperty(board, event.propertyId),
-            }),
-          },
+          trigger: trigger(event),
         };
       if (event.propertyId === undefined) throw new Error("空城计缺少目标城池");
       const tileIndex = tileIndexOfProperty(board, event.propertyId);
@@ -312,7 +315,11 @@ export function formatBroadcastNotice(
         event.discardedCardId === null ? "无牌可弃" : `弃置「${event.discardedCardId}」`;
       return {
         ...notice(title, event.targetSeat),
-        outcome: { kind: "dismantle", text: name(event.targetSeat) + title },
+        outcome: {
+          kind: "dismantle",
+          cardId: event.discardedCardId,
+          text: name(event.targetSeat) + title,
+        },
       };
     }
     case "jinnangDrawn": {
@@ -343,9 +350,9 @@ export function formatBroadcastNotice(
         `${event.seats.map(name).join("、")}本轮休养，余牌不足均分`,
       );
     case "jinnangExhausted":
-      return notice("锦囊已空");
+      return notice("锦囊已空", actor());
     case "turnDrawSkipped":
-      return notice("跳过摸牌阶段", actor());
+      return notice("跳过摸牌阶段", actor(), `${name(actor())} 因「兵粮寸断」跳过摸牌阶段`);
     default:
       return null;
   }

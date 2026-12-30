@@ -5,14 +5,22 @@ import { pursuitTargetOf } from "@dafung/core/engine/world-trend";
 import { foldEventBatch } from "@dafung/core/protocol/event-fold";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { HandDrawEvent, PresentationEvent, SeatChange } from "./presentation";
-import type { BroadcastAction, BroadcastGroup } from "./recent-broadcast";
+import type { PublicAction, PublicActionGroup } from "./public-actions";
 import type { StrikePlayback } from "./city-strike";
 
-/** 起手另随开局。制衡换牌归主动技，只有摸牌阶段与大势补牌进入这里。 */
+/** 只认这次主动技公开弃置的锦囊，不取新牌和持牌席的原牌位。 */
+export function exchangeDiscard({ source, receipts }: Pick<PublicAction, "source" | "receipts">) {
+  if (source.kind !== "skill") return;
+  for (const row of receipts)
+    if (row.kind === "notice" && row.outcome?.kind === "exchange") return row.outcome.discarded;
+  return undefined;
+}
+
+/** 起手另随开局。制衡和摸牌阶段都没有活动来源，由已公开的弃置区分。 */
 export function publicDraw(
   event: BroadcastEvent,
   seq: number,
-  { source, pursuitFrom }: Pick<BroadcastAction, "source" | "pursuitFrom">,
+  action: Pick<PublicAction, "source" | "pursuitFrom" | "receipts"> | null,
 ) {
   if (event.kind === "trendRestUnpaid")
     return { seq, origin: "trend-rest", seats: event.seats, count: 0 } as const;
@@ -26,23 +34,26 @@ export function publicDraw(
   if (seat === null) throw new Error("摸牌缺少收牌席");
   if (event.kind === "turnDrawSkipped") return { seq, origin: "turn", seat, count: null } as const;
   const count = event.kind === "jinnangDrawn" ? event.count : 0;
-  if (event.kind === "jinnangDrawn" ? event.origin === "trend-pursuit" : pursuitFrom !== undefined)
-    return { seq, origin: "trend-pursuit", seat, count } as const;
   if (event.kind === "jinnangDrawn") {
     if (event.origin === "trend-rest" || event.origin === "trend-trade")
       return { seq, origin: event.origin, seats: [seat], count } as const;
-    if (event.origin !== undefined) return;
-  } else if (source.kind === "trade") {
-    // 公道交割摸不到牌只发锦囊已空，沿用本次卖家的成交回执。
+    if (event.origin !== undefined) return { seq, origin: event.origin, seat, count } as const;
+    if (action && exchangeDiscard(action)) {
+      if (action.source.seat !== seat) throw new Error("制衡换入与弃牌席不符");
+      return { seq, origin: "exchange", seat, count } as const;
+    }
+  } else if (action?.pursuitFrom !== undefined) {
+    // 摸空只发锦囊已空，沿用本次追击或成交的公开原因。
+    return { seq, origin: "trend-pursuit", seat, count } as const;
+  } else if (action?.source.kind === "trade") {
     return { seq, origin: "trend-trade", seats: [seat], count } as const;
   }
-  if (source.kind === "settlement") return { seq, origin: "turn", seat, count } as const;
-  return undefined;
+  return { seq, origin: "turn", seat, count } as const;
 }
 
 /** 只换目标与空堆均没有入手演出，随本次城损归账揭晓。 */
 export function pursuitPending(
-  { id, strike, draw }: BroadcastAction,
+  { id, strike, draw }: PublicAction,
   through: number | undefined,
   pending: StrikePlayback["pending"],
 ) {
@@ -53,17 +64,37 @@ export function pursuitPending(
   );
 }
 
+/** 牌和席位同拍。成交跟随卖家归账，没能补牌的追击仍随该次城损揭晓。 */
+export function visibleDraw(
+  action: PublicAction,
+  through: number | undefined,
+  pending: StrikePlayback["pending"],
+) {
+  const { draw, trade } = action;
+  if (!draw) return;
+  if (draw.origin === "trend-pursuit")
+    return pursuitPending(action, through, pending) ? undefined : draw;
+  if (through !== undefined && draw.seq > through) return;
+  if (
+    draw.origin === "trend-trade" &&
+    pending.some((row) => row.kind === "treasureTraded" && row.payment === trade?.payment)
+  )
+    return;
+  return draw;
+}
+
 /** 结算与下次摸牌可能同批到达。原大势区保留到新一轮首个实际回合结束。 */
 export function trendDraws(
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   { trend, round, turnNumber: turn }: Pick<SeatSnapshot, "trend" | "round" | "turnNumber">,
   through: number | undefined,
   { pending }: StrikePlayback,
 ) {
-  const visible = (group: BroadcastGroup) =>
-    group.actions.flatMap(({ draw }) =>
-      draw && (through === undefined || draw.seq <= through) ? [draw] : [],
-    );
+  const visible = (group: PublicActionGroup) =>
+    group.actions.flatMap((action) => {
+      const draw = visibleDraw(action, through, pending);
+      return draw ? [draw] : [];
+    });
   const current = groups.find((group) => group.kind === "turn" && group.turn === turn);
   const pursuit = trend === null ? undefined : pursuitTargetOf(trend);
   if (pursuit !== undefined) {
@@ -118,14 +149,13 @@ export function trendDraws(
         };
     }
     if (group.kind === "turn") {
-      for (const { id, trade, draw, march } of group.actions) {
+      for (const action of group.actions) {
+        const { id, trade, march } = action;
         if (through !== undefined && id > through) continue;
         if (march?.arrival) return null;
         if (!trade) continue;
-        if (draw?.origin !== "trend-trade" || (through !== undefined && draw.seq > through))
-          return null;
-        if (pending.some((row) => row.kind === "treasureTraded" && row.payment === trade.payment))
-          return null;
+        const draw = visibleDraw(action, through, pending);
+        if (draw?.origin !== "trend-trade") return null;
         return { ...draw, round: group.round, opening: next };
       }
     }

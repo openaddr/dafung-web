@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { readPublicActions } from "@app/fx/public-actions";
 import { botAct } from "@dafung/core/engine/bot";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { remainingJinnang } from "../jinnang-hand";
@@ -56,7 +56,7 @@ it("破产与攻城合批，三席按入堆顺序借走原牌，战报和重连�
       const exit = history.find((record) => record.kind === "playerBankrupt");
       expect(exit).toMatchObject({ seat: 0, creditorSeat: null, sweptCash: departure.sweptCash });
       expect(exit).not.toHaveProperty("discardedCardIds");
-      const { groups } = readBroadcastHistory(snapshot, game.board);
+      const groups = readPublicActions(snapshot, game.board, 1);
       expect(
         groups.flatMap(({ actions }) => actions).some((action) => action.bankruptcy?.seat === 0),
       ).toBe(true);

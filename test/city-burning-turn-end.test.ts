@@ -6,7 +6,7 @@ import { seatEventBatch, seatSummary } from "./wiring/seat-summary";
 import { afterEach, beforeEach, expect, it } from "bun:test";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
-import { RecentBroadcast } from "@app/fx/recent-broadcast";
+import { PublicActions } from "@app/fx/public-actions";
 import { createMemorySink } from "@app/fx/sinks";
 import { SeatReplica } from "@dafung/core/protocol/seat-replica";
 import type { GameCommand, GameEngine } from "@dafung/core/engine/authority";
@@ -98,8 +98,8 @@ function playJinnang(g: GameEngine, cardId: string, target?: number): void {
   if (target !== undefined) submit(g, { type: "useJinnang", cardId, targets: [target] });
 }
 
-function cityReceipts(broadcast: RecentBroadcast) {
-  return broadcastReceipts(broadcast.store.getState()).filter((entry) => entry.kind === "city");
+function cityReceipts(publicActions: PublicActions) {
+  return broadcastReceipts(publicActions.store.getState()).filter((entry) => entry.kind === "city");
 }
 
 it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进度", async () => {
@@ -116,9 +116,9 @@ it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进�
   const cursors = createExtractCursors();
   const cues = extractBatchEvents(g, events, undefined, 1, cursors);
   const results = cues.filter((cue) => cue.kind === "strikeResult");
-  const { cueStarts: starts, trades } = cursors;
-  const broadcast = new RecentBroadcast();
-  broadcast.accept(g, events, results, { cues, starts, trades, changes: [] });
+  const { cueStarts: starts, trades, skillIncomes } = cursors;
+  const publicActions = new PublicActions();
+  publicActions.accept(g, events, results, { cues, starts, trades, skillIncomes, changes: [] });
   const sink = createMemorySink();
   await present(cues, sink);
   expect(
@@ -132,7 +132,7 @@ it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进�
     { op: "burningPulse", tileIndex: last.index },
     { op: "siege", frame: { stage: "defense" } },
   ]);
-  expect(cityReceipts(broadcast).map(({ tileIndex }) => tileIndex)).toEqual([
+  expect(cityReceipts(publicActions).map(({ tileIndex }) => tileIndex)).toEqual([
     TILE,
     later.index,
     last.index,
@@ -182,10 +182,10 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
   expect(sink.calls.filter(({ op }) => op === "sound" || op === "cashFly")).toEqual([]);
 
   const state = { board, ...replica.snapshot };
-  const broadcast = new RecentBroadcast();
-  broadcast.accept(state, events);
+  const publicActions = new PublicActions();
+  publicActions.accept(state, events);
   await present(extractBatchEvents(state, events), sink);
-  expect(cityReceipts(broadcast)).toMatchObject([
+  expect(cityReceipts(publicActions)).toMatchObject([
     {
       tileIndex: TILE,
       change: "2 → 1 级 · 扣防 1 点",
@@ -333,9 +333,9 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
   for (let i = 0; i < 5; i++) finishTurnAndDraft(g);
   const lastTurn = finishTurnAndDraft(g);
   expect(holding()).toMatchObject({ defense: 24, burning: null });
-  const broadcast = new RecentBroadcast();
-  broadcast.accept(g, lastTurn);
-  expect(cityReceipts(broadcast)).toMatchObject([
+  const publicActions = new PublicActions();
+  publicActions.accept(g, lastTurn);
+  expect(cityReceipts(publicActions)).toMatchObject([
     {
       tileIndex: TILE,
       change: "燃烧结束，防御 25 → 24 · 扣防 1 点",
@@ -529,9 +529,9 @@ it("多城到期在回合结束技能之后结算，轮末收入按新城主发�
     { kind: "roundEnded" },
     { kind: "gameOver", seat: 3 },
   ]);
-  const broadcast = new RecentBroadcast();
-  broadcast.accept({ board, ...replica.snapshot }, redactEvents(events, viewSeat));
-  const [roundEnd, turn] = broadcast.store.getState();
+  const publicActions = new PublicActions();
+  publicActions.accept({ board, ...replica.snapshot }, redactEvents(events, viewSeat));
+  const [roundEnd, turn] = publicActions.store.getState();
   expect(roundEnd.kind).toBe("roundEnd");
   expect(roundEnd.actions[0].receipts).toMatchObject([{ kind: "round", complete: true }]);
   const receipt = turn.actions[0].receipts.filter((entry) => entry.kind === "city");

@@ -217,8 +217,9 @@ export const TESTIDS = {
   // ── 玩家详情总览 ──
   /** 玩家详情查阅窗。 */
   warlordsOverview: "warlords-overview",
-  warlordTab: (category: "skill" | "city" | "treasure" | "cash") =>
+  warlordTab: (category: "skill" | "city" | "treasure" | "cash" | "cards") =>
     `warlord-tab-${category}` as const,
+  seatCardHistory: "seat-card-history",
   cashLedger: "cash-ledger",
   cashAction: "cash-action",
   /** 总览行，按座次一席一行。 */

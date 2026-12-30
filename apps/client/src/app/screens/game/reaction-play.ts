@@ -13,6 +13,7 @@ import {
   type SeatView,
 } from "@app/store/gameStore";
 import { getAudio } from "@app/fx/audio";
+import { announcedCards, counterLinks } from "@app/fx/counter-chain";
 import { useFxStore } from "@app/fx/fxStore";
 import { duelTitle, sameMarchArrival, type MarchRoll } from "@app/fx/presentation";
 import { useLayoutEffect, useState } from "react";
@@ -59,14 +60,15 @@ export function pindianAnnouncement(
 
 /** 每一环沿用原计的公开范围。被询问的座位只决定能否应答。 */
 function jinnangRange(
-  { targets, cardId, counter }: JinnangReactionView,
+  targets: JinnangReactionView["targets"],
+  rootCardId: string,
   board: SeatBoard,
   seatLabel: (seat: number) => string,
 ) {
   const { ids } = targets;
   if (targets.kind === "seat") {
     const players = ids.map(seatLabel).join("、");
-    const card = jinnangCardOf(counter === undefined ? cardId : counter.rootCardId);
+    const card = jinnangCardOf(rootCardId);
     return card.targetDomain === "all-others"
       ? `影响 ${ids.length} 位玩家 · ${players}`
       : `目标 ${players}`;
@@ -82,11 +84,7 @@ function jinnangRange(
 }
 
 /** 查阅题头只报当前牌指向谁。火烧指向火源，识破指向被拆牌的出牌席。 */
-function entryTarget({ targets, counter }: JinnangReactionView, board: SeatBoard) {
-  if (counter !== undefined) {
-    const last = counter.previous.at(-1);
-    return board.seats[last === undefined ? counter.rootUserSeat : last.seat].guohao;
-  }
+function entryTarget(targets: JinnangReactionView["targets"], board: SeatBoard) {
   const { ids } = targets;
   if (targets.kind === "seat")
     return ids.length === 1 ? board.seats[ids[0]].guohao : `其余${ids.length}席`;
@@ -113,21 +111,23 @@ function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: Mar
       range: `原骰 ${die} 点${bonus && ` ${bonus}`} · ${path.traversed.length}/${totalSteps}`,
     };
   }
+  const stack = announcedCards(view);
+  const last = counterLinks(stack).at(-1);
+  const target = last ? seatLabel(last.target.seat) : entryTarget(view.targets, board);
   const announcement = {
     actor: user,
-    subject: `${view.cardId}→${entryTarget(view, board)}`,
+    subject: `${view.cardId}→${target}`,
     text: `${user} 用「${view.cardId}」`,
   };
-  const range = jinnangRange(view, board, seatLabel);
-  if (view.counter === undefined) return { ...announcement, range };
-  const { rootCardId, rootUserSeat, negatesRoot, previous } = view.counter;
-  const last = previous.at(-1);
-  const verdict = negatesRoot ? "识破" : "恢复";
+  const { seat: rootUserSeat, cardId: rootCardId } = stack.root;
+  const range = jinnangRange(view.targets, rootCardId, board, seatLabel);
+  if (!last) return { ...announcement, range };
+  const verdict = view.counter!.negatesRoot ? "识破" : "恢复";
   const root = seatLabel(rootUserSeat);
   const relation =
-    last === undefined
+    last.order === 1
       ? `将${verdict}${root}的「${rootCardId}」`
-      : `目标 ${seatLabel(last.seat)} 的「${last.cardId}」\n若生效，${verdict} ${root} 的「${rootCardId}」`;
+      : `目标 ${target} 的「${last.target.cardId}」\n若生效，${verdict} ${root} 的「${rootCardId}」`;
   return {
     ...announcement,
     // 先读本环拆谁与可能的结果，再列原计影响的城池或席位。

@@ -5,6 +5,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { recordFrameWork } from "@app/frameDiag";
 import { useGameStore } from "@app/store/gameStore";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
 import { ScrollArea } from "@app/components/ui/scroll-area";
@@ -23,8 +24,9 @@ import {
 import { CityQuickLookDialog } from "./CityQuickLook";
 import type { CashStanding, CashStandings } from "./cash-standings";
 import { CityLedger } from "./CityLedgerModal";
+import { SeatCardHistory } from "./SeatCardHistory";
 import { SeatCashLedger } from "./SeatCashLedger";
-import { useBroadcastHistory } from "./broadcast-reading";
+import { useActionHistory } from "./action-history";
 import { SeatSkills, SeatTreasures } from "./SeatAttrModals";
 import { TESTIDS } from "./testids";
 
@@ -33,6 +35,7 @@ const CATEGORIES = [
   { id: "city", title: "城池" },
   { id: "treasure", title: "珍宝" },
   { id: "cash", title: "收支" },
+  { id: "cards", title: "用牌" },
 ] as const;
 
 type Category = (typeof CATEGORIES)[number]["id"];
@@ -263,6 +266,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   onInspect,
   onInspectCity,
   warlords,
+  visibleGroups,
   winner,
   standings,
   seatBoard,
@@ -278,6 +282,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   onInspect: (seat: number | null) => void;
   onInspectCity: (tileIndex: number) => void;
   warlords: readonly WarlordDetails[];
+  visibleGroups: readonly PublicActionGroup[];
   winner: string | null;
   standings: CashStandings;
   seatBoard: SeatBoard;
@@ -291,7 +296,7 @@ export const WarlordsOverview = memo(function WarlordsOverview({
   const visitedOverview = useRef(initialSeat === null);
   const [category, setCategory] = useState(readCategory);
   const readingCash = seat !== null && category === "cash";
-  const { history, beginReading } = useBroadcastHistory(readingCash, snapshot, board);
+  const { history, beginReading } = useActionHistory(readingCash, snapshot, board);
   useLayoutEffect(() => {
     if (readingCash) beginReading();
   }, [readingCash, beginReading]);
@@ -439,9 +444,20 @@ export const WarlordsOverview = memo(function WarlordsOverview({
                       key={seat}
                       seat={seat}
                       board={seatBoard}
+                      groups={visibleGroups}
                       history={history}
                       onInspectCity={onInspectCity}
                       round={round}
+                    />
+                  )}
+                </Tabs.Panel>
+                <Tabs.Panel value="cards" keepMounted>
+                  {category === "cards" && (
+                    <SeatCardHistory
+                      key={seat}
+                      seat={seat}
+                      board={seatBoard}
+                      groups={visibleGroups}
                     />
                   )}
                 </Tabs.Panel>

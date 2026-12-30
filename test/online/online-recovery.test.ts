@@ -18,7 +18,7 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { useFxStore } from "@app/fx/fxStore";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { readPublicActions } from "@app/fx/public-actions";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import { FakeSocket, installSeatServer, roomFields } from "./online-seat-socket";
@@ -232,7 +232,7 @@ describe("OnlineController 原座恢复", () => {
     hydrate(socket, engine);
 
     const actions = () =>
-      controller.broadcasts
+      controller.publicActions
         .getState()[0]
         ?.actions.filter(({ source }) => source.kind === "jinnang");
     const announce = () => {
@@ -312,7 +312,7 @@ describe("OnlineController 原座恢复", () => {
     const turn = engine.turnNumber;
     const handCount = controller.seatSnapshot!.players[0].jinnangHandCount;
     const marches = () =>
-      controller.broadcasts
+      controller.publicActions
         .getState()
         .find((group) => group.kind === "turn" && group.turn === turn)
         ?.actions.filter(({ source }) => source.kind === "march");
@@ -394,7 +394,7 @@ describe("OnlineController 原座恢复", () => {
       hydrate(socket, engine);
       const turn = engine.turnNumber;
       const trades = () =>
-        controller.broadcasts
+        controller.publicActions
           .getState()
           .find((group) => group.kind === "turn" && group.turn === turn)
           ?.actions.filter(({ source }) => source.kind === "trade");
@@ -469,7 +469,7 @@ describe("OnlineController 原座恢复", () => {
       submitAndDeliver(socket, engine, { type: "endDecision" });
     }
     const groups = () =>
-      controller.broadcasts.getState().map(({ kind, round, turn }) => [kind, round, turn]);
+      controller.publicActions.getState().map(({ kind, round, turn }) => [kind, round, turn]);
     armPhase(engine, { turnPhase: "AwaitingJinnang" });
     submitAndDeliver(socket, engine, { type: "useJinnang", cardId: "横征暴敛" });
     endTurn();
@@ -507,7 +507,7 @@ describe("OnlineController 原座恢复", () => {
       ["turn", 1, 1],
       ["opening", 1, 0],
     ]);
-    const income = controller.broadcasts.getState().find((group) => group.kind === "roundEnd");
+    const income = controller.publicActions.getState().find((group) => group.kind === "roundEnd");
     expect(income?.actions.flatMap(({ receipts }) => receipts)).toContainEqual(
       expect.objectContaining({ kind: "round", number: 1, complete: true }),
     );
@@ -533,7 +533,7 @@ describe("OnlineController 原座恢复", () => {
       ["turn", 1, 1],
       ["opening", 1, 0],
     ]);
-    const recent = controller.broadcasts.getState();
+    const recent = controller.publicActions.getState();
     expect(recent[0].actions[0].source).toMatchObject({ kind: "jinnang", cardId: "急行令" });
     expect(recent.find((group) => group.turn === 3 && group.kind === "turn")).toMatchObject({
       seat: lastSeat,
@@ -541,20 +541,18 @@ describe("OnlineController 原座恢复", () => {
     });
     endTurn();
     expect(engine).toMatchObject({ round: 3, turnNumber: 6 });
-    const live = controller.broadcasts.getState();
+    const live = controller.publicActions.getState();
     expect(live.filter((group) => group.kind === "turn").map((group) => group.turn)).toEqual([
       6, 5, 4, 3, 2,
     ]);
     hydrate(socket, engine);
-    const latest = readBroadcastHistory(controller.seatSnapshot!, MAP.board);
-    expect(latest.groups.map((group) => group.actions.map((action) => action.id))).toEqual(
+    const latest = readPublicActions(controller.seatSnapshot!, MAP.board, 2);
+    expect(latest.map((group) => group.actions.map((action) => action.id))).toEqual(
       live.map((group) => group.actions.map((action) => action.id)),
     );
-    expect(latest.hasMore).toBe(true);
-    const oldest = readBroadcastHistory(controller.seatSnapshot!, MAP.board, latest.firstTurn - 1);
-    expect(oldest.hasMore).toBe(false);
-    expect(oldest.groups.map((group) => group.kind)).toEqual(["turn", "opening"]);
-    expect(oldest.groups[0].actions[0].source).toMatchObject({
+    const oldest = readPublicActions(controller.seatSnapshot!, MAP.board, 1, 1);
+    expect(oldest.map((group) => group.kind)).toEqual(["turn", "opening"]);
+    expect(oldest[0].actions[0].source).toMatchObject({
       kind: "jinnang",
       cardId: "横征暴敛",
     });

@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { createClock } from "@sinonjs/fake-timers";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { readPublicActions } from "@app/fx/public-actions";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { capitalSupplyOf } from "@dafung/core/engine/movement-flow";
 import {
@@ -113,7 +113,7 @@ it.each(["单机", "联机"])(
         expect(seats[0]).toMatchObject({ position: capital, cash: cash + supply });
         expect(pendingReaction).toBeNull();
         expect([turnNumber, activeIndex]).toEqual([25, 1]);
-        const { groups } = readBroadcastHistory(player.view.snapshot, MAP.board);
+        const groups = readPublicActions(player.view.snapshot, MAP.board, turnNumber - 1);
         const marches = groups
           .flatMap(({ actions }) => actions)
           .map(({ march }) => march)

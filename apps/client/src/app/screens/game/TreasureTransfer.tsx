@@ -1,11 +1,9 @@
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore } from "@app/fx/fxStore";
-import {
-  visibleStrikeAction,
-  visibleTradeUpgrade,
-  type BroadcastAction,
-  type BroadcastGroup,
-} from "@app/fx/recent-broadcast";
+import { deliveredTreasure, type TreasureTradeSettlement } from "@app/fx/city-settlement";
+import type { StrikePlayback } from "@app/fx/city-strike";
+import { visibleStrikeAction, visibleTradeUpgrade } from "@app/fx/action-visibility";
+import type { PublicAction, PublicActionGroup } from "@app/fx/public-actions";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
@@ -18,44 +16,89 @@ export type BoardTrade = {
   tileIndex: number;
   sellerSeat: number;
   buyerSeat: number;
-  upgrade?: BroadcastAction["tradeUpgrade"];
+  upgrade?: PublicAction["tradeUpgrade"];
 } & (
   | { kind: "waiting" }
   | { kind: "refused" }
   | { kind: "returned"; treasure: TreasureDef; sweptCash: number }
   | { kind: "reserved"; treasure: TreasureDef; price: number; cash: number }
-  | { kind: "paid"; treasure: TreasureDef; price: number }
+  | ({ kind: "paid"; fromReserve: boolean } & Pick<
+      TreasureTradeSettlement,
+      "treasure" | "price" | "income"
+    >)
 );
+
+/** 城主尚未答复时没有收付回执。沙盘和查城只读公开的来访和托管，不取本席草选。 */
+export function pendingTrade(
+  snapshot: GameSnapshot,
+  tileIndex: number,
+  groups: readonly PublicActionGroup[],
+  playback: StrikePlayback,
+): BoardTrade {
+  const { treasureVisitor, pendingDebt, activeIndex, turnNumber } = snapshot;
+  if (treasureVisitor === null) throw new Error("珍宝交易缺少来访记录");
+  const visit = { tileIndex, sellerSeat: treasureVisitor.ownerIdx, buyerSeat: activeIndex };
+  if (pendingDebt === null) return { ...visit, kind: "waiting" };
+  if (pendingDebt.reservedTreasureId === null) throw new Error("珍宝交易待付款缺少托管珍宝");
+  return {
+    ...visit,
+    kind: "reserved",
+    treasure: treasureCatalogEntryOf(pendingDebt.reservedTreasureId),
+    price: pendingDebt.amount,
+    cash: snapshot.players[activeIndex].cash,
+    upgrade: visibleTradeUpgrade(groups, turnNumber, playback),
+  };
+}
+
+/** 在途铜钱仍带着完整交割事件，只有可见回执里出现的成交才算付清。 */
+export function tradeResult(visible: PublicAction): BoardTrade | null {
+  const { visit, refusedBy, bankruptcy, receipts, tradeUpgrade } = visible;
+  if (!visit) return null;
+  const parties = {
+    tileIndex: visit.tileIndex,
+    sellerSeat: visit.sellerSeat,
+    buyerSeat: visit.seat,
+  };
+  if (refusedBy !== undefined) return { kind: "refused", ...parties };
+  if (bankruptcy?.returned)
+    return {
+      kind: "returned",
+      ...parties,
+      treasure: bankruptcy.returned,
+      sweptCash: bankruptcy.sweptCash,
+      upgrade: tradeUpgrade,
+    };
+  const trade = deliveredTreasure(receipts);
+  if (!trade || trade.arrival === null) return null;
+  return {
+    ...trade,
+    kind: "paid",
+    tileIndex: trade.arrival.tileIndex,
+    fromReserve: visible.trade!.payment.fromReserve,
+    upgrade: tradeUpgrade,
+  };
+}
 
 /** 落城后只读公开交涉。归账和明细同拍，下一次出牌或行军让出亮牌位置。 */
 export function useBoardTrade(
   snapshot: GameSnapshot,
   board: Board,
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
 ): BoardTrade | null {
   const progress = useFxStore((state) => state.progress);
   const playback = useFxStore((state) => state.strike);
   const moving = useFxStore((state) => state.marchReadout?.stage === "moving");
   const prelude = useFxStore((state) => state.victoryPresentation?.phase === "prelude");
   if ((snapshot.phase !== "Playing" && !prelude) || moving || snapshot.pendingReaction) return null;
-  const { treasureVisitor, pendingDebt } = snapshot;
+  const { treasureVisitor } = snapshot;
   const turn = progress === null ? snapshot.turnNumber : progress.turn;
   if (treasureVisitor !== null && turn === snapshot.turnNumber) {
-    const visit = {
-      tileIndex: tileIndexOfProperty(board, treasureVisitor.propertyId),
-      sellerSeat: treasureVisitor.ownerIdx,
-      buyerSeat: snapshot.activeIndex,
-    };
-    if (pendingDebt === null) return { ...visit, kind: "waiting" };
-    if (pendingDebt.reservedTreasureId === null) throw new Error("珍宝交易待付款缺少托管珍宝");
-    return {
-      ...visit,
-      kind: "reserved",
-      treasure: treasureCatalogEntryOf(pendingDebt.reservedTreasureId),
-      price: pendingDebt.amount,
-      cash: snapshot.players[visit.buyerSeat].cash,
-      upgrade: visibleTradeUpgrade(groups, turn, playback),
-    };
+    return pendingTrade(
+      snapshot,
+      tileIndexOfProperty(board, treasureVisitor.propertyId),
+      groups,
+      playback,
+    );
   }
   for (const group of groups) {
     if (group.turn < turn - (prelude ? 0 : 1)) break;
@@ -64,21 +107,7 @@ export function useBoardTrade(
       if (progress && action.id > progress.actionId) continue;
       if (action.source.kind === "settlement") continue;
       if (action.source.kind !== "trade") return null;
-      if (action.refusedBy && action.visit)
-        return { kind: "refused", ...action.visit, buyerSeat: action.visit.seat };
-      const { receipts, tradeUpgrade } = visibleStrikeAction(action, playback);
-      if (action.bankruptcy?.returned && action.visit)
-        return {
-          kind: "returned",
-          ...action.visit,
-          buyerSeat: action.visit.seat,
-          treasure: action.bankruptcy.returned,
-          sweptCash: action.bankruptcy.sweptCash,
-          upgrade: tradeUpgrade,
-        };
-      const trade = receipts.find((row) => row.kind === "trade");
-      if (!trade || trade.arrival === null) return null;
-      return { ...trade, kind: "paid", tileIndex: trade.arrival.tileIndex, upgrade: tradeUpgrade };
+      return tradeResult(visibleStrikeAction(action, playback, progress?.seq));
     }
   }
   return null;
@@ -177,13 +206,20 @@ export function TreasureTransfer({
   const seller = snapshot.players[sellerSeat];
   const buyer = snapshot.players[buyerSeat];
   const { label, mark } = tradeReading(transfer, seller.guohao, buyer.guohao);
+  const income =
+    kind === "paid"
+      ? transfer.income.map(
+          ({ seat, skill, amount }) =>
+            `${snapshot.players[seat].guohao}${skill} ${formatCashChange(amount)}`,
+        )
+      : [];
   const cityLabel = !upgrade ? city : kind === "returned" ? upgrade.retained : upgrade.completed;
   return (
     <div
       className="treasure-transfer"
       role="img"
       data-trade={kind}
-      aria-label={`${cityLabel}，${label}`}
+      aria-label={[cityLabel, label, ...income].join("，")}
       data-testid={TESTIDS.treasureTransfer}
     >
       {"treasure" in transfer ? (
@@ -228,6 +264,11 @@ export function TreasureTransfer({
             <span className="text-danger">{formatCashChange(-transfer.price)}</span>
           </div>
         )}
+        {income.map((item) => (
+          <span className="text-money" key={item}>
+            {item}
+          </span>
+        ))}
         {kind === "returned" && (
           <span>
             余银{" "}

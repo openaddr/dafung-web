@@ -5,6 +5,7 @@ import type { JinnangReactionView, MarchReactionView } from "@dafung/core/engine
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatSnapshot, SeatReaction } from "@dafung/core/protocol/seat-record";
 import type { CardAim, CityStrike } from "./city-strike";
+import { announcedCards, spentCounter } from "./counter-chain";
 import type { TreasureExplorationEvent } from "./presentation";
 import type { SoundEvent } from "./sound-clips";
 
@@ -56,8 +57,8 @@ type InspectionPublicCards = {
 export interface SkillPublicCard {
   kind: "skill";
   root: { seat: number; skillId: string };
-  /** 制衡的牌位与新牌面不入公开牌，弃牌已由引擎按名称排列。 */
-  exchange?: { discarded: readonly string[]; drawn: number };
+  /** 随公开行动填入制衡的弃牌与换入回执。牌位和新牌面只在本席副本中。 */
+  exchange?: { discarded: readonly string[]; draw: { seq: number; count: number } };
   sourceTileIndex: number;
   targets: ReturnType<typeof publicTargets>;
   stage: "played";
@@ -179,15 +180,13 @@ function publicJinnangCardsOf(
   tokens: PublicTokens,
 ): JinnangPublicCards {
   const { counter } = view;
-  const played = { seat: view.userSeat, cardId: view.cardId };
-  const root =
-    counter === undefined ? played : { seat: counter.rootUserSeat, cardId: counter.rootCardId };
+  const { root, responses } = announcedCards(view);
   return {
     kind: "jinnang",
     root,
     sourceTileIndex: eventSeatPlayer(tokens, root.seat, root.cardId).position,
     rootSeq: counter === undefined ? seq : counter.rootSeq,
-    responses: counter === undefined ? [] : [...counter.previous, played],
+    responses,
     negatesRoot: counter?.negatesRoot === true,
     targets: publicTargets(root.cardId, view.targets, tokens),
     stage: "waiting",
@@ -322,20 +321,10 @@ export function createPublicCardReader(
     switch (event.kind) {
       case "skillActivated": {
         const seat = eventSeat(tokens, event);
-        let exchange: SkillPublicCard["exchange"];
-        if (event.skillKind === "exchange") {
-          // 弃置和摸牌同批结清，中间可能洗回本次的弃牌。
-          const next = events[i + 1];
-          const draw = next?.kind === "jinnangReshuffled" ? events[i + 2] : next;
-          if (draw?.kind !== "jinnangDrawn" || draw.seat !== seat || draw.origin !== undefined)
-            throw new Error("制衡缺少本席换牌回执");
-          exchange = { discarded: event.discardedCardIds, drawn: draw.count };
-        }
         return show(
           {
             kind: "skill",
             root: { seat, skillId: event.skillId },
-            ...(exchange && { exchange }),
             sourceTileIndex: tokens[seat].position,
             targets:
               event.skillKind === "fireBlast"
@@ -386,14 +375,12 @@ export function createPublicCardReader(
         const closing = window;
         window = undefined;
         if (closing?.kind !== "jinnang" || jinnang === null) break;
-        const spent = event.spentCards[0];
-        if (spent === undefined) {
+        const response = spentCounter(event.spentCards);
+        if (response === undefined) {
           if (closing.counter === undefined)
             return show({ ...jinnang, stage: "played" }, null, true);
           break;
         }
-        const { seat, cardId } = spent;
-        const response = { seat, cardId };
         const opening = nextJinnangWindow(events, i, response);
         jinnang = {
           ...jinnang,

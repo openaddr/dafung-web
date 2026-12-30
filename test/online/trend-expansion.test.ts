@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { readPublicActions } from "@app/fx/public-actions";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import {
@@ -99,7 +99,7 @@ it.each(["单机", "联机"])(
         expect(snapshot.players.map(({ cash }) => cash)).toEqual([3850, 3000, 3000]);
         expect(snapshot.trend!.expansion![1].openingCities).toContain("prop-hanzhong");
         expect(p.board.cities[hanzhong].owner!.seat).toBe(0);
-        const { groups } = readBroadcastHistory(snapshot, MAP.board);
+        const groups = readPublicActions(snapshot, MAP.board, 1);
         const receipt = broadcastReceipts(groups).find(
           (r) => r.kind === "city" && r.tileIndex === hanzhong,
         );

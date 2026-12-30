@@ -442,6 +442,20 @@ it("急行令出牌后归座，临淄至汉中仍列三项加成，读数和棋�
   expect(pawn.getAnimations()).toEqual([travel]);
   await view.clock.frames(MARCH.maxSegMs);
   expect(pawn.dataset.pawnTile).toBe("11");
+  const action = view.effects.publicActions.store
+    .getState()
+    .flatMap(({ actions }) => actions)
+    .find(({ march }) => march !== null);
+  expect(action?.march).toMatchObject({
+    die: 4,
+    totalSteps: 7,
+    bonuses: [
+      { kind: "jinnang", cardId: "急行令", steps: 1 },
+      { kind: "skill", skillId: "jixing", steps: 1 },
+      { kind: "trend", steps: 1 },
+    ],
+    arrival: { cityName: "汉中", walked: 7, passed: [5, 6, 7, 8, 9, 10] },
+  });
   expect(counter.playState).toBe("idle");
 });
 

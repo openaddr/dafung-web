@@ -167,7 +167,7 @@ export function CityTurnDamage({
     );
   }
   return (
-    <section className="city-turn-damage">
+    <section className="city-turn-detail">
       {changes.length > 0 &&
         list(changes.every((row) => "damage" in row) ? "本回合受击" : "本回合城况", changes)}
       {previous.changes.length > 0 && list(`第 ${previous.turn} 回合 · 收支`, previous.changes)}

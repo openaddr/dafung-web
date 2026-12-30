@@ -15,8 +15,10 @@ import {
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
-import { RecentBroadcast, visibleWarReport } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
+import { PublicActions } from "@app/fx/public-actions";
 import { setSnapPin } from "@app/fx/catchup";
+import { actionCounterChain } from "@app/fx/counter-chain";
 import { createExtractCursors, extractBatchEvents } from "@app/fx/event-extract";
 import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
@@ -144,12 +146,20 @@ it("横征与识破合批时，已打开的战报随入叠和终判分别揭晓"
     const { log } = projectSeatSummary(game, 0);
     useNetStore.getState().pushEventBatch(root.concat(redactEvents(game.gameEvents, 0)));
     fx.play(game.players.map(({ position }) => position));
+    const visibleAction = () => {
+      const { strike, progress } = useFxStore.getState();
+      return visibleStrikeAction(
+        fx.publicActions.store.getState()[0].actions[0],
+        strike,
+        progress?.seq,
+      );
+    };
     const report = () => {
       const { strike, progress } = useFxStore.getState();
       return visibleWarReport(
         readWarReport(log),
         log,
-        fx.broadcasts.store.getState(),
+        fx.publicActions.store.getState(),
         strike,
         progress,
       )
@@ -158,11 +168,18 @@ it("横征与识破合批时，已打开的战报随入叠和终判分别揭晓"
     };
     await clock.tickAsync(0);
     expect(report()).not.toMatch(/识破|作废/);
+    expect(visibleAction().receipts).toHaveLength(1);
+    expect(visibleAction().verdict).toBeUndefined();
     await clock.tickAsync(PUBLIC_CARDS.enterMs);
     expect(report()).toContain("识破诡计");
     expect(report()).not.toContain("作废");
+    expect(visibleAction().receipts.at(-1)).toMatchObject({
+      response: { kind: "played", seat: 1, cardId: "识破诡计" },
+    });
+    expect(visibleAction().verdict).toBeUndefined();
     await clock.tickAsync(PUBLIC_CARDS.enterMs);
     expect(report()).toContain("作废");
+    expect(visibleAction().verdict?.event).toMatchObject({ result: { verdict: "voided" } });
     expect(game.players.map(({ cash }) => cash)).toEqual([10_000, 10_000]);
   } finally {
     fx.resetEventFace();
@@ -243,12 +260,16 @@ it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未�
   expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
   const rootSeq = game.pendingReaction!.seq;
   const combined = [...redactEvents(game.gameEvents, 0)];
+  const defender = new PublicActions();
+  const rejoined = new PublicActions();
+  defender.accept(game, redactEvents(game.gameEvents, 1));
   const play = (seat: number) => {
     const previous = projectSeatSummary(game, 0);
     expect(
       game.submitCommand({ type: "respondReaction", seat, use: true, cardId: "识破诡计" }),
     ).toBeUndefined();
     const batch = redactEvents(game.gameEvents, 0);
+    defender.accept(game, redactEvents(game.gameEvents, 1));
     combined.push(...batch);
     return extractBatchEvents(
       game,
@@ -269,6 +290,8 @@ it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未�
     const table = turn[0].table;
     if (table.kind !== "jinnang") throw new Error("缺少亮牌");
     expect(table.responses).toEqual(responses.slice(0, index + 1));
+    if (index === 1) rejoined.calibrate(seatReplicaForTest(game, 2).snapshot, map.board);
+    if (index > 1) rejoined.accept(game, redactEvents(game.gameEvents, 2));
     for (const viewer of [0, 1, 2]) {
       const live = projectSeatSummary(game, viewer);
       expect(visiblePublicCards(live, null)).toEqual({ table, frame: null });
@@ -288,6 +311,31 @@ it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未�
   expect(visiblePublicCards(live, cards[1])).toEqual({ table, frame: null });
   expect(game.players[2].jinnangHand).toEqual(["识破诡计"]);
   expect(game.submitCommand({ type: "respondReaction", seat: 0, use: false })).toBeUndefined();
+  defender.accept(game, redactEvents(game.gameEvents, 1));
+  rejoined.accept(game, redactEvents(game.gameEvents, 2));
+  const attacker = new PublicActions();
+  attacker.accept(game, combined.concat(redactEvents(game.gameEvents, 0)));
+  const history = new PublicActions();
+  history.calibrate(seatReplicaForTest(game, 2).snapshot, map.board);
+  const original = attacker.store.getState()[0].actions[0];
+  const chain = actionCounterChain(original)!;
+  expect(
+    chain.links.map(({ order, card, target }) => [order, card.seat, target.seat, target.cardId]),
+  ).toEqual([
+    [1, 1, 0, "横征暴敛"],
+    [2, 0, 1, "识破诡计"],
+    [3, 1, 0, "识破诡计"],
+    [4, 0, 1, "识破诡计"],
+    [5, 1, 0, "识破诡计"],
+  ]);
+  expect(chain.verdict).toBe("voided");
+  expect(JSON.stringify(chain)).not.toMatch(/handIndex|queriedBySeat|answers/);
+  for (const source of [attacker, defender, rejoined, history]) {
+    const action = source.store.getState()[0].actions[0];
+    expect(action.id).toBe(original.id);
+    if (source !== history) expect(action.rootSeq).toBe(rootSeq);
+    expect(actionCounterChain(action)).toEqual(chain);
+  }
   const settled = extractBatchEvents(
     game,
     redactEvents(game.gameEvents, 2),
@@ -373,12 +421,13 @@ it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播�
     marchInspectionOf(before),
     before.pendingReaction,
   );
-  const broadcast = new RecentBroadcast();
+  const publicActions = new PublicActions();
   const changes: SeatChange[] = [];
-  broadcast.accept(game, batch, [], {
+  publicActions.accept(game, batch, [], {
     cues: events,
     starts: cursors.cueStarts,
     trades: cursors.trades,
+    skillIncomes: cursors.skillIncomes,
     changes,
     previous: before,
   });
@@ -399,7 +448,7 @@ it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播�
     response: { seat: 1, cardId: "半路杀出" },
   });
   expect(sink.calls.some(({ op }) => op === "duelSigns")).toBe(false);
-  const march = broadcast.store
+  const march = publicActions.store
     .getState()
     .flatMap(({ actions }) => actions)
     .find((action) => action.march)?.march;
@@ -447,20 +496,19 @@ it("旁观六张拆招后立即开拦检，原计已可回查整链终判，旧�
     applySeatEventsForTest(replica, game, 2, batch);
     useNetStore.getState().pushEventBatch(replica.snapshot.events);
     fx.play(before.players.map(({ position }) => position));
-    const { publicCards, pendingPublicCards, strike } = useFxStore.getState();
+    const { publicCards, pendingPublicCards, strike, progress } = useFxStore.getState();
     expect(visiblePublicCards(replica.snapshot, publicCards).table).toMatchObject({
       kind: "inspection",
       tileIndex: checkpoint.index,
     });
     expect(pendingPublicCards.map((card) => card.table.stage)).toEqual([]);
     expect(strike.pending).toEqual([]);
-    const original = fx.broadcasts.store.getState()[0].actions.find((row) => row.verdict)!;
-    expect(
-      original.receipts.flatMap((row) =>
-        row.kind === "notice" && row.response?.kind === "played" ? [row.response.seat] : [],
-      ),
-    ).toEqual([1, 0, 1, 0, 1]);
-    expect(original.receipts.at(-1)).toMatchObject({
+    const original = fx.publicActions.store.getState()[0].actions.find((row) => row.verdict)!;
+    const visible = visibleStrikeAction(original, strike, progress?.seq);
+    const chain = actionCounterChain(visible)!;
+    expect(chain.links.map(({ card }) => card.seat)).toEqual([1, 0, 1, 0, 1]);
+    expect(chain.targetSeats).toEqual([1]);
+    expect(visible.receipts.at(-1)).toMatchObject({
       response: { kind: "voided", seat: 1, cardId: "投石" },
     });
     fx.alignMarch(0);
@@ -549,7 +597,25 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     queue({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" });
     queue({ type: "respondReaction", seat: 0, use: true, cardId: "识破诡计" });
     expect(game.turnPhase).toBe("AwaitingReaction");
-    await clock.tickAsync(PUBLIC_CARDS.enterMs * 2);
+    const { log } = projectSeatSummary(game, 0);
+    const visible = () => {
+      const groups = fx.publicActions.store.getState();
+      const { progress, strike } = useFxStore.getState();
+      const report = visibleWarReport(readWarReport(log), log, groups, strike, progress);
+      return {
+        report: report.map(({ brief }) => brief).join(""),
+        action: visibleStrikeAction(groups[0].actions[0], strike, progress?.seq),
+      };
+    };
+    await clock.tickAsync(0);
+    expect(visible().report).not.toContain("识破诡计");
+    await clock.tickAsync(PUBLIC_CARDS.enterMs);
+    expect(visible().report).toContain("吴 打出【识破诡计】");
+    expect(visible().report).not.toContain("魏 打出【识破诡计】");
+    expect(visible().action.receipts).toHaveLength(2);
+    await clock.tickAsync(PUBLIC_CARDS.enterMs);
+    expect(visible().report).toContain("魏 打出【识破诡计】");
+    expect(visible().action.verdict).toBeUndefined();
     expect(frames).toHaveLength(3);
 
     const income = queue({ type: "respondReaction", seat: 1, use: false });
@@ -672,6 +738,15 @@ it("同回合连发两次横征，第一张的旧牌和结算不能覆盖第二�
       );
     }
     expect(game.pendingReaction?.view).toMatchObject({ cardId: "识破诡计", userSeat: 1 });
+    const [second, first] = fx.publicActions.store.getState()[0].actions;
+    expect(first.rootSeq).not.toBe(second.rootSeq);
+    expect(actionCounterChain(first)).toBeUndefined();
+    expect(actionCounterChain(second)).toMatchObject({
+      root: { seat: 0, cardId: "横征暴敛" },
+      targetSeats: [1],
+      links: [{ order: 1, card: { seat: 1 } }],
+      verdict: undefined,
+    });
     await clock.tickAsync(PUBLIC_CARDS.enterMs * 2 + PUBLIC_CARDS.readMs);
     const current = publicCardsForSnapshot(projectSeatSummary(game, 0));
     expect(seen).toMatchObject([

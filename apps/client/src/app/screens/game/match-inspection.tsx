@@ -1,8 +1,6 @@
 import { useCallback, useState } from "react";
-import { useStore } from "zustand";
 import type { GameController } from "@app/controllers/controller";
 import { OnlineController } from "@app/controllers/online";
-import { syncMarchPosition } from "@app/fx/useMarch";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { DialogPeekInspection, DialogPeekMenu } from "@app/hooks/dialog-stack";
 import type { SeatView } from "@app/store/gameStore";
@@ -14,11 +12,19 @@ import { SettingsDialog } from "./SettingsDialog";
 import { WarlordsOverview } from "./WarlordsOverview";
 import { useWarReport, WarReportDrawer } from "./WarReportDrawer";
 
-/** 定位跟随在途棋子。查单席才对齐该席，打开总览则对齐全桌。 */
+/** 查单席只对齐该席，打开总览则对齐全桌。 */
 export function useMatchInspection(
   controller: GameController,
   { snapshot, seat: selfSeat }: SeatView,
-  { players, tokenBoard, warlords, playback, progress, piles }: ReturnType<typeof useMatchSeats>,
+  {
+    tokenBoard,
+    warlords,
+    playback,
+    progress,
+    piles,
+    groups,
+    cashGroups,
+  }: ReturnType<typeof useMatchSeats>,
   resumeMenu: () => void,
   {
     connDown,
@@ -42,16 +48,6 @@ export function useMatchInspection(
   }>();
   // 暂收后另开的总览由查阅栈管理。undefined 为关闭，null 打开总览，座位号直达单席。
   const [peekSeat, setPeekSeat] = useState<number | null>();
-  const [locatedSeat, setLocatedSeat] = useState<number>();
-  // 破产后副本仍保留出局格供退场使用，不再作为沙盘与题头的定位。
-  if (locatedSeat !== undefined && players[locatedSeat].isBankrupt) setLocatedSeat(undefined);
-  const locateSeat = useCallback(
-    (seat: number) => {
-      syncMarchPosition(players[seat].id);
-      setLocatedSeat((current) => (current === seat ? undefined : seat));
-    },
-    [players],
-  );
   const inspectWarlords = useCallback(
     (seat: number | null) => {
       if (seat === null) controller.alignMarches();
@@ -98,6 +94,7 @@ export function useMatchInspection(
         onInspect={inspectWarlords}
         onInspectCity={inspectCity}
         warlords={warlords}
+        visibleGroups={cashGroups}
         standings={standings}
         winner={winner}
         seatBoard={tokenBoard}
@@ -113,7 +110,6 @@ export function useMatchInspection(
   // 从设置查看战报、牌堆或玩家详情时，设置作为返回位置一直挂载。
   const [query, setQuery] = useState<"settings" | "report" | "piles" | "players" | null>(null);
   const settingsOpen = query !== null;
-  const groups = useStore(controller.broadcasts);
   const logFailure = controller instanceof OnlineController ? controller.publicLogFailure : null;
   const report = useWarReport({
     snapshot,
@@ -180,9 +176,6 @@ export function useMatchInspection(
   }
 
   return {
-    locatedSeat,
-    locateSeat,
-    cancelLocation: () => setLocatedSeat(undefined),
     openWarlords,
     openOverview,
     closeWarlordsInspection,
@@ -196,7 +189,6 @@ export function useMatchInspection(
           {details(peekSeat, activeSeat, closeWarlordsInspection)}
         </DialogPeekInspection.Provider>
       ),
-    groups,
     logFailure,
     openSettings,
     warUnread: report.unread,

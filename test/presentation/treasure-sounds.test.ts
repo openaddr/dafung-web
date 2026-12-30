@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { readPublicActions } from "@app/fx/public-actions";
+import { seatCashEntries } from "@app/fx/seat-cash-history";
 import { extractBatchEvents } from "@app/fx/event-extract";
 import { present } from "@app/fx/orchestrator";
 import { publicExploration } from "@app/fx/public-cards";
@@ -13,6 +14,7 @@ import {
   pinDice,
 } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
+import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { redactEvents } from "@dafung/core/room/seat-projection";
 import { finishSetup, makeEngine as makeTestGame } from "../guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
@@ -138,8 +140,8 @@ it("旁观席在寻宝活窗只见原骰，略胜一筹改判后重新归座仍�
   engine.submitCommand({ type: "useJinnang", cardId: "兵粮寸断", handIndex: 1, targets: [1] });
   applySeatEventsForTest(resumed, engine, 1);
   expect(resumed.snapshot.lastExploration).toBeNull();
-  const history = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, engine.board);
-  const explorations = history.groups
+  const history = readPublicActions(seatReplicaForTest(engine, 1).snapshot, engine.board, 1);
+  const explorations = history
     .flatMap((group) => group.actions)
     .filter((action) => action.exploration !== null);
   expect(explorations).toMatchObject([
@@ -175,13 +177,25 @@ it("窃得珍宝只响玉佩，得印静音，被动得银沿用归账声", asyn
   const calls = await playCommand(engine, { ...play, targets: [1] });
 
   expect(engine.players[0].treasures).toEqual([treasure]);
-  const { groups } = readBroadcastHistory(seatReplicaForTest(engine, 1).snapshot, engine.board);
+  const snapshot = seatReplicaForTest(engine, 1).snapshot;
+  const groups = readPublicActions(snapshot, engine.board, 1);
   expect(groups[0].actions[0].receipts).toContainEqual(
     expect.objectContaining({ kind: "notice", text: `魏 窃得蜀的「${treasure.name}」` }),
   );
+  const board = readSeatBoard(snapshot.players, engine);
+  const entries = (seat: number) =>
+    seatCashEntries(seat, board, groups[0], groups[0].actions[0], snapshot.log);
+  expect(entries(0)).toMatchObject([
+    { reason: "得陇望蜀", amount: 20, detail: `魏从蜀窃得${treasure.name}` },
+  ]);
+  expect(entries(1)).toEqual([]);
   expect(calls.filter((call) => call.op === "seal")).toMatchObject([{ char: "得", sound: null }]);
   expect(calls.filter((call) => call.op === "cashFly")).toMatchObject([
-    { arrivalCues: [{ event: "coin" }] },
+    {
+      arrivalCues: [
+        { event: "coin", skill: { seat: 0, cash: 20, source: { treasure: { id: treasure.id } } } },
+      ],
+    },
   ]);
   expect(calls.filter((call) => call.op === "sound")).toEqual([
     { op: "sound", event: "stealTreasure" },

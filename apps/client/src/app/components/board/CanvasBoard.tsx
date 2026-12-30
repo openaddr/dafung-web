@@ -137,7 +137,6 @@ export function CanvasBoard({
   const painted = image === null ? null : image.cities;
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
-  const displayed = useRef({ artwork: painted, cities });
   const paintCities = useMemo(() => {
     // 仅底图变化才等待异步栅格化，纯读数和逐格定位可直接更新。
     const previous = previousPaintCities.current;
@@ -149,9 +148,7 @@ export function CanvasBoard({
   }, [cities]);
   useLayoutEffect(() => {
     previousPaintCities.current = paintCities;
-    // 城匾和读屏可能比贴图更新。换图期间保留该画面最后展示的读数。
-    if (painted === paintCities) displayed.current = { artwork: painted, cities };
-  }, [paintCities, painted, cities]);
+  }, [paintCities]);
   const sameMap =
     painted === paintCities ||
     (painted !== null &&
@@ -200,10 +197,8 @@ export function CanvasBoard({
       // 同图重排先同步投影最近一份完整图稿。新城况或更高清的贴图仍整批提交。
       if (sameMap && last) {
         if (changed.length) {
-          // 只立即替换已交接的城，其余城况等待各自图稿。
-          const cities = [
-            ...(displayed.current.artwork === last.cities ? displayed.current.cities : last.cities),
-          ];
+          // 仅缓存底图，城匾和读屏由此刻已揭晓的座位资料直接绘制。
+          const cities = [...last.cities];
           const sprites = [...last.sprites];
           let complete = last.scale >= scale && !sprites.includes(null);
           for (const index of changed) {
@@ -285,13 +280,7 @@ export function CanvasBoard({
   }, [layout, pixelRatio, paintCities, sameMap, art]);
 
   const ready = failure === undefined && sameMap;
-  const paintedCities = !ready
-    ? []
-    : painted === paintCities
-      ? cities
-      : displayed.current.artwork === painted
-        ? displayed.current.cities
-        : painted;
+  const paintedCities = ready ? cities : [];
   const reportedFirstPaint = useRef(false);
   useLayoutEffect(() => {
     if (reportedFirstPaint.current) return;
@@ -326,7 +315,7 @@ export function CanvasBoard({
           {paintedCities.map((city, index) => {
             const { tile } = city;
             const locating = tile.index === seatLocation?.tileIndex;
-            const marked = cities[index].state.isSeatLocation && !(locating && seatLocation.moving);
+            const marked = city.state.isSeatLocation && !(locating && seatLocation.moving);
             const reading = tile.index === quickLookTile;
             const loading = image!.sprites[index] === null;
             return marked || reading || loading ? (
@@ -350,7 +339,7 @@ export function CanvasBoard({
         <BoardCityTargets
           layout={layout}
           cities={cities}
-          paintedCities={paintedCities}
+          ready={ready}
           onTileClick={onTileClick}
           targetsOnly={targetsOnly}
         />

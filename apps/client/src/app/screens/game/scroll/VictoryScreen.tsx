@@ -18,7 +18,9 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
-import type { BroadcastAction } from "@app/fx/recent-broadcast";
+import type { PrizeIncome } from "@app/fx/contest-standings";
+import { bankruptcySummary } from "@app/fx/settlement-reading";
+import type { PublicAction } from "@app/fx/public-actions";
 import { finishPresentation } from "@app/fx/orchestrator";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
@@ -40,7 +42,8 @@ type VictoryResult = {
   statistics: MatchStatistics;
   trendContest: TrendContest | null;
   contestPrize: ContestPrizeReceipt | null;
-  bankruptcy?: BroadcastAction["bankruptcy"];
+  prizeIncome?: PrizeIncome;
+  exitAction?: PublicAction;
   selfSeat: number;
   round: number;
   seatBoard: SeatBoard;
@@ -313,7 +316,10 @@ function VictoryScroll({
   fireworks: boolean;
   onSealLanded: () => void;
 }) {
-  const { winner, seatBoard, round } = result;
+  const { winner, seatBoard, round, exitAction } = result;
+  const bankruptcy = exitAction?.bankruptcy;
+  const exit =
+    bankruptcy && bankruptcySummary(bankruptcy, seatBoard.seats, exitAction.tradeUpgrade);
   return (
     <section className="victory-scroll" aria-label="胜者画卷">
       <h1 data-testid={T.victoryTitle} className="victory-heading font-brush">
@@ -353,12 +359,12 @@ function VictoryScroll({
           <span>{victoryCause(result)}</span>
           <span>第 {round} 轮</span>
         </p>
-        {result.bankruptcy && (
+        {bankruptcy && exit && (
           <span>
-            {seatBoard.seats[result.bankruptcy.seat].guohao}
-            {result.bankruptcy.title}
-            {result.bankruptcy.returned && "，回到牌堆"}
-            {result.bankruptcy.secondary && ` · ${result.bankruptcy.secondary}`}
+            {seatBoard.seats[bankruptcy.seat].guohao}
+            {exit.title}
+            {bankruptcy.returned && "，回到牌堆"}
+            {exit.secondary && ` · ${exit.secondary}`}
           </span>
         )}
         <DuelReceipts board={seatBoard} duels={result.statistics.duels} />
@@ -454,6 +460,7 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
                 <TrendStandings
                   contest={contest}
                   prize={props.contestPrize}
+                  income={props.prizeIncome}
                   players={props.players}
                   selfSeat={props.selfSeat}
                   round={props.round}

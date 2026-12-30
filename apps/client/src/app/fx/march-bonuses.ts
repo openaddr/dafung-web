@@ -4,11 +4,20 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { isTriggerSkill, skillById } from "@dafung/core/engine/skills";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { MarchRoll } from "./presentation";
 
 export type MarchBonus =
   | { kind: "trend"; steps: number }
   | { kind: "jinnang"; cardId: string; steps: number }
   | { kind: "skill"; seat: number; skillId: string; steps: number };
+
+/** 沙盘和公开行动保留相同的原骰与计划，提前停下也不改写计划。 */
+export function marchPlan(
+  { die, totalSteps }: Pick<MarchRoll, "die" | "totalSteps">,
+  bonuses: readonly MarchBonus[] | undefined,
+) {
+  return { die, totalSteps, ...(bonuses?.length && { bonuses }) };
+}
 
 /** 急行令在公开宣布后立即生效。预览和行军按牌名合计同一实际回合的增步。 */
 export function addMarchOrder(bonuses: MarchBonus[], cardId: string) {
@@ -65,10 +74,4 @@ export function currentMarchBonuses(
 ) {
   const { bonuses, roll } = currentMarch(snapshot);
   return stage === "pending" && roll ? [] : bonuses;
-}
-
-export function landingRoll(snapshot: SeatSnapshot, seat: number) {
-  const { roll, bonuses } = currentMarch(snapshot);
-  if (!roll || roll.seat !== seat) throw new Error("落地抉择缺少行军席本回合的掷骰");
-  return { die: roll.die, totalSteps: roll.totalSteps, ...(bonuses.length > 0 && { bonuses }) };
 }

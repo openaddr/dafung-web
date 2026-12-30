@@ -55,7 +55,7 @@ it("重复校准复用沙盘和座位，城防变化只更新城主", async () =
   });
   let current: ReturnType<typeof useMatchSeats>;
   function Seats() {
-    current = useMatchSeats(seat.view, map);
+    current = useMatchSeats(seat.view, map, []);
     return null;
   }
   function calibrate() {
@@ -941,10 +941,12 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 0");
     expect(cityTarget.getAttribute("aria-description")).not.toContain("到期");
     expect(roof()).toBe(firstRoof);
-    // 新轮廓尚未提交，城匾与读屏都应保留刚刚显示的无盾读数。
+    // 火路贴图尚未提交，城匾与读屏先跟随已经揭晓的护盾，原城楼与触区保持稳定。
     act(() => renderBoard(highlighted));
-    expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 0");
-    expect(cityTarget.textContent).not.toContain("＋6");
+    expect(cityTarget.getAttribute("aria-description")).toContain("防御 30／40，护盾 6");
+    expect(cityTarget.textContent).toContain("30＋6");
+    expect(roof()).toBe(firstRoof);
+    expect(touchBounds()).toEqual(hit);
     await commitCity(highlighted);
     expect(cityTarget.textContent).toContain("30＋6");
     expect(cityTarget.hasAttribute("data-city-seat-location")).toBe(true);

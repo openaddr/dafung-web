@@ -17,8 +17,7 @@ import {
 } from "./city-strike";
 import { paymentForHit } from "./city-settlement";
 import type { createMarchExtractor } from "./march-extract";
-import type { TreasureTrades } from "./treasure-receipts";
-import { nextReceiptIndex } from "./settlement-receipt";
+import type { SkillIncomes } from "./skill-income";
 import type {
   CashArrivalCue,
   CashPresentationEvent,
@@ -108,7 +107,6 @@ function recordIncome(
     playerId: id,
     guohao,
     amount: delta,
-    cashBefore: cashAfter - delta,
     cashAfter,
   });
   const receipt = {
@@ -116,6 +114,7 @@ function recordIncome(
     turn: event.turn,
     round,
     complete: lastCityIncome,
+    ...(!lastCityIncome && { throughTile: tileIndexOfProperty(state.board, cityIncomePropertyId) }),
     rewards,
   } as const;
   cursors.cityIncome = lastCityIncome ? null : receipt;
@@ -174,30 +173,7 @@ function balancesBefore(
   return balances;
 }
 
-/** 一次失银会依次派发多席渔利。只认各次触发前最近的实际支出，买城没有失银时机。 */
-function triggeringLoss(state: BatchState, events: readonly GameEvent[], i: number) {
-  for (let j = i - 1; j >= 0 && events[j].turn === events[i].turn; j--) {
-    const event = events[j];
-    if (event.kind === "cashChanged" && event.delta < 0)
-      return {
-        seat: eventSeat(state.players, event),
-        amount: -event.delta,
-        ...(event.cityCashLoss && {
-          capital: tileIndexOfProperty(state.board, event.cityCashLoss.propertyId),
-        }),
-      };
-    if (event.kind === "treasureTraded") return { seat: event.buyerSeat, amount: event.price };
-    if (event.kind === "assetLiquidated") {
-      // 银行债先变卖，再派发失银，最后才公开清偿回执。托管珍宝在失银前已有交割。
-      const paid = events.slice(i).find((item) => item.kind === "bankruptcySettled");
-      if (paid?.turn !== event.turn || paid.creditor !== null) throw new Error("缺少银行清偿回执");
-      return { seat: eventSeat(state.players, paid), amount: paid.amountPaid };
-    }
-  }
-  throw new Error("渔利缺少触发失银的回执");
-}
-
-/** 横征按首笔实扣前的读数遮住本组变化，绝不按人数推算。 */
+/** 横征按实扣回执聚合付款席和汇总款，零额同拍揭晓。 */
 function levyPayment(
   state: BatchState,
   events: readonly GameEvent[],
@@ -207,7 +183,6 @@ function levyPayment(
   bonuses: LevyPayment["bonuses"],
   aim?: CardAim,
 ): LevyPayment {
-  const amounts = new Map<number, number>();
   const collector = eventSeat(state.players, events[end]);
   const payers = new Set<number>();
   const receipts = new Map<number, { delta: number }>();
@@ -227,17 +202,12 @@ function levyPayment(
       }
       receipts.set(seat, { delta: event.delta === 0 ? 0 : event.delta });
     }
-    if (event.delta === 0) continue;
-    amounts.set(seat, (amounts.get(seat) ?? 0) + event.delta);
   }
-  const balances = balancesBefore(state, events, start, amounts.keys());
   const first = events[start];
   return {
     kind: "levy",
     turn: first.turn,
     first,
-    balances,
-    changes: amounts,
     aim,
     payers,
     receipts,
@@ -246,14 +216,14 @@ function levyPayment(
   };
 }
 
-/** 城损与实收只按本批命中配对。卖家读数从上批仍在途的交割接续。 */
+/** 城损与实收只按本批命中配对。卖家的后续收支从上批仍在途的交割接续。 */
 export function createCashExtractor(
   state: BatchState,
   events: readonly GameEvent[],
   cursors: CashCursors & {
     readonly jinnang: (JinnangSettlement & { aim: CardAim }) | null;
     readonly marchRoll: MarchRoll | null;
-    readonly trades: TreasureTrades;
+    readonly skillIncomes: SkillIncomes;
   },
   march: Pick<ReturnType<typeof createMarchExtractor>, "tokens" | "tokenAnchor" | "recordSupply">,
   pendingPayments: readonly PendingPayment[],
@@ -262,15 +232,14 @@ export function createCashExtractor(
   let current: { damage: CityDamage; loss: StrikeLoss } | undefined;
   let paidSkill: Extract<GameEvent, { kind: "skillFired" }> | undefined;
   const marchWaves = new Map<MarchRoll, object>();
-  const deliveries = new Set(cursors.trades.values());
-  const buyerSkills = new Map<TreasureRecord, PassiveSkillCue>();
+  const buyerSkills = new Map<TreasureDelivery, PassiveSkillCue>();
   // 横征逐席扣款时先派发失银技能，最后一笔才是出牌席的汇总款。
   let levyBonuses: LevyPayment["bonuses"] = [];
   // 只续记交割仍在途的卖家。横征逐席实扣与收款席的汇总铜钱同拍揭晓。
-  const sellerBalances = new Map<number, number>();
+  const pendingSellers = new Set<number>();
   for (const row of pendingPayments)
     if (row.kind === "treasureTraded" || row.kind === "sellerChange")
-      sellerBalances.set(row.sellerSeat, row.sellerCashAfter);
+      pendingSellers.add(row.sellerSeat);
   let levyPayments: SellerCash[] = [];
   let levyStart: number | undefined;
   function levyReceipt(end: number): CashArrivalCue {
@@ -299,20 +268,19 @@ export function createCashExtractor(
     return balancesBefore(state, events, i, [seat]).get(seat)!;
   }
 
-  function trade(ev: TreasureDelivery, i: number, treasure: TreasureRecord): CashPresentationEvent {
+  function trade(ev: TreasureDelivery, treasure: TreasureRecord): CashPresentationEvent {
     if (!Number.isSafeInteger(ev.sellerCashAfter) || ev.sellerCashAfter < ev.price)
       throw new Error(`珍宝交割卖家余额无效：${ev.treasureId}`);
-    sellerBalances.set(ev.sellerSeat, ev.sellerCashAfter);
+    pendingSellers.add(ev.sellerSeat);
     // 权威先报告买家实际得宝和技能入账，随后才报告双方交割。只随这一件宝交接。
-    const skill = buyerSkills.get(treasure);
-    const buyerCashBefore = balanceBefore(i, ev.buyerSeat) - (skill ? skill.cash! : 0);
+    const skill = buyerSkills.get(ev);
     // 交易发生在访客停驻的城，城主本人的棋子可能远在别处。
     const tileIndex = tokens[ev.buyerSeat].position;
     return cashMotion(state, ev.sellerSeat, tileIndex, ev.price, false, {
       event: "cashTransfer",
       ...(skill && { skill }),
       gainSeal: { tileIndex, char: "得", tone: "gold" },
-      sellerCash: [{ ...ev, payment: ev, treasure, buyerCashBefore }],
+      sellerCash: [{ ...ev, payment: ev, treasure }],
     });
   }
 
@@ -321,20 +289,15 @@ export function createCashExtractor(
     i: number,
   ): CashPresentationEvent | CityIncome | undefined {
     const seat = eventSeat(state.players, ev);
-    const cashBefore = sellerBalances.get(seat);
     let change: SellerCash | undefined;
-    if (cashBefore !== undefined && ev.delta !== 0) {
+    if (pendingSellers.has(seat) && ev.delta !== 0) {
       if (ev.reason === "levyAll" || ev.reason === "skill") {
-        const sellerCashAfter = cashBefore + ev.delta;
-        sellerBalances.set(seat, sellerCashAfter);
         change = {
           kind: "sellerChange",
           turn: ev.turn,
           sellerSeat: seat,
-          cashBefore,
-          sellerCashAfter,
         };
-      } else sellerBalances.delete(seat);
+      } else pendingSellers.delete(seat);
     }
     if (ev.reason === "city-income") return recordIncome(state, ev, cursors);
     if (current && paymentForHit(ev, current.damage, current.loss.takeover?.toSeat)) {
@@ -356,16 +319,9 @@ export function createCashExtractor(
       ev.reason === "supply",
       ev.reason === "levyAll" && ev.delta > 0 ? levyReceipt(i) : cashChangeSound(ev, cursors),
     );
-    // 时机派发器在效果落账后立即报告触发。只把同席紧邻的技能实收交给该枚铜钱。
-    const next = events[nextReceiptIndex(events, i)];
-    if (
-      ev.reason === "skill" &&
-      next?.kind === "skillFired" &&
-      next.seat === seat &&
-      next.turn === ev.turn &&
-      cash.sound &&
-      cash.sound !== "pay"
-    ) {
+    const income = cursors.skillIncomes.get(ev);
+    if (income && cash.sound && cash.sound !== "pay") {
+      const { trigger: next, loss, gain } = income;
       paidSkill = next;
       const skill: PassiveSkillCue = {
         kind: "passiveSkill",
@@ -374,16 +330,10 @@ export function createCashExtractor(
         cash: ev.delta,
       };
       // 得陇望蜀只认本次实际入手的珍宝。
-      if (next.moment === "TreasureGained") {
-        const gain = events
-          .slice(0, i)
-          .reverse()
-          .find((item) => item.kind === "treasureGained");
-        if (!gain || gain.seat !== seat || gain.turn !== ev.turn)
-          throw new Error("得陇望蜀缺少得宝回执");
+      if (gain) {
         skill.source = { kind: "treasure", treasure: gain.treasure };
-        if (deliveries.has(gain.treasure)) {
-          buyerSkills.set(gain.treasure, skill);
+        if (gain.transfer?.kind === "treasureTraded") {
+          buyerSkills.set(gain.transfer, skill);
           return;
         }
       }
@@ -393,16 +343,10 @@ export function createCashExtractor(
         ...(next.skillId === "chubianbujing" && cursors.jinnang && { jinnang: cursors.jinnang }),
       };
       cash.from = tokenAnchor(seat);
-      if (next.moment === "CashLost") {
-        const loss = triggeringLoss(state, events, i);
-        const { capital } = loss;
-        skill.source = {
-          kind: "loss",
-          guohao: state.players[loss.seat].guohao,
-          amount: loss.amount,
-          ...(capital !== undefined && { capital: state.board.at(capital).name }),
-        };
-        cash.from = capital === undefined ? tokenAnchor(loss.seat) : { tileIndex: capital };
+      if (loss) {
+        skill.source = loss;
+        cash.from =
+          loss.tileIndex === undefined ? tokenAnchor(loss.seat) : { tileIndex: loss.tileIndex };
         if (levyStart !== undefined) {
           if (change) levyPayments.push(change);
           levyBonuses.push({ skill, playerId: cash.playerId, from: cash.from });
@@ -440,7 +384,10 @@ export function createCashExtractor(
           cash.from = tokenAnchor(roll.seat);
         }
       }
-      if (change) cash.sound = { ...cash.sound, sellerCash: [change] };
+      if (change) {
+        if (loss) change.payment = loss.payment;
+        cash.sound = { ...cash.sound, sellerCash: [change] };
+      }
     }
     if (cash.kind === "supplyRain") {
       const supply = cash.sound && cash.sound !== "pay" ? cash.sound.supply : undefined;

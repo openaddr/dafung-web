@@ -6,16 +6,21 @@ import {
 } from "@dafung/core/protocol/seat-queries";
 import { useStablePlayers, type SeatView } from "@app/store/gameStore";
 import { useFxStore } from "@app/fx/fxStore";
-import { pendingHoldings, pendingStrikeCash } from "@app/fx/city-strike";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import { readCashVisibility } from "@app/fx/cash-visibility";
+import { visibleCityPlayers } from "@app/fx/city-visibility";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { revealedCityAction } from "@app/fx/city-damage-history";
 import { expansionOf } from "@dafung/core/engine/world-trend";
 import { marchInspectionOf } from "@app/fx/presentation";
-import { visibleTradePlayers } from "@app/fx/settlement-reading";
+import { visibleTreasurePlayers } from "@app/fx/settlement-reading";
 import { useCapitalBoard } from "./useCapitalPick";
 
 /** 决策看本席副本，沙盘、席位格和查阅按同一批演出进度揭晓。 */
-export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
+export function useMatchSeats(
+  seatView: SeatView,
+  map: SeatBoardMap,
+  groups: readonly PublicActionGroup[],
+) {
   const { snapshot, seat: selfSeat, decisionPoint, autopilotOn } = seatView;
   // 内容不变时复用座位状态和查询结果，供沙盘和查阅弹层共用。
   const capitalBoard = useCapitalBoard(seatView);
@@ -28,6 +33,7 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
   );
   const progress = useFxStore((s) => s.progress);
   const playback = useFxStore((s) => s.strike);
+  const pendingCards = useFxStore((s) => s.pendingPublicCards);
   const pendingSeatChanges = useFxStore((s) => s.pendingSeatChanges);
   // 可操作时交还本席最新局面。只读期间，余段行军到达时才公开拦停者和落点。
   const stop =
@@ -35,26 +41,26 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
       ? pendingSeatChanges.find((row) => row.interception)
       : undefined;
   const approaching = stop?.interception;
+  const supplies = useFxStore((s) => s.pendingSupplies);
+  const cash = useMemo(
+    () =>
+      readCashVisibility(groups, players, {
+        playback,
+        progress,
+        changes: pendingSeatChanges,
+        supplies,
+      }),
+    [groups, players, playback, progress, pendingSeatChanges, supplies],
+  );
   // 决策始终用权威城况。落「据」印前，沙盘与名下城池仍按进驻前显示。
   const visiblePlayers = useMemo(() => {
-    const purchases = pendingSeatChanges.flatMap(({ seat, purchase }) =>
-      purchase ? [{ seat, ...purchase }] : [],
-    );
-    const before = pendingHoldings(playback);
-    if (!purchases.length && !before.size) return players;
-    return players.map((player, seat) => {
-      const pending = purchases.filter((row) => row.seat === seat);
-      const properties = player.properties.filter((city) => !before.has(city.propertyId));
-      for (const prior of before.values()) if (prior.seat === seat) properties.push(prior.holding);
-      return {
-        ...player,
-        cash: pending.length ? pending[0].cashBefore : player.cash,
-        properties: properties.filter(
-          (city) => !pending.some((row) => row.propertyId === city.propertyId),
-        ),
-      };
+    const owners = visibleCityPlayers(players, playback, pendingSeatChanges);
+    if (capitalBoard.capitals || !cash.heldBalances.size) return owners;
+    return owners.map((player, seat) => {
+      const held = cash.heldBalances.get(seat);
+      return held === undefined ? player : { ...player, cash: held };
     });
-  }, [players, pendingSeatChanges, playback]);
+  }, [players, playback, pendingSeatChanges, cash, capitalBoard.capitals]);
   const inspectionMarch = marchInspectionOf(snapshot);
   const inspectionSeat = approaching ? approaching.mover : inspectionMarch?.seat;
   const inspectionTile = approaching ? approaching.inspectionTile : inspectionMarch?.tileIndex;
@@ -74,76 +80,46 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     () => readSeatDetails(visiblePlayers, selfSeat),
     [visiblePlayers, selfSeat],
   );
-  const supplies = useFxStore((s) => s.pendingSupplies);
+  // 决策可先于上一回合的行军结束。本席开场摸牌随手牌架一起开放，制衡换入仍等第二拍。
+  const openingDraw =
+    !autopilotOn && seatView.decisionOptions?.kind === "playJinnang"
+      ? groups
+          .find((group) => group.kind === "turn" && group.turn === snapshot.turnNumber)
+          ?.actions.find(
+            ({ draw }) => draw?.origin === "turn" && draw.seat === selfSeat && draw.count !== null,
+          )?.draw
+      : undefined;
   const warlords = useMemo(() => {
-    const visible = visibleTradePlayers(publicSeats, playback);
-    if (
-      capitalBoard.capitals ||
-      (!pendingSeatChanges.length && !playback.pending.length && !supplies.length)
-    )
-      return visible;
+    const visible = visibleTreasurePlayers(publicSeats, playback, pendingCards, pendingSeatChanges);
     return visible.map((player, seat) => {
-      const changes = pendingSeatChanges.filter((row) => row.seat === seat);
-      const prior = approaching && changes.find((row) => row.interception)?.hand;
-      const supply = supplies.find((entry) => entry.seat === seat);
-      const purchase = changes.find((row) => row.purchase)?.purchase;
-      // 与席位格共用交割前的绝对余额。行军途经另按离城逐笔揭晓。
-      const held = pendingStrikeCash(playback, seat, supply, purchase);
-      let cash = held === null ? player.cash : held;
-      for (const change of changes) {
-        const pass = change.passed?.source;
-        if (held === null) {
-          if (pass || seat !== selfSeat || decisionPoint === null || autopilotOn)
-            cash -= change.cash;
-        } else if (pass?.kind === "city") {
-          // 同回合只有落地成交、旧火和轮末收益的前值包含离城收入。更早的在途余额不能重复扣。
-          const { turn } = pass.march;
-          const before = playback.pending.filter(
-            (item) =>
-              item.turn < turn ||
-              (item.turn === turn &&
-                (item.kind === "levy" ||
-                  item.kind === "sellerChange" ||
-                  (item.kind === "strikeResult" && item.loss?.origin !== "burning"))),
-          );
-          if (
-            !supply &&
-            !purchase &&
-            pendingStrikeCash({ ...playback, pending: before }, seat) === null
-          )
-            cash -= change.cash;
-        }
-      }
-      return { ...player, cash, ...(prior && { jinnangHandCount: prior.count }) };
+      const prior = capitalBoard.capitals
+        ? undefined
+        : pendingSeatChanges.find(
+            (row) => row.seat === seat && row.hand && row.seq !== openingDraw?.seq,
+          )?.hand;
+      return {
+        ...player,
+        cashHeld: cash.heldBalances.has(seat),
+        jinnangHandCount: prior ? prior.count : player.jinnangHandCount,
+        skipNextDraw: prior ? prior.skipNextDraw : players[seat].skipNextDraw,
+      };
     });
   }, [
+    capitalBoard.capitals,
+    pendingSeatChanges,
+    openingDraw,
     publicSeats,
     playback,
-    approaching,
-    pendingSeatChanges,
-    supplies,
-    selfSeat,
-    decisionPoint,
-    autopilotOn,
-    capitalBoard.capitals,
+    pendingCards,
+    players,
+    cash,
   ]);
-  // 本席手牌立即可用。其他席的摸牌与出牌随公开播报揭晓，读屏沿用同一读数。
-  const railPlayers = useMemo(() => {
-    return warlords.map((player, seat) => {
-      let { skipNextDraw } = players[seat];
-      let { jinnangHandCount } = player;
-      if (!capitalBoard.capitals) {
-        const prior = pendingSeatChanges.find((row) => row.seat === seat && row.hand)?.hand;
-        if (prior) {
-          if (seat !== selfSeat) jinnangHandCount = prior.count;
-          skipNextDraw = prior.skipNextDraw;
-        }
-      }
-      return { ...player, jinnangHandCount, skipNextDraw };
-    });
-  }, [capitalBoard.capitals, pendingSeatChanges, warlords, players, selfSeat]);
   return {
     capitalBoard,
+    groups,
+    cashGroups: cash.groups,
+    pendingCashRounds: cash.pendingCashRounds,
+    prizePending: cash.prizeCashPending || pendingSeatChanges.some((row) => row.prize),
     players,
     seatBoard,
     decisionBoard,
@@ -158,7 +134,6 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
     selfPlayer,
     hand: approaching && stop.seat === selfSeat ? approaching.hand : hand,
     warlords,
-    railPlayers,
     pendingSeatChanges,
     playback,
     progress,
@@ -167,7 +142,7 @@ export function useMatchSeats(seatView: SeatView, map: SeatBoardMap) {
 
 /** 副本可在接城前就记下领奖资格。原大势栏跟着实际归账，换席后仍可核对上回合。 */
 export function expansionReceipt(
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   { snapshot: { trend, turnNumber }, seat }: SeatView,
   { playback, progress, seatBoard, pendingSeatChanges }: ReturnType<typeof useMatchSeats>,
 ) {

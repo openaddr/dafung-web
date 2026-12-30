@@ -80,8 +80,8 @@ export abstract class GameController {
     return this.loadedMapId;
   }
 
-  get broadcasts() {
-    return this.fx.broadcasts.store;
+  get publicActions() {
+    return this.fx.publicActions.store;
   }
 
   protected requireSeatSnapshot(): GameSnapshot {
@@ -223,13 +223,19 @@ export abstract class GameController {
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     this.replica = new SeatReplica(msg);
     this.reactionClock.observe(this.replica, receivedAt);
-    if (reconnect || !sameGame) {
-      useFxStore.getState().resetCashBaseline();
-      restoreMarch(this.replica.snapshot, this.map.board, sameGame ? knownMarch : null);
-    }
+    const restoring = reconnect || !sameGame;
+    if (restoring) useFxStore.getState().resetCashBaseline();
+    // 开局批可先于摘要到达。先接入在途演出，再按席校准一次，行军沿用同一批公开记录。
     this.fx.play(prePositions, null, null, sameGame ? before : null);
+    this.fx.publicActions.calibrate(this.replica.snapshot, this.map.board);
+    if (restoring)
+      restoreMarch(
+        this.replica.snapshot,
+        this.map.board,
+        this.publicActions.getState(),
+        sameGame ? knownMarch : null,
+      );
     this.alignForDecision(this.replica);
-    this.fx.broadcasts.calibrate(this.replica.snapshot, this.map.board);
     this.checkRollSeal(sameGame && !reconnect);
   }
 
@@ -330,7 +336,7 @@ export abstract class GameController {
   protected finishMatch(): void {
     finishGameDiagnostics(this, () => this.fx.resetEventFace());
     resetFxOrchestration();
-    this.fx.broadcasts.clear();
+    this.fx.publicActions.clear();
     this.outbox = new PlayerCommandOutbox();
     this.authorityLogAnchor = null;
   }
@@ -350,7 +356,7 @@ export abstract class GameController {
   resumeBoard(): void {
     const march = this.fx.latestMarch();
     this.discardPresentation();
-    restoreMarch(this.requireSeatSnapshot(), this.map.board, march);
+    restoreMarch(this.requireSeatSnapshot(), this.map.board, this.publicActions.getState(), march);
     // WebView 挂起时倒计时回调可能尚未执行。把当前时限内的操作权和落点一起交给首帧。
     this.sync();
   }

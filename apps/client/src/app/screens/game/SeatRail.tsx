@@ -1,6 +1,15 @@
 // 组件收口：席位按钮复用 Base UI Button。目标段和沙盘传入同一意图。
 // 左翼按座次展示国号、银两、城池数、锦囊张数和珍宝件数。
-import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@base-ui/react/button";
@@ -9,8 +18,8 @@ import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
-import { pendingStrikeCash, strikeCashReceipt } from "@app/fx/city-strike";
-import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
+import { strikeCashReceipt } from "@app/fx/city-strike";
+import { useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { FX } from "@app/fx/timings";
 import { skillIncomeLabel, useSeatCash } from "@app/fx/seat-cash";
@@ -22,7 +31,7 @@ import type { CashStanding, CashStandings } from "./cash-standings";
 import { observeSeatEdgeReceipts, useSeatEdgeDelta } from "./seat-edge-receipts";
 import { cashChangeClass, useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
-import type { useBroadcastStatus } from "./broadcast-status";
+import type { SeatRoles } from "./seat-roles";
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
 interface SeatTargetState {
@@ -33,16 +42,12 @@ interface SeatTargetState {
   onPick: (seat: number) => void;
 }
 
-interface SeatCellProps {
-  p: WarlordDetails;
+type RailPlayer = WarlordDetails & { cashHeld: boolean; skipNextDraw: boolean };
+
+type SeatCellProps = SeatRoles["rows"][number] & {
+  p: RailPlayer;
   seat: number;
-  skipNextDraw: boolean;
   receiptEdge?: HTMLDivElement;
-  self: boolean;
-  active: "当前行动" | "待答" | null;
-  turn: SeatRailProps["turn"];
-  confirmed: string | null;
-  marchOrder: { text: string; orderSteps: number } | null;
   winner: boolean;
   standing: CashStanding;
   hosted: boolean;
@@ -52,7 +57,7 @@ interface SeatCellProps {
   target?: SeatTargetState;
   onLocateSeat?: (seat: number) => void;
   onInspectSeat?: (seat: number) => void;
-}
+};
 
 /** 只比较席位格展示的数据。位置和其他席位的资产变化可以独立更新。 */
 function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
@@ -61,17 +66,21 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.colorIndex === b.p.colorIndex &&
     a.p.isBankrupt === b.p.isBankrupt &&
     a.p.cash === b.p.cash &&
+    a.p.cashHeld === b.p.cashHeld &&
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
-    a.skipNextDraw === b.skipNextDraw &&
+    a.p.skipNextDraw === b.p.skipNextDraw &&
     a.p.treasures.length === b.p.treasures.length &&
     a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
     a.receiptEdge === b.receiptEdge &&
     a.self === b.self &&
+    a.moving === b.moving &&
+    a.source === b.source &&
     a.active === b.active &&
     a.turn?.number === b.turn?.number &&
     a.turn?.extra === b.turn?.extra &&
+    a.turn?.draw === b.turn?.draw &&
     a.turn?.reserved === b.turn?.reserved &&
     a.confirmed === b.confirmed &&
     a.marchOrder?.text === b.marchOrder?.text &&
@@ -91,13 +100,33 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
   );
 }
 
+function HandIcon({ crossed }: { crossed: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={14}
+      height={12}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+    >
+      <path d="m4 12-2-1.5V2h8v1M6 4l8 1.5-1.5 9-8-1.5zM7 7l5 1m-5 1.5 4 1" />
+      {crossed && (
+        <path d="M2 14 14 2" stroke="var(--color-danger)" strokeWidth="3" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
 /** 单张席位格。目标段点选目标，其余时间在沙盘定位。 */
 const SeatCell = memo(function SeatCell({
   p,
   seat,
-  skipNextDraw,
   receiptEdge,
   self,
+  moving,
+  source,
   active,
   turn,
   confirmed,
@@ -120,6 +149,7 @@ const SeatCell = memo(function SeatCell({
     hosted && "托管中",
     turn && `当前回合 ${turn.number}${turn.extra ? "，额外回合" : ""}`,
     turn?.reserved && "已预约额外回合",
+    source,
     confirmed && `${confirmed}，等待其他席`,
     p.isBankrupt ? "已破产" : active,
     winner && "胜者",
@@ -135,20 +165,10 @@ const SeatCell = memo(function SeatCell({
     .join("。");
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
-  const moving = useFxStore(
-    ({ marchReadout }) => marchReadout?.stage === "moving" && marchReadout.seat === seat,
-  );
-  const held = useFxStore((s) => {
-    const supply = s.pendingSupplies.find((entry) => entry.seat === seat);
-    const purchase = s.pendingSeatChanges.find(
-      (row) => row.seat === seat && row.purchase,
-    )?.purchase;
-    return pendingStrikeCash(s.strike, seat, supply, purchase);
-  });
+  const { skipNextDraw } = p;
   const handCount = p.jinnangHandCount;
   const treasureCount = p.treasures.length;
   const cityCount = p.properties.length;
-  const source = useFxStore((state) => cardSourceSeat(state) === seat);
   const seatSkill = useFxStore((s) => s.seatSkills.get(seat));
   const origin = seatSkill?.kind === "passiveSkill" && seatSkill.source;
   const skillName = seatSkill && skillById(seatSkill.skillId).name;
@@ -156,7 +176,16 @@ const SeatCell = memo(function SeatCell({
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
   const cash = p.cash;
-  const drawStatus = skipNextDraw ? "，兵粮寸断，跳过下次摸牌" : "";
+  const draw = turn?.draw;
+  const drawStatus = skipNextDraw
+    ? "，兵粮寸断，跳过下次摸牌"
+    : draw === undefined
+      ? ""
+      : draw === null
+        ? "，已跳过摸牌"
+        : draw === 0
+          ? "，锦囊已空，摸牌 0 张"
+          : `，摸牌 ${draw} 张`;
   const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张${drawStatus}，珍宝 ${treasureCount} 件`;
   const reading = standing ? `${assets}，${standing.description}` : assets;
   const income = useFxStore(({ strike }) =>
@@ -197,7 +226,7 @@ const SeatCell = memo(function SeatCell({
   useSeatCash(
     seat,
     cash,
-    rolling ? "reward" : held !== null || receipt !== null ? "held" : "live",
+    rolling ? "reward" : p.cashHeld || receipt !== null ? "held" : "live",
     reduced,
   );
   const staticReceipt = receipt !== null && (reduced || receipt === 0);
@@ -235,7 +264,7 @@ const SeatCell = memo(function SeatCell({
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
-      data-strike-source={source || undefined}
+      data-strike-source={source}
       data-march-source={moving || undefined}
       data-exiting={exit !== null || undefined}
       data-split-cash={splitCash || undefined}
@@ -340,23 +369,7 @@ const SeatCell = memo(function SeatCell({
             data-testid={TESTIDS.seatAttr(seat, "hand")}
             aria-label={`锦囊手牌 ${handCount}`}
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-            >
-              <path d="m4 12-2-1.5V2h8v1M6 4l8 1.5-1.5 9-8-1.5zM7 7l5 1m-5 1.5 4 1" />
-              {skipNextDraw && (
-                <path
-                  d="M2 14 14 2"
-                  stroke="var(--color-danger)"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                />
-              )}
-            </svg>
+            <HandIcon crossed={skipNextDraw} />
             <span data-hand-count-seat={seat}>{handCount}</span>
           </span>
           <span
@@ -430,6 +443,12 @@ const SeatCell = memo(function SeatCell({
         </span>
       ) : (
         <DeltaFloats floats={cashFloats} fmt={formatDelta} guohao={p.guohao} />
+      )}
+      {draw !== undefined && !seatSkill && receipt === null && cashFloats.length === 0 && (
+        <span className="seat-income flex items-center justify-center text-gold-bright" aria-hidden>
+          <HandIcon crossed={draw === null} />
+          {draw !== null && (draw === 0 ? "0" : `+${draw}`)}
+        </span>
       )}
       {marchOrder && !seatSkill && receipt === null && cashFloats.length === 0 && (
         <span className="seat-order" key={marchOrder.orderSteps} aria-hidden>
@@ -518,18 +537,18 @@ const SeatCell = memo(function SeatCell({
   );
 }, seatCellEqual);
 
-/** 全员按座序显示。selfSeat 标识本席，与当前行动席和决策归属分开。 */
+export interface SeatRailHandle {
+  reveal(seat: number): void;
+}
+
+/** 全员按原座序显示。回合旗、决策签与答复状态来自同一席位视图。 */
 interface SeatRailProps {
+  ref: RefObject<SeatRailHandle | null>;
   pressScope: string;
   round: number | null;
   onRoundInHeadingChange: (inHeading: boolean) => void;
-  warlords: readonly (WarlordDetails & { skipNextDraw: boolean })[];
-  selfSeat: number;
-  activeSeat: number | null;
-  asking: boolean;
-  turn: ReturnType<typeof useBroadcastStatus>["turn"];
-  confirmed: string | null;
-  marchOrder: { seat: number; text: string; orderSteps: number } | null;
+  warlords: readonly RailPlayer[];
+  rows: SeatRoles["rows"];
   winner: string | null;
   standings: CashStandings;
   locatedSeat?: number;
@@ -540,16 +559,12 @@ interface SeatRailProps {
 }
 
 export function SeatRail({
+  ref,
   pressScope,
   round,
   onRoundInHeadingChange,
   warlords,
-  selfSeat,
-  activeSeat,
-  asking,
-  turn,
-  confirmed,
-  marchOrder,
+  rows,
   winner,
   standings,
   locatedSeat,
@@ -563,7 +578,7 @@ export function SeatRail({
   const selfHosted = useAutopilotOn(controller);
   const netSeats = useNetStore((s) => (s.roomId !== "" ? s.seats : null));
   const hosted = (seat: number): boolean =>
-    seat === selfSeat ? selfHosted : netSeats != null ? netSeats[seat].autoPilot : false;
+    rows[seat].self ? selfHosted : netSeats != null ? netSeats[seat].autoPilot : false;
 
   if (targets && targets.length !== warlords.length) throw new Error("选席状态与席位数不符");
 
@@ -618,20 +633,24 @@ export function SeatRail({
     return () => observer.disconnect();
   }, [count, onRoundInHeadingChange, updateSeatGauge]);
 
-  // 限时应答只移交金签。原回合内暂收、确认和换窗都保持手动滚动的位置。
-  const followSeat = asking && turn !== null ? turn.seat : activeSeat;
-  useLayoutEffect(() => {
-    const list = rail.current!;
-    if (followSeat === null || list.scrollHeight <= list.clientHeight) return;
-    const height = list.scrollHeight / count;
-    // 换席可能赶在手动滚动吸附前，按整行上下沿判断是否被裁掉。
-    const top = followSeat * height;
-    const bottom = top + height;
-    if (top < list.scrollTop) list.scrollTop = top;
-    else if (bottom > list.scrollTop + list.clientHeight)
-      list.scrollTop = bottom - list.clientHeight;
-    updateSeatGauge(list);
-  }, [followSeat, count, updateSeatGauge]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      reveal(seat) {
+        const list = rail.current!;
+        if (list.scrollHeight <= list.clientHeight) return;
+        const height = list.scrollHeight / count;
+        // 换席可能赶在手动滚动吸附前，按整行上下沿判断是否被裁掉。
+        const top = seat * height;
+        const bottom = top + height;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (bottom > list.scrollTop + list.clientHeight)
+          list.scrollTop = bottom - list.clientHeight;
+        updateSeatGauge(list);
+      },
+    }),
+    [count, updateSeatGauge],
+  );
 
   return (
     <aside
@@ -658,13 +677,8 @@ export function SeatRail({
             pressScope={pressScope}
             p={p}
             seat={seat}
-            skipNextDraw={p.skipNextDraw}
             receiptEdge={edges[seat]}
-            self={seat === selfSeat}
-            active={seat === activeSeat ? (asking ? "待答" : "当前行动") : null}
-            turn={seat === turn?.seat ? turn : null}
-            confirmed={seat === selfSeat ? confirmed : null}
-            marchOrder={marchOrder?.seat === seat ? marchOrder : null}
+            {...rows[seat]}
             winner={winner === p.id}
             standing={standings && standings[seat]}
             hosted={hosted(seat)}
