@@ -12,6 +12,29 @@ import { Sym } from "../shared/Sym";
 import { MatchSeal } from "./MatchHeading";
 import { TESTIDS } from "./testids";
 
+/** 成交的两条方向与受益席共用图形。减动时保留同一组指向。 */
+export function TradeSourceMark({ kind }: { kind: "treasure" | "loss" }) {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" width="1em" height="1em" className="trade-source">
+      {kind === "treasure" ? (
+        <path
+          d="M1 6 4 2h8l3 4-7 8zM1 6h14M5 2l3 12 3-12"
+          fill="none"
+          stroke="var(--color-gold-bright)"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+      ) : (
+        <path
+          d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1M5.5 5.5h5v5h-5Z"
+          fill="var(--color-danger)"
+          fillRule="evenodd"
+        />
+      )}
+    </svg>
+  );
+}
+
 export type BoardTrade = {
   tileIndex: number;
   sellerSeat: number;
@@ -22,7 +45,7 @@ export type BoardTrade = {
   | { kind: "refused" }
   | { kind: "returned"; treasure: TreasureDef; sweptCash: number }
   | { kind: "reserved"; treasure: TreasureDef; price: number; cash: number }
-  | ({ kind: "paid"; fromReserve: boolean } & Pick<
+  | ({ kind: "paid"; fromReserve: boolean; lossIncome: TreasureTradeSettlement["income"] } & Pick<
       TreasureTradeSettlement,
       "treasure" | "price" | "income"
     >)
@@ -70,9 +93,17 @@ export function tradeResult(visible: PublicAction): BoardTrade | null {
     };
   const trade = deliveredTreasure(receipts);
   if (!trade || trade.arrival === null) return null;
+  // 归座后演出沿用旧付款对象。技能与交割必须比较同一组已揭晓回执里的原付款。
+  const lossIncome = receipts.flatMap((row) => {
+    if (row.kind !== "notice" || !row.trigger?.loss || row.trigger.loss.payment !== trade.payment)
+      return [];
+    if (row.figure?.kind !== "money" || row.seat === null) throw new Error("渔利缺少收款席或金额");
+    return [{ seat: row.seat, skill: row.trigger.name, amount: row.figure.amount }];
+  });
   return {
     ...trade,
     kind: "paid",
+    lossIncome,
     tileIndex: trade.arrival.tileIndex,
     fromReserve: visible.trade!.payment.fromReserve,
     upgrade: tradeUpgrade,
@@ -125,11 +156,13 @@ function tradeReading(transfer: BoardTrade, seller: string, buyer: string) {
     case "reserved":
       return {
         label: `${transfer.treasure.name}托管，${buyer}待付${seller} ${formatMoney(transfer.price)}，现银 ${formatMoney(transfer.cash)}，还差 ${formatMoney(transfer.price - transfer.cash)}`,
-        mark: (
+        description: `等待${buyer}决定是否变卖清偿`,
+        mark: "待付",
+        itemMark: (
           <svg
             viewBox="0 0 20 20"
-            width="20"
-            height="20"
+            width="18"
+            height="18"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.6"
@@ -143,11 +176,12 @@ function tradeReading(transfer: BoardTrade, seller: string, buyer: string) {
     case "returned":
       return {
         label: `${buyer}破产，未成交，${transfer.treasure.name}归还牌堆，${seller}收余银 ${formatMoney(transfer.sweptCash)}`,
-        mark: (
+        mark: <Sym name="close" size={18} className="text-danger" />,
+        itemMark: (
           <svg
             viewBox="0 0 24 24"
-            width="24"
-            height="24"
+            width="18"
+            height="18"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.6"
@@ -160,6 +194,7 @@ function tradeReading(transfer: BoardTrade, seller: string, buyer: string) {
     case "paid":
       return {
         label: `${seller}交付${transfer.treasure.name}给${buyer}，实收${buyer} ${formatMoney(transfer.price)}`,
+        description: transfer.fromReserve ? `${buyer}变卖后付清` : undefined,
         mark: <Sym name="back" className="rotate-180" size={18} />,
       };
   }
@@ -205,25 +240,43 @@ export function TreasureTransfer({
   const { sellerSeat, buyerSeat, kind, upgrade } = transfer;
   const seller = snapshot.players[sellerSeat];
   const buyer = snapshot.players[buyerSeat];
-  const { label, mark } = tradeReading(transfer, seller.guohao, buyer.guohao);
-  const income =
-    kind === "paid"
-      ? transfer.income.map(
-          ({ seat, skill, amount }) =>
-            `${snapshot.players[seat].guohao}${skill} ${formatCashChange(amount)}`,
-        )
-      : [];
+  const { label, mark, itemMark, description } = tradeReading(
+    transfer,
+    seller.guohao,
+    buyer.guohao,
+  );
+  const readIncome = ({ seat, skill, amount }: TreasureTradeSettlement["income"][number]) =>
+    `${snapshot.players[seat].guohao}${skill} ${formatCashChange(amount)}`;
+  const gainIncome = kind === "paid" ? transfer.income.map(readIncome) : [];
+  const lossIncome = kind === "paid" ? transfer.lossIncome.map(readIncome) : [];
+  // 屏外也能在本笔实付旁看见受益人。仅把已到账、技名与实额都相同的席合写。
+  const recipients = new Map<string, { skill: string; amount: number; names: string[] }>();
+  if (kind === "paid") {
+    for (const { seat, skill, amount } of transfer.lossIncome) {
+      const key = `${skill}/${amount}`;
+      const group = recipients.get(key);
+      const name = snapshot.players[seat].guohao;
+      if (group) group.names.push(name);
+      else recipients.set(key, { skill, amount, names: [name] });
+    }
+  }
+  const transferred =
+    kind === "paid" ? transfer.price : kind === "returned" ? transfer.sweptCash : 0;
   const cityLabel = !upgrade ? city : kind === "returned" ? upgrade.retained : upgrade.completed;
   return (
     <div
       className="treasure-transfer"
       role="img"
       data-trade={kind}
-      aria-label={[cityLabel, label, ...income].join("，")}
+      aria-label={[cityLabel, label, ...gainIncome, ...lossIncome].join("，")}
+      aria-description={description}
       data-testid={TESTIDS.treasureTransfer}
     >
       {"treasure" in transfer ? (
-        <TreasureCardFace treasure={transfer.treasure} />
+        <div className="trade-item">
+          <TreasureCardFace treasure={transfer.treasure} />
+          {itemMark && <span className="trade-item-mark">{itemMark}</span>}
+        </div>
       ) : (
         <svg
           width="32"
@@ -244,11 +297,32 @@ export function TreasureTransfer({
             (kind === "returned"
               ? ` 保留 ${upgrade.level} 级`
               : ` ${upgrade.previous}→${upgrade.level} 级`)}
+          {kind === "paid" && transfer.fromReserve && " · 变卖付清"}
         </span>
-        <div className="flex items-center gap-1">
-          <MatchSeal player={seller} />
-          {mark}
-          <MatchSeal player={buyer} />
+        <div className={transferred ? "trade-directions" : "flex items-center gap-1"}>
+          <span className="trade-seller">
+            <MatchSeal player={seller} />
+          </span>
+          <span>
+            {gainIncome.length > 0 && <TradeSourceMark kind="treasure" />}
+            {mark}
+          </span>
+          <span className="trade-buyer">
+            <MatchSeal player={buyer} />
+          </span>
+          {transferred > 0 && (
+            <>
+              <span>
+                {kind === "returned" && "余银 "}
+                <span className="text-money">{formatCashChange(transferred)}</span>
+              </span>
+              <span>
+                <Sym name="back" size={18} />
+                {lossIncome.length > 0 && <TradeSourceMark kind="loss" />}
+              </span>
+              <span className="text-danger">{formatCashChange(-transferred)}</span>
+            </>
+          )}
         </div>
         {kind === "reserved" && (
           <div className="flex gap-2">
@@ -258,27 +332,21 @@ export function TreasureTransfer({
             <span className="text-danger">差 {formatMoney(transfer.price - transfer.cash)}</span>
           </div>
         )}
-        {kind === "paid" && (
-          <div className="flex gap-2">
-            <span className="text-money">{formatCashChange(transfer.price)}</span>
-            <span className="text-danger">{formatCashChange(-transfer.price)}</span>
-          </div>
-        )}
-        {income.map((item) => (
+        {gainIncome.map((item) => (
           <span className="text-money" key={item}>
             {item}
           </span>
         ))}
-        {kind === "returned" && (
-          <span>
-            余银{" "}
-            {transfer.sweptCash === 0 ? (
-              formatMoney(0)
-            ) : (
-              <span className="text-money">{formatCashChange(transfer.sweptCash)}</span>
-            )}
+        {[...recipients].map(([key, { skill, amount, names }]) => (
+          <span key={key} className="trade-recipients text-money">
+            {names.join("、")}
+            <span>
+              {skill} {names.length > 1 && "各"}
+              {formatCashChange(amount)}
+            </span>
           </span>
-        )}
+        ))}
+        {kind === "returned" && transfer.sweptCash === 0 && <span>余银 {formatMoney(0)}</span>}
       </div>
     </div>
   );

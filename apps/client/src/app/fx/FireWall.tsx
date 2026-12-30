@@ -6,7 +6,7 @@ import { FireGlyph } from "@app/components/board/CityBurningBadge";
 import { TILE_SCALE, type CityScene } from "@app/components/board/city-scene";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { BoardLayout } from "@app/components/board/board-viewport";
-import type { StrikeFrame } from "./city-strike";
+import type { CityStrike, StrikeFrame } from "./city-strike";
 import { pathEffectBox } from "./effect-viewport";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE } from "./timings";
@@ -25,6 +25,13 @@ const ARCS = [-1, 1]
     return `M${edge} ${TOP} Q${side * (HALF + 23)} ${(TOP + BOTTOM) / 2} ${edge} ${BOTTOM}`;
   })
   .join(" ");
+// 逐城揭晓时把当前城的两道弧线收成朝内的折角，仍留在原轮廓内。
+const CORNERS = [-1, 1]
+  .map(
+    (side) =>
+      `M${side * HALF} ${TOP} L${side * (HALF - 30)} ${(TOP + BOTTOM) / 2} L${side * HALF} ${BOTTOM}`,
+  )
+  .join(" ");
 
 /** 只画相邻两座城之间露出的驿道。纵向路段从上方城匾和确数下方开始。 */
 function roadEnd(a: BoardPos, b: BoardPos, readout: number) {
@@ -41,6 +48,7 @@ export function FireWall({
   layout,
   tiles,
   pending,
+  focus,
   hits,
   spreadMs,
 }: {
@@ -48,6 +56,7 @@ export function FireWall({
   layout: BoardLayout;
   tiles: readonly number[];
   pending: boolean;
+  focus: CityStrike | null;
   hits: readonly StrikeFrame[];
   spreadMs: number;
 }) {
@@ -66,9 +75,21 @@ export function FireWall({
       roadEnd(position, prior, roadInset(tile)),
     ];
     const hit = hits.find(({ strike }) => strike.tileIndex === tile);
-    const impact = hit && !hit.aligned && hit.stage !== "paid";
+    const impact =
+      hit &&
+      !hit.aligned &&
+      hit.stage !== "paid" &&
+      (hit.stage !== "shield" || hit.loss!.shieldLoss > 0);
+    const focused = impact && hit.strike === focus;
+    const outline = focused ? CORNERS : ARCS;
     const affected = state.firePreview === "affected" || state.firePreview === "own";
-    const rim = impact ? Theme.danger : pending || i === 0 ? Theme.goldBright : fireLight;
+    const rim = focused
+      ? Theme.goldBright
+      : impact
+        ? Theme.danger
+        : pending || i === 0
+          ? Theme.goldBright
+          : fireLight;
     return (
       <Fragment key={tile}>
         {road && road[0].inset + road[1].inset < 1 && (
@@ -110,12 +131,14 @@ export function FireWall({
               transform={`translate(${x} ${y})`}
               fill="none"
               strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={hit?.aligned ? 0.55 : 1}
               strokeDasharray={pending ? "18 20" : undefined}
               className={spreadMs > 0 ? "fx-fire-rim" : undefined}
               style={{ animationDelay: `${spreadMs + step * i}ms` }}
             >
-              <path d={ARCS} stroke={rgba(Theme.bgDeep)} strokeWidth={EDGE} />
-              <path d={ARCS} stroke={rgba(rim)} strokeWidth={EDGE / 2} />
+              <path d={outline} stroke={rgba(Theme.bgDeep)} strokeWidth={EDGE} />
+              <path d={outline} stroke={rgba(rim)} strokeWidth={EDGE / 2} />
             </g>
           </FxViewport>
         )}

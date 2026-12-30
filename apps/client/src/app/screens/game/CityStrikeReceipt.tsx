@@ -18,6 +18,8 @@ function fireReceipt({ loss, group }: StrikeFrame) {
 
 /** 沙盘宿主负责缩放。这里把同拍量到的屏幕位置还原为宿主内的位移。 */
 function moveMark(node: HTMLElement, host: BoardRect, spot: BoardRect | null) {
+  // 始终量同一行。拥挤时只切换可见内容，重排不重新挂载或播放这一击。
+  node.toggleAttribute("data-in-plaque", spot === null);
   node.style.visibility = spot ? "visible" : "hidden";
   if (spot)
     node.style.translate = `calc(${spot.left - host.left}px / var(--bv-world-scale)) calc(${spot.top - host.top}px / var(--bv-world-scale))`;
@@ -74,33 +76,57 @@ function positionReceipt(
       previous && previous.city.left === city.left && previous.city.top === city.top
         ? previous.hit
         : undefined;
-    return {
-      tile,
-      city,
-      strike,
-      loss,
-      node,
-      anchor,
-      delta: node ? node.getBoundingClientRect() : null,
-    };
+    let delta: Pick<BoardRect, "width" | "height"> | null = node
+      ? node.getBoundingClientRect()
+      : null;
+    let debit: BoardRect | null = null;
+    if (node && loss?.capitalLoss && !loss.capitalLoss.toTreasury) {
+      const rewards = node.querySelector(".city-capital-rewards");
+      if (rewards) {
+        debit = node.querySelector(".city-capital-debit")!.getBoundingClientRect();
+        // 分行后收款印已离开文档流。换窗重排仍按完整一行试放。
+        if (node.hasAttribute("data-split")) {
+          const extra = rewards.getBoundingClientRect();
+          delta = {
+            width: debit.width + extra.width,
+            height: Math.max(debit.height, extra.height),
+          };
+        }
+      }
+    }
+    return { tile, city, strike, loss, node, anchor, debit, delta };
   });
-  const placement = cityPlacement(
-    { ...geometry, occupied: [...geometry.occupied, ...flags] },
-    marks,
-    receipt.getBoundingClientRect(),
-    frame.strike.fireSource?.tileIndex,
-  );
+  const bounds = { ...geometry, occupied: [...geometry.occupied, ...flags] };
+  const size = receipt.getBoundingClientRect();
+  const place = () => cityPlacement(bounds, marks, size, frame.strike.fireSource?.tileIndex);
+  let placement = place();
+  // 分池比实扣宽。仍能保留原位时只把收款印移进城匾，给每席留出可读的宽度。
+  let split = false;
+  for (const mark of marks) {
+    if (mark.debit && placement.deltas.get(mark.tile) === null) {
+      mark.delta = mark.debit;
+      split = true;
+    }
+  }
+  if (split) placement = place();
   if (deltas.size > 0) {
     const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
-    for (const { strike, tile, city, node, loss } of marks) {
+    for (const { strike, tile, city, node, loss, debit, delta } of marks) {
       if (!node) continue;
       const spot = placement.deltas.get(tile);
-      moveMark(node, host, spot ?? null);
+      if (spot === undefined) throw new Error(`城况提示缺少占位：${tile}`);
+      node.toggleAttribute("data-split", spot !== null && debit !== null && delta === debit);
+      moveMark(node, host, spot);
       if (spot && !node.classList.contains("fx-city-closeup")) {
         pointToCity(node, spot, city);
         if (loss && (loss.takeover || loss.impact === "capitalBreached"))
           hits.set(strike, { city, hit: spot });
-      } else if (spot && spot.width > 0 && spot.height > 0 && loss?.capitalLoss) {
+      } else if (
+        loss?.capitalLoss &&
+        node.classList.contains("fx-city-capital") &&
+        (spot === null || (spot.width > 0 && spot.height > 0))
+      ) {
+        // 紧凑城匾也已列出原主和完整实扣，屏外只需保留收款提示。
         markCapitalLossShown(loss.capitalLoss);
       }
     }

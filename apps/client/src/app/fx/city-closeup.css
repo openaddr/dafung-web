@@ -54,21 +54,63 @@
   border-radius: 0.12em;
 }
 
-.fx-city-capital .font-brush,
-.fx-city-takeover .city-successor .font-brush {
-  outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
-}
-
 /* 保旗时收窄印边和底色，保留原字号的实扣银两。 */
 .fx-city-capital {
-  padding: 0.085em 0.18em;
+  padding: 0;
+  gap: 0;
+  animation: none;
   font-size: max(64px, calc(12px / var(--bv-world-scale)));
   border-radius: 0.18em;
 }
 
-.fx-city-capital .font-brush {
+.city-capital-debit {
+  display: flex;
+  gap: 0.25em;
+  align-items: center;
+  padding: 0.085em 0.18em;
+}
+
+.city-capital-debit > .font-brush {
+  outline: calc(1px / var(--bv-world-scale)) solid var(--color-gold-bright);
   font-size: 0.94em;
   padding: 0.025em;
+}
+
+/* 放得下原主和实扣时留在原位，分池移到确数行。两段仍可分别量取。 */
+.fx-city-capital[data-split] .city-capital-rewards {
+  visibility: hidden;
+  position: absolute;
+  width: max-content;
+}
+
+.fx-city-capital[data-split] + .fx-city-compact {
+  visibility: visible;
+}
+
+.fx-city-capital[data-split] + .fx-city-compact .capital-compact {
+  transform: var(--pool-only);
+}
+
+.fx-city-capital[data-split] + .fx-city-compact .capital-compact-loss {
+  display: none;
+}
+
+.fx-city-capital .city-capital-rewards {
+  margin: 0;
+  padding: 0.085em 0.18em 0.085em 0;
+}
+
+.city-capital-rewards > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.16em;
+  padding-inline-start: 0.22em;
+  color: var(--color-money);
+}
+
+.city-capital-rewards > span + span {
+  margin-inline-start: 0.25em;
+  border-inline-start: calc(1px / var(--bv-world-scale)) solid var(--color-gold-wash);
 }
 
 /* 左端和整行高度固定。旧印先退色，交接时从原位向右展开。 */
@@ -97,10 +139,6 @@
   border-radius: 0 0.25em 0.25em 0;
 }
 
-.city-successor .font-brush {
-  font-size: 1.16em;
-}
-
 .fx-city-takeover[data-stage="vacated"] {
   animation: none;
 }
@@ -120,23 +158,35 @@
 }
 
 :where(html:not([data-reduced-motion])) {
+  /* 金角框与绿段末端一同收住。只动当前受击的局部视口，静态城格直接留印。 */
+  .fx-city-plaque .fx-protected-corners,
+  .fx-city-plaque .fx-protected-stop {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: city-hold-point var(--city-hit) var(--ease-out) both;
+  }
+  .fx-city-plaque .fx-protected-stop {
+    transform-origin: left center;
+  }
   .fx-fire-tick {
     transform-origin: 11px 27px;
     transform-box: fill-box;
     animation: city-fire-tick var(--city-hit) var(--ease-out) both;
   }
   .fx-fire-wick {
-    stroke-dasharray: 1;
+    stroke-dasharray: 0.45 1;
     animation: city-fire-wick var(--city-hit) var(--ease-out) both;
   }
   .fx-grade-out {
     animation: city-grade-out var(--city-level) var(--ease-out) both;
   }
-  .fx-grade-in {
+  .fx-grade-in,
+  .fx-city-plaque .fx-lowered-scale {
     animation: city-grade-in var(--city-level) var(--ease-out) both;
   }
-  /* 按新量程整排落下，与修缮沿原防御值向右延展区分。 */
-  .fx-city-rebuilt .city-defense-fill {
+  /* 整排满防和原主印同拍落定。修缮沿原防御值向右延展。 */
+  .fx-city-rebuilt .city-defense-fill,
+  .fx-city-rebuilt .fx-retained-owner {
     transform-box: fill-box;
     transform-origin: center top;
     animation: city-level-full var(--city-level) var(--ease-out) both;
@@ -146,19 +196,36 @@
   }
 }
 
+@keyframes city-hold-point {
+  from {
+    scale: 1.25 0.5;
+    opacity: 0;
+  }
+  75%,
+  to {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
 @keyframes city-fire-tick {
   30% {
     scale: 1.12 1.2;
+    rotate: 15deg;
   }
   to {
-    scale: 0.55 0.2;
+    scale: 0.55 0.4;
+    rotate: 45deg;
     opacity: 0;
   }
 }
 
 @keyframes city-fire-wick {
   from {
-    stroke-dashoffset: 1;
+    stroke-dashoffset: 0.45;
+  }
+  75% {
+    opacity: 1;
   }
   to {
     stroke-dashoffset: -1;
@@ -169,7 +236,7 @@
 @keyframes city-grade-out {
   45%,
   to {
-    translate: 0 20px;
+    translate: 0 28px;
     opacity: 0;
   }
 }
@@ -188,6 +255,9 @@
 @keyframes city-level-full {
   from {
     scale: 1 0;
+  }
+  75% {
+    scale: 1 1.08;
   }
 }
 

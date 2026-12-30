@@ -12,8 +12,15 @@ import type { PublicActionGroup } from "@app/fx/public-actions";
 import { revealedCityAction } from "@app/fx/city-damage-history";
 import { expansionOf } from "@dafung/core/engine/world-trend";
 import { marchInspectionOf } from "@app/fx/presentation";
-import { visibleTreasurePlayers } from "@app/fx/settlement-reading";
+import { settlementCash, visibleTreasurePlayers } from "@app/fx/settlement-reading";
+import { formatMoney } from "@dafung/core/engine/money";
 import { useCapitalBoard } from "./useCapitalPick";
+
+export interface SeatTrade {
+  seq: number;
+  delta: number;
+  label: string;
+}
 
 /** 决策看本席副本，沙盘、席位格和查阅按同一批演出进度揭晓。 */
 export function useMatchSeats(
@@ -91,6 +98,36 @@ export function useMatchSeats(
       : undefined;
   const warlords = useMemo(() => {
     const visible = visibleTreasurePlayers(publicSeats, playback, pendingCards, pendingSeatChanges);
+    // 只取已经揭晓的回执。变卖和得宝收益可能和交割同拍，不能用余额反推货款。
+    const skillIncome = visible.map(() => new Map<number, number>());
+    const latestTrade = new Map<number, SeatTrade>();
+    for (const { actions } of cash.groups) {
+      for (const { receipts, trade } of actions) {
+        for (const row of receipts) {
+          if (row.kind === "trade") {
+            if (!trade) throw new Error("珍宝交割缺少公开序号");
+            for (const { seat, amount } of settlementCash(row)) {
+              const prior = latestTrade.get(seat);
+              if (prior && prior.seq >= trade.seq) continue;
+              const party =
+                amount < 0
+                  ? `向${players[row.sellerSeat].guohao}买入`
+                  : `向${players[row.buyerSeat].guohao}卖出`;
+              latestTrade.set(seat, {
+                seq: trade.seq,
+                delta: amount,
+                label: `${players[seat].guohao}${party}${row.treasure.name}，${amount < 0 ? "实付" : "实收"} ${formatMoney(row.price)}`,
+              });
+            }
+            continue;
+          }
+          if (row.kind !== "notice" || row.cashReason !== "skill") continue;
+          if (row.seat === null || row.seq === undefined || row.figure?.kind !== "money")
+            throw new Error("技能收入缺少席位、公开序号或金额");
+          skillIncome[row.seat].set(row.seq, row.figure.amount);
+        }
+      }
+    }
     return visible.map((player, seat) => {
       const prior = capitalBoard.capitals
         ? undefined
@@ -100,6 +137,8 @@ export function useMatchSeats(
       return {
         ...player,
         cashHeld: cash.heldBalances.has(seat),
+        skillIncome: skillIncome[seat],
+        trade: latestTrade.get(seat),
         jinnangHandCount: prior ? prior.count : player.jinnangHandCount,
         skipNextDraw: prior ? prior.skipNextDraw : players[seat].skipNextDraw,
       };

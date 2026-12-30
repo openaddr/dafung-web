@@ -386,9 +386,43 @@
   box-shadow: var(--ink-shadow-sm);
 }
 
-.treasure-transfer[data-trade="waiting"] .match-actor:first-child,
-.treasure-transfer[data-trade="reserved"] .match-actor:last-child {
+.treasure-transfer[data-trade="waiting"] .trade-seller .match-actor,
+.treasure-transfer[data-trade="reserved"] .trade-buyer .match-actor {
   outline: 2px solid var(--color-gold-bright);
+}
+
+/* 跟随原货款的列宽换行，多席渔利不向两翼撑开成交牌。 */
+.trade-recipients {
+  width: 0;
+  min-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.trade-recipients > span {
+  white-space: nowrap;
+}
+
+.trade-item {
+  position: relative;
+}
+
+/* 锁扣与退堆箭头都留在原物上，露出品级和横题。 */
+.trade-item-mark {
+  position: absolute;
+  display: grid;
+  inset: 2px -3px auto auto;
+  background: var(--color-panel);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+
+.treasure-transfer[data-trade="returned"] .trade-item-mark {
+  color: var(--color-paper);
+}
+
+.treasure-transfer[data-trade="returned"] .trade-directions {
+  grid-template-columns: auto 32px auto;
 }
 
 .treasure-transfer[data-trade="returned"] .match-card-frame-art {

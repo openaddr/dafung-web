@@ -28,9 +28,9 @@ export function visibleActions(
   });
 }
 
-/** 同笔交割的买家得宝和货款同拍，卖家的渔利另飞一枚铜钱。
+/** 同笔交割的买家得宝和货款同拍，各席的渔利另飞铜钱。
  * 摘要重读后用原行动保留的付款对象认领，实收与随后触发各有一个公开序号。 */
-function pendingSellerIncome(action: PublicAction, { pending }: StrikePlayback) {
+function pendingTradeIncome(action: PublicAction, { pending }: StrikePlayback) {
   if (!pending.length || action.source.kind !== "trade") return [];
   const held = [];
   for (const row of action.receipts) {
@@ -40,7 +40,7 @@ function pendingSellerIncome(action: PublicAction, { pending }: StrikePlayback) 
       pending.some(
         (entry) =>
           entry.kind === "sellerChange" &&
-          entry.sellerSeat === row.seat &&
+          entry.seat === row.seat &&
           tradeIncomePayment(entry, action.trade),
       )
     )
@@ -99,7 +99,7 @@ export function visibleWarReport(
   );
   for (const group of groups) {
     for (const action of group.actions) {
-      for (const seq of pendingSellerIncome(action, playback)) pendingSkills.add(seq + 1);
+      for (const seq of pendingTradeIncome(action, playback)) pendingSkills.add(seq + 1);
       const visible = strikeAtFrame(action, playback);
       if (visible === action) continue;
       const cities = action.receipts.filter((row) => row.kind === "city");
@@ -170,7 +170,7 @@ export function visibleStrikeAction(
   }
   const visible = strikeAtFrame(action, playback);
   const draw = visibleDraw(action, progressSeq, playback.pending);
-  const heldIncome = pendingSellerIncome(visible, playback);
+  const heldIncome = pendingTradeIncome(visible, playback);
   if (
     !heldIncome.length &&
     visible === action &&

@@ -1,5 +1,9 @@
 import type { TileVisualState } from "./city-scene";
 
+/** 草选和实际受击共用白盾、绿墙，图稿盒 16 × 18。 */
+export const SHIELD_PATH = "M8 0L15 3V9Q15 14 8 18Q1 14 1 9V3Z";
+export const WALL_PATH = "M0 2H4V6H6V2H10V6H12V2H16V16H10V11H6V16H0Z";
+
 export const CITY_PLAQUE = {
   y: 12,
   width: 97,
@@ -29,6 +33,9 @@ export function plaqueBottom(scale: number) {
   return y + (readoutY + readoutSize / 2 - y) * scale;
 }
 
+/** 余量与紧凑受击结果共用的墨底，压住薄条下缘，缩放时不透缝。 */
+export const readoutTop = CITY_PLAQUE.y + CITY_PLAQUE.height + CITY_PLAQUE.barHeight - 0.7;
+
 /** 指示线和火烧驿道只让出实际画出的城匾，空城不预留防御条和数字。 */
 export function visiblePlaqueBottom(
   scale: number,
@@ -36,11 +43,12 @@ export function visiblePlaqueBottom(
     level,
     defenseReadout,
     cityChangePreview,
-  }: Pick<TileVisualState, "level" | "defenseReadout" | "cityChangePreview">,
+    income,
+  }: Pick<TileVisualState, "level" | "defenseReadout" | "cityChangePreview" | "income">,
 ) {
   const { y, height, barHeight } = CITY_PLAQUE;
   if (level === null) return y + height * scale;
-  if (defenseReadout || cityChangePreview !== undefined) return plaqueBottom(scale);
+  if (defenseReadout || income || cityChangePreview !== undefined) return plaqueBottom(scale);
   return y + (height + barHeight) * scale;
 }
 

@@ -8,7 +8,7 @@ import { eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
-import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type { SeatPlayer, SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
 import type { CashLoss } from "./skill-income";
 import type {
@@ -167,6 +167,8 @@ export interface PassiveSkillCue {
   seat: number;
   skillId: string;
   cash?: number;
+  /** 独立技能款的公开行号，避免把同席别笔收入从格内实收里扣掉。 */
+  cashSeq?: number;
   steps?: number;
   source?: SkillIncomeSource;
 }
@@ -213,13 +215,16 @@ export type SellerCash =
       /** 公开行动和交割演出以原回执认领同一笔成交。 */
       payment: TreasureDelivery;
       treasure: TreasureRecord;
+      tradeSkill?: PassiveSkillCue;
     })
   | {
       kind: "sellerChange";
       turn: number;
-      sellerSeat: number;
-      /** 卖家随后收到的技能实收，沿用触发它的原付款回执。 */
+      /** 卖家后续收支，或交易触发的其他渔利受益席。 */
+      seat: number;
+      /** 技能实收沿用触发它的原付款回执。 */
       payment?: CashLoss["payment"];
+      tradeSkill?: PassiveSkillCue;
     };
 
 /** 处变不惊在宣布时已进账，原锦囊的实际城损可能随收窗另批到达。 */
@@ -285,6 +290,8 @@ export interface BankruptcyExitEvent {
   colorIndex: number;
   pawn: BoardAnchor;
   capitalIndex: number | null;
+  /** 除倒旗的都城之外，同席在这次破产中交回无主的城格。 */
+  releasedCities?: readonly number[];
 }
 
 export interface TreasureExplorationEvent {
@@ -326,6 +333,14 @@ export interface SeatChange {
   readonly seq: number;
   readonly seat: number;
   readonly cash: number;
+  /** 与清空锦囊同一拍退出。在此之前保留扫账前的公开持有，不带手牌与变卖预选。 */
+  readonly departure?: Pick<
+    SeatPlayer,
+    "capitalIndex" | "properties" | "heldSkills" | "treasures"
+  > & {
+    turn: number;
+    creditorSeat: number | null;
+  };
   /** 一次竞赛领奖的多件珍宝共用首件的得印。 */
   readonly prize?: { turn: number; treasures: readonly TreasureRecord[] };
   /** 途经收入独立于亮牌进度，等棋子真正离开才归账。 */

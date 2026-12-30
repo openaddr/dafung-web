@@ -20,6 +20,8 @@ import { ImpactShield } from "./SiegeImpact";
 import { BurningLoss, CityCloseup, CityLevelChange, CitySeal, EastWind } from "./CityCloseup";
 import { FireEmbers } from "./FireWall";
 import { CityAidMotion } from "./CityAidMotion";
+import { CityRewardMarks } from "./CityRewardMarks";
+import { CityStrikePlaque } from "./CityStrikePlaque";
 import { FxViewport } from "./FxViewport";
 import { CITY_STRIKE, siegeWeapon } from "./timings";
 
@@ -83,8 +85,8 @@ export function CityStrikeMark({
   const city = cities[strike.tileIndex];
   const damage = loss.shieldLoss + loss.defenseLoss;
   if (selectingCity(city.state) || (stage === "shield" && loss.shieldLoss === 0)) return null;
-  if ((damage > 0 || loss.origin === "fireBlast") && city.state.defenseReadout === null)
-    return null;
+  const hit = damage > 0 || loss.origin === "fireBlast" || loss.protected;
+  if (hit && city.state.defenseReadout === null) return null;
   if (loss.origin === "burning" && !city.state.burningDue) return null;
   if (!layout.projection) return null;
   const { plaque } = layout.projection;
@@ -107,6 +109,10 @@ export function CityStrikeMark({
   const retained = capital && (stage === "retained" || stage === "paid");
   const takeover =
     loss.takeover !== null && (stage === "vacated" || stage === "taken" || stage === "paid");
+  const lastHit =
+    stage === "defense" && loss.takeover && loss.origin !== "burning" && loss.sourceSeat !== null
+      ? strike.guohao
+      : undefined;
   const closeup = takeover ? "fx-city-takeover" : retained ? "fx-city-capital" : null;
   const scale = TILE_SCALE;
   const width =
@@ -159,8 +165,12 @@ export function CityStrikeMark({
         />
       )}
       {/* 保旗时沿用城墙旁的旗脚，金旗移到同城圆棋前。 */}
-      {capital && shade && stage === "retained" && (
-        <FxViewport box={capitalFlagBox(center)} className="fx-capital-retained" style={style}>
+      {retained && (
+        <FxViewport
+          box={capitalFlagBox(center)}
+          className="fx-capital-retained"
+          style={still || !focus ? { animation: "none" } : style}
+        >
           <g transform={cityTransform(center)}>
             <CapitalFlag tier={city.tier} occupantCount={city.state.occupantCount} />
           </g>
@@ -234,13 +244,10 @@ export function CityStrikeMark({
               </svg>
             )}
             {/* 末击随实扣，接城随新印。旧火已经带有施火者的印。 */}
-            {stage === "defense" &&
-              loss.takeover &&
-              loss.origin !== "burning" &&
-              loss.sourceSeat !== null && <span className="text-paper">{strike.guohao}→</span>}
+            {lastHit && <span className="text-paper">{lastHit}→</span>}
             {loss.origin === "burning" ? (
               <BurningLoss state={city.state} />
-            ) : loss.origin === "fireBlast" && damage === 0 ? (
+            ) : hit && damage === 0 ? (
               <span className="text-paper">0</span>
             ) : (
               damage > 0 && <span className="city-damage-total">−{damage}</span>
@@ -257,7 +264,20 @@ export function CityStrikeMark({
             {loss.origin === "upgrade" && <CityLevelChange loss={loss} stage={stage} />}
           </>
         )}
+        {stage === "paid" && <CityRewardMarks rewards={loss.rewards} capital={retained} />}
       </div>
+      {hit && (
+        <CityStrikePlaque
+          center={center}
+          plaque={plaque}
+          state={city.state}
+          damage={damage}
+          closeup={closeup !== null}
+          lastHit={lastHit}
+          loss={loss}
+          stage={stage}
+        />
+      )}
     </>
   );
 }

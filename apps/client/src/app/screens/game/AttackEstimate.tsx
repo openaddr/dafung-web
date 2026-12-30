@@ -1,4 +1,5 @@
-import { cashKind, type CitySettlementRow } from "@app/fx/city-settlement";
+import type { CitySettlementRow } from "@app/fx/city-settlement";
+import { siegeRewardOrigin } from "@app/fx/settlement-receipt";
 import { Sym } from "@app/screens/shared/Sym";
 import { formatCityDamageLoss } from "@dafung/core/engine/city-damage";
 import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
@@ -51,7 +52,7 @@ function payments({ rewards, ownerSeat, capitalCashLoss }: Hit): CitySettlementR
   const rows = rewards.map(({ seat, amount, reason }) => ({
     seat,
     amount,
-    kind: cashKind(reason),
+    ...siegeRewardOrigin(reason),
   }));
   if (capitalCashLoss === null) return rows;
   return [
@@ -66,7 +67,7 @@ function payments({ rewards, ownerSeat, capitalCashLoss }: Hit): CitySettlementR
 }
 
 /** 预估按受击顺序排列。当前伤害榜仍只列已经记入的伤害。 */
-export function AttackEstimate({ seatBoard, result }: Estimate) {
+export function AttackEstimate({ seatBoard, result, cityAttacks }: Estimate) {
   const { seats, cities } = seatBoard;
   return (
     <section className="match-attack-estimate" aria-label="攻城预估" tabIndex={0}>
@@ -110,12 +111,12 @@ export function AttackEstimate({ seatBoard, result }: Estimate) {
           </p>
         );
       })}
-      {result.cities.map(({ outcome }) => (
+      {Array.from(cityAttacks, ([index, hit]) => (
         <CurrentDamageRanking
-          key={outcome.tileIndex}
-          city={cities[outcome.tileIndex]}
+          key={index}
+          city={cities[index]}
           seats={seats}
-          targeting
+          forecast={hit.forecast.detail}
         />
       ))}
     </section>

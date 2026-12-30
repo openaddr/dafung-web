@@ -10,18 +10,18 @@ import type { ArrivalContext } from "./presentation";
 import { cityHit, cityTakeover, type CityDamage, type CityDecision } from "./city-strike";
 import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
 import type { PaymentEvent } from "./skill-income";
+import { cityRewardOrigin } from "./settlement-receipt";
 
 interface CityCash {
   seat: number;
   amount: number;
 }
 
-type CityRewardKind = "damage" | "conquest" | "pool";
 type CityPayment = CityCash &
   (
-    | { kind: "purchase" | CityRewardKind }
+    | { kind: "purchase" }
     | { kind: "capitalLoss"; toTreasury: boolean }
-    | { kind: "expansion"; cashAfter: number }
+    | ReturnType<typeof cityRewardOrigin>
   );
 
 interface SettledHolding extends Pick<HoldingRecord, "level" | "defense" | "burning" | "shield"> {
@@ -229,19 +229,6 @@ export function paymentForHit(
   return true;
 }
 
-export function cashKind(reason: string): CityRewardKind {
-  switch (reason) {
-    case "city-damage":
-      return "damage";
-    case "city-conquest":
-      return "conquest";
-    case "city-conquest-pool":
-      return "pool";
-    default:
-      throw new Error(`城池结算：未知奖励类型 ${reason}`);
-  }
-}
-
 /** 同次行动的结算可以跨技能选择续发。城况随每条事件定格，到账仅按权威回执追加。 */
 export function collectCitySettlement(
   cursor: CitySettlementCursor,
@@ -431,9 +418,7 @@ export function collectCitySettlement(
         const payment: CityPayment =
           event.cityCashLoss !== undefined
             ? { ...cash, kind: "capitalLoss", toTreasury: event.cityCashLoss.toTreasury }
-            : event.reason === "trend-expansion"
-              ? { ...cash, kind: "expansion", cashAfter: cityPayment.cashAfter }
-              : { ...cash, kind: cashKind(event.reason) };
+            : { ...cash, ...cityRewardOrigin(event) };
         const { propertyId } = cityPayment;
         const tileIndex = tile(propertyId);
         const row = cursor.paymentIndex === undefined ? undefined : readout[cursor.paymentIndex];

@@ -1,5 +1,6 @@
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { cityDamageComparison, cityLevelReading } from "@app/fx/city-settlement";
+import { CITY_REWARD_NAMES, CityRewardIcon } from "@app/fx/CityRewardMarks";
 import type {
   BankruptcySettlement,
   CitySettlementReadout,
@@ -54,10 +55,11 @@ export function CityPayments({
       <p key={index}>
         {kind === "purchase" && "购地 · "}
         {kind === "capitalLoss" && "失去银子 · "}
-        {kind === "damage" && "即时奖励 · "}
-        {kind === "conquest" && "攻陷奖励 · "}
-        {kind === "pool" && "结算奖励 · "}
-        {kind === "expansion" && "开疆拓土 · "}
+        {kind !== "purchase" && kind !== "capitalLoss" && (
+          <>
+            <CityRewardIcon kind={kind} /> {CITY_REWARD_NAMES[kind]} ·{" "}
+          </>
+        )}
         {seats[seat].guohao} <ReceiptAmount amount={amount} />
         {kind === "capitalLoss" && payment.toTreasury && " · 归国库"}
       </p>

@@ -1,3 +1,43 @@
+/* 指示线和预示共用整盘避让路径，裁到门前的小视口。 */
+.bv-fx-svg.fx-siege-target {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 接选时让出新目标。预示只走器械飞行拍，击中后由盾和门接手。 */
+.bv-stack:has([data-city-target], .bv-token-target) .fx-siege-target {
+  visibility: hidden;
+}
+
+/* 交接后只占用原城匾的确数行，没有目标环和可点区域。 */
+[data-siege-result] {
+  display: contents;
+  pointer-events: none;
+}
+
+[data-siege-result] > .fx-city-compact {
+  visibility: visible;
+}
+
+:where(html:not([data-reduced-motion])) .fx-siege-aim {
+  animation: siege-aim var(--ease-out) both;
+}
+
+@keyframes siege-aim {
+  from {
+    translate: 24px 0;
+    opacity: 0.5;
+  }
+  50% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  to {
+    translate: 0 0;
+    opacity: 0.68;
+  }
+}
+
 /* 只有局部门扇、盾和碎片承受冲量。下坠和横撞各沿末段来向让力，再回正。 */
 :where(html:not([data-reduced-motion])) {
   .fx-city-gate {

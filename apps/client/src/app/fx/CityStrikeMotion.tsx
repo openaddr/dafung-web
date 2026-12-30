@@ -5,23 +5,36 @@ import { fireWallSplashTiles } from "@dafung/core/engine/choices";
 import { useFxStore } from "./fxStore";
 import { FireFront, RoofFlames } from "./FireSweep";
 import { fireTravelMs } from "./timings";
+import type { CityStrike } from "./city-strike";
 import type { CityCenters } from "@app/components/board/board-viewport";
 import { siegeApproach } from "./siege-approach";
-import { SiegeImpact } from "./SiegeImpact";
+import { SiegeImpact, SiegeTarget } from "./SiegeImpact";
 import { BatteringRam } from "./BatteringRam";
 import { StoneFlight } from "./StoneShot";
 
 /** 器物只跟随原牌定格的目标。草选撤掉读数和指向后，落点仍留在同一座城。 */
-export function CityStrikeMotion({ board, centers }: { board: Board; centers: CityCenters }) {
+export function CityStrikeMotion({
+  board,
+  centers,
+  target,
+}: {
+  board: Board;
+  centers: CityCenters;
+  target: CityStrike | null;
+}) {
   const beat = useFxStore((s) => s.attack);
   const reduced = usePrefersReducedMotion();
-  if (!beat || reduced) return null;
+  if (!beat || reduced)
+    return target && <SiegeTarget path={siegeApproach(target, centers)} tile={target.tileIndex} />;
   const { strike, duration } = beat;
   if (beat.stage === "flight" || !strike.fireSource) {
     const path = siegeApproach(strike, centers);
     // 每击只在首次实扣时挂载一次，退盾和扣防之间不重置。
     return (
       <>
+        {beat.stage === "flight" && target === strike && (
+          <SiegeTarget path={path} tile={strike.tileIndex} duration={duration} />
+        )}
         {path.weapon === "冲车" ? (
           <BatteringRam path={path} duration={duration} recoil={beat.stage === "hit"} />
         ) : (

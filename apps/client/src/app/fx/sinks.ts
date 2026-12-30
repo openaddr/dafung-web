@@ -91,7 +91,11 @@ export function createEngineSink(): EngineSink {
       next.rewards.some(
         ({ seat }) =>
           (supply?.turn === next.turn && supply.seat === seat) ||
-          sellerCash?.some(({ turn, sellerSeat }) => turn === next.turn && sellerSeat === seat),
+          sellerCash?.some(
+            (row) =>
+              row.turn === next.turn &&
+              (row.kind === "treasureTraded" ? row.sellerSeat : row.seat) === seat,
+          ),
       )
     )
       // 查阅成交只收回该笔铜钱。下一笔收入仍按自己的信号等候，校准、减动可直接收束。
@@ -221,9 +225,10 @@ export function createEngineSink(): EngineSink {
       if (exit?.event === event) exit.finish();
     },
     bankruptCeremony(event) {
-      // 原席的出局标记与城池归属直接读取公开局面，无须等待装饰性演出。
-      if (dismissedExits.has(event) || document.hidden || prefersReducedMotion())
-        return Promise.resolve();
+      if (document.hidden) return Promise.resolve();
+      // 与出局席同拍短留原主印。应答、减动只略去倒旗和撒币，无须等印记撤下。
+      useFxStore.getState().showReleasedCities(event);
+      if (dismissedExits.has(event) || prefersReducedMotion()) return Promise.resolve();
       const { fallMs, blotAtMs, coinsAtMs, settleMs, coinCount } = CEREMONY;
       const audio = getAudio();
       const playCoins = audio.defer("coinsBox", settleMs - coinsAtMs);
@@ -358,8 +363,11 @@ export function createEngineSink(): EngineSink {
               signal,
             );
       flights.set(onArrival, flight);
+      // 成交渔利从买家实际付款的棋位出发。其他被动技沿用席旁的短弧。
+      const source = cue?.skill?.source;
+      const tradeLoss = source?.kind === "loss" && source.payment.kind === "treasureTraded";
       const from =
-        cue?.skill?.source && !cue.gainSeal ? { ...ev.from, nearSeat: true as const } : ev.from;
+        source && !cue.gainSeal && !tradeLoss ? { ...ev.from, nearSeat: true as const } : ev.from;
       useFxStore.getState().spawnCashFly(ev.playerId, ev.amount, from, onArrival, cue?.levy);
       const supply = cue?.supply;
       if (signal === undefined && !supply) return;

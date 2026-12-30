@@ -2,6 +2,28 @@ import type { HoldingRecord } from "@dafung/core/engine/player-record";
 import type { SeatPlayer } from "@dafung/core/protocol/seat-record";
 import { pendingCities, strikeFrames, type StrikeFrame, type StrikePlayback } from "./city-strike";
 import type { PlaybackState } from "./playback-progress";
+import type { PublicActionGroup } from "./public-actions";
+
+/** 只取左翼刚归账的这一轮。跨批未收齐、主动核对部分收款与归座读历史都不重新落印。 */
+export function settledCityIncome(
+  groups: readonly PublicActionGroup[],
+  income: StrikePlayback["income"],
+) {
+  if (!income?.complete) return;
+  for (const group of groups) {
+    if (group.round !== income.round) continue;
+    for (const { receipts } of group.actions)
+      for (const row of receipts)
+        if (
+          row.kind === "round" &&
+          row.turn === income.turn &&
+          row.number === income.round &&
+          row.complete
+        )
+          return row;
+  }
+  return undefined;
+}
 
 /** 一击的完整结论与伤害榜一起揭晓。此前只展示已发生的退盾、见底和降级。 */
 export function cityStage(frame: StrikeFrame | undefined, grouped: boolean) {
@@ -42,6 +64,7 @@ export function cityDamageReadouts(frame: StrikeFrame) {
     return [
       {
         tile: strike.tileIndex,
+        strike,
         burning: loss.origin === "burning" && stage !== "waiting" ? loss : undefined,
         shieldLoss: stage === "waiting" ? undefined : loss.shieldLoss,
         defenseLoss: waiting ? undefined : loss.defenseLoss,
@@ -51,6 +74,22 @@ export function cityDamageReadouts(frame: StrikeFrame) {
       },
     ];
   });
+}
+
+/** 副本已记下空城计的冷却。保城印揭晓前，同一城主的其他城仍按原有机会评估。 */
+export function pendingProtection({ pending, frame }: StrikePlayback) {
+  const seats = new Set<number>();
+  const shown = frame ? cityDamageReadouts(frame) : [];
+  for (const payment of pending) {
+    for (const { strike, loss } of pendingCities(payment)) {
+      if (
+        loss.protected &&
+        !shown.some((row) => row.strike === strike && row.protectedBy !== undefined)
+      )
+        seats.add(loss.owner);
+    }
+  }
+  return seats;
 }
 
 /** 逐城取第一笔未揭晓的变化。下一击的前值已包括上一击，跨批和同批沿用同一顺序。
@@ -91,12 +130,22 @@ export function visibleCityPlayers(
       prior.set(before.propertyId, { seat: loss.owner, holding });
     }
   }
-  if (!purchases.length && !prior.size) return players;
+  if (!purchases.length && !prior.size && !pendingSeats.some((row) => row.departure))
+    return players;
   return players.map((player, seat) => {
+    const exit = pendingSeats.find((row) => row.seat === seat && row.departure);
+    if (exit?.departure) {
+      const { capitalIndex, properties, heldSkills } = exit.departure;
+      player = { ...player, isBankrupt: false, capitalIndex, properties, heldSkills };
+    }
     const properties = player.properties.filter(
       (city) =>
         !prior.has(city.propertyId) &&
-        !purchases.some(({ purchase }) => purchase.propertyId === city.propertyId),
+        // 破产后才有人买回这座城，旧主仍保留到倒旗，买家等落印。
+        !purchases.some(
+          ({ purchase, seq }) =>
+            purchase.propertyId === city.propertyId && (!exit || seq < exit.seq),
+        ),
     );
     for (const owner of prior.values()) if (owner.seat === seat) properties.push(owner.holding);
     return { ...player, properties };

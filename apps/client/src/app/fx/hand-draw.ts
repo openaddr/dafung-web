@@ -182,7 +182,7 @@ export function recordHandChanges(
   changes: SeatChange[],
   events: readonly GameEvent[],
 ) {
-  // 只在真正拦停时按本席的事件前缀读取亮牌前的局面。合批中可能已有破产弃牌或洗牌。
+  // 只在真正拦停、退场时按本席事件前缀读取变化前的局面。合批中可能已有易主、弃牌或洗牌。
   let before = previous;
   let start = 0;
   let hands = previous?.players.map(({ jinnangHandCount: count, skipNextDraw }) => ({
@@ -204,6 +204,7 @@ export function recordHandChanges(
     const record = (seat: number, change: NonNullable<SeatChange["hand"]>["change"]) => {
       const hand = seats[seat];
       let interception: SeatChange["interception"];
+      let departure: SeatChange["departure"];
       if (event.kind === "marchArrived" && before != null) {
         before = foldEventBatch(before, events.slice(start, index));
         start = index;
@@ -217,12 +218,34 @@ export function recordHandChanges(
           jinnangDiscard: before.jinnangDiscard,
         };
       }
+      if (event.kind === "playerBankrupt" && before != null) {
+        // 先交回城池，再移交珍宝，最后出局。攻陷导致的易主已单独结清。
+        const sweep = events.findIndex(
+          (entry) =>
+            entry.seat === seat &&
+            (entry.kind === "bankruptcySwept" ||
+              (entry.kind === "assetTransferred" && entry.conquest === undefined)),
+        );
+        if (sweep < start) throw new Error("破产退场缺少扫账前的持有记录");
+        before = foldEventBatch(before, events.slice(start, sweep));
+        start = sweep;
+        const { capitalIndex, properties, heldSkills, treasures } = before.players[seat];
+        departure = {
+          capitalIndex,
+          properties,
+          heldSkills,
+          treasures,
+          turn: event.turn,
+          creditorSeat: event.creditorSeat,
+        };
+      }
       changes.push({
         seq,
         seat,
         cash: 0,
         hand: { ...hand, change },
         ...(interception && { interception }),
+        ...(departure && { departure }),
       });
       return hand;
     };

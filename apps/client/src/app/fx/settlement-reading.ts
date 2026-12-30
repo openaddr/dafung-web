@@ -65,7 +65,12 @@ export function visibleTreasurePlayers(
   cards: readonly PublicCardsCue[],
   changes: readonly SeatChange[],
 ) {
-  const hidden: { turn: number; from: number | null; to: number; treasure: TreasureRecord }[] = [];
+  const hidden: {
+    turn: number;
+    from: number | null;
+    to: number | null;
+    treasure: TreasureRecord;
+  }[] = [];
   for (const { table, turn, reading } of cards) {
     if (table.kind !== "jinnang" || !table.theft || reading?.signal.aborted) continue;
     const { victimSeat, treasure } = table.theft;
@@ -76,7 +81,11 @@ export function visibleTreasurePlayers(
     const { turn, buyerSeat, sellerSeat, fromReserve, treasure } = row;
     hidden.push({ turn, from: fromReserve ? null : sellerSeat, to: buyerSeat, treasure });
   }
-  for (const { seat, prize } of changes) {
+  for (const { seat, prize, departure } of changes) {
+    // 待交割的珍宝从未进过买家库存。倒旗前只撤回破产席自己原有的珍宝。
+    if (departure)
+      for (const treasure of departure.treasures)
+        hidden.push({ turn: departure.turn, from: seat, to: departure.creditorSeat, treasure });
     if (!prize) continue;
     for (const treasure of prize.treasures)
       hidden.push({ turn: prize.turn, from: null, to: seat, treasure });

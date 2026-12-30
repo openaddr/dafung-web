@@ -4,6 +4,7 @@ import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { nextReceiptIndex } from "./settlement-receipt";
+import type { PassiveSkillCue } from "./presentation";
 import type { treasureTransfers, TreasureGain } from "./treasure-receipts";
 
 type Cash = Extract<GameEvent, { kind: "cashChanged" }>;
@@ -28,6 +29,8 @@ export interface SkillIncome {
   readonly trigger: Trigger;
   readonly loss?: CashLoss;
   readonly gain?: TreasureGain;
+  /** 交易、横征可借用稍后的汇总铜钱。实时队列由原始收入指定技名，不用席位与金额猜测。 */
+  cue?: PassiveSkillCue;
 }
 
 export type SkillIncomes = ReadonlyMap<Cash, SkillIncome>;

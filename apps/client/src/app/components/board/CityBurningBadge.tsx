@@ -1,9 +1,14 @@
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { useFxStore } from "@app/fx/fxStore";
+import type { BurningRisk } from "./burning-risk";
 import { CITY_PLAQUE } from "./city-plaque-geometry";
 
 const { burning, fireLight, fireHalo } = Theme.cityArt;
+
+function firePosition(width: number) {
+  return `translate(${-width / 2 - 1} ${CITY_PLAQUE.y - 29})`;
+}
 
 /** 焰心从底部逐回合升起，临到期时露出分叉的亮焰。 */
 export function FireGlyph({ progress, hot }: { progress?: number; hot?: boolean }) {
@@ -29,22 +34,48 @@ export function FireGlyph({ progress, hot }: { progress?: number; hot?: boolean 
   );
 }
 
+// 常规扣防只留原焰。小盾、断墙和闭门贴在火纹右下，不盖焰尖与城匾。
+const riskMarks = {
+  shield: {
+    d: "M9 0L17 3V9Q17 14 9 19Q1 14 1 9V3Z",
+    fill: Theme.cityArt.nameplate.shield,
+  },
+  breach: {
+    d: "M0 2H4V6H7L4 12H7L4 18H0Z M18 2H14V6H12L9 10H13L9 18H18Z",
+    fill: Theme.cityArt.friendlyFireLight,
+  },
+  protection: {
+    d: "M0 18V9A9 9 0 0 1 18 9V18H14V9A5 5 0 0 0 4 9V18Z M5 11H13V15H5Z",
+    fill: Theme.goldBright,
+  },
+};
+
 export function CityBurningBadge({
   width,
   progress,
   hot,
+  risk,
 }: {
   width: number;
   progress: number;
   hot?: boolean;
+  risk?: BurningRisk;
 }) {
+  const mark = risk && risk !== "defense" ? riskMarks[risk] : null;
   return (
-    <g
-      transform={`translate(${-width / 2 - 1} ${CITY_PLAQUE.y - 29})`}
-      pointerEvents="none"
-      aria-hidden="true"
-    >
+    <g transform={firePosition(width)} pointerEvents="none" aria-hidden="true">
       <FireGlyph progress={progress} hot={hot} />
+      {mark && (
+        <path
+          transform="translate(16 9)"
+          d={mark.d}
+          fill={rgba(mark.fill)}
+          stroke={rgba(Theme.cityArt.nameplate.empty)}
+          strokeWidth={3}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+        />
+      )}
     </g>
   );
 }
@@ -55,17 +86,20 @@ export function BoardCityBurning({
   width,
   marks,
   progress,
+  risk,
 }: {
   tileIndex: number;
   width: number;
   marks: number;
   progress: number;
+  risk?: BurningRisk;
 }) {
   const pulse = useFxStore((state) => state.burningPulses.has(tileIndex));
   return marks > 0 ? (
     <CityBurningBadge
       width={width}
       progress={progress}
+      risk={risk}
       hot={pulse && progress === CITY_BURN_TURNS - 1}
     />
   ) : null;
@@ -73,20 +107,29 @@ export function BoardCityBurning({
 
 /** 从城匾左角的原火纹向城内卷入，标记已耗尽时也保留这一拍。 */
 export function BurningImpact({ width }: { width: number }) {
+  const gate = width / 2 + 1;
+  const trail = `M10 21Q${gate * 0.55} 1 ${gate} 23`;
   return (
-    <g transform={`translate(${-width / 2 - 1} ${CITY_PLAQUE.y - 29})`}>
+    <g transform={firePosition(width)}>
       <g className="fx-fire-tick">
         <FireGlyph hot />
       </g>
-      <path
-        className="fx-fire-wick"
-        d={`M10 23Q18 11 ${width / 2} 24`}
-        pathLength={1}
-        fill="none"
-        stroke={rgba(fireHalo)}
-        strokeWidth={5}
-        strokeLinecap="round"
-      />
+      <g fill="none" strokeLinecap="round">
+        <path
+          className="fx-fire-wick"
+          d={trail}
+          pathLength={1}
+          stroke={rgba(fireHalo)}
+          strokeWidth={8}
+        />
+        <path
+          className="fx-fire-wick"
+          d={trail}
+          pathLength={1}
+          stroke={rgba(burning.ink)}
+          strokeWidth={3}
+        />
+      </g>
     </g>
   );
 }

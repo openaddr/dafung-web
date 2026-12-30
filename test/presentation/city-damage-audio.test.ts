@@ -987,6 +987,11 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
     expect(players[2].properties).toMatchObject([{ propertyId: JINYANG, level: 1, defense: 40 }]);
   }
   const state = { ...seats[2].snapshot, board };
+  // 24 对 16 的原榜没有同分者，错报「同分先达到」时不得只画接城人。
+  const invalidTie = state.events.map((event) =>
+    event.kind === "assetTransferred" ? { ...event, succession: "firstToReach" as const } : event,
+  );
+  expect(() => extractBatchEvents(state, invalidTie, positions, 2)).toThrow("同分接城缺少对照");
   const fx = new SnapshotEffects(
     () => state,
     () => 2,

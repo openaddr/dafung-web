@@ -3,20 +3,23 @@ import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { FireGlyph } from "@app/components/board/CityBurningBadge";
 import type { TileVisualState } from "@app/components/board/city-scene";
 import { cityLevelReading } from "./city-settlement";
+import { CitySuccession } from "./CitySuccession";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 
 type Stage = StrikeFrame["stage"];
 
 /** 都城确已攻陷而没有扣款事件表示实扣为零。没有失银，不计入分池也不标为归国库。 */
+export function capitalDebitLabel(payment: StrikeLoss["capitalLoss"]) {
+  return payment === null ? `失去 ${formatMoney(0)}` : `−${formatMoney(payment.amount)}`;
+}
+
 export function CapitalLoss({ stage, loss }: { stage: Stage; loss: StrikeLoss }) {
   if (loss.impact !== "capitalBreached" || (stage !== "retained" && stage !== "paid")) return null;
   const payment = loss.capitalLoss;
-  return payment === null ? (
-    <span className="text-paper-dim">失去 {formatMoney(0)}</span>
-  ) : (
-    <span className="text-danger">
-      −{formatMoney(payment.amount)}
-      {payment.toTreasury && " · 归国库"}
+  return (
+    <span className={payment === null ? "text-paper-dim" : "text-danger"}>
+      {capitalDebitLabel(payment)}
+      {payment?.toTreasury && " · 归国库"}
     </span>
   );
 }
@@ -119,18 +122,14 @@ export function CityCloseup({ stage, loss }: { stage: Stage; loss: StrikeLoss })
     <>
       <span className="city-former">{former}</span>
       <span className="city-successor" aria-hidden={stage === "vacated"}>
-        →
-        {takeover.toSeat === null ? (
-          "无主"
-        ) : (
-          <CitySeal guohao={takeover.ownerGuohao} color={takeover.ownerColorIndex} />
-        )}
+        <span>{stage !== "vacated" && "→"}</span>
+        <CitySuccession takeover={takeover} revealed={stage !== "vacated"} />
       </span>
     </>
   ) : (
-    <>
+    <span className="city-capital-debit">
       {former}
       <CapitalLoss stage={stage} loss={loss} />
-    </>
+    </span>
   );
 }

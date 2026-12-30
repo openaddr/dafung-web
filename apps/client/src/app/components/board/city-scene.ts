@@ -1,15 +1,23 @@
 import type { BoardPos, TileDef } from "@dafung/core/engine/board";
+import { formatCityDamageLoss } from "@dafung/core/engine/city-damage";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
 import type { CityTier } from "@dafung/core/engine/economy";
 import type { CityBurning, CityShield } from "@dafung/core/engine/model";
+import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
+import type { RoundSettlement } from "@app/fx/city-settlement";
+import { riskDescription, type BurningRisk } from "./burning-risk";
+import type { CityAttackPreview } from "./city-attack-preview";
 
 export interface TileVisualState {
   ownerColorIndex: number | null;
   ownerGuohao: string | null;
+  formerOwnerGuohao?: string;
+  formerOwnerColorIndex?: number;
+  releasedBy?: { guohao: string; colorIndex: number };
   level: number | null;
   isCapital: boolean;
   isActive: boolean;
@@ -18,6 +26,7 @@ export interface TileVisualState {
   /** 当前可点的选都候选或出牌目标。 */
   isCityTarget: boolean;
   defenseReadout: "preview" | "result" | null;
+  income?: RoundSettlement["cash"][number];
   /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
   shieldLoss?: number;
   defenseLoss?: number;
@@ -26,6 +35,7 @@ export interface TileVisualState {
   /** 本击降至的等级。城匾换到这一级才描金，随整次受击的余量一起撤下。 */
   loweredLevel?: number;
   cityChangePreview?: string;
+  attackPreview?: CityAttackPreview;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;
   isSeatLocation: boolean;
@@ -44,6 +54,7 @@ export interface TileVisualState {
   fireSourceGuohao?: string;
   fireSourceColorIndex?: number;
   burningDue?: boolean;
+  fireRisk?: BurningRisk;
 }
 
 export type CityHighlight = TileVisualState["firePreview"] | "focus";
@@ -155,7 +166,16 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
   if (defenseLoss !== undefined) parts.push(`扣防 ${defenseLoss} 点`);
   if (state.trendBonus !== undefined) parts.push(`含东风已至加伤 ${state.trendBonus} 点`);
   if (protectedBy !== undefined) parts.push(`${protectedBy}发动空城计，保留 1 点防御值`);
-  if (state.level === null) return [...parts, "无主"].join("，");
+  if (state.level === null)
+    return [...parts, state.releasedBy ? `${state.releasedBy.guohao}破产，归无主` : "无主"].join(
+      "，",
+    );
+  if (state.formerOwnerGuohao !== undefined)
+    parts.push(`刚由${state.formerOwnerGuohao}转交${state.ownerGuohao}`);
+  if (state.income)
+    parts.push(
+      `${state.ownerGuohao} · ${state.income.level} 级守城收益 ${formatCashChange(state.income.amount)}`,
+    );
   parts.push(
     state.isCapital ? state.ownerGuohao + "都城" : state.ownerGuohao + "持有",
     state.level + " 级",
@@ -163,12 +183,23 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
     "护盾 " + state.shieldPoints,
   );
   if (state.shieldPoints > 0 && state.shieldExpiry !== null) parts.push(state.shieldExpiry);
+  const hit = state.attackPreview;
+  if (hit) {
+    parts.push(
+      "若本击生效",
+      formatCityDamageLoss(hit),
+      `余防 ${hit.remainingDefense} 点`,
+      `本席即时奖励 ${formatMoney(hit.immediateReward)}`,
+    );
+    parts.push(hit.forecast.detail);
+  }
   if (state.level === state.loweredLevel)
     parts.push(state.defense === 0 ? "破防降级" : "降级后按新上限回满");
   if (state.fireMarks > 0) {
     if (!burningDue && fireSourceGuohao !== undefined) parts.push(fireSourceGuohao + "施加燃烧");
     parts.push(`燃烧剩余 ${state.fireMarks} 次`);
     parts.push("距下次燃烧结算 " + cityBurnTurnsRemaining(state.fireProgress) + " 个实际回合");
+    if (state.fireRisk) parts.push("若风向和城况不变，" + riskDescription[state.fireRisk]);
   }
   return parts.join("，");
 }

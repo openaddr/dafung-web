@@ -83,6 +83,47 @@
   font: 14px/1.1 var(--font-wenkai);
 }
 
+/* 交接后只占手牌图标原位，数字、触区和决策签都不移动。 */
+.seat .ai[data-dismantle-result] {
+  position: relative;
+  pointer-events: none;
+}
+.seat
+  .ai:is([data-dismantle-result="failed"], [data-dismantle-result="discarded"])
+  svg
+  path:first-child {
+  visibility: hidden;
+}
+.seat .ai[data-dismantle-result] svg {
+  position: relative;
+}
+.seat .ai[data-dismantle-result="failed"]::before {
+  content: "空";
+  position: absolute;
+  inset-inline-start: -1px;
+  color: var(--color-danger);
+  border: 1px double currentColor;
+  background: var(--color-bg-deep);
+  rotate: -10deg;
+  font: 10px/1 var(--font-brush);
+}
+.seat .ai[data-dismantle-result="discarded"]::before {
+  content: "−1";
+  position: absolute;
+  inset-inline-start: -1px;
+  color: var(--color-danger);
+  font: 10px/1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.1em;
+  scale: 0.85 1;
+}
+.seat .ai[data-dismantle-result="empty"] [data-hand-count-seat] {
+  color: var(--color-gold-bright);
+  border-radius: 50%;
+  outline: 1px dashed var(--color-gold);
+  outline-offset: 1px;
+}
+
 .public-fire-clear {
   position: absolute;
   inset: 50% auto auto 50%;

@@ -97,7 +97,7 @@ function beside(
   return available(bounds, size, obstacles, spots);
 }
 
-/** 按回执顺序一次排完各城提示。任一项放不下，整笔对照转到右栏。 */
+/** 按回执顺序排各城提示。保留放不下整行的城，以 null 指向原城匾，整笔对照转到右栏。 */
 export function cityPlacement(
   board: BoardOccupancy,
   marks: readonly CityMark[],
@@ -109,7 +109,7 @@ export function cityPlacement(
   if (fireSource !== undefined) targets.add(fireSource);
   const obstacles = [...boardObstacles(board, targets), ...boardReadouts(board)];
   const buildings = [...board.cities.values()];
-  const deltas = new Map<number, BoardRect>();
+  const deltas = new Map<number, BoardRect | null>();
   let panel = false;
   for (const { tile, delta, anchor } of marks) {
     const city = board.cities.get(tile)!;
@@ -121,10 +121,9 @@ export function cityPlacement(
       [...obstacles, ...buildings].filter((box) => box !== city),
       anchor,
     );
-    if (spot) {
-      deltas.set(tile, spot);
-      obstacles.push(spot);
-    } else panel = true;
+    deltas.set(tile, spot);
+    if (spot) obstacles.push(spot);
+    else panel = true;
   }
   const left = bounds.left + 6;
   const right = bounds.left + bounds.width - 6 - receipt.width;

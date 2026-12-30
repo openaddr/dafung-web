@@ -80,6 +80,25 @@ export function directLevy(table: PublicCardTable): boolean {
   );
 }
 
+/** 作废留在原牌出手席。只有生效回执能在目标席留下实弃或空手，不取持牌人的牌位。 */
+export function dismantleResult({ table, turn }: PublicCardsCue) {
+  if (table.kind !== "jinnang") return;
+  const { seat, cardId } = table.root;
+  if (jinnangCardOf(cardId).effect.kind !== "dismantle") return;
+  if (table.stage === "failed")
+    return { table, turn, seat, outcome: "failed", description: `上一张${cardId}落空` } as const;
+  if (table.stage !== "played" && table.stage !== "restored") return;
+  if (!table.dismantle) throw new Error("生效的过河拆桥缺少弃牌回执");
+  const { targetSeat, discardedCardId } = table.dismantle;
+  return {
+    table,
+    turn,
+    seat: targetSeat,
+    outcome: discardedCardId === null ? "empty" : "discarded",
+    description: `上一张${cardId}，${discardedCardId === null ? "无牌可弃" : "弃置" + discardedCardId}`,
+  } as const;
+}
+
 /** 全范围免伤时也有已生效的火源，此时受击城清单为空。 */
 export function confirmedFireWall(table: PublicCardTable | null) {
   return table?.kind === "jinnang" &&

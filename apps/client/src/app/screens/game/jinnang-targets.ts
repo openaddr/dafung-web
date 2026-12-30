@@ -16,6 +16,10 @@ import { jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
 import { activeSkillById } from "@dafung/core/engine/skills";
 import type { BoardSeat, SeatBoard, SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import type { SeatView } from "@app/store/gameStore";
+import {
+  cityAttackPreviews,
+  type CityAttackPreview,
+} from "@app/components/board/city-attack-preview";
 
 /** 牌文、确认按钮和读屏共用本席草选。尚未选定时，候选清单只供读屏。 */
 export interface JinnangScope {
@@ -23,6 +27,7 @@ export interface JinnangScope {
     sourceTileIndex: number;
     seatBoard: SeatBoard;
     result: ReturnType<typeof estimateAttack>;
+    cityAttacks: ReadonlyMap<number, CityAttackPreview>;
   };
   label: string;
   summary?: string;
@@ -70,7 +75,8 @@ export function jinnangPreview(
       result.cashAfter.every((cash, seat) => cash === seatBoard.seats[seat].cash)
     )
       return;
-    return { sourceTileIndex, seatBoard, result };
+    const cityAttacks = cityAttackPreviews(result.cities, seatBoard, seat);
+    return { sourceTileIndex, seatBoard, result, cityAttacks };
   };
   const cityObject = (id: number) => {
     const { tile, owner } = seatBoard.cities[id];

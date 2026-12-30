@@ -26,7 +26,7 @@ import type {
 } from "@app/fx/presentation";
 import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
 import { duelTies, PublicActions } from "@app/fx/public-actions";
-import { queuePendingReceipts, useFxStore } from "@app/fx/fxStore";
+import { queueCashReveals, queuePendingReceipts, useFxStore } from "@app/fx/fxStore";
 import { pawnEffect, type PublicCardsCue } from "@app/fx/public-cards";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { createEngineSink } from "@app/fx/sinks";
@@ -348,6 +348,7 @@ export class SnapshotEffects {
 
   private cancelQueuedPlayback(soundExit: PlaybackStopMode = "immediate"): void {
     this.detachQueue();
+    if (useFxStore.getState().releasedCities.length) useFxStore.setState({ releasedCities: [] });
     this.cursors.cityRewards.clear();
     this.cursors.cityIncome = null;
     this.cursors.strike = null;
@@ -493,6 +494,7 @@ export class SnapshotEffects {
       ? received.filter((row) => row.kind === "strikeResult")
       : receipts.strikes;
     const changes: SeatChange[] = [];
+    const previousActions = this.publicActions.store.getState();
     this.publicActions.accept(state, events, results, {
       cues: extracted,
       starts: this.cursors.cueStarts,
@@ -507,6 +509,13 @@ export class SnapshotEffects {
     else if (selfSeat !== null && !prefersReducedMotion()) handDraws.prepare(selfSeat, changes);
     // 公开行动按整批下标写回进度后，再查实际入队的首拍。
     useFxStore.getState().playback.queue(presentation, changes, this.playing);
+    if (previousSeat)
+      queueCashReveals(
+        previousActions,
+        this.publicActions.store.getState(),
+        state.players,
+        previousSeat.targetNetWorth,
+      );
     if (victory === undefined && presentation.length === 0) return;
     const { explorations, duels } = receipts;
     const first = presentation[0];
@@ -694,7 +703,11 @@ export class SnapshotEffects {
     let fireTurn = fx.strike.frame?.strike.fireSource?.turn;
     let upgrade = false;
     for (const chunk of backlog) {
-      for (const event of chunk.events.slice(chunk.boardPlayback.start)) {
+      for (let index = chunk.boardPlayback.start; index < chunk.events.length; index++) {
+        const event = chunk.events[index];
+        // 已倒旗的城沿用原截止，只为这次直接揭晓的无主城留下静态旧印。
+        if (event.kind === "bankruptCeremony" && index >= chunk.nextEvent)
+          fx.showReleasedCities(event);
         march = marchAfter(march, event);
         if (event.kind === "publicCards") {
           cards = event;

@@ -129,29 +129,57 @@
   rotate: 180deg;
 }
 
-/* 与沙盘左沿对齐。逐笔按完整宽度择空，量好之前不显示，不占定位或席位条的空间。 */
+/* 与沙盘左沿对齐。整笔、去掉奖印和只留收付方向都按原字号实测，量好前不显示。 */
 .seat-edge-receipts {
   position: absolute;
   inset: 0 auto 0 100%;
   pointer-events: none;
 }
-.seat-edge-receipts.below > span {
-  inset-block: auto 0;
-}
 .seat-edge-receipts > span {
   position: absolute;
   inset: 0 auto auto 0;
+  display: flex;
+  align-items: center;
   width: max-content;
+  height: 16px;
   visibility: hidden;
-  padding-inline: 4px;
   background: var(--color-panel);
   font: 12px/16px var(--font-wenkai);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .seat-edge-receipts > span > span:first-child {
-  margin-inline-end: 3px;
+  padding-inline: 4px 3px;
   color: var(--color-gold-bright);
+}
+.seat-edge-receipts > span > :is(.seat-edge-amount, [data-direction], .cash-gap) {
+  padding-inline-end: 4px;
+}
+.seat-edge-receipts > span > .city-reward-marks {
+  margin: 0;
+  padding-inline-end: 2px;
+}
+.seat-edge-receipts [data-decision] {
+  box-shadow: inset 0 0 0 1px var(--color-gold);
+}
+.seat-edge-receipts [data-decision]::after {
+  content: "";
+  position: absolute;
+  inset: 4px 0 auto auto;
+  width: 4px;
+  height: 8px;
+  background: var(--color-gold-bright);
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+.seat-edge-receipts [data-direction]::before {
+  content: attr(data-direction);
+}
+.seat-edge-receipts > :not([data-signal]) [data-direction],
+.seat-edge-receipts > [data-signal] .seat-edge-amount,
+.seat-edge-receipts > [data-plain] .city-reward-marks {
+  position: absolute;
+  visibility: hidden;
+  width: max-content;
 }
 
 .game-layout .seat {
@@ -183,12 +211,29 @@
 }
 
 .game-layout .seat.bankrupt .seat-readout,
-.game-layout .treasure-transfer[data-trade="returned"] .match-actor:last-child {
+.game-layout .treasure-transfer[data-trade="returned"] .trade-buyer .match-actor {
   filter: grayscale(1);
 }
 
+/* 卖家与买家分列，宝物向右、货款向左。技能图形在到账时补入，不移牌和金额。 */
+.trade-directions {
+  display: grid;
+  grid-template-columns: 1fr 32px 1fr;
+  place-items: center;
+  row-gap: 3px;
+}
+
+.trade-directions > :nth-child(3n + 2) {
+  display: flex;
+  align-items: center;
+}
+
+.trade-source {
+  flex: none;
+}
+
 .game-layout .seat.bankrupt .pseal::after,
-.game-layout .treasure-transfer[data-trade="returned"] .match-actor:last-child::after {
+.game-layout .treasure-transfer[data-trade="returned"] .trade-buyer .match-actor::after {
   position: absolute;
   width: 135%;
   height: 2px;
@@ -244,7 +289,7 @@
 .cash-gap[data-lead] {
   color: var(--color-gold-bright);
 }
-.seat:is(.candidate, .picked) > .cash-gap {
+.seat:is(.candidate, .picked) .cash-gap {
   color: var(--color-panel);
 }
 /* 一枚方孔钱标领跑，重叠两枚表示并列。 */
@@ -260,6 +305,56 @@
   box-shadow:
     -1px 0 var(--color-bg-deep),
     -5px 0 currentColor;
+}
+
+/* 同一笔转折款沿用副行，方孔钱与进度不让位。菱角标记易手，槽尾的上下尖角标记过线。 */
+.cash-steps {
+  display: inline-flex;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.cash-steps:not(.subtotal) {
+  padding-inline-end: 3px;
+  margin-inline-end: 3px;
+  border-inline-end: 1px solid var(--color-gold);
+}
+.cash-steps.subtotal {
+  color: var(--color-paper-dim);
+  gap: 1px;
+  font-size: 0.92em;
+}
+.seat[data-cash-shift] .cash-progress::after,
+.seat-edge-receipts [data-cash-shift] > :first-child::before,
+.cash-steps [data-crossing]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 2px;
+  background: var(--color-gold-bright);
+  clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
+}
+.seat[data-cash-shift] .cash-progress::after {
+  position: absolute;
+  inset: auto -7px 0 auto;
+  margin: 0;
+}
+.seat[data-cash-shift="up"] .cash-progress::after,
+.seat-edge-receipts [data-cash-shift="up"] > :first-child::before,
+.cash-steps [data-crossing="up"]::before {
+  clip-path: polygon(0 100%, 50% 0, 100% 100%);
+}
+.seat[data-cash-shift="down"] .cash-progress::after,
+.seat-edge-receipts [data-cash-shift="down"] > :first-child::before,
+.cash-steps [data-crossing="down"]::before {
+  background: var(--color-danger);
+  clip-path: polygon(0 0, 50% 100%, 100% 0);
+}
+.seat[data-cash-shift]:not([data-shift-skill]) .seat-feedback :is(.game-cash-float, .seat-income),
+.seat[data-shift-skill] .seat-skill .text-money,
+.seat-edge-receipts [data-cash-shift] .seat-edge-amount {
+  background: color-mix(in srgb, var(--color-gold-wash) 54%, var(--color-bg-deep));
+  box-shadow: inset 0 -1px var(--color-gold);
 }
 
 .game-layout .seat-readout {
@@ -449,16 +544,90 @@
   writing-mode: vertical-rl;
 }
 
-.game-layout :is(.seat-income, .game-cash-float) {
+.seat-feedback {
   grid-area: note;
+  margin-inline: 3px;
+  min-inline-size: 0;
+  overflow-x: clip;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.seat[data-answered] .seat-feedback {
+  margin-inline-end: 18px;
+}
+
+/* 一行从左到右依次显示摸牌或急行、独立收付和技能。最下方 3px 留给身价。 */
+.seat-feedback > div {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  block-size: calc(var(--seat-note-height) - 3px);
+  white-space: nowrap;
+  font: 11px/1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.seat-draw,
+.seat-order {
+  display: flex;
+  align-items: center;
+  color: var(--color-gold-bright);
+}
+
+.seat-feedback :is(.seat-draw, .seat-order):not(:only-child) svg {
+  width: 11px;
+  height: 10px;
+}
+
+.seat-feedback:has(.seat-draw, .seat-order, .seat-skill) .city-reward-marks {
+  max-inline-size: 2em;
+}
+
+.seat:is(.candidate, .picked) :is(.seat-draw, .seat-order) {
+  color: var(--color-panel);
+}
+
+.game-layout :is(.seat-income, .game-cash-float) {
   border-radius: 2px;
-  font-size: min(11px, calc(100cqi / (2 + 0.6 * var(--receipt-digits))));
   word-spacing: -0.2em;
-  line-height: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* 城与收款席共用同组图形，窄席先收图形宽度，保留金额和单位。 */
+.city-reward-marks {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 0;
+  vertical-align: text-bottom;
+  margin-inline-end: 0.15em;
+}
+.city-reward-marks svg {
+  min-inline-size: 0;
+}
+/* 交接和飞钱可能用尽首拍淡出的时长。到账后随本城最终读数一起收起。 */
+.fx-city-delta:is([data-stage="retained"], [data-stage="taken"], :has(> .city-reward-marks)) {
+  animation: none;
+}
+.fx-city-takeover > .city-reward-marks {
+  margin-inline: 0.18em 0;
+  padding-inline: 0.18em;
+  border-radius: 0.2em;
+}
+.game-layout .seat :is(.seat-income, .game-cash-float):has(.city-reward-marks) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  padding-inline: 1px;
+}
+.seat:is(.candidate, .picked) .city-reward-marks {
+  background: var(--color-panel);
 }
 
 /* 浅金底只在收支字形下衬墨，避免短席的整行底色遮住选中内框。 */
@@ -470,33 +639,24 @@
     0 1px var(--color-panel);
 }
 
-/* 技名和实收共用副行，技名带增量时优先显示。 */
+/* 技名和实收共用副行，来源替换技名时只影响本项。 */
 .game-layout .seat .seat-skill {
-  position: relative;
-  grid-area: note;
-  min-height: 12px;
-  z-index: 1;
+  position: static;
+  min-height: 0;
+  align-items: center;
+  flex-wrap: nowrap;
+  padding-inline: 2px;
+  column-gap: 1px;
+  font-size: 11px;
+}
+.game-layout .seat .seat-skill[data-changed] {
+  box-shadow: inset 1px 0 var(--color-gold);
 }
 .game-layout .seat .seat-skill[data-source] {
   color: var(--color-paper);
   box-shadow: inset 2px 0 var(--color-money);
-  white-space: nowrap;
-  flex-wrap: nowrap;
 }
 
-/* 征款或城池奖励与渔利分占副行两端，国号、余额与触区原位不动。 */
-.game-layout .seat[data-split-cash] :is(.game-cash-float, .seat-income) {
-  justify-self: start;
-  margin-inline-start: 1px;
-  font-size: min(10px, 11cqi, calc(100cqi / (6.5 + 0.6 * var(--receipt-digits))));
-}
-.game-layout .seat[data-split-cash] .seat-skill {
-  justify-self: end;
-  margin-inline-end: 2px;
-  padding-inline: 2px;
-  column-gap: 1px;
-  font-size: min(10px, 11cqi);
-}
 .game-layout .seat-target {
   position: absolute;
   inset: 0;
@@ -541,17 +701,6 @@
   pointer-events: none;
 }
 
-.seat-order {
-  grid-area: note;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  color: var(--color-gold-bright);
-  font: 13px/1 var(--font-wenkai);
-  font-variant-numeric: tabular-nums;
-}
-
 .seat-extra-turn:not([data-current]) {
   transform: rotate(-90deg);
 }
@@ -593,6 +742,6 @@
   transform: rotate(45deg);
 }
 
-:where(html:not([data-reduced-motion])) .seat-skill[data-replaced] {
+:where(html:not([data-reduced-motion])) .seat-skill[data-replaced]:only-child {
   animation: seat-order var(--dur-med) var(--ease-out);
 }
