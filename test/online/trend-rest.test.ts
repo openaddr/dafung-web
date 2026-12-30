@@ -16,6 +16,7 @@ import { SeatConnections } from "@dafung/core/room/seat-connections";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { broadcastReceipts } from "../broadcast-receipts";
 import { connectMemoryPlayer, openHeadlessTestRoom } from "./headless-player-room";
+import { selectCardForTarget } from "./jinnang-target-step";
 import { loseAcceptedReceipt } from "./receipt-loss";
 import { startThreeSeatRoom } from "./room-capitals";
 import { eventFrame, isReceipt } from "./seat-frames";
@@ -80,10 +81,11 @@ async function finishOnlineRest(recover: boolean) {
     armPhase(g, { round: 8, turnNumber: 24 });
     armFirstTrend(g, "休养生息");
     placePlayer(g, 0, g.activePlayer.capitalIndex - 1);
-    giveJinnang(g, 0, ["横征暴敛", "挟天子以令诸侯"]);
+    giveJinnang(g, 0, ["投石", "挟天子以令诸侯"]);
     grantProperty(g, 1, g.board.at(0).propertyId, 1);
     setCash(g, 1, g.targetNetWorth - 1);
     setJinnangPiles(g, ["修缮", "冲车", "净化", "增援", "投石", "布防", "急行令", "临阵磨枪"], []);
+    return g.players[2].capitalIndex;
   });
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   const [shu] = players;
@@ -104,14 +106,15 @@ async function finishOnlineRest(recover: boolean) {
           restAttackers: [0],
         });
     };
-    const playFirst = async () => {
-      expect(shu.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+    const confirm = async () => {
       expect(shu.act({ type: "confirm" }).status).toBe("submitted");
       expect((await shu.readUntil(isReceipt, "出牌回执")).outcome).toBe("accepted");
     };
-    await playFirst();
+    await selectCardForTarget(shu, 0);
+    expect(shu.act({ type: "toggleTarget", id: room.scenario! }).status).toBe("draft");
+    await confirm();
     for (const p of players) {
-      const frame = await p.readUntil(eventFrame("jinnangAnnounced"), "横征暴敛已打出");
+      const frame = await p.readUntil(eventFrame("jinnangAnnounced"), "投石已打出");
       expect(frame.events).toContainEqual(
         expect.objectContaining({
           kind: "trendChanged",
@@ -120,7 +123,8 @@ async function finishOnlineRest(recover: boolean) {
       );
     }
     await verifyRest();
-    await playFirst();
+    expect(shu.act({ type: "selectCard", handIndex: 0 }).status).toBe("draft");
+    await confirm();
     await room.advance(AUTO_ROLL_DELAY_MS + 1);
     for (const p of players) await p.readUntil(eventFrame("turnStarted"), "末席额外回合");
     await verifyRest();

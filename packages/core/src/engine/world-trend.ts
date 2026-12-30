@@ -49,7 +49,7 @@ export const WORLD_TRENDS = {
     announce: true,
     drawCount: REST_DRAW_COUNT,
     effect: `不出「攻」且不发动火攻，轮末最多摸 ${REST_DRAW_COUNT} 张`,
-    description: `活动轮未打出「攻」锦囊且未发动火攻者，轮末各摸最多 ${REST_DRAW_COUNT} 张随机锦囊。兵粮寸断属于「攻」，被识破或在额外回合打出也算。牌不足时均分，余牌留用`,
+    description: `活动轮未打出「攻」锦囊且未发动火攻者，轮末各摸最多 ${REST_DRAW_COUNT} 张随机锦囊。「攻」锦囊被识破或在额外回合打出也算进攻。牌不足时均分，余牌留用`,
   },
   兵荒马乱: {
     duration: 2,

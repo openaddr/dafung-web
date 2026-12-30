@@ -96,7 +96,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   {
     id: "兵粮寸断",
     copies: 2,
-    tags: ["谋", "攻"],
+    tags: ["谋"],
     targetDomain: "one",
     text: "指定一名对手，令其跳过下一次实际回合的摸牌阶段。跳过前不能再对其使用此计。",
     effect: { kind: "skipDraw" },
@@ -104,7 +104,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   {
     id: "横征暴敛",
     copies: 2,
-    tags: ["攻"],
+    tags: ["谋"],
     targetDomain: "all-others",
     text: `获取每名其他玩家 ${LEVY_CASH} 两银子。`,
     effect: { kind: "levyAll", amount: LEVY_CASH },
@@ -112,7 +112,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   {
     id: "窃玉偷香",
     copies: 3,
-    tags: ["攻"],
+    tags: ["谋"],
     targetDomain: "one",
     text: "指定一名其他玩家，随机夺其一件珍宝。",
     effect: { kind: "stealTreasure" },

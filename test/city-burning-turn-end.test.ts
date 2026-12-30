@@ -690,7 +690,7 @@ it("中兵粮寸断后保留锦囊并照常出牌，同轮额外回合再摸两�
   const extraTurnCard = "挟天子以令诸侯";
   for (const seat of g.players.keys()) giveJinnang(g, seat, []);
   giveJinnang(g, active, ["兵粮寸断"]);
-  const hand = ["横征暴敛", "横征暴敛", "兵粮寸断", "火烧连营", extraTurnCard];
+  const hand = ["投石", "投石", "投石", "火烧连营", extraTurnCard];
   giveJinnang(g, next, hand);
   setJinnangPiles(g, ["半路杀出", "略胜一筹"], []);
   armPhase(g, { turnPhase: "AwaitingJinnang" });
@@ -722,10 +722,10 @@ it("中兵粮寸断后保留锦囊并照常出牌，同轮额外回合再摸两�
   });
   expect(replica.snapshot.players[next]).toMatchObject({ skipNextDraw: false, jinnangHand: hand });
 
-  play("横征暴敛");
-  play("横征暴敛");
-  play("兵粮寸断");
-  play("兵粮寸断", [active]);
+  for (let i = 0; i < 3; i++) {
+    play("投石");
+    play("投石", [g.players[active].capitalIndex]);
+  }
   const canAttack = () => g.choicesFor().find(({ id }) => id === "火烧连营")?.available;
   expect(canAttack()).toBe(false);
   play(extraTurnCard);

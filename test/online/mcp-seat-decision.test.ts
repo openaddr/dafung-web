@@ -252,7 +252,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
           handIndex: 3,
           available: true,
           cardText: expect.any(String),
-          cardTags: ["谋", "攻"],
+          cardTags: ["谋"],
         },
       ]),
     });
