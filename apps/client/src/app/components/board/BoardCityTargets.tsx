@@ -26,6 +26,10 @@ import { CityNamePlaque } from "./CityNamePlaque";
 import { CityOutline } from "./CityGround";
 import { CITY_PLAQUE, plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
 
+function insideCity({ clientX: x, clientY: y }: PointerEvent, box: DOMRect) {
+  return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+}
+
 const CityLevelFlash = memo(function CityLevelFlash({ tileIndex }: { tileIndex: number }) {
   const change = useFxStore((state) => state.levelChanges.get(tileIndex));
   if (change === undefined) return null;
@@ -132,9 +136,13 @@ export const BoardCityTargets = memo(function BoardCityTargets({
     return () => window.clearTimeout(id);
   }, [highlighted, turn]);
   // WebView 可能把城间空白派给邻近按钮。按下必须在当前可见触区，抬指不能借用新阶段的动作。
-  const down = useRef<{ city: SVGGElement; action: typeof onTileClick } | null>(null);
+  const selecting =
+    !targetsOnly &&
+    cities.some(({ state }) => state.isCityTarget && state.capitalCandidateOrder === null);
+  const down = useRef<{ city: SVGGElement; action: typeof onTileClick; box: DOMRect } | null>(null);
   const press = useTapOrLongPress<SVGGElement>({
-    scope: targetsOnly,
+    // 快查、拦检、出牌选城三者之间切换时撤销按压。
+    scope: selecting ? "select-city" : targetsOnly ? "march-inspection" : "quick-look",
     onTap(city) {
       down.current = null;
       onTileClick?.(Number(city.dataset.tile));
@@ -144,12 +152,24 @@ export const BoardCityTargets = memo(function BoardCityTargets({
     ...press,
     onPointerDown(event: PointerEvent<SVGGElement>) {
       if (!event.isPrimary) return;
-      const { currentTarget: city, clientX: x, clientY: y } = event;
+      const city = event.currentTarget;
       const box = city.querySelector(".bv-city-press")!.getBoundingClientRect();
       down.current = null;
-      if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return;
-      down.current = { city, action: onTileClick };
+      if (!insideCity(event, box)) return;
+      down.current = { city, action: onTileClick, box };
       press.onPointerDown(event);
+    },
+    // 触屏隐式捕获后不会派发离开事件，滑出原城格即取消，末次移动也可能只收到抬手。
+    onPointerMove(event: PointerEvent<SVGGElement>) {
+      press.onPointerMove(
+        event,
+        !selecting || (down.current !== null && insideCity(event, down.current.box)),
+      );
+    },
+    onPointerUp(event: PointerEvent<SVGGElement>) {
+      if (selecting && down.current && !insideCity(event, down.current.box))
+        press.onPointerMove(event, false);
+      else press.onPointerUp(event);
     },
     onClick(event: MouseEvent<SVGGElement>) {
       const start = down.current;
@@ -211,6 +231,28 @@ export const BoardCityTargets = memo(function BoardCityTargets({
                 fill={rgba(Theme.gold)}
                 stroke={rgba(Theme.goldBright)}
               />
+            )}
+            {selecting && click && (
+              <g
+                className="bv-city-touch"
+                aria-hidden="true"
+                pointerEvents="none"
+                transform="translate(0 -28)"
+              >
+                <circle r={37} fill="none" stroke={rgba(Theme.gold)} strokeWidth={6} />
+                <circle
+                  r={37}
+                  fill={rgba(Theme.cardGold, 0.25)}
+                  stroke={rgba(Theme.cityArt.burning.ink)}
+                  strokeWidth={2}
+                />
+                <circle
+                  r={9}
+                  fill={rgba(Theme.goldBright, 0.7)}
+                  stroke={rgba(Theme.cityArt.burning.ink)}
+                  strokeWidth={1.5}
+                />
+              </g>
             )}
             {ready && projection ? (
               <g

@@ -1129,6 +1129,14 @@ it("兵荒马乱在临淄选冲车，取消后重选洛阳，四格预览与确�
     click(q(el, TESTIDS.actionbarPlay)!);
     expect(el.querySelectorAll(TESTIDS.cityTargetAny)).toHaveLength(1);
     const target = () => el.querySelector(TESTIDS.cityTarget(luoyang.index))!;
+    const description = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
+    click(el.querySelector(TESTIDS.city(9))!); // 第五格函谷关
+    expect(document.getElementById(description)!.textContent).toContain(
+      "函谷关距你 5 格，超出射程 1 格。可改攻洛阳",
+    );
+    expect(q(el, TESTIDS.actionbarTarget)!.hasAttribute("disabled")).toBe(true);
+    click(el.querySelector(TESTIDS.city(5))!); // 相邻的零防敌都
+    expect(document.getElementById(description)!.textContent).not.toContain("超出射程");
     click(target());
     expect(target().getAttribute("aria-description")).toContain("预计变化 40→30");
   }
@@ -2160,6 +2168,40 @@ it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦�
   expect(document.activeElement === fireWallCards()[1]).toBe(true);
 });
 
+it("汉中选卧龙岗作火源可波及吴郡，直接点吴郡提示越界，确认仍从卧龙岗起火", async () => {
+  clock = installControlledClock();
+  const { el, engine, snap } = startGame((e) => {
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    placePlayer(e, 0, 11); // 汉中
+    grantProperty(e, 1, "prop-wujun", 1);
+    giveJinnang(e, 0, ["火烧连营"]);
+    giveJinnang(e, 1, []);
+  });
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("火烧连营"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  const status = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
+  click(el.querySelector(TESTIDS.cityTarget(13))!);
+  expect(attackPreviews(el)).toEqual([15]);
+  click(el.querySelector(TESTIDS.city(15))!);
+  await clock.advance(700);
+  expect(document.getElementById(status)!.textContent).toMatch(/吴郡距你 4 格，超出射程.*合肥/);
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(document.getElementById(status)!.textContent).not.toMatch(/超出射程|不在本次影响范围/);
+  click(el.querySelector(TESTIDS.city(15))!);
+  expect(el.querySelector(TESTIDS.cityTargetPicked(13))).not.toBeNull();
+  expect(snap().players[0].jinnangHand).toEqual(["火烧连营"]);
+  expect(
+    engine.findOwner("prop-wujun")!.properties.find((p) => p.propertyId === "prop-wujun"),
+  ).toMatchObject({ defense: 40, burning: null });
+  click(q(el, TESTIDS.actionbarTarget)!);
+  expect(engine.gameEvents.find((event) => event.kind === "jinnangAnnounced")).toMatchObject({
+    fireWall: { sourceTileIndex: 13 },
+    targetTiles: [15],
+  });
+  await clock.settle();
+});
+
 it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受击时也保留指定城", async () => {
   let route: TileDef[];
   const { el, engine } = startGame((e) => {
@@ -2477,6 +2519,8 @@ it("东风中磨枪后火烧连营跨页保留目标，取消恢复牌架滚动�
   );
   expect(confirm().textContent).toBe("发动");
   expect(wind()).toContain("生效中");
+  click(el.querySelector(TESTIDS.city(engine.players[2].capitalIndex))!); // 咸阳向后绕过首格，距柴桑八格
+  expect(reading.textContent).toContain("柴桑距你 8 格，超出射程 3 格。可改攻辽东");
   expect(reading.textContent).toContain("预计伤害 10＋2＋1＝13");
   click(q(el, TESTIDS.actionbarCancel)!);
   expect(attackPreviews(el)).toEqual([]);

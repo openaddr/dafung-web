@@ -194,7 +194,6 @@ export function useJinnangPlay(
           : { cardId: pendingCard.cardId, handIndex: pendingCard.handIndex },
       cityChangePreview: changePreview,
       damageBonus: snapshot.cityDamageBonus,
-      detail: targets?.unavailableReason,
       // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
       readCard(held: ChoiceOption | undefined, selectedElsewhere: number) {
         if (exchange !== null && held === undefined)
@@ -209,7 +208,8 @@ export function useJinnangPlay(
           return {
             readingCardId,
             handIndex: pendingCard.handIndex,
-            detail: targets?.unavailableReason,
+            // 选城失败由 useCityRange 跟随这次点按展示，中断后不重放。
+            detail: targets?.domain === "seat" ? targets.unavailableReason : undefined,
             attackStatus: jinnangCardOf(readingCardId).tags.includes("攻")
               ? attackStatus
               : undefined,

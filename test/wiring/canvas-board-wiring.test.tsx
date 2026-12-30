@@ -1139,6 +1139,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(deck.getAttribute("aria-busy")).toBe("true");
 
     // 凉州和咸阳共用无主郡城贴图，晋阳另用县城。城名、读屏与点按仍各自独立。
+    nextCities[1].state.isCityTarget = true;
     const openings: number[] = [];
     const nextBoard = decodingImages(new Set(nextCities.map((city) => city.tier)).size);
     nextCityDecode = (index) => cityDecodes[index]();
@@ -1208,6 +1209,15 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     tap(1, wide, 183, 80);
     tap(1, wide, 183, 118);
     expect(openings).toEqual([1, 0]);
+    // 选城时主指滑进城间空隙，隐式捕获仍把事件派给原城。即使只滑出两像素也应取消。
+    for (const back of [false, true]) {
+      const { hit, touch } = down(0, liangzhou, 176, 82, 1);
+      const outside = { ...touch, clientX: 178 };
+      if (back) hit.dispatchEvent(new PointerEvent("pointermove", outside));
+      hit.dispatchEvent(new PointerEvent("pointerup", back ? touch : outside));
+      hit.dispatchEvent(new MouseEvent("click", { ...touch, detail: 1 }));
+      expect(openings).toEqual([1, 0]);
+    }
     tap(0, liangzhou, 176, 82);
     tap(1, xianyang, 186, 82);
     expect(openings).toEqual([1, 0, 0, 1]);
