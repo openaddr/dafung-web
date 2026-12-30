@@ -75,12 +75,12 @@ export const PINDIAN_BONUS_CARD = "略胜一筹";
 const PINDIAN_BONUS = 2;
 
 export function ramText(range: number): string {
-  return `指定驿道 ${range} 格内一座仍有防御值的敌城，造成 ${RAM_DAMAGE} 点伤害。`;
+  return `对 ${range} 格内一座仍有防御值的敌城造成 ${RAM_DAMAGE} 点伤害。`;
 }
 
 export function recoveryText(amount: number, maxDistance: number | null): string {
-  const range = maxDistance === null ? "全图" : `驿道 ${maxDistance} 格内`;
-  return `指定${range}一座防御值大于 0 且未满的有主城池，恢复 ${amount} 点防御值。`;
+  const range = maxDistance === null ? "全图" : ` ${maxDistance} 格内`;
+  return `为${range}一座防御值非零且未满的有主城池恢复 ${amount} 点防御值。`;
 }
 
 /** 在库锦囊，按 copies 展开。 */
@@ -90,7 +90,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "one",
-    text: "指定一名其他玩家，窥探其锦囊手牌。",
+    text: "窥探一名对手的锦囊手牌。",
     effect: { kind: "peek" },
   },
   {
@@ -98,7 +98,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "one",
-    text: "指定一名对手，令其跳过下一次实际回合的摸牌阶段。跳过前不能再对其使用此计。",
+    text: "令一名未中此计的对手跳过下个摸牌阶段。",
     effect: { kind: "skipDraw" },
   },
   {
@@ -106,7 +106,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "all-others",
-    text: `获取每名其他玩家 ${LEVY_CASH} 两银子。`,
+    text: `向每名对手征收 ${LEVY_CASH} 两，以其现银为限。`,
     effect: { kind: "levyAll", amount: LEVY_CASH },
   },
   {
@@ -114,7 +114,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 3,
     tags: ["谋"],
     targetDomain: "one",
-    text: "指定一名其他玩家，随机夺其一件珍宝。",
+    text: "指定一名对手，随机夺取其一件珍宝。",
     effect: { kind: "stealTreasure" },
   },
   {
@@ -122,7 +122,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 10,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: `指定驿道 ${CITY_JINNANG_RANGE} 格内一座城为火源。火势覆盖火源及其前方 ${FIRE_WALL_FORWARD_STEPS} 格，对其中每座有主城池造成 ${FIRE_WALL_DAMAGE} 点火焰伤害并施加燃烧。`,
+    text: `指定 ${CITY_JINNANG_RANGE} 格内一座城为火源。火源及其前方 ${FIRE_WALL_FORWARD_STEPS} 格中，仍有防御值的城池各受 ${FIRE_WALL_DAMAGE} 点火焰伤害，未破防则燃烧。`,
     effect: { kind: "fireWall", damage: FIRE_WALL_DAMAGE },
   },
   {
@@ -130,7 +130,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 5,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "当你被其他玩家的锦囊指定，或你名下有受影响的城池时，可在应答时打出，使整张锦囊失效。也可反识破针对你的识破。",
+    text: "对手的锦囊指定你或影响己城时，令整张锦囊失效。可反识破。",
     effect: { kind: "counter" },
   },
   {
@@ -138,7 +138,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "每次行军，其他玩家首次途经你的城池时，可选沿途一座你的城池。对方走到那里时打出此牌，使其停下。",
+    text: "对手行军首次途经你的城池时，指定沿途一座己城。待其行至该城，打出此牌令其止步。",
     effect: { kind: "ambush" },
   },
   {
@@ -146,7 +146,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["援"],
     targetDomain: "self",
-    text: `从你本局尚未获得的技能中随机抽取至多 ${SKILL_CANDIDATE_LIMIT} 项。你可以用其中一项替换自己的一项技能。`,
+    text: `从你本局未获得过的技能中随机抽取至多 ${SKILL_CANDIDATE_LIMIT} 项。可选其一替换一项已有技能。`,
     effect: { kind: "skillSwap" },
   },
   {
@@ -154,7 +154,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 1,
     tags: ["谋"],
     targetDomain: "self",
-    text: "立即结束你的出牌阶段，本回合结算完毕后，你获得一个额外回合。",
+    text: "立即结束出牌阶段。本回合结束后，你获得一个额外回合。",
     effect: { kind: "extraTurn" },
   },
   {
@@ -162,7 +162,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 14,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: `指定一座其他玩家的城池，对其造成 ${STONE_SHOT_DAMAGE} 点伤害。`,
+    text: `对全图一座仍有防御值的敌城造成 ${STONE_SHOT_DAMAGE} 点伤害。`,
     effect: { kind: "cityDamage", damage: STONE_SHOT_DAMAGE, range: "global" },
   },
   {
@@ -178,7 +178,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["谋"],
     targetDomain: "self",
-    text: `本回合内，你下一次行军的距离 +${MARCH_ORDER_STEPS} 格。`,
+    text: `本回合，你的行军步数 +${MARCH_ORDER_STEPS}。`,
     effect: { kind: "marchBonus", steps: MARCH_ORDER_STEPS },
   },
   {
@@ -186,7 +186,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["谋"],
     targetDomain: "self",
-    text: `本回合内，你对城池造成的伤害 +${SHARPEN_SPEAR_BONUS}。`,
+    text: `本回合，你造成的城池伤害 +${SHARPEN_SPEAR_BONUS}。`,
     effect: { kind: "cityDamageBonus", amount: SHARPEN_SPEAR_BONUS },
   },
   {
@@ -194,7 +194,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 8,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `指定一座仍有防御值的己方城池，增加 ${CITY_SHIELD_POINTS} 点护盾，持续 ${CITY_SHIELD_ROUNDS} 轮。叠加时先扣旧盾。`,
+    text: `令一座仍有防御值的己城获得 ${CITY_SHIELD_POINTS} 点护盾，持续 ${CITY_SHIELD_ROUNDS} 轮。叠加时先扣旧盾。`,
     effect: { kind: "fortify", amount: CITY_SHIELD_POINTS },
   },
   {
@@ -222,7 +222,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 4,
     tags: ["守"],
     targetDomain: "one-city",
-    text: `从全图指定一座燃烧中的有主城池。清除其全部火焰标记后，你随机摸 ${PURIFY_DRAW_COUNT} 张锦囊。`,
+    text: `解除一座城池的燃烧，然后摸 ${PURIFY_DRAW_COUNT} 张锦囊。`,
     effect: { kind: "purify", drawCount: PURIFY_DRAW_COUNT },
   },
   {
@@ -230,7 +230,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: `你参与拼点时，亮出骰点后、判定结果前使用，使你的本次拼点值 +${PINDIAN_BONUS}。`,
+    text: `拼点时，亮出骰点后、判定前，你的拼点值 +${PINDIAN_BONUS}。`,
     effect: { kind: "pindianBonus", amount: PINDIAN_BONUS },
   },
   {
@@ -238,7 +238,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "self",
-    text: "执行一次探宝。",
+    text: "探宝一次。",
     effect: { kind: "exploreTreasure" },
   },
   {
@@ -246,7 +246,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 4,
     tags: ["谋"],
     targetDomain: "one",
-    text: "指定一名对手，随机弃置其一张锦囊手牌。",
+    text: "令一名对手随机弃置一张锦囊手牌。",
     effect: { kind: "dismantle" },
   },
 ];
