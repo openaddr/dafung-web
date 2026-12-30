@@ -103,6 +103,7 @@ export function DecisionScrollLayer({
         <VictoryScreen
           key={snapshot.gameId}
           gameId={snapshot.gameId}
+          log={snapshot.log}
           winner={winner}
           players={players}
           statistics={snapshot.statistics}

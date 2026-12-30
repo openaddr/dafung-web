@@ -181,6 +181,15 @@ async function startTurn(seed: number, seats: number, capitalId?: string, botSte
 /** 前三席行动后，挑一段仍无主的路线，第一、二步都是县城。 */
 async function startLastSeat() {
   const turn = await startTurn(136, 4);
+  // 首席冲车指向本席都城，先打出识破。前三席避开本席都城，留出临淄、辽东。
+  turn.plant([{ kind: "pinDice", channel: "march", values: [1, 1, 3] }]);
+  click(TESTIDS.reactionConfirm);
+  await turn.time.settle();
+  expect(turn.controller.seatView.snapshot).toMatchObject({
+    activeIndex: 0,
+    turnNumber: 4,
+    turnPhase: "AwaitingJinnang",
+  });
   const owned = new Set(
     turn.controller.seatView.snapshot.players.flatMap((p) => p.properties.map((h) => h.propertyId)),
   );
@@ -1212,6 +1221,8 @@ it("跨过三个实际回合再收起轮首抉择，仍在原位展开第一回�
   // 首轮先由两席电脑行军。本席和末席各走一步到无主城，随后进入第 2 轮选技。
   const { controller, viewport, time, plant } = await startTurn(5, 4);
   plant([
+    // 上一席已经购下本席都城前的江州，改从咸阳走一步到无主的晋阳。
+    { kind: "placePlayer", seat: 0, position: 1 },
     { kind: "giveJinnang", seat: 1, cards: [] },
     { kind: "setJinnangPiles", deck: ["识破诡计"], discard: [] },
     { kind: "pinDice", channel: "march", values: [1, 1] },

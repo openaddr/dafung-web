@@ -1,12 +1,18 @@
 // 城池防御值的恢复与伤害结算及持有期初态。见 ADR-0070。
 import type { GameEngine } from "./authority";
 import { tileIndexOfProperty } from "./board";
-import { planCapitalConquest, planCityConquest, type CapitalCashLoss } from "./city-conquest";
+import {
+  planCapitalConquest,
+  planCityConquest,
+  type CapitalCashLoss,
+  type CitySuccession,
+  type ConquestBoard,
+} from "./city-conquest";
 import {
   formatCityDamageLoss,
   formatCityShieldChange,
   planCityDamageReward,
-  recordCityDamage,
+  rankingAfterDamage,
   type CityDamageImpact,
   type CityDamageOrigin,
   type CityReward,
@@ -220,7 +226,13 @@ export function setCityBurning(
 /** 调用侧根据结果派发城损时机。打空都城仍为 absorbed。 */
 export type CityDamageOutcome =
   | { kind: "demolished"; propertyId: string; tileIndex: number }
-  | { kind: "lost"; propertyId: string; tileIndex: number; toSeat: number | null }
+  | {
+      kind: "lost";
+      propertyId: string;
+      tileIndex: number;
+      toSeat: number | null;
+      succession: CitySuccession;
+    }
   | { kind: "absorbed"; propertyId: string; tileIndex: number };
 
 export interface CityDamageSettlement {
@@ -267,29 +279,93 @@ export function cityProtectionCooldown(): number {
   return skill.cooldown;
 }
 
-/** 投石、冲车只预估本击。按公开持技判断保城，不提前消耗技能。 */
-export function defenseAfterSiege(
+interface SiegePosition extends Pick<GameEngine, "round" | "activeIndex" | "cityDamageBonus"> {
+  players: readonly Pick<Player, "heldSkills">[];
+}
+
+/** 按公开持技预估本击，连营按城主共用一次保城机会。 */
+export function estimateCityDamageLoss(
   city: Pick<PropertyHolding, "defense" | "shield"> & { seat: number },
   damage: number,
-  {
-    round,
-    activeIndex,
-    cityDamageBonus,
-    players,
-  }: Pick<GameEngine, "round" | "activeIndex" | "cityDamageBonus"> & {
-    players: readonly Pick<Player, "heldSkills">[];
-  },
+  { round, activeIndex, cityDamageBonus, players }: SiegePosition,
+  protectionUsed: boolean,
 ) {
-  const { defenseLoss } = cityDamageLoss(city, damage, cityDamageBonus);
-  if (threatensLastDefense(city.defense, defenseLoss, city.seat, activeIndex)) {
+  const { shieldLoss, defenseLoss } = cityDamageLoss(city, damage, cityDamageBonus);
+  if (!protectionUsed && threatensLastDefense(city.defense, defenseLoss, city.seat, activeIndex)) {
     const held = players[city.seat].heldSkills.find(({ skillId }) => skillId === "kongchengji");
     if (
       held !== undefined &&
       skillCooldownLeft(round, held.lastFiredRound, cityProtectionCooldown()) === 0
     )
-      return 1;
+      return { shieldLoss, defenseLoss: defenseLoss - 1, protected: true };
   }
-  return city.defense - defenseLoss;
+  return { shieldLoss, defenseLoss, protected: false };
+}
+
+/** 单城草选显示本击余防，降级后的回满另计。 */
+export function defenseAfterSiege(
+  city: Pick<PropertyHolding, "defense" | "shield"> & { seat: number },
+  damage: number,
+  position: SiegePosition,
+) {
+  return city.defense - estimateCityDamageLoss(city, damage, position, false).defenseLoss;
+}
+
+/** 保城结清后的实扣决定本击记榜、降级、接城与分银。预估和实际结算共用。 */
+export function planCityDamage(
+  g: ConquestBoard,
+  ownerSeat: number,
+  city: Pick<PropertyHolding, "propertyId" | "defense" | "level" | "damageRanking">,
+  tileIndex: number,
+  sourceSeat: number | null,
+  { shieldLoss, defenseLoss }: Pick<CityDamageSettlement, "shieldLoss" | "defenseLoss">,
+) {
+  const { propertyId, defense, level } = city;
+  const attackerSeat =
+    sourceSeat !== null && sourceSeat !== ownerSeat && !g.players[sourceSeat].isBankrupt
+      ? sourceSeat
+      : null;
+  const actualDamage = shieldLoss + defenseLoss;
+  const damageRanking =
+    attackerSeat !== null && actualDamage > 0
+      ? rankingAfterDamage(city.damageRanking, attackerSeat, actualDamage)
+      : city.damageRanking;
+  const rewards: CityReward[] = [];
+  if (attackerSeat !== null && defenseLoss > 0)
+    rewards.push(planCityDamageReward(g, attackerSeat, tileIndex, defenseLoss));
+
+  let impact: CityDamageImpact | null = defenseLoss > 0 ? "hit" : null;
+  let outcome: CityDamageOutcome = { kind: "absorbed", propertyId, tileIndex };
+  let capitalCashLoss: CapitalCashLoss | null = null;
+  if (defense > 0 && defenseLoss === defense) {
+    if (level > INITIAL_CITY_LEVEL) {
+      impact = "demolished";
+      outcome = { kind: "demolished", propertyId, tileIndex };
+    } else if (tileIndex === g.players[ownerSeat].capitalIndex) {
+      impact = "capitalBreached";
+      const capital = planCapitalConquest(g, ownerSeat, damageRanking, tileIndex);
+      capitalCashLoss = capital.cashLoss;
+      rewards.push(...capital.rewards);
+    } else {
+      impact = "conquest";
+      const {
+        toSeat,
+        succession,
+        rewards: shares,
+      } = planCityConquest(g, ownerSeat, damageRanking, attackerSeat, tileIndex);
+      outcome = { kind: "lost", propertyId, tileIndex, toSeat, succession };
+      rewards.push(...shares);
+    }
+  }
+  const settlement: CityDamageSettlement = {
+    outcome,
+    shieldLoss,
+    defenseLoss,
+    impact,
+    capitalCashLoss,
+    rewards,
+  };
+  return { settlement, damageRanking };
 }
 
 /** 结算承伤和归属，计算攻陷扣款与奖励。调用侧续接银两和城损时机。 */
@@ -425,7 +501,15 @@ function settleCityDamage(
       tileIndex,
       pendingDamage,
     });
-  const { defenseLoss } = pendingDamage;
+  const { settlement, damageRanking } = planCityDamage(
+    g,
+    ownerSeat,
+    h,
+    tileIndex,
+    sourceSeat,
+    pendingDamage,
+  );
+  const { defenseLoss, impact, outcome } = settlement;
   const burning = damageSource.kind === "burning" ? damageSource.burning : null;
   const remainingBurning =
     burning === null || burning.marks === 1
@@ -455,35 +539,19 @@ function settleCityDamage(
   } else if (burning !== null) {
     h.burning = remainingBurning;
   }
-  const demolished = breached && h.level > INITIAL_CITY_LEVEL;
-  if (demolished) {
+  if (impact === "demolished") {
     h.level -= 1;
     resetToFull(h);
   }
-
-  const attackerSeat =
-    source !== null && source !== victim && !source.isBankrupt ? g.players.indexOf(source) : null;
-  const actualDamage = shieldLoss + defenseLoss;
-  if (attackerSeat !== null && actualDamage > 0) recordCityDamage(h, attackerSeat, actualDamage);
-  const lost = h.defense === 0 && !isCapital;
-  const impact: CityDamageImpact | null = lost
-    ? "conquest"
-    : demolished
-      ? "demolished"
-      : breached
-        ? "capitalBreached"
-        : defenseLoss > 0
-          ? "hit"
-          : null;
+  h.damageRanking = damageRanking;
   if (shieldLoss > 0) recordMatchCityBlock(g, ownerSeat, shieldLoss);
   if (impact !== null) recordMatchCityAttack(g, ownerSeat, sourceSeat, defenseLoss, impact);
   // 临阵磨枪先计入本击。余防不足或空城计保住最后一点时，只报真正多扣的部分。
-  const trendBonus = Math.max(0, actualDamage - damage - turnBonus);
+  const trendBonus = Math.max(0, shieldLoss + defenseLoss - damage - turnBonus);
   publishDamage(shieldLoss, defenseLoss, impact, trendBonus);
 
-  const conquest = lost ? planCityConquest(g, ownerSeat, h, attackerSeat, tileIndex) : null;
-  if (conquest !== null) {
-    const newOwner = conquest.toSeat === null ? null : g.players[conquest.toSeat];
+  if (outcome.kind === "lost") {
+    const newOwner = outcome.toSeat === null ? null : g.players[outcome.toSeat];
     victim.properties.splice(victim.properties.indexOf(h), 1);
     if (newOwner !== null) {
       resetTransferredHolding(h);
@@ -492,29 +560,12 @@ function settleCityDamage(
     emitGameEvent(g, ownerSeat, {
       kind: "assetTransferred",
       propertyId,
-      toSeat: conquest.toSeat,
+      toSeat: outcome.toSeat,
       holding: newOwner === null ? null : holdingRecordOf(h),
       conquest: damageSource.kind,
-      succession: conquest.succession,
+      succession: outcome.succession,
     });
   }
 
-  const rewards = [];
-  if (attackerSeat !== null && defenseLoss > 0)
-    rewards.push(planCityDamageReward(g, attackerSeat, tileIndex, defenseLoss));
-  if (conquest !== null) rewards.push(...conquest.rewards);
-  const capital =
-    impact === "capitalBreached" ? planCapitalConquest(g, ownerSeat, h, tileIndex) : null;
-  if (capital !== null) rewards.push(...capital.rewards);
-  return {
-    outcome:
-      conquest === null
-        ? { kind: demolished ? "demolished" : "absorbed", propertyId, tileIndex }
-        : { kind: "lost", propertyId, tileIndex, toSeat: conquest.toSeat },
-    shieldLoss,
-    defenseLoss,
-    impact,
-    capitalCashLoss: capital === null ? null : capital.cashLoss,
-    rewards,
-  };
+  return settlement;
 }

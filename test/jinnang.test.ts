@@ -44,7 +44,7 @@ describe("锦囊目录(数据校验)", () => {
 
   it("牌库按目录 copies 展平", () => {
     expect(JINNANG_CARDS).toHaveLength(20);
-    expect(JINNANG_DECK_LIST).toHaveLength(108);
+    expect(JINNANG_DECK_LIST).toHaveLength(110);
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
@@ -68,18 +68,17 @@ describe("锦囊目录(数据校验)", () => {
 });
 
 describe("锦囊发牌(引擎缝)", () => {
-  it.each([
-    [6, 96, 84],
-    [8, 92, 76],
-  ])("%i 席仅发起手锦囊与首轮例行摸牌", (count, opening, remaining) => {
+  it.each([4, 6, 8])("%i 席仅发起手锦囊与首轮例行摸牌", (count) => {
     const game = makeEngine(
       42,
       Array.from({ length: count }, (_, i) => ({ name: `P${i}`, isBot: false })),
     );
     finishSetup(game);
-    expect(game.gameEvents.find((e) => e.kind === "gameStarted")?.jinnangDeckCount).toBe(opening);
+    expect(game.gameEvents.find((e) => e.kind === "gameStarted")?.jinnangDeckCount).toBe(
+      JINNANG_DECK_LIST.length - count * 2,
+    );
     for (let i = 1; i < count; i++) game.endTurn();
-    expect(game.jinnangDeckCount).toBe(remaining);
+    expect(game.jinnangDeckCount).toBe(JINNANG_DECK_LIST.length - count * 4);
     expect(game.players.every((p) => p.jinnangHandCount === 4)).toBe(true);
   });
 
@@ -201,7 +200,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     );
   }
 
-  it("洗回前后牌库、各座位手牌及弃堆的总数守恒", () => {
+  it("洗回前后锦囊总数守恒，四张寻宝仍在牌库或各席手中", () => {
     const e = makeEngine(7);
     finishSetup(e);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
@@ -209,6 +208,8 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
     e.drawJinnang(0, 2);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
+    const cards = [...e.jinnangDeck, ...e.players.flatMap((p) => p.jinnangHand)];
+    expect(cards.filter((id) => id === "寻宝")).toHaveLength(4);
   });
 
   it("牌库抽空时洗回弃牌并继续摸牌，战报和事件记录洗回张数", () => {
@@ -338,7 +339,9 @@ describe("过河拆桥", () => {
     expect(game.activePlayer.jinnangHandCount).toBe(skip ? 0 : 2);
     expect(game.activePlayer.skipNextDraw).toBe(false);
     const held = game.players.reduce((count, p) => count + p.jinnangHandCount, 0);
-    expect(game.jinnangDeckCount + game.jinnangDiscard.length + held).toBe(108);
+    expect(game.jinnangDeckCount + game.jinnangDiscard.length + held).toBe(
+      JINNANG_DECK_LIST.length,
+    );
   });
 });
 

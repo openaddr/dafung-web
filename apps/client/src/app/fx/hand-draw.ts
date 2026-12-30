@@ -16,7 +16,7 @@ export function exchangeDiscard({ source, receipts }: Pick<PublicAction, "source
   return undefined;
 }
 
-/** 起手另随开局。制衡和摸牌阶段都没有活动来源，由已公开的弃置区分。 */
+/** 起手另随开局。实际入手按事件来源归组，摸空时从本次行动识别来源。 */
 export function publicDraw(
   event: BroadcastEvent,
   seq: number,
@@ -37,11 +37,9 @@ export function publicDraw(
   if (event.kind === "jinnangDrawn") {
     if (event.origin === "trend-rest" || event.origin === "trend-trade")
       return { seq, origin: event.origin, seats: [seat], count } as const;
-    if (event.origin !== undefined) return { seq, origin: event.origin, seat, count } as const;
-    if (action && exchangeDiscard(action)) {
-      if (action.source.seat !== seat) throw new Error("制衡换入与弃牌席不符");
-      return { seq, origin: "exchange", seat, count } as const;
-    }
+    if (event.origin === "exchange" && action?.source.seat !== seat)
+      throw new Error("制衡换入与弃牌席不符");
+    if (event.origin !== "turn") return { seq, origin: event.origin, seat, count } as const;
   } else if (action?.pursuitFrom !== undefined) {
     // 摸空只发锦囊已空，沿用本次追击或成交的公开原因。
     return { seq, origin: "trend-pursuit", seat, count } as const;

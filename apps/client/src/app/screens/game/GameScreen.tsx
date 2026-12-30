@@ -173,7 +173,7 @@ function GameScreenLive({
     (intent) => controller.dispatchIntent(intent, decisionPoint),
     [controller, decisionPoint],
   );
-  const jinnang = useJinnangPlay(seatView, board, seats.decisionBoard, tokenBoard, act);
+  const jinnang = useJinnangPlay(seatView, map, seats.decisionBoard, tokenBoard, act);
   const { answer, rackInspection, inspectRack, closeRackInspection } = useRackInspection(
     seatView,
     hand,
@@ -340,6 +340,9 @@ function GameScreenLive({
   const decisionScrollInteractive = interactive && !connDown && !peeking && !responding;
   const onDecisionVisibilityChange = useMatchDiagnostics(controller, snapshot.gameId, {
     preparing: preparing === true,
+    candidates: offeredCapitals !== null && offeredCapitals.length > 0 && !quickLookVisible,
+    selected: selectedCapitalTile !== null,
+    blocked: connDown || autopilotOn || pending || gameDialogOpen,
     peeking,
     capital: diagnosticControl(
       !preparing && !peeking && selectableTiles !== undefined,
@@ -520,6 +523,7 @@ function GameScreenLive({
         />
         <section id="board-wrap" className="board-area" aria-label="沙盘">
           <BoardView
+            gameId={snapshot.gameId}
             inert={waitForReaction}
             mapId={controller.mapId}
             board={board}

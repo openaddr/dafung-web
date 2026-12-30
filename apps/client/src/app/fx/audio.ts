@@ -8,19 +8,17 @@ import {
 
 export type { SoundEvent } from "./sound-clips";
 
-type AudioPlaybackEndReason =
-  | "natural"
-  | "beatFade"
-  | "replaced"
-  | "cancelled"
-  | "muted"
-  | "background"
-  | "failed";
+type FadeReason = "beatFade" | "replaced" | "cancelled" | "muted" | "background";
+export type AudioPlaybackFailure = { clip: string; message: string } & (
+  | { source: "media"; code: number | null }
+  | { source: "play"; name: string }
+);
+export type AudioPlaybackEnd =
+  | { readonly reason: "natural" | FadeReason }
+  | { readonly reason: "failed"; readonly failure: AudioPlaybackFailure };
 
 type PlaybackInstance = { readonly instanceId: number; readonly sound: SoundEvent };
-type PlaybackChange =
-  | { readonly kind: "start" }
-  | { readonly kind: "end"; readonly reason: AudioPlaybackEndReason };
+type PlaybackChange = { readonly kind: "start" } | ({ readonly kind: "end" } & AudioPlaybackEnd);
 
 export type AudioPlaybackEvent = PlaybackInstance & PlaybackChange & { readonly atMs: number };
 
@@ -45,7 +43,6 @@ type PlaybackScope = "reaction" | "presentation" | "all";
 export type PlaybackStopMode = "immediate" | "fade";
 export type AuditionSource = { readonly media: string | Blob; readonly volume: number };
 type GainRamp = { from: number; to: number; startAt: number; endAt: number; updatedAt: number };
-type FadeReason = Exclude<AudioPlaybackEndReason, "natural" | "failed">;
 type Timer = ReturnType<typeof setTimeout>;
 type ActivePlayback = {
   url: string;
@@ -143,6 +140,17 @@ export class MediaAudioPlayer implements AudioPlayer {
     this.playClip(event, endWithinMs);
   }
 
+  private takeAudio(url: string): HTMLAudioElement {
+    const cached = this.idle.get(url);
+    if (cached === undefined) return new Audio(url);
+    this.idle.delete(url);
+    // 预热或上次播完后媒体可能已经失效，error 事件还没派发。只向有效元素提交一次播放。
+    if (cached.error === null) return cached;
+    console.warn("[audio] 空闲媒体已失效", cached.error.code);
+    releaseAudio(cached);
+    return new Audio(url);
+  }
+
   /** 已点选的试听用素材原速，切换时收掉本播放器的上一声。 */
   audition(
     event: SoundEvent,
@@ -159,9 +167,14 @@ export class MediaAudioPlayer implements AudioPlayer {
     onAuditionComplete?: (played: boolean) => void,
     auditionSource?: AuditionSource,
   ): boolean {
-    if (endWithinMs === 0 || this.muted || document.visibilityState === "hidden") return false;
-
+    if (endWithinMs === 0) return false;
     const auditioning = onAuditionComplete !== undefined;
+    const instance = auditioning ? null : { instanceId: ++nextPlaybackId, sound: event };
+    if (this.muted || document.visibilityState === "hidden") {
+      reportPlayback(instance, { kind: "end", reason: this.muted ? "muted" : "background" });
+      return false;
+    }
+
     const clips = soundClipsFor(event);
     const rotate = !auditioning && clips.length > 1;
     const clip = clips[rotate ? this.nextClipIndex(event, clips.length) : 0];
@@ -175,15 +188,14 @@ export class MediaAudioPlayer implements AudioPlayer {
         : auditionSource;
     const localFile = media instanceof Blob;
     const url = localFile ? URL.createObjectURL(media) : media;
-    const audio = this.idle.get(url) ?? new Audio(url);
-    this.idle.delete(url);
+    const audio = this.takeAudio(url);
     const duck = isReaction || this.reaction === null ? 1 : REACTION_DUCK_GAIN;
     const playback: ActivePlayback = {
       url,
       localFile,
       volume,
       scope: isReaction ? "reaction" : "presentation",
-      instance: auditioning ? null : { instanceId: ++nextPlaybackId, sound: event },
+      instance,
       duck,
     };
     this.active.set(audio, playback);
@@ -200,15 +212,24 @@ export class MediaAudioPlayer implements AudioPlayer {
     audio.playbackRate =
       clip.kind === "recording" && !auditioning && !rotate ? 0.92 + Math.random() * 0.16 : 1;
 
-    const fail = (error: unknown) => {
-      if (!this.finish(audio, playback, "failed")) return;
-      console.warn(`[audio] ${event} 播放失败 ${url}`, error);
+    const fail = (failure: AudioPlaybackFailure) => {
+      if (!this.finish(audio, playback, { reason: "failed", failure })) return;
+      console.warn(`[audio] ${event} 播放失败 ${clip.file}`, failure.source);
       onAuditionComplete?.(false);
     };
     audio.onended = () => {
-      if (this.finish(audio, playback, "natural")) onAuditionComplete?.(true);
+      if (this.finish(audio, playback, { reason: "natural" })) onAuditionComplete?.(true);
     };
-    audio.onerror = () => fail(audio.error);
+    const mediaFailed = () => {
+      const error = audio.error;
+      fail({
+        source: "media",
+        clip: clip.file,
+        code: error === null ? null : error.code,
+        message: error === null ? "" : error.message,
+      });
+    };
+    audio.onerror = mediaFailed;
     if (endWithinMs !== undefined) {
       const releaseMs = Math.min(SOUND_RELEASE_MS, endWithinMs / 2);
       playback.fadeStart = setTimeout(
@@ -218,9 +239,23 @@ export class MediaAudioPlayer implements AudioPlayer {
       // 正常节拍在交棒拍写完最后一步。卡住时由后续混音拍写完再释放。
       playback.handoff = setTimeout(() => this.updateMix(), endWithinMs);
     }
-    void audio.play().then(() => {
-      if (this.active.get(audio) === playback) reportPlayback(playback.instance, { kind: "start" });
-    }, fail);
+    void audio.play().then(
+      () => {
+        if (this.active.get(audio) === playback)
+          reportPlayback(playback.instance, { kind: "start" });
+      },
+      (error: unknown) => {
+        // play() 的拒绝可能先于 error 事件到达，释放元素前先取媒体给出的具体原因。
+        if (audio.error !== null) return mediaFailed();
+        const named = error instanceof Error || error instanceof DOMException;
+        fail({
+          source: "play",
+          clip: clip.file,
+          name: named ? error.name : typeof error,
+          message: named ? error.message : typeof error === "string" ? error : "",
+        });
+      },
+    );
     return true;
   }
 
@@ -233,7 +268,7 @@ export class MediaAudioPlayer implements AudioPlayer {
   private finish(
     audio: HTMLAudioElement,
     playback: ActivePlayback,
-    reason: AudioPlaybackEndReason,
+    end: AudioPlaybackEnd,
   ): boolean {
     if (this.active.get(audio) !== playback) return false;
     this.active.delete(audio);
@@ -245,13 +280,13 @@ export class MediaAudioPlayer implements AudioPlayer {
     }
     audio.onended = null;
     audio.onerror = null;
-    if (reason === "natural" && !playback.localFile && !this.idle.has(playback.url)) {
+    if (end.reason === "natural" && !playback.localFile && !this.idle.has(playback.url)) {
       this.idle.set(playback.url, audio);
     } else {
       releaseAudio(audio);
       if (playback.localFile) URL.revokeObjectURL(playback.url);
     }
-    reportPlayback(playback.instance, { kind: "end", reason });
+    reportPlayback(playback.instance, { kind: "end", ...end });
     return true;
   }
 
@@ -284,7 +319,7 @@ export class MediaAudioPlayer implements AudioPlayer {
       if (typeof duck !== "number" && now >= duck.endAt) playback.duck = duck.to;
       audio.volume = playback.volume * duckGain * releaseGain;
       if (release !== undefined && now >= release.endAt) {
-        this.finish(audio, playback, release.reason);
+        this.finish(audio, playback, { reason: release.reason });
         continue;
       }
       if (typeof playback.duck !== "number" || release !== undefined) changing = true;
@@ -310,7 +345,7 @@ export class MediaAudioPlayer implements AudioPlayer {
     for (const [audio, playback] of this.active) {
       if (scope !== "all" && scope !== playback.scope) continue;
       if (mode === "fade") this.fadeOut(playback, reason);
-      else this.finish(audio, playback, reason);
+      else this.finish(audio, playback, { reason });
     }
     if (scope === "all" && mode === "immediate") {
       clearTimeout(this.mixTimer);

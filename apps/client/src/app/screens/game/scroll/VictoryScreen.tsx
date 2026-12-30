@@ -12,6 +12,7 @@ import {
 import type { VictoryReason } from "@dafung/core/engine/authority";
 import { skillById } from "@dafung/core/engine/skills";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
+import type { LogEvent } from "@dafung/core/engine/model";
 import type { TrendContest } from "@dafung/core/engine/trend-contest";
 import type { ContestPrizeReceipt } from "@dafung/core/engine/contest-prize";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -21,6 +22,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import type { PrizeIncome } from "@app/fx/contest-standings";
 import { bankruptcySummary } from "@app/fx/settlement-reading";
 import type { PublicAction } from "@app/fx/public-actions";
+import { victoryCause } from "@app/fx/victory-turns";
 import { finishPresentation } from "@app/fx/orchestrator";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
@@ -36,6 +38,7 @@ import { SCROLL_TESTIDS as T } from "./testids";
 
 type VictoryResult = {
   gameId: string;
+  log: readonly LogEvent[];
   winReason: Exclude<VictoryReason, "None" | "aborted">;
   winner: SnapshotPlayer;
   players: SnapshotPlayer[];
@@ -302,11 +305,6 @@ function VictoryStandings({
   );
 }
 
-function victoryCause({ winReason, statistics }: VictoryResult): string {
-  if (winReason === "LastStanding") return "群雄尽灭";
-  return statistics.duels.length > 0 ? "决胜拼点获胜" : "身价达标";
-}
-
 function VictoryScroll({
   result,
   fireworks,
@@ -356,7 +354,7 @@ function VictoryScroll({
           终局现金 <span>{formatMoney(winner.cash)}</span>
         </p>
         <p className="victory-cause">
-          <span>{victoryCause(result)}</span>
+          <span>{victoryCause(result.winReason, result.statistics)}</span>
           <span>第 {round} 轮</span>
         </p>
         {bankruptcy && exit && (
@@ -498,6 +496,8 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
       {props.winReason !== "aborted" && (
         <MatchStatisticsDialog
           gameId={props.gameId}
+          log={props.log}
+          cities={props.seatBoard.cities}
           statistics={props.statistics}
           players={props.players}
           selfSeat={props.selfSeat}

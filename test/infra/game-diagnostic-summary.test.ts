@@ -205,6 +205,21 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
         startedAt: 1000,
         stoppedAt: 221_000,
         timeOrigin,
+        opening: {
+          entry: "again",
+          enteredAt: 1000,
+          mountedAt: 1100,
+          boardReadyAt: 1240,
+          revealedAt: 1250,
+          frameAt: 1265,
+          candidatesAt: 1250,
+          decision: { kind: "pickCapital", at: 1350 },
+          selectedAt: 1470,
+          work: {
+            cityDecodeWait: { startTime: 1130, duration: 100, count: 2, totalMs: 110 },
+            cityPaint: { startTime: 1230, duration: 5, count: 2, totalMs: 7 },
+          },
+        },
         loafSupported: false,
         longTaskSupported: true,
         initialVisibility: "visible",
@@ -248,6 +263,11 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
   const summary = formatGameDiagnosticSummary(game);
   const lines = summary.split("\n");
   expect(summary.length).toBeLessThanOrEqual(8000);
+  expect(summary).toContain(
+    "再开局 · 进入 0 · 挂载 100 · 底板 240 · 揭开 250 · 帧回调 265 · 候选 250 · 可操作 350 pickCapital · 草选 470",
+  );
+  expect(summary).toContain("cityDecodeWait 130+100（2次）");
+  expect(summary).toContain("cityPaint 230+5（2次）");
   expect(summary).toMatch(/开采前权威锚[^\n]*#0–2/u);
   expect(summary).toMatch(/归档省略 7/u);
   expect(summary).toMatch(/9000 音效 #20 cityHit 开始/u);

@@ -229,7 +229,7 @@ export function paymentForHit(
   return true;
 }
 
-function cashKind(reason: string): CityRewardKind {
+export function cashKind(reason: string): CityRewardKind {
   switch (reason) {
     case "city-damage":
       return "damage";

@@ -3,5 +3,6 @@ export const GAME_DIAG_TID = {
   dialog: "game-diagnostic-dialog",
   game: (id: string) => `game-diagnostic-game-${id}`,
   copy: "game-diagnostic-copy",
+  turns: "game-diagnostic-turns",
   save: "game-diagnostic-save",
 } as const;

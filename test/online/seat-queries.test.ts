@@ -124,6 +124,7 @@ it("两席从真实首连、换席摸牌和日志尾段读到各自视图，原�
         ),
       ),
     );
+    const histories = players.map((player) => player.view.snapshot.log);
     for (const [seat, socket] of first.entries()) {
       const updated = updates[seat];
       const seen = socket.frames.slice(0, socket.frames.indexOf(updated));
@@ -140,18 +141,26 @@ it("两席从真实首连、换席摸牌和日志尾段读到各自视图，原�
       expect(draws[0]).toMatchObject({ count: 2, seat: 1 });
       if (seat === 1) expect(draws[0]).toHaveProperty("cardIds", ["随机应变", "兵粮寸断"]);
       else expect(draws[0]).not.toHaveProperty("cardIds");
-      const deliveredLog = [...anchor.log];
-      for (const message of afterAnchor) {
-        if (message.type !== "gameLog") continue;
-        expect(message.offset).toBe(deliveredLog.length);
-        expect(JSON.stringify(message)).not.toContain("随机应变");
-        for (const line of message.lines) deliveredLog.push(line);
+      const deliveredLog = [];
+      for (const message of seen) {
+        if (message.type === "snapshot") {
+          deliveredLog.push(...message.log);
+          expect(message.logCount).toBe(deliveredLog.length);
+        }
+        if (message.type === "gameLog") {
+          expect(message.offset).toBe(deliveredLog.length);
+          expect(JSON.stringify(message)).not.toContain("随机应变");
+          deliveredLog.push(...message.lines);
+        }
       }
       expect(deliveredLog.at(-1)?.detail).toBe("jinnangPass player=p0");
-      expect(updated.log.slice(0, deliveredLog.length)).toEqual(deliveredLog);
+      expect(updated.logCount).toBe(deliveredLog.length + updated.log.length);
+      expect(updated.logOffset).toBe(deliveredLog.length);
+      expect(updated.pendingDebt).toBeNull();
+      expect(updated.turnPhase).toBe("AwaitingJinnang");
       expect(JSON.stringify(updated.log)).not.toContain("随机应变");
-      expect(players[seat].view.snapshot.log).toEqual(updated.log);
-      const drawIndex = updated.log.findIndex(
+      expect(histories[seat]).toEqual([...deliveredLog, ...updated.log]);
+      const drawIndex = histories[seat].findIndex(
         ({ detail }, i) => i >= deliveredLog.length && detail.startsWith("jinnangDraw "),
       );
       const { queries } = players[seat];
@@ -182,7 +191,8 @@ it("两席从真实首连、换席摸牌和日志尾段读到各自视图，原�
     const reconnected = await Promise.all(players.map(({ seat }) => connect(seat)));
     for (const [seat, socket] of reconnected.entries()) {
       const snapshot = socket.snapshot!;
-      expect(snapshot.log.slice(0, updates[seat].log.length)).toEqual(updates[seat].log);
+      expect(snapshot.logOffset).toBe(0);
+      expect(snapshot.log.slice(0, histories[seat].length)).toEqual(histories[seat]);
       expect(players[seat].queries).toEqual(beforeReconnect[seat]);
       expect(snapshot.players[0]).toMatchObject({ position: end.index, jinnangHandCount: 1 });
       expect(snapshot.players[0].jinnangHand).toEqual(seat === 0 ? ["横征暴敛"] : []);

@@ -6,6 +6,28 @@ function decisionOf({ decisionPoint, decisionOptions, autopilot }: SeatDecision)
   return { decisionPoint, decisionOptions, autopilot };
 }
 
+function readSummary(summary: SnapshotMsg) {
+  const {
+    type: _type,
+    roomId: _roomId,
+    seatCount: _seatCount,
+    host: _host,
+    started: _started,
+    mapId: _mapId,
+    customTarget: _customTarget,
+    seats: _seats,
+    decisionPoint: _point,
+    decisionOptions: _options,
+    autopilot: _autopilot,
+    reactionTiming,
+    logOffset,
+    ...state
+  } = structuredClone(summary);
+  return { state: { ...state, events: [] }, reactionTiming, logOffset };
+}
+
+export class GameLogGap extends Error {}
+
 /** 本机单调时钟上的截止时刻。换连接会替换副本，同局同窗的时限仍只能收紧。 */
 export class SeatReactionClock {
   private current: { gameId: string; seq: number; deadlineAt: number } | null = null;
@@ -35,26 +57,41 @@ export class SeatReplica {
   private state: SeatSnapshot;
   private authorization: SeatDecision;
   private timing: ReactionTiming | undefined;
+  private gap: GameLogGap | null = null;
+
+  get logGap() {
+    return this.gap;
+  }
 
   constructor(summary: SnapshotMsg) {
-    const {
-      type: _type,
-      roomId: _roomId,
-      seatCount: _seatCount,
-      host: _host,
-      started: _started,
-      mapId: _mapId,
-      customTarget: _customTarget,
-      seats: _seats,
-      decisionPoint: _point,
-      decisionOptions: _options,
-      autopilot: _autopilot,
-      reactionTiming,
-      ...state
-    } = structuredClone(summary);
-    this.state = { ...state, events: [] };
+    const { state, reactionTiming, logOffset } = readSummary(summary);
+    if (logOffset !== 0) throw new GameLogGap(`入座摘要缺少公开日志前缀，收到偏移 ${logOffset}`);
+    if (state.logCount !== state.log.length)
+      throw new GameLogGap(
+        `入座摘要日志不完整，收到 ${state.log.length} 行，共 ${state.logCount} 行`,
+      );
+    this.state = state;
     this.authorization = decisionOf(summary);
     this.timing = reactionTiming;
+  }
+
+  /** 校准不重放历史。日志断档时仍交接最新局面与操作权，只保留已连续接收的前缀。 */
+  calibrate(summary: SnapshotMsg) {
+    if (summary.gameId !== this.state.gameId) throw new Error("收到非本局的校准摘要");
+    const { state, reactionTiming, logOffset } = readSummary(summary);
+    this.state = { ...state, log: this.state.log };
+    this.authorization = decisionOf(summary);
+    this.timing = reactionTiming;
+    if (this.gap !== null) return null;
+    if (
+      !Number.isSafeInteger(state.logCount) ||
+      state.logCount < this.state.log.length ||
+      logOffset + state.log.length !== state.logCount
+    )
+      return this.failLog(
+        `对局日志范围不符，偏移 ${logOffset}，收到 ${state.log.length} 行，共 ${state.logCount} 行`,
+      );
+    return this.appendLog({ gameId: state.gameId, offset: logOffset, lines: state.log });
   }
 
   get snapshot(): Readonly<SeatSnapshot> {
@@ -86,12 +123,32 @@ export class SeatReplica {
     this.timing = reactionTiming;
   }
 
-  appendLog({ gameId, offset, lines }: GameLogMsg): Pick<GameLogMsg, "offset" | "lines"> | null {
+  /** 保留首个断档原因，后续校准仍更新局面。完整归座摘要才能重新确定前缀。 */
+  private failLog(reason: string): GameLogGap {
+    this.gap = new GameLogGap(reason);
+    return this.gap;
+  }
+
+  appendLog({
+    gameId,
+    offset,
+    lines,
+  }: Pick<GameLogMsg, "gameId" | "offset" | "lines">):
+    | Pick<GameLogMsg, "offset" | "lines">
+    | GameLogGap
+    | null {
     if (gameId !== this.state.gameId) throw new Error("收到非本局的日志增量");
+    if (this.gap !== null) return null;
     const expected = this.state.log.length;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected)
-      throw new Error(`对局日志断档，预期偏移 ${expected}，收到 ${offset}`);
-    const added = lines.slice(expected - offset);
+      return this.failLog(`对局日志断档，预期偏移 ${expected}，收到 ${offset}`);
+    // 只在重传时逐行核对公开 JSON，先验证全部重叠部分再接受新行。
+    const overlap = Math.min(lines.length, expected - offset);
+    for (let index = 0; index < overlap; index++) {
+      if (JSON.stringify(lines[index]) !== JSON.stringify(this.state.log[offset + index]))
+        return this.failLog(`对局日志错位，公开行 ${offset + index} 与已收前缀不符`);
+    }
+    const added = overlap === 0 ? lines : lines.slice(overlap);
     if (added.length === 0) return null;
     this.state = {
       ...this.state,

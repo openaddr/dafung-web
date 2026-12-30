@@ -73,6 +73,7 @@ import { click, docQ, matchScreenHost, q, SEATS, seedPlayingEngine } from "./mat
 import { setController } from "@app/controllers/registry";
 import rawZhongyuanData from "../../packages/core/maps/zhongyuan.json";
 import { unownedRoute } from "../city-route";
+import { finishTurn } from "../turn-end";
 import { installControlledClock } from "./controlled-clock";
 import { cardPaints, changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { recordAudio } from "./record-audio";
@@ -878,6 +879,13 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     act(() => {
       controller.plantForDebug({ kind: "armPhase", round: 8, turnNumber: 15 });
       controller.plantForDebug({ kind: "armFirstTrend", name: "开疆拓土" });
+      // 购地同批会执行下一席的出牌，避开过河拆桥对本席手牌的影响。
+      controller.plantForDebug({ kind: "giveJinnang", seat: 1, cards: [] });
+      controller.plantForDebug({
+        kind: "setJinnangPiles",
+        deck: ["急行令", "急行令"],
+        discard: [],
+      });
     });
     const sidebar = el.querySelector('aside[aria-label="对局操作"]')!;
     const viewport = sidebar.querySelector<HTMLElement>("[data-peek-scroll]")!;
@@ -1653,12 +1661,12 @@ it("八席首次行动可查开局受损，再次行动补回五回合外的失�
     );
     for (let i = 0; i < count; i++) {
       const play = { type: "useJinnang", cardId: "投石", handIndex: 0 } as const;
-      game.submitCommand(play);
-      game.submitCommand({ ...play, targets: [city.index] });
+      expect(game.submitCommand(play)).toBeUndefined();
+      expect(game.submitCommand({ ...play, targets: [city.index] })).toBeUndefined();
     }
   }
   attack(1);
-  game.endTurn();
+  finishTurn(game);
   const { controller, el } = mountScrolls(game);
   const tile = () => el.querySelector(TESTIDS.city(city.index))!;
   const detail = () => docQ(T.tileDetailScroll)!.textContent;
@@ -1667,25 +1675,29 @@ it("八席首次行动可查开局受损，再次行动补回五回合外的失�
   expect(detail()).toMatch(/第 1 回合.*豫.*9→6/);
   click(docQ(T.scrollClose)!);
 
-  game.endTurn();
+  // 摘要送达后另起事件批，不能把回合结束追加到已交付的播报行。
+  // 滇在摸牌时就要有可出锦囊，否则会直接进入掷骰。
+  setJinnangPiles(game, ["投石", "投石"], []);
+  finishTurn(game);
   attack(2); // 第 3 回合滇接城。
-  game.endTurn();
+  finishTurn(game);
   attack(1); // 第 4 回合楚打的是滇的城。
-  for (let i = 0; i < 5; i++) game.endTurn();
+  for (let i = 0; i < 5; i++) finishTurn(game);
   act(() => controller.resync());
   expect(tile().getAttribute("aria-description")).not.toContain("本回合前");
   for (const { seat, candidates } of game.pendingRoundSkillDraft!.offers)
     game.submitCommand({ type: "chooseRoundSkill", seat, skillId: candidates[0] });
-  game.endTurn();
+  setJinnangPiles(game, ["挟天子以令诸侯"], []);
+  finishTurn(game);
   act(() => controller.resync());
   expect(tile().getAttribute("aria-description")).toContain("本回合前失城");
   click(tile());
   expect(detail()).toMatch(/第 3 回合.*滇.*6→3.*滇.*3→0.*滇接城/);
   expect(detail()).not.toMatch(/9→6|40→37/);
-  giveJinnang(game, 0, ["挟天子以令诸侯"]);
-  game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" });
-  game.endTurn();
+  expect(game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" })).toBeUndefined();
+  finishTurn(game);
   act(() => controller.resync());
+  expect(controller.seatView.snapshot).toMatchObject({ activeIndex: 0, turnNumber: 11 });
   expect(tile().getAttribute("aria-description")).not.toContain("本回合前");
   expect(detail()).not.toContain("6→3");
 });

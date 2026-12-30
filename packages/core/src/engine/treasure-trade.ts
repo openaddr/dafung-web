@@ -1,4 +1,10 @@
 import type { GameEngine } from "./authority";
+import { canUpgrade } from "./economy";
+import { drawableJinnangCount } from "./jinnang";
+import { requireHolding } from "./player";
+import { treasureRecordOf } from "./player-record";
+import { guidePriceOf, premiumPriceOf } from "./treasures";
+import { fairTradeDrawCount } from "./trend-trade";
 
 /** 交涉只记录交易城编号和城主座位。报价与交割再按编号读取城池定义。 */
 export interface TreasureVisit {
@@ -60,4 +66,29 @@ export function currentTreasureTrade(engine: GameEngine) {
   );
   const def = tradeCityOf(engine, propertyId);
   return { def, ownerIdx, owner: engine.players[ownerIdx] };
+}
+
+/** 城主面板和代打共用报价，只有 quote 里的字段随选项集下发。 */
+export function quoteTreasureTrade(engine: GameEngine) {
+  const trade = currentTreasureTrade(engine);
+  const { def, owner } = trade;
+  const holding = requireHolding(owner, def.id);
+  const drawLimit = fairTradeDrawCount(engine.trend);
+  const choices = engine.choicesFor();
+  const quote = {
+    modes: TREASURE_TRADE_MODES.filter((mode) =>
+      choices.some(({ id, available }) => available && id === (mode === "skip" ? "decline" : mode)),
+    ),
+    fairUpgradesCity: canUpgrade(holding),
+    fairDrawCount: drawLimit === 0 ? null : Math.min(drawLimit, drawableJinnangCount(engine)),
+    candidates: owner.treasures.map((treasure) => {
+      const guidePrice = guidePriceOf(treasure.level);
+      return {
+        ...treasureRecordOf(treasure),
+        guidePrice,
+        premiumPrice: premiumPriceOf(guidePrice, def, holding.level),
+      };
+    }),
+  };
+  return { ...trade, holding, quote };
 }

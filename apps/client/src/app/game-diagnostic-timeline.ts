@@ -1,5 +1,5 @@
 import type { GameControllerDiagnosticEvent } from "./controllers/controller";
-import type { AudioPlaybackEvent } from "./fx/audio";
+import type { AudioPlaybackEnd, AudioPlaybackEvent, AudioPlaybackFailure } from "./fx/audio";
 import type { GameDiagnosticCapture, GameDiagnosticDecisions } from "./game-diagnostic-record";
 import type { GameSnapshot } from "./store/gameStore";
 
@@ -45,8 +45,28 @@ type AudioObservation = {
   sound: AudioPlaybackEvent["sound"];
 } & (
   | { stage: "start" }
-  | { stage: "end"; reason: Extract<AudioPlaybackEvent, { kind: "end" }>["reason"] }
+  | { stage: "end"; reason: AudioPlaybackEnd["reason"]; failure?: AudioPlaybackFailure }
 );
+
+const MEDIA_ERROR = ["媒体错误", "载入中止", "载入失败", "解码失败", "不支持音源"];
+export const MAX_ERROR_LENGTH = 256;
+
+/** 近期错误和时间线共用同一行，摘要按此去重。 */
+export function audioFailureText(
+  { instanceId, sound }: Pick<AudioObservation, "instanceId" | "sound">,
+  failure: AudioPlaybackFailure,
+): string {
+  const cause =
+    failure.source === "play"
+      ? `play() 被拒 ${failure.name}`
+      : failure.code === null
+        ? "媒体错误"
+        : `${MEDIA_ERROR[failure.code]} MediaError ${failure.code}`;
+  return `音效 #${instanceId} ${sound} 结束（播放失败） ${failure.clip} ${cause} ${failure.message}`
+    .trimEnd()
+    .slice(0, MAX_ERROR_LENGTH);
+}
+
 type Observation =
   | ControllerObservation
   | AudioObservation

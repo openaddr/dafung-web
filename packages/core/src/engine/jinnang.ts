@@ -235,7 +235,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "寻宝",
-    copies: 2,
+    copies: 4,
     tags: ["谋"],
     targetDomain: "self",
     text: "探宝一次。",

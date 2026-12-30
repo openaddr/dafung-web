@@ -33,15 +33,16 @@
 
 1. 房主调用 `create_room`，传入 `{"seats":2,"seed":25058,"target":3100}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
 2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。客席 `p1`（陇）先选长沙（19），房主 `p0`（楚）再选辽东（5）。两席各付 1,500 两，余 3,500 两。
-3. 第 1 回合，客席的锦囊依次是「横征暴敛」「投石」「投石」「临阵磨枪」。客席发 `{"type":"selectCard","handIndex":0}`，再发 `{"type":"confirm"}`。房主付 20 两，客席收 20 两。剩下两张「投石」和一张「临阵磨枪」都可用，客席发 `{"type":"pass"}` 结束出牌。
+3. 第 1 回合，客席的锦囊依次是「横征暴敛」「投石」「投石」「过河拆桥」。客席发 `{"type":"selectCard","handIndex":0}`，再发 `{"type":"confirm"}`。房主付 20 两，客席收 20 两。剩下两张「投石」和一张「过河拆桥」都可用，客席发 `{"type":"pass"}` 结束出牌。
 4. 协调者用房间码与时钟凭证执行 `advance_room_clock`，传入 `ms: 1000`，触发自动起摇和行军。[自动起摇时长 `AUTO_ROLL_DELAY_MS`](../../packages/core/src/engine/timings.ts)
-5. 客席从长沙走五步到凉州（0），发 `{"type":"chooseLand","command":"buyProperty"}`，付 2,300 两，余 1,220 两。第 1 回合结束时两席均可查到终局，房主 `p0` 以 3,480 两获胜，判胜原因为 `TargetNetWorth`。[双席实测](../../test/online/mcp-player.test.ts)
+5. 客席从长沙走四步到街亭（23），发 `{"type":"chooseLand","command":"buyProperty"}`，付 2,300 两，余 1,220 两。第 1 回合结束时两席均可查到终局，房主 `p0` 以 3,480 两获胜，判胜原因为 `TargetNetWorth`。[双席实测](../../test/online/mcp-player.test.ts)
 
 ## 观察、回执与恢复
 
 - `observe_seat` 返回当前局面摘要、本席抉择、可用候选、已选步骤、期限以及本席可见的事件。省略游标时，返回最近一页，最多 32 条事件。每席保存返回的 `eventCursor`，下次观察用该游标读取之后的事件。若 `hasMoreEvents` 为真，继续分页。重放某页时，把该页的 `eventFromCursor` 和 `eventCursor` 分别作为 `eventCursor` 和 `untilEventCursor` 传入。每席连接的游标回读窗口为最近 256 条事件。收到 `eventCursorExpired` 时，省略游标重新请求摘要和游标。[事件上限 `EVENT_PAGE_SIZE` 和 `RETAINED_EVENT_COUNT`](../../scripts/mcp/test-room.ts)
 - `read_board` 查询完整沙盘，也可传 `tileIndices` 查询指定城格。`read_seat_details` 可传 `targetSeat` 读取指定座位的公开资料，本席手牌随本席查询交付。SDK 的 `readMap()` 缓存固定地图数据，城主与城况由 `readBoard()` 按需读取。[按需查询入口](../../scripts/mcp/player-tools.ts)
 - `read_log` 按公开行号读取对局日志，包括命令行 `cmd` 和终局行 `final`。例如传入 `{"offset":0,"limit":25,"format":"brief"}` 和座位凭证。`brief` 返回简报，`structured` 带机读字段。每页默认 32 行，最多 100 行。用 `nextOffset` 续页。回执的 `logOffset` 使用相同的零起始行号。SDK 的 `readReceiptLog(id)` 默认从回执处读 8 行简报。[对局日志](../reference/对局日志.md) · [日志分页 `DEFAULT_LOG_PAGE_SIZE` 和 `MAX_LOG_PAGE_SIZE`](../../scripts/mcp/player-tools.ts) · [按回执读日志 `RECEIPT_LOG_LIMIT`](../../scripts/mcp-seat-client.ts)
+- 公开日志断档时，`read_log` 返回错误 409，当前局面的合法操作仍可提交。用本席原凭证调用 `reconnect_seat` 归座，再从上次成功取得的 `nextOffset` 续读。
 - `act_as_seat` 可附本席当前的 `observedPoint`。草选返回 `draft`，当前不可操作返回 `unavailable` 和原因。发出提交时返回 `submission` 和 `receipt`。用 `submit_as_seat` 重发原提交可查回原回执。拒绝原因见 `reasonCode` 和 `reason`。
 - HTTP 客户端发送 MCP 会话终止请求（`DELETE`）后，该会话建房、入座或重连时建立且仍有效的席位连接会断开。其他席位可以继续对局，另一会话已重连的席位保持在线。也可调用 `disconnect_seat` 断开单席。用原凭证调用 `reconnect_seat` 后，省略游标观察本席，从当前摘要重新续读。房主可调用 `dismiss_room` 解散测试房。
 
@@ -53,7 +54,7 @@
 
 [四席长局](../../test/online/mcp-player-long-http.test.ts)使用关中图，建房参数为 `{"seats":4,"seed":2366,"target":10000}`。赵、吴、宋、滇各用一个 HTTP 客户端依次入座。赵、宋、滇先开启托管，首个选择都城的吴最后开启。
 
-1. 第 21 回合，滇收回托管。赵行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
+1. 第 21 回合，滇收回托管。第 22 回合宋行军时，滇在「半路杀出」响应窗内终止 HTTP 会话并原座重连。核对决策点和截止时刻，选择不出，重新开启托管。
 2. 对局自然结束后比对四席的胜者、终局回合与资产。从局头起分页读取全部结构化日志，按每笔收支回算各席现金，与终局余额核对。
 
 ```bash

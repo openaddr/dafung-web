@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { readPublicActions } from "@app/fx/public-actions";
 import { botAct } from "@dafung/core/engine/bot";
 import type { GameEngine } from "@dafung/core/engine/authority";
+import { JINNANG_DECK_LIST } from "@dafung/core/engine/jinnang";
 import { remainingJinnang } from "../jinnang-hand";
 import {
   armDebt,
@@ -191,7 +192,7 @@ it.each(["冲车", "净化"])("重发冲车，三席只见城主收下一张【%
         if (stratagem) expect(trend?.stratagem).toEqual({ cardId: "冲车", usedSeats: [0] });
         expect(jinnangDiscard).toEqual(stratagem ? [...old, "识破诡计", "识破诡计"] : []);
         const count = players.reduce((n, player) => n + player.jinnangHandCount, 0);
-        expect(jinnangDeckCount + jinnangDiscard.length + count).toBe(108);
+        expect(jinnangDeckCount + jinnangDiscard.length + count).toBe(JINNANG_DECK_LIST.length);
         expect(pendingDebt).toBeNull();
         expect(turnPhase).toBe("AwaitingJinnang");
         const report = p.queries.warReport.filter(isBorrow);
@@ -234,6 +235,7 @@ it("借来的投石能被识破保护，也参与后续逐张拆牌，三席短�
     game.gainSkill(1, "caochuanjiejian");
     giveJinnang(game, 0, ["投石", "过河拆桥", "过河拆桥", "过河拆桥"]);
     dealPiles(game, old);
+    game.dice.setRngState(4_151_932_303); // 固定拆牌前的骰流，四张中取第二张，三张中取末张。
     const city = game.players[1].capitalIndex;
     placePlayer(game, 0, city);
     return city;
@@ -262,7 +264,7 @@ it("借来的投石能被识破保护，也参与后续逐张拆牌，三席短�
       });
       expect(jinnangDiscard).toEqual(discard);
       const count = players.reduce((n, player) => n + player.jinnangHandCount, 0);
-      expect(jinnangDeckCount + jinnangDiscard.length + count).toBe(108);
+      expect(jinnangDeckCount + jinnangDiscard.length + count).toBe(JINNANG_DECK_LIST.length);
       expect(JSON.stringify(log)).not.toMatch(/军情密探|handIndex/);
     }
   }
@@ -286,7 +288,6 @@ it("借来的投石能被识破保护，也参与后续逐张拆牌，三席短�
     const countered = [...old, "过河拆桥", "识破诡计"];
     verify([...hidden, "投石"], countered);
 
-    // 固定房间的两次随机值约为 0.308、0.892。四张中取第二张，三张中取末张。
     await play(1);
     await receive("dismantleResolved");
     const first = [...countered, "过河拆桥", "急行令"];

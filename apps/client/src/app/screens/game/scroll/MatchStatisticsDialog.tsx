@@ -1,7 +1,7 @@
 // 组件收口:ui/dialog、ui/scroll-area、ui/native-select 与 Base UI 页签、按钮。
 import { Button } from "@base-ui/react/button";
 import { Tabs } from "@base-ui/react/tabs";
-import { useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { NativeSelect } from "@app/components/ui/native-select";
 import { ScrollArea } from "@app/components/ui/scroll-area";
@@ -14,6 +14,8 @@ import {
 } from "@app/screens/shared/GameDiagnosticDialog";
 import type { SnapshotPlayer } from "@app/store/gameStore";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
+import type { LogEvent } from "@dafung/core/engine/model";
+import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import {
   formatStatistic,
@@ -23,11 +25,14 @@ import {
   type StatisticsMetric,
 } from "./match-statistics-metrics";
 import { SCROLL_TESTIDS as T } from "./testids";
+import { VictoryTurnsDialog } from "./VictoryTurnsDialog";
 
 export type StatisticsView = { seat: number | null } | null;
 
 type MatchStatisticsDialogProps = {
   gameId: string;
+  log: readonly LogEvent[];
+  cities: SeatBoard["cities"];
   statistics: MatchStatistics;
   players: readonly SnapshotPlayer[];
   selfSeat: number;
@@ -124,6 +129,8 @@ function StatisticsComparison({
 
 export function MatchStatisticsDialog({
   gameId,
+  log,
+  cities,
   statistics,
   players,
   selfSeat,
@@ -134,7 +141,11 @@ export function MatchStatisticsDialog({
   const [detailCategory, setDetailCategory] = useState<StatisticsCategory | null>(null);
   const [metrics, setMetrics] = useState<Partial<Record<StatisticsCategory, string>>>({});
   const [diagnostic, setDiagnostic] = useState<CurrentDiagnosticGame | null>(null);
-  const touch = useButtonTouch(view === null || diagnostic !== null ? false : view.seat);
+  const [reviewing, setReviewing] = useState(false);
+  const tiles = useMemo(() => cities.map(({ tile }) => tile), [cities]);
+  const touch = useButtonTouch(
+    view === null || diagnostic !== null || reviewing ? false : view.seat,
+  );
   if (view === null) return null;
   const { seat } = view;
   const setSeat = (index: number) => onViewChange({ seat: index });
@@ -167,7 +178,7 @@ export function MatchStatisticsDialog({
       <DialogContent
         className="match-statistics"
         data-testid={T.statisticsDialog}
-        inert={diagnostic !== null}
+        inert={diagnostic !== null || reviewing}
         initialFocus={false}
         aria-label="对局统计"
       >
@@ -250,6 +261,14 @@ export function MatchStatisticsDialog({
                     ))}
                   </NativeSelect>
                   <span className="match-statistics-unit">单位 {metric[2]}</span>
+                  <Button
+                    {...touch}
+                    className="note-btn min-h-(--touch-target) shrink-0 px-3 font-brush text-sm"
+                    data-testid={T.statisticsTurns}
+                    onClick={() => setReviewing(true)}
+                  >
+                    关键回合
+                  </Button>
                 </div>
                 <ScrollArea className="match-statistics-scroll">
                   <StatisticsComparison
@@ -290,6 +309,9 @@ export function MatchStatisticsDialog({
           </Tabs.Panel>
         </Tabs.Root>
       </DialogContent>
+      {reviewing && (
+        <VictoryTurnsDialog log={log} tiles={tiles} onClose={() => setReviewing(false)} />
+      )}
       {diagnostic !== null && (
         <GameDiagnosticDialog
           current={diagnostic}

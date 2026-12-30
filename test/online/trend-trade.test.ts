@@ -196,7 +196,7 @@ it("单机内存双工恢复第二笔交易，交割后只向卖家交付牌面�
       const { events } = await player.readUntil(eventFrame("treasureTraded"), "清偿后交割");
       const [draw, regular] = events.filter((event) => event.kind === "jinnangDrawn");
       expect(draw).toMatchObject({ seat: players[0].seat, origin: "trend-trade", count: 2 });
-      expect(regular).not.toHaveProperty("origin");
+      expect(regular.origin).toBe("turn");
       if (player === players[0]) expect(draw.cardIds).toEqual(["冲车", "布防"]);
       else expect(draw).not.toHaveProperty("cardIds");
     }

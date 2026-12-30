@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useId } from "react";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { BOARD_ASPECT_RATIO, type CityCenters } from "./board-viewport";
 import { CITY_ART_BOX, cityOpacity, cityTransform, type CityScene } from "./city-scene";
@@ -43,6 +43,13 @@ export const BoardBackdrop = memo(function BoardBackdrop({
 }) {
   const focused = cities.some(({ state }) => state.isCityTarget);
   const { x, y, w, h } = CITY_ART_BOX;
+  // 一种外观只交一次完整 PNG 地址给 WebView。位置、弱化与点按仍各城独立。
+  const prefix = useId();
+  const sources = new Map<HTMLImageElement, string>();
+  for (const sprite of sprites) {
+    if (sprite !== null && !sources.has(sprite))
+      sources.set(sprite, `${prefix}-city-${sources.size}`);
+  }
   return (
     <svg
       className="bv-city-backdrop"
@@ -50,21 +57,22 @@ export const BoardBackdrop = memo(function BoardBackdrop({
       viewBox={viewBox}
       preserveAspectRatio={BOARD_ASPECT_RATIO}
     >
+      <defs>
+        {Array.from(sources, ([image, id]) => (
+          <image key={id} id={id} x={x} y={y} width={w} height={h} href={image.src} />
+        ))}
+      </defs>
       <Roads centers={centers} />
       {cities.map((city, index) => {
         const sprite = sprites[index];
         // 易主时新贴图未就绪的城由输入层同拍显示新图稿。
         if (sprite === null) return null;
         return (
-          <image
+          <use
             key={city.tile.index}
             transform={cityTransform(centers[city.tile.index])}
-            x={x}
-            y={y}
-            width={w}
-            height={h}
             opacity={cityOpacity(city, focused)}
-            href={sprite.src}
+            href={`#${sources.get(sprite)!}`}
           />
         );
       })}

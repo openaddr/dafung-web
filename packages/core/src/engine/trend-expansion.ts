@@ -1,10 +1,20 @@
 import type { GameEngine } from "./authority";
 import { tileIndexOfProperty } from "./board";
 import { awardCityReward } from "./city-damage";
-import { expansionOf, publishTrend, WORLD_TRENDS, type WorldTrend } from "./world-trend";
+import {
+  expansionOf,
+  publishTrend,
+  WORLD_TRENDS,
+  type PublicTrend,
+  type WorldTrend,
+} from "./world-trend";
 
 /** 购地报价与实际接城共用同一席的活动资格，预览不占用领奖次数。 */
-export function expansionRewardOf(trend: WorldTrend | null, seat: number, propertyId: string) {
+export function expansionRewardOf<T extends WorldTrend | PublicTrend>(
+  trend: T | null,
+  seat: number,
+  propertyId: string,
+) {
   if (trend === null) return null;
   const progressBySeat = expansionOf(trend);
   if (progressBySeat === null) return null;

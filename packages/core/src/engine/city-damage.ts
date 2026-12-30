@@ -2,7 +2,6 @@ import type { GameEngine } from "./authority";
 import { emitGameEvent, type PropertyShieldChangedBody } from "./game-events";
 import { shieldPointsOf } from "./city-shield";
 import { cashAfterGain, formatMoney } from "./money";
-import type { PropertyHolding } from "./model";
 
 /** 国库为实际扣除的每点敌城防御值发放的即时奖励，单位为两。 */
 export const CITY_IMMEDIATE_REWARD_PER_POINT = 5;
@@ -55,13 +54,16 @@ export function formatCityShieldChange(change: PropertyShieldChangedBody): strin
   }
 }
 
-/** 替换整份排行榜，保留相同累计伤害的到达顺序。 */
-export function recordCityDamage(holding: PropertyHolding, seat: number, damage: number): void {
-  const previous = holding.damageRanking.find((entry) => entry.seat === seat);
-  const next = holding.damageRanking.filter((entry) => entry.seat !== seat);
+/** 生成本击后的排行榜，保留相同累计伤害的到达顺序。 */
+export function rankingAfterDamage(
+  ranking: readonly CityDamageEntry[],
+  seat: number,
+  damage: number,
+): CityDamageEntry[] {
+  const previous = ranking.find((entry) => entry.seat === seat);
+  const next = ranking.filter((entry) => entry.seat !== seat);
   next.push({ seat, damage: previous === undefined ? damage : previous.damage + damage });
-  next.sort((a, b) => b.damage - a.damage);
-  holding.damageRanking = next;
+  return next.sort((a, b) => b.damage - a.damage);
 }
 
 export interface CityReward {
@@ -73,7 +75,7 @@ export interface CityReward {
 }
 
 export function planCityDamageReward(
-  g: GameEngine,
+  g: Pick<GameEngine, "board">,
   seat: number,
   tileIndex: number,
   defenseLoss: number,

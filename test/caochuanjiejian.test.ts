@@ -97,6 +97,14 @@ it("净化当冲车不补牌，识破首张后借来第二张，城主用它灭�
   expect(game.attackJinnangPlayed).toBe(0);
   expect(game.jinnangDiscard).toBeEmpty();
   expect(owner.jinnangHand).toHaveLength(3);
+  // 借来原牌和净化补牌各算一次，起手和换入分列。
+  expect(game.matchStatistics.seats[1].cards).toMatchObject({
+    starting: 2,
+    drawn: 2,
+    bonus: 2,
+    exchanged: 0,
+    played: 2,
+  });
   expect([...game.jinnangDeck, owner.jinnangHand.at(-1)].sort()).toEqual(
     ["净化", "识破诡计", "冲车", "火烧连营", "净化"].sort(),
   );

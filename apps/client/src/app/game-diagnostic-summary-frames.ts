@@ -34,6 +34,37 @@ function capability(supported: boolean | undefined): string {
   return supported ? "支持" : "未支持";
 }
 
+function describeOpening({ opening }: FrameDiagDump, time: Time): string[] {
+  if (!opening) return [];
+  const entry = { first: "首局", again: "再开局", resume: "重进原局" }[opening.entry];
+  const at = (value?: number) => (value === undefined ? "?" : time(value));
+  const { decision, longestTask } = opening;
+  const stages = [
+    entry,
+    `进入 ${time(opening.enteredAt)}`,
+    `挂载 ${at(opening.mountedAt)}`,
+    `底板 ${at(opening.boardReadyAt)}`,
+    `揭开 ${at(opening.revealedAt)}`,
+    `帧回调 ${at(opening.frameAt)}`,
+    `候选 ${at(opening.candidatesAt)}`,
+    decision ? `可操作 ${time(decision.at)} ${decision.kind}` : "可操作 ?",
+    `草选 ${at(opening.selectedAt)}`,
+  ];
+  if (opening.failedAt !== undefined) stages.push(`失败 ${time(opening.failedAt)}`);
+  if (longestTask)
+    stages.push(
+      `最长任务 ${time(longestTask.startTime)}+${roundDiagnosticMs(longestTask.duration)}`,
+    );
+  const spans = Object.entries(opening.work).map(
+    ([name, { startTime, duration, count }]) =>
+      `${name} ${time(startTime)}+${roundDiagnosticMs(duration)}（${count}次）`,
+  );
+  return [
+    "首屏 · " + stages.join(" · "),
+    ...(spans.length ? ["首屏各项最长起点+耗时（总次数） · " + spans.join(" · ")] : []),
+  ];
+}
+
 function renderWindow(
   window: FrameDiagDump["windows"][number],
   time: Time,
@@ -107,6 +138,7 @@ export function prepareDiagnosticFrames(
     omitted,
   } = perf;
   const windows = perf.windows.map((window) => renderWindow(window, time, perf));
+  const opening = describeOpening(perf, time);
   const highlights = new Set<FrameRow>();
   for (const [window, label] of [
     [perf.firstWindow, "首窗"],
@@ -241,6 +273,7 @@ export function prepareDiagnosticFrames(
           : []),
         windowBasis + (perf.firstWindow === undefined ? " · 首窗、最慢窗未验" : ""),
         `帧诊单位 ms · 长任务 ${capability(longTaskSupported)} · LoAF ${capability(loafSupported)} · 初始${visibilityStart}${recovered}`,
+        ...opening,
         "演出 行军/铜钱雨/印章/飞钱/锦囊线/光圈，0=全零 · -=不支持 · ?=无样本或未记录",
         ...tables.flatMap((table) => renderTable(table, selected)),
       ],

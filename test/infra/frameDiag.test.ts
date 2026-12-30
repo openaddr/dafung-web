@@ -1,6 +1,12 @@
 // 帧诊（ADR-0047）。直接推进平台时钟与帧回调，验证取用的诊断证据。
 import { describe, it, expect } from "bun:test";
-import { recordFrameWork, startFrameDiag, summarizeDeltas, splitLoaf } from "@app/frameDiag";
+import {
+  recordFrameWork,
+  recordOpeningControls,
+  startFrameDiag,
+  summarizeDeltas,
+  splitLoaf,
+} from "@app/frameDiag";
 import { readEffectCounts, useFxStore } from "@app/fx/fxStore";
 
 describe("frameDiag 窗口摘要", () => {
@@ -217,6 +223,8 @@ it("后台封窗，首帧等待单列，连同迟到的后台观测均从前台�
       ]);
 
       advance(2000);
+      recordOpeningControls("game", true, "pickCapital", false);
+      expect(diag.collect().opening?.decision).toBeUndefined();
       recordFrameWork("game", "archive", 1600);
       observe("longtask", { startTime: 1000, duration: 100 });
       tick(7000);
@@ -301,6 +309,46 @@ it("缓冲淘汰仍能查到省略数和最重卡顿发生时的演出", () => {
       expect(dump.visibility).toHaveLength(120);
     },
     ["long-animation-frame"],
+  );
+});
+
+it("首画跨窗分开记录解码等待、绘制与最重长任务，等其他席时不提前算作本席可选", () => {
+  withFrameHost(
+    ({ diag, frame, tick, observe, advance }) => {
+      frame(116);
+      advance(400);
+      recordFrameWork("game", "cityDecodeWait", 120);
+      recordFrameWork("game", "cityPaint", 390);
+      observe("longtask", { startTime: 315, duration: 80 });
+      frame(406);
+      tick(5100);
+      const pending = diag.collect().opening!;
+      advance(5120);
+      recordFrameWork("game", "cityPaint", 5100);
+      recordOpeningControls("game", true, undefined, false);
+      frame(5130);
+      advance(6200);
+      recordOpeningControls("previous", true, "pickCapital", true);
+      expect(diag.collect().opening?.decision).toBeUndefined();
+      advance(6300);
+      recordOpeningControls("game", true, "pickCapital", false);
+      recordFrameWork("game", "cityPaint", 6100);
+      expect(pending.revealedAt).toBeUndefined();
+      expect(diag.stop().opening).toMatchObject({
+        entry: "first",
+        enteredAt: 100,
+        revealedAt: 5120,
+        candidatesAt: 5120,
+        frameAt: 5130,
+        decision: { kind: "pickCapital", at: 6300 },
+        longestTask: { startTime: 315, duration: 80 },
+        work: {
+          cityDecodeWait: { startTime: 120, duration: 280, count: 1 },
+          cityPaint: { startTime: 5100, duration: 20, count: 2, totalMs: 30 },
+        },
+      });
+    },
+    ["longtask"],
   );
 });
 

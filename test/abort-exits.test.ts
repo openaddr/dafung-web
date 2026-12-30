@@ -26,14 +26,13 @@ import { LocalController } from "../apps/client/src/app/controllers/local";
 import { resetFxOrchestration } from "../apps/client/src/app/fx/orchestrator";
 import { WORKER_SOURCE } from "../apps/client/src/app/net/worker-clock";
 import type { WorkerClock } from "../apps/client/src/app/net/worker-clock";
-import { armPhase, armLanding, setCash } from "@dafung/core/engine/planter";
+import { armPhase, armLanding } from "@dafung/core/engine/planter";
 
-/** 在已打开的购地窗注入驱动故障。 */
+/** 沿用选都后的余额，确保托管座有钱购地且尚未达标。 */
 function openPurchase(e: GameEngine): void {
   armPhase(e, { activeIndex: 0, turnPhase: "AwaitingDecision" });
   const { propertyId } = e.board.tiles.find((tile) => e.findOwner(tile.propertyId) === null)!;
   armLanding(e, { kind: "PropertyAvailable", propertyId });
-  setCash(e, 0, 20000);
 }
 
 /** 终局行断言:engine 最后一行日志 = 异常终局面(final,机读含 abortReason)。 */
@@ -152,6 +151,7 @@ describe("驱动链死亡出口(#642 三出口故障注入)", () => {
     using _stalled = spyOn(e, "buyProperty").mockImplementation(() => {});
     clock.fireAll(); // 泵一步:botAct no-op → 链以 no-progress 断链 → 武装停摆看门狗
     await macroTick();
+    expect(_stalled).toHaveBeenCalledTimes(1);
     expect(e.isOver).toBe(false); // 断链当场不炸:等窗口到点(响亮但不即时)
     expect(clock.size).toBeGreaterThanOrEqual(1); // 看门狗已武装
     clock.fireAll(); // 窗口到点:看门狗点火 → abortGame
@@ -168,13 +168,12 @@ describe("驱动链死亡出口(#642 三出口故障注入)", () => {
     const { reg, roomId, clock, e, token } = await autoPilotRoom();
     const room = reg.get(roomId)!;
     // 白盒钉死爆炸点=托管座:引擎侧是人类玩家(isBot=false),仅凭托管开关被服务器驱动
-    e.activeIndex = 0;
+    openPurchase(e);
     expect(room.seats[0]!.kind).toBe("human");
     expect(room.autoPilot.has(0)).toBe(true);
     expect(e.players[0]!.isBot).toBe(false);
     expect(decisionSeatOf(e)).toBe(0);
     expect(seatControlled(room, 0)).toBe(true);
-    openPurchase(e);
     using _broken = spyOn(e, "buyProperty").mockImplementation(() => {
       throw new Error("购地故障探针");
     });
@@ -201,6 +200,7 @@ describe("驱动链死亡出口(#642 三出口故障注入)", () => {
     expect(seatControlled(room, 0)).toBe(false); // 人类可决策座位:非 bot、托管已收回
     clock.fireAll(); // 泵:链头重读控制权 → 不可驱动即停,不进 botAct(断链态不归服务器管)
     await macroTick();
+    expect(_stalled).not.toHaveBeenCalled();
     expect(e.isOver).toBe(false); // 不 abort:人类座位的失配态不是服务器侧软锁
     expect(clock.size).toBe(0); // 零看门狗武装(stallAbort/stall/autoRoll 全不武装)
     clock.fireAll(); // 再泵仍无火可点:无任何定时器

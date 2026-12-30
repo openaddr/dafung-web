@@ -41,7 +41,7 @@ export function DuelReceipts({
   duels,
   contest = null,
 }: {
-  board: SeatBoard;
+  board: { seats: readonly { guohao: string }[] };
   duels: MatchStatistics["duels"];
   contest?: DuelSignsEvent["contest"];
 }) {

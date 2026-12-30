@@ -731,7 +731,7 @@ describe("事件→动效映射表(合成批)", () => {
     const e = E();
     const events: GameEvent[] = [
       { kind: "jinnangReshuffled", seat: 0, round: 1, turn: 1, count },
-      { kind: "jinnangDrawn", seat: 0, round: 1, turn: 1, count },
+      { kind: "jinnangDrawn", origin: "turn", seat: 0, round: 1, turn: 1, count },
       {
         kind: "skillGained",
         seat: 0,

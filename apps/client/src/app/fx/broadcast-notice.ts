@@ -326,7 +326,9 @@ export function formatBroadcastNotice(
       const seat = actor();
       const { origin, count } = event;
       const figure = { kind: "cards", count } as const;
-      if (origin !== undefined && origin !== "contest-prize") {
+      if (origin === "exchange")
+        return { ...notice("制衡换入", seat, `${name(seat)} 换入 ${count} 张锦囊`), figure };
+      if (origin !== "turn" && origin !== "contest-prize") {
         const source = BONUS_DRAW_NAME[origin];
         return {
           ...notice(`${source} · 补牌`, seat, `${name(seat)} 因「${source}」摸到 ${count} 张锦囊`),

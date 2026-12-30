@@ -60,9 +60,14 @@ function prepareEastWind(game: GameEngine, fullSeat: number | null = 2) {
 it.each(["原房停摆", "重启停摆", "重启手答"])(
   "第 7 轮先抽取大势再选技，落盘丢回执后%s沿用原预告、候选和期限并只习得一次",
   async (mode) => {
-    const room = await openHeadlessTestRoom([], prepareSixthRound, {
-      decisionTimeoutMs: 1000,
-    });
+    const room = await openHeadlessTestRoom(
+      [],
+      (game) => {
+        prepareSixthRound(game);
+        game.dice.setRngState(4_151_932_303); // 第 7 轮抽到东风已至，两席各有独有候选。
+      },
+      { decisionTimeoutMs: 1000 },
+    );
     const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
     try {
       const wires = await Promise.all(players.map(room.connect));

@@ -290,6 +290,86 @@
   }
 }
 
+/* 选城后的摘要、逐城明细和牌文只用一处纵滚，右上确认和取消不动。 */
+.match-card-action-reading:has(> .match-attack-estimate),
+.match-card-action-reading > [role="status"]:has(.match-attack-summary) {
+  display: block;
+  overflow-anchor: none;
+  touch-action: pan-y;
+}
+
+/* 极矮分屏由牌架和说明共用的外层滚动，取消说明区的独立高度约束。 */
+.match-panel .match-panel-body[data-peek-scroll] > .match-panel-footer:has(.match-attack-estimate) {
+  container-type: inline-size;
+  flex: none;
+}
+
+.skill-resource-reading[data-selected] > .match-card-action-reading:has(.match-attack-estimate) {
+  grid-area: auto / 1 / auto / -1;
+}
+
+.match-attack-summary,
+.match-attack-estimate {
+  padding-inline: 4px;
+  color: var(--color-paper);
+  font: 13px / 1.4 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.match-attack-summary,
+.match-attack-summary > :last-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  color: var(--color-paper-dim);
+}
+
+.match-attack-summary > :last-child,
+.match-attack-estimate p > span {
+  white-space: nowrap;
+}
+
+/* 双排后最少余高 45px，首行保留城主印，次行提示可能达标者和下方收支。 */
+.match-target-summary:has(+ .match-attack-summary) {
+  padding-block: 0;
+  justify-content: space-between;
+}
+
+@container hand-reading (height < 90px) {
+  .match-attack-summary {
+    font-size: 12px;
+    line-height: 15px;
+  }
+}
+
+.match-attack-estimate {
+  padding-block: 3px;
+  border-block: 1px solid var(--hairline);
+  margin-block: 3px;
+}
+
+.match-attack-estimate:focus-visible {
+  outline: 1px dashed var(--color-gold);
+  outline-offset: -1px;
+}
+
+.match-attack-estimate p {
+  margin: 0;
+}
+
+.match-attack-estimate > p:first-child {
+  color: var(--color-paper-dim);
+  text-wrap: balance;
+}
+
+.match-attack-estimate > div + :is(div, p) {
+  margin-block-start: 3px;
+  border-block-start: 1px solid var(--hairline);
+  padding-block-start: 3px;
+}
+
 /* 操作等高。保留漆金双线给可提交的行动，未就绪时退回墨底。 */
 .match-card-action-buttons {
   display: grid;

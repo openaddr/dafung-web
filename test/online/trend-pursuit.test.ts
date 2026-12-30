@@ -43,13 +43,15 @@ it.each(["单机", "联机"])(
         : await openHeadlessTestRoom([], prepareAttacks);
     const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
     const [actor, owner] = players;
-    const aim = async () => {
+    const tile = room.scenario!;
+    const selectNextStone = async () => {
       await selectCardForTarget(actor, 1);
-      expect(actor.act({ type: "toggleTarget", id: room.scenario! }).status).toBe("draft");
+      expect(actor.view.jinnang?.targets?.selected).toEqual([tile]);
     };
     try {
       await Promise.all(players.map(room.connect));
-      await aim();
+      await selectCardForTarget(actor, 1);
+      expect(actor.act({ type: "toggleTarget", id: tile }).status).toBe("draft");
       expect(actor.act({ type: "confirm" }).status).toBe("submitted");
       expect((await actor.readUntil(isReceipt, "首次投石")).outcome).toBe("accepted");
       await owner.readUntil(eventFrame("reactionOpened"), "等待识破");
@@ -64,7 +66,7 @@ it.each(["单机", "联机"])(
         expect(snapshot.players[1].properties[0].shield![0].points).toBe(6);
         expect(snapshot.players[0].jinnangHandCount).toBe(2);
       }
-      await aim();
+      await selectNextStone();
       const accepted = await loseAcceptedReceipt(room, wires, () => actor.act({ type: "confirm" }));
       if ("restart" in room) room.restart();
       const resumed = await Promise.all(players.map(room.connect));
@@ -86,7 +88,12 @@ it.each(["单机", "联机"])(
         ]);
         if (p !== actor) expect(JSON.stringify(resumed[p.seat].frames)).not.toContain("火烧连营");
       }
-      await aim();
+      await selectNextStone();
+      actor.act({ type: "toggleTarget", id: tile });
+      await room.connect(actor);
+      expect(actor.view.jinnang?.targets?.selected).toEqual([]);
+      expect(actor.act({ type: "confirm" }).status).toBe("unavailable");
+      actor.act({ type: "toggleTarget", id: tile });
       expect(actor.act({ type: "confirm" }).status).toBe("submitted");
       await actor.readUntil(eventFrame("propertyDamaged"), "立即打出奖励牌");
       expect(actor.view.jinnang!.options).toMatchObject([

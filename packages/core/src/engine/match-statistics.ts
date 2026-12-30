@@ -23,7 +23,10 @@ function emptySeatStatistics() {
       lost: 0,
     },
     cards: {
+      starting: 0,
       drawn: 0,
+      exchanged: 0,
+      bonus: 0,
       played: 0,
       voided: 0,
       countered: 0,
@@ -156,6 +159,11 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
   if (game.matchStatistics.finished !== null) return;
   const seat = event.seat;
   switch (event.kind) {
+    case "gameStarted":
+      event.openingAssets.forEach(({ jinnangHandCount }, index) => {
+        seatStatistics(game, index).cards.starting = jinnangHandCount;
+      });
+      break;
     case "turnStarted":
       for (const player of game.matchStatistics.seats) player.lastTurn = emptyTurnCash();
       seatStatistics(game, seat).turns += 1;
@@ -190,8 +198,15 @@ export function recordMatchEvent(game: GameEngine, event: GameEvent): void {
     case "propertyDefenseRestored":
       seatStatistics(game, seat).city.repaired += event.delta;
       break;
-    case "jinnangDrawn":
-      if (event.origin === undefined) seatStatistics(game, seat).cards.drawn += event.count;
+    case "jinnangDrawn": {
+      const { cards } = seatStatistics(game, seat);
+      if (event.origin === "turn") cards.drawn += event.count;
+      else if (event.origin === "exchange") cards.exchanged += event.count;
+      else cards.bonus += event.count;
+      break;
+    }
+    case "skillFired":
+      if (event.borrowed !== undefined) seatStatistics(game, seat).cards.bonus += 1;
       break;
     case "jinnangAnnounced":
       if (event.reaction !== true) seatStatistics(game, seat).cards.played += 1;

@@ -3,12 +3,16 @@ import { botRoundSkillCommand, pendingRoundSkillSeats } from "./round-skill-draf
 // 电脑和托管共用的锦囊、技能、地产与交涉策略。
 // 选都由 setup-flow.ts 的 aiChooseCapital 决策。经过都城必停，无需选择。
 import type { GameEngine, TurnPhase } from "./authority";
+import type { SkillHandCard } from "./active-skill-command";
+import { estimateAttack, estimateDueBurning, type CityAttack } from "./attack-estimate";
 import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
+import { capitalSupplyAmountOf, cityIncomeOf } from "./city-income";
 import { cityDamageLoss } from "./defense";
 import type { Player } from "./model";
 import type { JinnangReactionView, ReactionAnswer } from "./reaction-window";
 import {
   JINNANG_TARGET_SELECTIONS,
+  isReactionCard,
   jinnangCardOf,
   matchesReactionWindow,
   pindianBonusOf,
@@ -17,21 +21,24 @@ import {
 } from "./jinnang";
 import {
   activeSkillOf,
-  fireWallArea,
   fireWallSources,
   skillCityTargets,
   isSkillOption,
+  jinnangPlayChoice,
+  jinnangTargetOk,
   ownedJinnangCityTargets,
   skillOptionId,
+  type ChoiceOption,
 } from "./choices";
 import { netWorth } from "./networth";
-import { findHolding } from "./player";
+import { shouldBuyProperty } from "./bot-purchase";
+import { botTreasureSale } from "./bot-treasure-sale";
 import { guidePriceOf } from "./treasures";
-import { currentTreasureTrade } from "./treasure-trade";
 import { beginGameEventBatch } from "./game-events";
 import { INITIAL_CITY_LEVEL } from "./constants";
 import { bankruptcySaleOptions, type BankruptcyAsset } from "./bankruptcy";
 import { sellValueOf } from "./economy";
+import { activeSkillById, type ActiveSkillDef } from "./skills";
 
 /** bot 可驱动的回合相位正典(bot-driver/cli/whole-game 等消费方 import 此常量,禁再各自抄副本)。
  *  契约:除 AwaitingReaction 外各相位 botAct switch 直驱;AwaitingReaction 特判——bot
@@ -59,6 +66,93 @@ interface JinnangIntent {
   targets?: number[];
 }
 
+function attackTargets(g: GameEngine, attack: CityAttack) {
+  switch (attack.kind) {
+    case "fireBlast":
+      return skillCityTargets(g, g.activeIndex, attack).map((city) => city.tileIndex);
+    case "fireWall":
+      return fireWallSources(g, g.activeIndex).map((tile) => tile.index);
+    case "cityDamage":
+      return ownedJinnangCityTargets(g, g.activeIndex, attack).map((city) => city.tileIndex);
+  }
+}
+
+interface AttackValue {
+  leading: number;
+  score: number;
+  levels: number;
+  income: number;
+}
+
+function compareAttacks(a: AttackValue, b: AttackValue) {
+  return b.leading - a.leading || b.score - a.score || b.levels - a.levels || b.income - a.income;
+}
+
+/** 达标先比现金。其余按各席收支、城损与接城估值，领跑对手的得失与本席等重。 */
+function attackValue(
+  g: GameEngine,
+  estimate: ReturnType<typeof estimateAttack>,
+  kind: "attack" | "burning",
+): AttackValue | undefined {
+  const { cities, reached, cashAfter } = estimate;
+  const me = g.activeIndex;
+  const richest = Math.max(
+    ...g.players.flatMap((p, seat) => (seat !== me && !p.isBankrupt ? [p.cash] : [])),
+  );
+  const alreadyLeading = g.activePlayer.cash >= g.targetNetWorth && g.activePlayer.cash >= richest;
+  if (reached.some((seat) => cashAfter[seat] > cashAfter[me])) return undefined;
+  const tied = reached.some((seat) => seat !== me && cashAfter[seat] === cashAfter[me]);
+  const leading = !reached.includes(me) ? 0 : tied ? 1 : 2;
+  // 留牌也能保住现有胜机，不用独占第一换取决胜拼点。
+  if (alreadyLeading && (leading === 0 || (tied && g.activePlayer.cash > richest)))
+    return undefined;
+  const gains = cashAfter.map((cash, seat) => cash - g.players[seat].cash);
+  let levels = 0;
+  let income = 0;
+  for (const { ownerSeat, outcome, level, shieldLoss, defenseLoss } of cities) {
+    const damage = shieldLoss + defenseLoss;
+    if (damage === 0) continue;
+    const property = g.catalog.get(outcome.propertyId);
+    if (property === null) throw new Error(`电脑攻城：${outcome.propertyId} 不在目录`);
+    const isCapital = g.players[ownerSeat].capitalIndex === outcome.tileIndex;
+    const earnings = isCapital ? capitalSupplyAmountOf : cityIncomeOf;
+    // 城防按每点即时奖励估值。降级比较一轮收益差，易主按变卖价计算双方得失。
+    gains[ownerSeat] -= damage * CITY_IMMEDIATE_REWARD_PER_POINT;
+    if (outcome.kind === "demolished")
+      gains[ownerSeat] -= earnings(property, level) - earnings(property, level - 1);
+    if (outcome.kind === "lost") {
+      const price = sellValueOf(property);
+      gains[ownerSeat] -= price;
+      if (outcome.toSeat !== null) gains[outcome.toSeat] += price;
+    }
+    const sign = ownerSeat === me ? -1 : 1;
+    levels += sign * level;
+    income += sign * earnings(property, level);
+  }
+  const score = gains.reduce((sum, gain, seat) => {
+    if (seat === me) return sum + gain;
+    return sum - (g.players[seat].cash === richest ? gain : gain / 2);
+  }, 0);
+  // 到期燃烧无法放弃，即使整批净亏也要比较磨枪能否改善结果。
+  if (kind === "attack" && score <= 0 && (leading === 0 || cashAfter[me] <= g.activePlayer.cash))
+    return undefined;
+  return { leading, score, levels, income };
+}
+
+function rankedAttacks(g: GameEngine, attack: CityAttack, cityDamageBonus = g.cityDamageBonus) {
+  return attackTargets(g, attack)
+    .flatMap((tileIndex) => {
+      const value = attackValue(g, estimateAttack(g, attack, tileIndex, cityDamageBonus), "attack");
+      return value === undefined ? [] : [{ tileIndex, ...value }];
+    })
+    .sort((a, b) => compareAttacks(a, b) || a.tileIndex - b.tileIndex);
+}
+
+function attackIntent(g: GameEngine, attack: CityAttack) {
+  const targets = rankedAttacks(g, attack).map(({ tileIndex }) => tileIndex);
+  return { use: targets.length > 0, targets };
+}
+
 /** 目标排序按座位打破平局，提交时由引擎按选项集校验目标。 */
 export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent {
   const def = jinnangCardOf(cardId);
@@ -74,8 +168,9 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
     case "skillSwap": // 随机应变：可用即用
     case "extraTurn": // 挟天子以令诸侯:可用即用
     case "marchBonus":
-    case "cityDamageBonus":
       return { use: true };
+    case "cityDamageBonus":
+      return { use: planAttack(engine, availablePlays(engine)).sharpen !== undefined };
     case "exploreTreasure":
       return { use: engine.treasureDeck.length > 0 };
     case "skipDraw": {
@@ -94,35 +189,9 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
       );
       return { use: ranked.length > 0, targets: ranked.map(({ seat }) => seat) };
     }
-    case "fireWall": {
-      // 优先命中更多敌城，再比敌城等级和、火源格序。
-      const targets = fireWallSources(engine, mySeat)
-        .map(({ index: tileIndex }) => {
-          const { enemyLevels } = fireWallArea(engine, mySeat, tileIndex);
-          return {
-            tileIndex,
-            hits: enemyLevels.length,
-            levelSum: enemyLevels.reduce((sum, level) => sum + level, 0),
-          };
-        })
-        .filter(({ hits }) => hits > 0)
-        .sort((a, b) => b.hits - a.hits || b.levelSum - a.levelSum || a.tileIndex - b.tileIndex)
-        .map(({ tileIndex }) => tileIndex);
-      return { use: targets.length > 0, targets };
-    }
-    case "cityDamage": {
-      const { damage } = def.effect;
-      const targets = ownedJinnangCityTargets(engine, mySeat, def.effect)
-        .map((city) => ({
-          ...city,
-          breach: Number(
-            cityDamageLoss(city, damage, engine.cityDamageBonus).defenseLoss === city.defense,
-          ),
-        }))
-        .sort((a, b) => b.breach - a.breach || b.level - a.level || a.tileIndex - b.tileIndex)
-        .map(({ tileIndex }) => tileIndex);
-      return { use: targets.length > 0, targets };
-    }
+    case "fireWall":
+    case "cityDamage":
+      return attackIntent(engine, def.effect);
     case "fortify":
     case "purify":
     case "cityDefenseRecovery": {
@@ -138,8 +207,20 @@ export function jinnangIntent(engine: GameEngine, cardId: string): JinnangIntent
         use: me.jinnangHand.length >= 2,
         targets: byKeyDesc(({ t }) => t.cash).map(({ seat }) => seat),
       };
-    case "dismantle":
-      return { use: false };
+    case "dismantle": {
+      const turnOrder = (seat: number) =>
+        (seat - mySeat + engine.players.length) % engine.players.length;
+      const targets = others
+        .filter(({ seat }) => jinnangTargetOk(engine, mySeat, seat, def.effect).ok)
+        .sort(
+          (a, b) =>
+            netWorth(b.t) - netWorth(a.t) ||
+            b.t.jinnangHandCount - a.t.jinnangHandCount ||
+            turnOrder(a.seat) - turnOrder(b.seat),
+        )
+        .map(({ seat }) => seat);
+      return { use: targets.length > 0, targets };
+    }
     case "counter":
     case "ambush":
     case "pindianBonus":
@@ -288,22 +369,50 @@ export function botReactionDecision(engine: GameEngine, seat: number): ReactionD
   return counterValue(engine, pr.view, seat) > EST_COUNTER_CARD_VALUE ? play : { use: false };
 }
 
-/** 火攻在合法城池中按等级、城价降序选择，同分时优先选格号较小的城。
- *  实际能否发动以目标段选项为准。 */
-export function activeSkillIntent(engine: GameEngine, skillId: string): JinnangIntent {
-  const me = engine.activePlayer;
-  const mySeat = engine.players.indexOf(me);
-  const skill = activeSkillOf(me, skillId);
+type SkillIntent =
+  | { use: boolean; targets: number[] }
+  | { use: boolean; cards: SkillHandCard[]; targets?: never };
+
+/** 按可出的实际牌位逐张累加。制衡选牌时也按出牌条件核对原牌。 */
+function sharpenBonuses(engine: GameEngine) {
+  const bonuses: number[] = [];
+  let extra = 0;
+  for (const [index, id] of engine.activePlayer.jinnangHand.entries()) {
+    const { effect } = jinnangCardOf(id);
+    if (effect.kind !== "cityDamageBonus" || !jinnangPlayChoice(engine, index)!.available) continue;
+    extra += effect.amount;
+    bonuses.push(extra);
+  }
+  return bonuses;
+}
+
+/** 火攻与攻城锦囊共用公开估算。制衡按本席原牌位逐张指定。 */
+export function activeSkillIntent(engine: GameEngine, skillId: string): SkillIntent {
+  const skill = activeSkillOf(engine.activePlayer, skillId);
   if (!skill) throw new Error(`未知主动技:${skillId}(决策者未持有此技)`); // 同 jinnangCardOf 口径:查不到就炸
-  if (skill.target === "hand") return { use: false, targets: [] };
-  const ranked = skillCityTargets(engine, mySeat, skill)
-    .map((city) => {
-      const def = engine.catalog.get(city.propertyId);
-      if (def == null) throw new Error(`bot 火攻择优:城 ${city.propertyId} 不在 catalog(数据 bug)`);
-      return { tileIndex: city.tileIndex, level: city.level, price: def.purchasePrice };
-    })
-    .sort((a, b) => b.level - a.level || b.price - a.price || a.tileIndex - b.tileIndex);
-  return { use: ranked.length > 0, targets: ranked.map(({ tileIndex }) => tileIndex) };
+  if (skill.target === "hand") {
+    const hand = engine.activePlayer.jinnangHand;
+    const bonuses = sharpenBonuses(engine);
+    const cards = hand.flatMap((cardId, handIndex) => {
+      const def = jinnangCardOf(cardId);
+      if (isReactionCard(def) || def.effect.kind === "cityDamageBonus") return [];
+      // 进入制衡后，选项集只说明能否换出。仍按原牌的出牌条件和用途判断。
+      if (jinnangPlayChoice(engine, handIndex)!.available) {
+        if (jinnangIntent(engine, cardId).use) return [];
+        const { effect } = def;
+        if (
+          isAttack(effect) &&
+          bonuses.some(
+            (extra) => rankedAttacks(engine, effect, engine.cityDamageBonus + extra).length > 0,
+          )
+        )
+          return [];
+      }
+      return [{ cardId, handIndex }];
+    });
+    return { use: cards.length > 0, cards };
+  }
+  return attackIntent(engine, skill);
 }
 
 /** 从引擎发布的候选里按策略偏好凑齐一组目标。 */
@@ -331,21 +440,111 @@ function commitJinnangTargets(
   engine.resolveJinnang({ type: "useJinnang", ...play, targets });
 }
 
-/** 按偏好提交一座权威选项集允许的城池。 */
-function commitSkillTargets(engine: GameEngine, skillId: string): boolean {
-  const prefs = activeSkillIntent(engine, skillId).targets ?? [];
-  const options = engine.choicesFor();
-  for (const w of prefs) {
-    if (options.some((option) => option.available && option.targetTileIndex === w)) {
-      engine.resolveSkill(skillId, [w]);
-      return true;
+/** 在当前事件批里提交整组选牌或一座目标城。 */
+function commitSkillTargets(engine: GameEngine, skillId: string, tried: Set<string>): void {
+  const intent = activeSkillIntent(engine, skillId);
+  if ("cards" in intent) {
+    if (intent.use) {
+      engine.resolveSkill({ type: "useSkill", skillId, cards: intent.cards });
+      // 换牌后，先前作罢的同名牌也可能有了新搭配。技能是否冷却由选项集判定。
+      tried.clear();
+      return;
+    }
+  } else {
+    const options = engine.choicesFor();
+    for (const tile of intent.targets) {
+      if (options.some((option) => option.available && option.targetTileIndex === tile)) {
+        engine.resolveSkill(skillId, [tile]);
+        return;
+      }
     }
   }
   engine.resolveSkill(skillId, undefined, true); // 作罢
-  return false;
+  tried.add(skillOptionId(skillId));
 }
 
-/** 按出牌窗的顺序选择可用锦囊或主动技，并续办目标选择。 */
+interface Play {
+  option: ChoiceOption;
+  effect: JinnangEffect | ActiveSkillDef;
+}
+
+/** 只看当前可用的原牌和主动技。同名牌只算一次，下一张等本次结算后再看。 */
+function availablePlays(engine: GameEngine, tried?: ReadonlySet<string>) {
+  const seen = new Set(tried);
+  const plays: Play[] = [];
+  for (const option of engine.choicesFor()) {
+    if (!option.available || seen.has(option.id)) continue;
+    if (option.cardTags === undefined && !isSkillOption(option)) continue;
+    seen.add(option.id);
+    const effect = isSkillOption(option)
+      ? activeSkillById(option.skillId)
+      : jinnangCardOf(option.id).effect;
+    plays.push({ option, effect });
+  }
+  return plays;
+}
+
+function isAttack(effect: Play["effect"]): effect is CityAttack {
+  return effect.kind === "fireBlast" || effect.kind === "cityDamage" || effect.kind === "fireWall";
+}
+
+/** 逐档比较叠加磨枪后的最佳攻法。找到有利组合只出第一张，结算后按实际局面重评。 */
+function planAttack(engine: GameEngine, plays: Play[]) {
+  function bestAttack(bonus: number) {
+    let best: { option: ChoiceOption; value: AttackValue } | undefined;
+    for (const { option, effect } of plays) {
+      if (!isAttack(effect)) continue;
+      const [value] = rankedAttacks(engine, effect, bonus);
+      if (value !== undefined && (best === undefined || compareAttacks(value, best.value) < 0))
+        best = { option, value };
+    }
+    return best;
+  }
+  const bonus = engine.cityDamageBonus;
+  const best = bestAttack(bonus);
+  const sharpen = plays.find(({ effect }) => effect.kind === "cityDamageBonus");
+  if (!sharpen) return { attack: best?.option };
+  const bonuses = sharpenBonuses(engine);
+  for (const extra of bonuses) {
+    const boosted = bestAttack(bonus + extra);
+    if (
+      boosted !== undefined &&
+      (best === undefined || compareAttacks(boosted.value, best.value) < 0)
+    )
+      return { sharpen: sharpen.option, attack: boosted.option };
+  }
+  // 可等下一击结算后再看燃烧。破城会清火，施火也会改写来源。
+  if (best !== undefined) return { attack: best.option };
+  for (const extra of bonuses) {
+    const due = estimateDueBurning(engine, extra);
+    if (due === null) break;
+    const value = attackValue(engine, due.boosted, "burning");
+    if (value === undefined) continue;
+    const plain = attackValue(engine, due.current, "burning");
+    if (plain === undefined || compareAttacks(value, plain) < 0)
+      return { sharpen: sharpen.option, attack: undefined };
+  }
+  return { attack: undefined };
+}
+
+function nextPlay(engine: GameEngine, tried: ReadonlySet<string>) {
+  const plays = availablePlays(engine, tried);
+  for (const { option, effect } of plays) {
+    if (effect.kind === "exchange" && activeSkillIntent(engine, effect.id).use) return option;
+  }
+  const { attack, sharpen } = planAttack(engine, plays);
+  for (const { option, effect } of plays) {
+    if (effect.kind === "cityDamageBonus" || effect.kind === "exchange") continue;
+    if (isAttack(effect)) {
+      if (attack !== undefined) return sharpen === undefined ? attack : sharpen;
+      continue;
+    }
+    if (jinnangIntent(engine, option.id).use) return option;
+  }
+  return sharpen;
+}
+
+/** 每次实际出牌后按最新城况重选。 */
 function driveJinnang(engine: GameEngine): void {
   const tried = new Set<string>();
   if (engine.pendingJinnang) {
@@ -356,31 +555,21 @@ function driveJinnang(engine: GameEngine): void {
     if (engine.activePlayer.jinnangHandCount === count) tried.add(cardId);
   }
   if (engine.pendingSkill) {
-    // 中途托管时按已选技能的 ID 继续选城。
+    // 中途托管时按已选技能继续选城或选牌。
     const { skillId } = engine.pendingSkill;
-    tried.add(skillOptionId(skillId));
-    commitSkillTargets(engine, skillId);
+    commitSkillTargets(engine, skillId, tried);
   }
   let guard = 0;
   while (engine.turnPhase === "AwaitingJinnang" && guard++ < 12) {
     const me = engine.activePlayer;
-    const chosen = engine
-      .choicesFor()
-      .filter((o) => o.available && (o.cardTags != null || isSkillOption(o)))
-      .find((o) => {
-        if (tried.has(o.id)) return false;
-        return isSkillOption(o)
-          ? activeSkillIntent(engine, o.skillId).use
-          : jinnangIntent(engine, o.id).use;
-      });
+    const chosen = nextPlay(engine, tried);
     if (!chosen) {
       engine.resolveJinnang(null);
       break;
     }
     if (isSkillOption(chosen)) {
-      tried.add(chosen.id);
       engine.resolveSkill(chosen.skillId);
-      if (engine.pendingSkill) commitSkillTargets(engine, chosen.skillId);
+      if (engine.pendingSkill) commitSkillTargets(engine, chosen.skillId, tried);
     } else {
       const count = me.jinnangHandCount;
       engine.resolveJinnang(chosen.id);
@@ -400,7 +589,6 @@ export function botDecisionSeatOf(engine: GameEngine): number {
 /** 房间和整局脚本通过同一入口推进电脑席或托管席的一步决策。 */
 export function botAct(engine: GameEngine): void {
   beginGameEventBatch(engine); // 事件流(#375):bot 步=一次转移,入口开新批(与 submitCommand 同批界纪律)
-  const p = engine.activePlayer;
 
   switch (engine.turnPhase) {
     case "AwaitingContestPrize":
@@ -420,10 +608,7 @@ export function botAct(engine: GameEngine): void {
       // ADR-0013:先经 choicesFor 选项集注册表过滤可用项(与引擎自动执行同一口径,防第三套
       // 判断漂移),再按启发式选择。引擎已保证进入该相位时 ≥2 真实选项,此处过滤是收敛口径。
       const avail = engine.choicesFor().filter((o) => o.available);
-      if (
-        avail.some((o) => o.id === "buy") &&
-        p.cash > engine.pendingLandDef().purchasePrice * 1.5
-      ) {
+      if (avail.some((o) => o.id === "buy") && shouldBuyProperty(engine)) {
         engine.buyProperty();
       } else if (avail.some((o) => o.id === "upgrade")) {
         // 城防升级免费，有可用选项就升级。
@@ -448,23 +633,9 @@ export function botAct(engine: GameEngine): void {
       });
       break;
     }
-    case "AwaitingTreasureOwner": {
-      const { def, owner } = currentTreasureTrade(engine);
-      const treasures = owner.treasures;
-      if (treasures.length === 0) {
-        engine.resolveTreasureOwner({ type: "skip" });
-        break;
-      }
-      const pick = treasures[Math.floor(engine.dice.nextFloat() * treasures.length)];
-      if (engine.dice.nextFloat() < 0.2) {
-        engine.resolveTreasureOwner({ type: "skip" });
-        break;
-      }
-      const isCapital = def.id === engine.board.at(owner.capitalIndex).propertyId;
-      const premium = pick.level >= 6 || (!isCapital && findHolding(owner, def.id)!.level >= 3);
-      engine.resolveTreasureOwner({ type: premium ? "premium" : "fair", treasureId: pick.id });
+    case "AwaitingTreasureOwner":
+      engine.resolveTreasureOwner(botTreasureSale(engine));
       break;
-    }
 
     case "AwaitingBankruptcySettle": {
       // 先拟完整计划(低珍宝→非都城城池);不足时直接认破产,不会先部分变卖。

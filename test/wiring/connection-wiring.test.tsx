@@ -1363,7 +1363,7 @@ it("翻到幽州明细时跨回合被询问，暂收和答完都回到同一行�
   readYouzhou();
   // 新回合将第一回合的火烧移出实时五组，横征与换回合同批送达。
   armPhase(game, { activeIndex: 5 });
-  game.endTurn();
+  finishTurn(game);
   game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
   const seq = game.pendingReaction!.seq;
   await act(async () =>
@@ -1536,9 +1536,9 @@ it("实时新回合把明细移入历史，切页与短断校准后保留原行�
   expect(broadcastTurns()).toEqual([13, 12, 11, 10, 9]);
 });
 
-it("先到事件等公开日志，旧页缺回合时原位报错，校准后重试同一页", async () => {
+it("先到事件等公开日志，旧页缺回合时原位报错，归座补齐后重试同一页", async () => {
   const authority = playingAuthority(2, ["甲", "乙", "丙", "丁", "戊", "己"]);
-  const { socket, deliver, summary } = await mountSettlement(authority);
+  const { deliver, summary } = await mountSettlement(authority);
   beginGameEventBatch(authority);
   for (let i = 0; i < 5; i++) authority.endTurn();
   await deliver(authority.gameEvents);
@@ -1550,7 +1550,16 @@ it("先到事件等公开日志，旧页缺回合时原位报错，校准后重�
   incomplete.log = incomplete.log.map((line) =>
     line.turn === 1 ? { ...line, broadcast: undefined } : line,
   );
-  await act(async () => socket.receive(incomplete));
+  async function rejoin(frame: typeof incomplete) {
+    act(() => sockets.at(-1)!.disconnect());
+    await click(TESTIDS.connectionRetry);
+    await act(async () => {
+      const connection = sockets.at(-1)!;
+      connection.open();
+      connection.receive(frame);
+    });
+  }
+  await rejoin(incomplete);
   await act(async () =>
     feed.querySelector<HTMLButtonElement>('[data-broadcast-turn="2"] button')!.click(),
   );
@@ -1559,7 +1568,7 @@ it("先到事件等公开日志，旧页缺回合时原位报错，校准后重�
   expect(broadcastTurns()).toEqual([6, 5, 4, 3, 2]);
   authority.endTurn();
   answerRoundSkillDraft(authority);
-  await act(async () => socket.receive(summary()));
+  await rejoin(summary());
   expect(broadcastTurns()).toEqual([7, 6, 5, 4, 3, 2]);
   await click(TESTIDS.broadcastEarlier);
   expect(feed.querySelector('[role="alert"]')).toBeNull();
@@ -1692,14 +1701,13 @@ async function mountRoundIncome() {
   grantIncomeCity(authority, 0, "县");
   const prefecture = grantIncomeCity(authority, 1, "郡").propertyId;
   giveJinnang(authority, 1, ["识破诡计"]);
+  // 后续只分批交付轮末收入，首份摘要就应处在末席回合。
+  const count = authority.players.length;
+  const activeIndex = (authority.roundAnchor + count - 1) % count;
+  armPhase(authority, { activeIndex, turnPhase: "EndTurn" });
   const { summary, deliver, sounds, clock } = await mountSettlement(authority);
   const closeRound = () => {
-    const count = authority.players.length;
-    const activeIndex = (authority.roundAnchor + count - 1) % count;
-    armPhase(authority, { activeIndex, turnPhase: "EndTurn" });
-    beginGameEventBatch(authority);
-    authority.endTurn();
-    return authority.gameEvents.filter(
+    return finishTurn(authority).filter(
       (event) => event.kind === "cashChanged" && event.reason === "city-income",
     );
   };
@@ -1837,7 +1845,7 @@ it("归座查用牌，同回合两次拆桥按原计与目标分开，换席返�
   expect(rows()).toHaveLength(0);
   await inspectSeat(game, 0);
   expect(viewport.scrollTop).toBe(39);
-  game.endTurn();
+  finishTurn(game);
   await act(async () => socket.receive(summary()));
   expect(rows()).toHaveLength(0);
 });

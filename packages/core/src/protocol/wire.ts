@@ -147,10 +147,11 @@ export interface GameLogMsg {
  *  客户端 netStore 的 NetRoomFields 从此别名投影,不再手抄同形接口)。 */
 export type WireRoomFields = Omit<LobbyView, "type" | "seatCount">;
 
-/** 开局摘要含房间字段和接收座位可见的局面。 */
+/** 摘要包含完整局面和公开日志区间 [logOffset, logCount)。首连、归座从第 0 行开始。 */
 export type SnapshotMsg = {
   type: "snapshot";
   seatCount: number;
+  logOffset: number;
   reactionTiming?: ReactionTiming;
 } & WireRoomFields &
   SeatDecision &

@@ -43,6 +43,7 @@ function endRound(game: GameEngine) {
 
 it("猛攻第 9 轮结清，间隔三轮接文和乱武，预告时撤榜，第 13 轮才记首攻", () => {
   const game = finishSetup(makeEngine(159));
+  game.dice.setRngState(552_742_032); // 独立于开局洗牌，实抽猛攻时刻、间隔三轮和文和乱武。
   armPhase(game, { round: 6 });
   giveJinnang(game, 0, []);
   giveJinnang(game, 1, []);

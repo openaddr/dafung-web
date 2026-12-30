@@ -248,6 +248,39 @@ describe("RoomRegistry · 房间生命周期", () => {
     const { reg, roomId, hostToken } = await setupStartedRoom();
     await expectRoomError(() => reg.startGame(roomId, hostToken), 409);
   });
+
+  for (const [source, bots] of [
+    ["两席空位", []],
+    ["一席预设电脑和一席空位", [2]],
+  ] as const) {
+    it(`开局日志按实战身份记录两名真人与${source}，离线真人保留座位`, async () => {
+      const reg = new RoomRegistry(new MemoryRoomPersistence());
+      const { room, token } = reg.createRoom({
+        seatCount: 4,
+        botIdx: new Set(bots),
+        hostConfig: { seed: DEFAULT_SEED },
+      });
+      const { roomId } = room;
+      const guest = reg.joinSeat(roomId);
+      await reg.markSeatOffline(roomId, guest.seat, new Set([0]));
+      reg.setMap(roomId, "guanzhong", token, VALID_MAP_IDS);
+      await reg.startGame(roomId, token, undefined, testMapProvider);
+
+      const { players, log } = projectSeatSummary(room.engine!, 0);
+      const start = log.find((line) => line.category === "room")!;
+      expect(JSON.parse(start.detail)).toEqual({
+        type: "start",
+        mapId: "guanzhong",
+        seats: [
+          { seat: 0, kind: "human", guohao: players[0].guohao },
+          { seat: 1, kind: "human", guohao: players[1].guohao },
+          { seat: 2, kind: "bot", guohao: players[2].guohao },
+          { seat: 3, kind: "bot", guohao: players[3].guohao },
+        ],
+      });
+      expect(start.brief).toContain("真人 2 席，电脑 2 席");
+    });
+  }
 });
 
 describe("RoomRegistry · 真人选都提交", () => {
@@ -1199,9 +1232,9 @@ describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略",
 
         const first = f.msgs[0];
         if (first?.type !== "snapshot") throw new Error("端点缺少首连快照");
-        let replica = new SeatReplica(first);
+        const replica = new SeatReplica(first);
         for (const message of f.msgs.slice(1)) {
-          if (message.type === "snapshot") replica = new SeatReplica(message);
+          if (message.type === "snapshot") replica.calibrate(message);
           else if (message.type === "events") replica.apply(message);
           else if (message.type === "gameLog") replica.appendLog(message);
         }

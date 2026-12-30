@@ -201,6 +201,25 @@ describe("clientView 带座位 · 摘要/校准投影复活(#381)", () => {
     }
   });
 
+  it("重叠尾段只补新行，重叠处内容错位时拒绝整段并保留连续前缀", () => {
+    const game = makeThreeSeatGame();
+    const replica = seatReplicaForTest(game, 1);
+    const offset = replica.snapshot.log.length;
+    const cursor = { rawOffset: game.log.length, publicOffset: offset };
+    game.logRoomEvent("托管开启", '{"type":"autopilot","seat":0,"on":true}');
+    game.logRoomEvent("托管关闭", '{"type":"autopilot","seat":0,"on":false}');
+    const { message } = assembleGameLogDelta(game, cursor, 1);
+    if (!message) throw new Error("缺少托管日志");
+    const [on, off] = message.lines;
+    replica.appendLog({ ...message, lines: [on] });
+    expect(replica.appendLog(message)).toEqual({ offset: offset + 1, lines: [off] });
+    expect(replica.appendLog(message)).toBeNull();
+    const { log } = replica.snapshot;
+    expect(replica.appendLog({ ...message, offset: offset + 1 })).toBe(replica.logGap);
+    expect(replica.logGap?.message).toContain("错位");
+    expect(replica.snapshot.log).toEqual(log);
+  });
+
   it("座位摘要与日志尾段隐去暗牌操作及询问身份，保留公开结算和行序", () => {
     const game = makeThreeSeatGame();
     armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });

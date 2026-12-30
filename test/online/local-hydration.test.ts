@@ -288,7 +288,10 @@ async function playingRoom(
         // 新旧端共用观察数组，旧端收到的替换通知不属于新端的水合序列。
         if (seat !== observeSeat || message.type === "replaced") return;
         messages.push(message);
-        if (message.type === "snapshot") replicaState = new SeatReplica(message);
+        if (message.type === "snapshot") {
+          if (message.logOffset === 0) replicaState = new SeatReplica(message);
+          else replica().calibrate(message);
+        }
         if (message.type === "events") replica().apply(message);
         if (message.type === "gameLog") replica().appendLog(message);
       }),
@@ -395,6 +398,7 @@ it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后�
       armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
       giveJinnang(game, 0, hand);
       giveJinnang(game, 1, ["冲车", "冲车", "急行令"]);
+      game.dice.setRngState(3_960_108_712); // 首次拆牌随机值约为 0.601，按牌位抽中第二张冲车。
       armBankrupt(game, 2);
       for (const seat of [3, 4, 5]) giveJinnang(game, seat, []);
       const [from, city] = unownedRoute(game, 2);
@@ -418,7 +422,6 @@ it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后�
     expect(replica().snapshot.players[0].jinnangHand).toEqual(hand);
 
     await play("军情密探", 1);
-    // 房间种子 1 的下一次随机值约为 0.601，选中第二张冲车，不能按去重后的牌名抽取。
     await play(card, 1);
     expect(replica().snapshot.jinnangDiscard).toEqual(["军情密探", card, "冲车"]);
     await play(card, 1);

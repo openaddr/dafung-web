@@ -1016,12 +1016,99 @@ it("两次磨枪后投石草选区分空城计可用和已用，改选盾城保�
   expect(city(plain).getAttribute("aria-description")).toContain("预计变化 4→0");
   click(city(saved));
   expect(city(saved).getAttribute("aria-description")).toContain("预计变化 4→1");
+  const estimate = () => el.querySelector('[aria-label="攻城预估"]')!.textContent;
+  expect(estimate()).toMatch(/空城计保城.*扣防 3 点.*即时奖励 · 魏 \+15 两/);
   click(city(spent));
   expect(city(spent).getAttribute("aria-description")).toContain("预计变化 4→0");
+  expect(estimate()).toContain("魏接城");
   click(city(guarded));
   expect(city(guarded).getAttribute("aria-description")).not.toContain("预计变化");
   expect(city(guarded).getAttribute("aria-description")).toContain("护盾 6");
+  expect(estimate()).toMatch(/未破防.*扣盾 5 点，扣防 0 点/);
+  expect(estimate()).not.toMatch(/保城|接城|即时奖励/);
   expect(el.textContent).toContain("3＋2＝5");
+});
+
+it("冲车再攻时草选原城，按空城计已用的城况预估，每次仍须确认", async () => {
+  using back = androidBack();
+  let route: TileDef[];
+  const { el, snap } = startGame((e) => {
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    route = unownedRoute(e, 2);
+    placePlayer(e, 0, route[0].index);
+    for (const city of route) grantProperty(e, 1, city.propertyId, 1);
+    setDefense(e, 1, route[0].propertyId, 4);
+    armHeldSkill(e, 1, "kongchengji");
+    giveJinnang(e, 1, []);
+    giveJinnang(e, 0, ["冲车", "冲车", "冲车"]);
+  });
+  const [first, other] = route!;
+  const tap = (id: string) => click(q(el, id)!);
+  const selectRam = () => {
+    tap(TESTIDS.jinnangCard("冲车"));
+    tap(TESTIDS.actionbarPlay);
+  };
+  const city = (tile: TileDef) => el.querySelector(TESTIDS.cityTarget(tile.index))!;
+  const estimate = () => el.querySelector('[aria-label="攻城预估"]')?.textContent;
+  tap(TESTIDS.jinnangToggle);
+  selectRam();
+  click(city(first));
+  expect(estimate()).toContain("空城计保城");
+  tap(TESTIDS.actionbarTarget);
+  await settle();
+  selectRam();
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny)).toBe(city(first));
+  expect(estimate()).toMatch(/魏接城.*扣防 1 点/);
+  expect(snap().attackJinnangPlayed).toBe(1);
+  click(city(first));
+  expect(q(el, TESTIDS.actionbarTarget)!.hasAttribute("disabled")).toBe(true);
+  click(city(other));
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny)).toBe(city(other));
+  back.press();
+  await settle();
+  expect(snap().players[0].jinnangHand).toEqual(["冲车", "冲车"]);
+  selectRam();
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny)).toBe(city(first));
+  tap(TESTIDS.actionbarTarget);
+  await settle();
+  expect(snap().attackJinnangPlayed).toBe(2);
+  selectRam();
+  expect(city(first)).toBeNull();
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny)).toBeNull();
+  expect(q(el, TESTIDS.actionbarTarget)!.hasAttribute("disabled")).toBe(true);
+});
+
+it("改攻被拒后取消，重开投石仍草选上次打出的目标，换用冲车不沿用", () => {
+  const { el, engine, completeCommand } = startGame((e) => {
+    armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    placePlayer(e, 0, e.players[1].capitalIndex);
+    giveJinnang(e, 1, []);
+    giveJinnang(e, 0, ["投石", "投石", "冲车"]);
+  }, true);
+  const tap = (id: string) => click(q(el, id)!);
+  const submit = (id: string, rejection?: string) => {
+    tap(id);
+    completeCommand(rejection);
+  };
+  const choose = (name: string) => {
+    tap(TESTIDS.jinnangCard(name));
+    submit(TESTIDS.actionbarPlay);
+  };
+  const capital = (seat: number) =>
+    el.querySelector(TESTIDS.cityTarget(engine.players[seat].capitalIndex))!;
+  tap(TESTIDS.jinnangToggle);
+  choose("投石");
+  click(capital(1));
+  submit(TESTIDS.actionbarTarget);
+  choose("投石");
+  click(capital(2));
+  submit(TESTIDS.actionbarTarget, "目标不可用");
+  submit(TESTIDS.actionbarCancel);
+  choose("投石");
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny)).toBe(capital(1));
+  submit(TESTIDS.actionbarCancel);
+  choose("冲车");
+  expect(el.querySelector(TESTIDS.cityTargetPickedAny)).toBeNull();
 });
 
 it("选牌先比较可攻击城，冲车仅含驿道三格内敌城，切页和取消撤掉预览", () => {
@@ -1227,6 +1314,52 @@ it("八席同城在棋子群与左翼逐席改选和撤销，取消不耗牌", a
   expect(snap().players[0].jinnangHand).toEqual(["军情密探"]);
 });
 
+it("会稽草选看清末击和接城人各自分银，重读局面更新达标提示，撤选不结算", async () => {
+  const { engine, el, writeEngine } = startGame((game) => {
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    grantProperty(game, 1, "prop-kuiji", 1);
+    applyCityDamage(game, game.players[1], "prop-kuiji", 18, game.players[2]);
+    applyCityDamage(game, game.players[1], "prop-kuiji", 12, game.players[0]);
+    setDefense(game, 1, "prop-kuiji", 3);
+    setCash(game, 2, game.targetNetWorth - 125);
+    giveJinnang(game, 1, []);
+    giveJinnang(game, 0, ["投石"]);
+  });
+  const recipient = engine.players[2];
+  const tile = engine.tileIndexOfProperty("prop-kuiji");
+  const pick = () => click(el.querySelector(TESTIDS.cityTarget(tile))!);
+  const preview = () => el.querySelector('[aria-label="攻城预估"]');
+  click(q(el, TESTIDS.jinnangToggle)!);
+  click(q(el, TESTIDS.jinnangCard("投石"))!);
+  click(q(el, TESTIDS.actionbarPlay)!);
+  const before = engine.snapshot();
+  pick();
+  const status = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
+  expect(document.getElementById(status)!.textContent).toContain(`预计${recipient.guohao}接城`);
+  expect(document.getElementById(status)!.textContent).toContain(`${recipient.guohao}可能达标`);
+  expect(preview()?.textContent).toContain(`${recipient.guohao}接城`);
+  expect(preview()?.textContent).toContain("即时奖励 · 魏 +15 两");
+  expect(preview()?.textContent).toContain("攻陷奖励 · 魏 +115 两");
+  expect(preview()?.textContent).toContain("结算奖励 · 魏 +105 两");
+  expect(preview()?.textContent).toContain(`结算奖励 · ${recipient.guohao} +125 两`);
+  expect(preview()?.textContent).toContain(`${recipient.guohao}可能达标`);
+  pick();
+  expect(preview()).toBeNull();
+  expect(engine.snapshot()).toEqual(before);
+  pick();
+  writeEngine((game) => setCash(game, 2, game.targetNetWorth - 126));
+  expect(preview()).toBeNull(); // 新决策点，旧草选失效。
+  pick();
+  expect(preview()!.textContent).not.toContain("可能达标");
+  const prior = engine.players[0].cash;
+  click(q(el, TESTIDS.actionbarTarget)!);
+  expect(preview()).toBeNull();
+  expect(engine.findOwner("prop-kuiji")).toBe(recipient);
+  expect(engine.players[0].cash - prior).toBe(235);
+  expect(recipient.cash).toBe(engine.targetNetWorth - 1);
+  await settle();
+});
+
 it("投石草选按当前伤害榜跳过破产席，同分先达到者领先，改选都城撤下接城依据", () => {
   const { engine, el } = startGame((game) => {
     const [city] = unownedRoute(game, 1);
@@ -1246,7 +1379,8 @@ it("投石草选按当前伤害榜跳过破产席，同分先达到者领先，�
   click(el.querySelector(TESTIDS.cityTarget(engine.tileIndexOfProperty(city.propertyId)))!);
   expect(reading()).toContain(`${engine.players[2].guohao}同分先达到`);
   expect(reading()).toMatch(/已破产.*22.*8.*8/);
-  expect(reading()).not.toMatch(/接城成功|奖励|10 点/);
+  expect(reading()).toContain("魏接城");
+  expect(reading()).not.toMatch(/接城成功|10 点/);
   click(el.querySelector(TESTIDS.cityTarget(engine.players[1].capitalIndex))!);
   expect(reading()).not.toContain("同分先达到");
 });
@@ -2081,12 +2215,16 @@ it("联机响应窗只消耗混排手牌中选中的那张识破", async () => {
   );
 });
 
-it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦原牌位", async () => {
+it("安卓联机火烧连营改选后更新逐城扣防和分银，系统返回取消并还焦原牌位", async () => {
   using back = androidBack();
   const hand = ["火烧连营", "兵粮寸断", "火烧连营"];
   const room = await openJinnangRoom([], (engine) => {
     placePlayer(engine, 0, 12);
     giveJinnang(engine, 0, hand);
+    grantProperty(engine, 1, "prop-xiangyang", 2);
+    setDefense(engine, 1, "prop-xiangyang", 2);
+    setDefense(engine, 1, "prop-wolong", 1);
+    setCash(engine, 1, 9907);
   });
   using sends = spyOn(NativeWebSocket.prototype, "send");
   const el = await mountOnlineJinnang(room);
@@ -2114,7 +2252,12 @@ it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦�
   const targetPoint = state().seatView!.decisionPoint;
   expect(targetPoint).not.toBe(handPoint);
   click(el.querySelector(TESTIDS.cityTarget(12))!);
+  const estimate = () => el.querySelector('[aria-label="攻城预估"]')!.textContent;
+  expect(estimate()).toMatch(/襄阳.*降一级.*卧龙岗.*吴保有都城.*失去银子 · 吴 −4953 两/);
+  expect(estimate()).toContain("蜀合计 +4968 两");
   click(el.querySelector(TESTIDS.cityTarget(13))!);
+  expect(estimate()).not.toContain("襄阳");
+  expect(estimate()).toContain("蜀合计 +4958 两");
   expect(state().seatView?.jinnang?.targets?.selected).toEqual([13]);
   expect(q(el, TESTIDS.actionbarTarget)?.hasAttribute("disabled")).toBe(false);
   back.press();
@@ -2128,6 +2271,7 @@ it("安卓火烧连营改选后系统返回，按当前决策点取消并还焦�
   );
   expect(state().seatView!.decisionPoint).not.toBe(targetPoint);
   expect(state().snapshot?.players[0].jinnangHand).toEqual(hand);
+  expect(el.querySelector('[aria-label="攻城预估"]')).toBeNull();
   expect(document.activeElement === fireWallCards()[1]).toBe(true);
 });
 
@@ -2177,6 +2321,8 @@ it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受�
     grantProperty(e, 0, route[3].propertyId, 1);
     grantProperty(e, 1, route[4].propertyId, 1);
     setDefense(e, 1, e.board.at(e.players[1].capitalIndex).propertyId, 0);
+    armHeldSkill(e, 1, "chubianbujing");
+    setCash(e, 1, e.targetNetWorth - 1);
     giveJinnang(e, 0, ["火烧连营"]);
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   });
@@ -2202,6 +2348,8 @@ it("火烧连营只给实际受击城显数，免伤目标仍能确认，无受�
   const immune = engine.players[1].capitalIndex;
   pick(immune);
   expect(attackPreviews(el)).not.toContain(immune);
+  // 都城免伤，指向该城仍触发公开的处变不惊。
+  expect(preview().textContent).toContain(`${engine.players[1].guohao}可能达标`);
   expect(el.querySelector(TESTIDS.cityTargetPicked(immune))).not.toBeNull();
   expect(q(el, TESTIDS.actionbarTarget)!.hasAttribute("disabled")).toBe(false);
   pick(empty.index);
@@ -2481,6 +2629,9 @@ it("东风中磨枪后火烧连营跨页保留目标，取消恢复牌架滚动�
     engine.players[1].guohao + engine.board.at(city).name,
   );
   expect(confirm().textContent).toBe("发动");
+  expect(reading.querySelector('[aria-label="攻城预估"]')?.textContent).toMatch(
+    /未破防.*扣防 13 点.*即时奖励 · 魏 \+65 两/,
+  );
   expect(wind()).toContain("生效中");
   click(el.querySelector(TESTIDS.city(engine.players[2].capitalIndex))!); // 咸阳向后绕过首格，距柴桑八格
   expect(reading.textContent).toContain("柴桑距你 8 格，超出射程 3 格。可改攻辽东");

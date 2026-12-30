@@ -62,19 +62,22 @@ export const STATISTICS_CATEGORIES = {
     label: "锦囊",
     panels: [
       {
-        label: "摸牌与出牌",
+        label: "锦囊来源",
         metrics: [
-          ["drawn", "摸取锦囊", "张"],
-          ["played", "打出锦囊", "张"],
-          ["voided", "出牌被识破", "张"],
+          ["drawn", "摸牌阶段", "张"],
+          ["exchanged", "制衡换入", "张"],
+          ["bonus", "额外获得", "张"],
+          ["starting", "起手锦囊", "张"],
+          ["missedDraw", "跳过摸牌", "次"],
         ],
       },
       {
-        label: "应答与牵制",
+        label: "出牌与应答",
         metrics: [
+          ["played", "打出锦囊", "张"],
+          ["voided", "出牌被识破", "张"],
           ["countered", "成功识破", "次"],
           ["intercepted", "拦停对手", "次"],
-          ["missedDraw", "跳过摸牌", "次"],
         ],
       },
     ],

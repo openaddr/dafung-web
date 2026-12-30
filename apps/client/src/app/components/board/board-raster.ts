@@ -1,5 +1,6 @@
 import { CITY_ART_CELL, CITY_ART_URLS, cityBuildingBox, type BuildingAppearance } from "./city-art";
 import { CITY_ART_BOX, type CityScene } from "./city-scene";
+import { recordFrameWork, timeFrameWait } from "@app/frameDiag";
 import type { ViewBox } from "./board-viewport";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -36,16 +37,24 @@ function canvasContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   return context;
 }
 
-async function rasterize(xml: string, width: number, height: number) {
+async function rasterize(
+  xml: string,
+  width: number,
+  height: number,
+  gameId: string | undefined,
+  wait: "buildingDecodeWait" | "groundDecodeWait",
+) {
   const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }));
   try {
     const image = new Image();
     image.src = url;
-    await image.decode();
+    await timeFrameWait(gameId, wait, image.decode());
+    const start = performance.now();
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
     canvasContext(canvas).drawImage(image, 0, 0);
+    recordFrameWork(gameId, "cityPaint", start);
     return canvas;
   } finally {
     URL.revokeObjectURL(url);
@@ -96,12 +105,12 @@ export function decodeTerrain() {
 const buildings = new Map<string, Promise<HTMLCanvasElement>>();
 const stamps = new WeakMap<HTMLCanvasElement, string>();
 
-export function buildingBitmap(key: string, art: SVGElement) {
+export function buildingBitmap(key: string, art: SVGElement, gameId?: string) {
   const cached = buildings.get(key);
   if (cached) return cached;
   const source = art.querySelector<SVGSVGElement>("[data-city-building]");
   if (!source) throw new Error("缺少城楼图稿 " + key);
-  const preparing = rasterizeBuilding(source).catch((error) => {
+  const preparing = rasterizeBuilding(source, gameId).catch((error) => {
     if (buildings.get(key) === preparing) buildings.delete(key);
     throw error;
   });
@@ -118,11 +127,17 @@ export function buildingStamp(bitmap: HTMLCanvasElement) {
   return stamp;
 }
 
-async function rasterizeBuilding(source: SVGSVGElement) {
+async function rasterizeBuilding(source: SVGSVGElement, gameId: string | undefined) {
   const svg = source.cloneNode(true) as SVGSVGElement;
   const { width, height } = CITY_ART_CELL;
-  await inlineRasterImages(svg);
-  return rasterize(new XMLSerializer().serializeToString(svg), width, height);
+  await timeFrameWait(gameId, "atlasWait", inlineRasterImages(svg));
+  return rasterize(
+    new XMLSerializer().serializeToString(svg),
+    width,
+    height,
+    gameId,
+    "buildingDecodeWait",
+  );
 }
 
 /** 读数在输入层按设备像素绘制。首画仍等城名与序号字形，避免换字族闪动。 */
@@ -153,6 +168,7 @@ export async function rasterizeCity(
   building: Promise<HTMLCanvasElement>,
   appearance: BuildingAppearance,
   scale: number,
+  gameId?: string,
 ) {
   const box = CITY_ART_BOX;
   const width = Math.ceil(box.w * scale);
@@ -162,9 +178,16 @@ export async function rasterizeCity(
   city.querySelectorAll("[data-city-building]").forEach((node) => node.remove());
   svg.append(city);
   const [bitmap, facade] = await Promise.all([
-    rasterize(new XMLSerializer().serializeToString(svg), width, height),
+    rasterize(
+      new XMLSerializer().serializeToString(svg),
+      width,
+      height,
+      gameId,
+      "groundDecodeWait",
+    ),
     building,
   ]);
+  const start = performance.now();
   const context = canvasContext(bitmap);
   context.setTransform(
     width / box.w,
@@ -177,6 +200,8 @@ export async function rasterizeCity(
   // 与城池卡共用图册落点，先铺落影和描边，再盖上城楼。
   const placement = cityBuildingBox(appearance);
   context.drawImage(facade, placement.x, placement.y, placement.width, placement.height);
+  recordFrameWork(gameId, "cityPaint", start);
+  const encoding = performance.now();
   // 每种外观只编码一次小贴图。保留已解码的图片，重排直接调整位置，无须读回整盘像素。
   const blob = await new Promise<Blob>((resolve, reject) =>
     bitmap.toBlob((data) => {
@@ -186,6 +211,7 @@ export async function rasterizeCity(
   );
   const image = new Image();
   image.src = await imageDataUrl(blob);
-  await image.decode();
+  recordFrameWork(gameId, "cityEncodeWait", encoding);
+  await timeFrameWait(gameId, "cityDecodeWait", image.decode());
   return image;
 }

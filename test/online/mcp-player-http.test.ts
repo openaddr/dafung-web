@@ -135,9 +135,9 @@ it("两个独立 HTTP 会话原座重连后继续对局，由测试时钟推进�
     expect(rejoined.eventGap).toBeNull();
     const { view: opening } = rejoined;
     if (opening === null) throw new Error("客席重连缺少开局摘要");
-    // 客席先打出横征暴敛，房主持识破诡计。应答超时后客席首摇走五步。
+    // 客席先打出横征暴敛，房主持识破诡计。应答超时后客席首摇走四步。
     const from = opening.snapshot.players[1].capitalIndex;
-    const destination = map[(from + 5) % map.length].tile;
+    const destination = map[(from + 4) % map.length].tile;
     const levy = opening.jinnang?.options.find(
       ({ id, available }) => id === "横征暴敛" && available,
     );

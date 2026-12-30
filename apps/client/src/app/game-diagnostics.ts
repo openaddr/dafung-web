@@ -1,4 +1,5 @@
 import type { GameController } from "./controllers/controller";
+import { getController } from "./controllers/registry";
 import { startFrameDiag, type FrameDiagDump } from "./frameDiag";
 import { subscribeAudioPlayback } from "./fx/audio";
 import { readEffectCounts } from "./fx/fxStore";
@@ -8,7 +9,9 @@ import type {
   GameDiagnosticDecisions,
 } from "./game-diagnostic-record";
 import {
+  audioFailureText,
   GameDiagnosticTimeline,
+  MAX_ERROR_LENGTH,
   type GameDiagnosticControls,
   type GameDiagnosticTimelineState,
 } from "./game-diagnostic-timeline";
@@ -18,7 +21,6 @@ import { useNetStore } from "./store/netStore";
 import type { HintState } from "./store/hint";
 
 const MAX_ERRORS = 20;
-const MAX_ERROR_LENGTH = 256;
 
 interface DiagnosticScope {
   controller: GameController;
@@ -51,33 +53,38 @@ const recentErrors = new WeakMap<
 function diagnosticMessage(controller: GameController, message: string): string {
   return controller
     .redactDiagnosticCredentials(message)
-    .split(/\r?\n/u, 1)[0]
-    .replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/giu, "[地址已隐去]")
+    .split(/[\r\n\u2028\u2029]/u, 1)[0]
+    .replace(/\b(?:[a-z][a-z\d+.-]*:\/\/|blob:|data:)[^\s"'<>]+/giu, "[地址已隐去]")
     .replace(
       /\b(seatToken|connectionToken|token|authorization|claim|resume|reconnectId)["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|(?:bearer\s+)?[^\s,;&}]+)/giu,
       "$1=[凭证已隐去]",
     )
+    .replace(/\bbearer\s+[^\s,;&}]+/giu, "Bearer [凭证已隐去]")
     .slice(0, MAX_ERROR_LENGTH);
 }
 
-export function recordGameDiagnosticError(
-  controller: GameController,
-  gameId: string,
-  message: string,
-): void {
-  if (controller.seatSnapshot?.gameId !== gameId) return;
+function rememberError(controller: GameController, gameId: string, message: string): void {
   let errors = recentErrors.get(controller);
   if (errors?.gameId !== gameId) {
     errors = { gameId, entries: [] };
     recentErrors.set(controller, errors);
   }
-  const entry = { at: Date.now(), message: diagnosticMessage(controller, message) };
-  if (entry.message === "") return;
-  if (errors.entries.at(-1)?.message === entry.message) errors.entries.pop();
-  errors.entries.push(entry);
+  if (errors.entries.at(-1)?.message === message) errors.entries.pop();
+  errors.entries.push({ at: Date.now(), message });
   if (errors.entries.length > MAX_ERRORS) errors.entries.shift();
+}
+
+export function recordGameDiagnosticError(
+  controller: GameController,
+  gameId: string,
+  rawMessage: string,
+): void {
+  if (controller.seatSnapshot?.gameId !== gameId) return;
+  const message = diagnosticMessage(controller, rawMessage);
+  if (message === "") return;
+  rememberError(controller, gameId, message);
   if (active?.controller === controller && active.identity.gameId === gameId) {
-    active.timeline.record({ kind: "error", at: performance.now(), message: entry.message });
+    active.timeline.record({ kind: "error", at: performance.now(), message });
   }
 }
 
@@ -266,6 +273,33 @@ export function finishGameDiagnostics(
   else stopPresentation?.();
 }
 
+/** 切入对局时立即采样。对局模块、样式和首次 React 提交可能要等到下一帧以后。 */
+export function watchGameEntry(appVersion: string): () => void {
+  let leave: (() => void) | undefined;
+  const unsubscribe = useGameStore.subscribe((state, previous) => {
+    const gameId = state.screen === "game" ? state.snapshot?.gameId : undefined;
+    if (gameId === (previous.screen === "game" ? previous.snapshot?.gameId : undefined)) return;
+    leave?.();
+    leave = undefined;
+    if (gameId === undefined) return;
+    const controller = getController();
+    if (controller === null) throw new Error("对局入口缺少控制器");
+    leave = mountGameDiagnostics(controller, gameId, appVersion, {
+      preparing: true,
+      peeking: false,
+      target: null,
+      capital: "hidden",
+      jinnang: "hidden",
+      reaction: "hidden",
+      decisionScroll: "hidden",
+    });
+  });
+  return () => {
+    unsubscribe();
+    leave?.();
+  };
+}
+
 export function mountGameDiagnostics(
   controller: GameController,
   gameId: string,
@@ -307,7 +341,15 @@ export function mountGameDiagnostics(
       const { atMs, instanceId, sound } = playback;
       const event = { kind: "audio", at: atMs, instanceId, sound } as const;
       if (playback.kind === "start") timeline.record({ ...event, stage: "start" });
-      else timeline.record({ ...event, stage: "end", reason: playback.reason });
+      else if (playback.reason === "failed") {
+        const failure = {
+          ...playback.failure,
+          message: diagnosticMessage(controller, playback.failure.message),
+        };
+        if (failure.source === "play") failure.name = diagnosticMessage(controller, failure.name);
+        timeline.record({ ...event, stage: "end", reason: "failed", failure });
+        rememberError(controller, gameId, audioFailureText(event, failure));
+      } else timeline.record({ ...event, stage: "end", reason: playback.reason });
     });
     const addError = (message: string) => recordGameDiagnosticError(controller, gameId, message);
     const recordErrorHint = (state: HintState, previous: HintState) => {

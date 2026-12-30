@@ -17,13 +17,15 @@ import {
   nextFrame,
   UI,
 } from "@app/fx/timings";
-import { loadArchivedGame, waitForGameArchive } from "@app/gameLogArchive";
+import { archiveGameLog, loadArchivedGame, waitForGameArchive } from "@app/gameLogArchive";
+import { getMapSource } from "@app/map-sources";
+import { GAME_DIAG_TID } from "@app/screens/shared/testids";
 import { SCROLL_TESTIDS as T } from "@app/screens/game/scroll/testids";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine } from "@dafung/core/engine/authority";
-import { loadMap } from "@dafung/core/engine/board-loader";
+import { loadMap, type MapData } from "@dafung/core/engine/board-loader";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { requireContestPrizes } from "@dafung/core/engine/contest-prize";
 import { createDice } from "@dafung/core/engine/dice";
@@ -1902,9 +1904,48 @@ it("恢复已结束的双席对局时立即显示实际都城与终榜，断线�
   expect(sounds).toEqual([]);
   await act(async () => useNetStore.getState().setConnection("gaveUp"));
   expect(find(TESTIDS.connectionBanner, document) === null).toBe(true);
+  press(T.victoryStatistics);
+  press(T.statisticsCategory("economy"));
+  press(T.statisticsTurns);
+  const review = () => find(T.victoryTurns, document);
+  expect(review()?.textContent).toContain("群雄尽灭");
+  expect(review()?.textContent).toContain(debtor.guohao);
+  const live = review()!.textContent;
+  act(() => controller.resync(true));
+  expect(review()?.textContent).toContain("群雄尽灭");
+  back.press();
+  expect(review()).toBeNull();
+  expect(find(T.statisticsCategory("economy"), document)?.getAttribute("aria-selected")).toBe(
+    "true",
+  );
+  back.press();
   const restart = find<HTMLButtonElement>(T.victoryRestart)!;
   expect(restart.closest("[inert]") === null).toBe(true);
+  await archiveGameLog(
+    { gameId: engine.gameId, mode: "solo", mapId: engine.mapId },
+    controller.seatView.snapshot.log,
+    Date.now(),
+  );
   await expectRestart(restart, back);
+
+  const { GameDiagnosticDialog } = await import("@app/screens/shared/GameDiagnosticDialog");
+  const readingMap = Promise.withResolvers<string>();
+  using _localMap = spyOn(getMapSource(), "loadMapData").mockImplementation(async (mapId) => {
+    readingMap.resolve(mapId);
+    return rawMap as MapData;
+  });
+  act(() => root!.render(<GameDiagnosticDialog onClose={() => root!.render(null)} />));
+  await act(async () => loadArchivedGame(engine.gameId));
+  await act(async () => {
+    find<HTMLButtonElement>(GAME_DIAG_TID.turns, document)!.click();
+    expect(await readingMap.promise).toBe(engine.mapId);
+  });
+  expect(review()?.textContent).toBe(live);
+  back.press();
+  expect(review()).toBeNull();
+  expect(find(GAME_DIAG_TID.game(engine.gameId), document)?.getAttribute("aria-checked")).toBe(
+    "true",
+  );
 });
 
 it("减少动态效果时，作废面板立即开放独立的再战出口", async () => {

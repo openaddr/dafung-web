@@ -200,16 +200,17 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
         await toggleAutopilot(seat, true, await seat.observe());
       await toggleAutopilot(firstCapitalSeat, true, await firstCapitalSeat.observe());
 
-      const marchTurn = 21;
+      const reclaimTurn = 21;
+      const marchTurn = 22;
       const beforeMarch = await advanceUntil(
         beforeDisconnect,
         advance,
         2_000,
         150,
-        `第 ${marchTurn} 回合`,
-        ({ view }) => view.snapshot.turnNumber >= marchTurn,
+        `第 ${reclaimTurn} 回合`,
+        ({ view }) => view.snapshot.turnNumber >= reclaimTurn,
       );
-      expect(beforeMarch.view.snapshot.turnNumber).toBe(marchTurn);
+      expect(beforeMarch.view.snapshot.turnNumber).toBe(reclaimTurn);
       await toggleAutopilot(beforeDisconnect, false, beforeMarch);
       const march = await advanceUntil(
         beforeDisconnect,
@@ -221,7 +222,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       );
       const { reaction, decisionPoint } = march.view;
       assert.ok(reaction && reaction.deadlineAt !== null && decisionPoint !== null);
-      expect(march.view.snapshot).toMatchObject({ turnNumber: marchTurn, activeIndex: 0 });
+      expect(march.view.snapshot).toMatchObject({ turnNumber: marchTurn, activeIndex: 2 });
       expect(reaction.playable).toEqual([expect.objectContaining({ cardId: "半路杀出" })]);
       expect(reaction.deadlineAt).toBeGreaterThan(march.nowMs);
 
@@ -257,7 +258,7 @@ it.skipIf(!process.env.DAFUNG_SLOW)(
       const response = await currentDecision(dian);
       expect(response).toMatchObject({
         decisionPoint,
-        activeIndex: 0,
+        activeIndex: 2,
         decision: {
           kind: "respondReaction",
           window: { kind: "march" },

@@ -218,7 +218,52 @@ it("重叠开播和自然结束按实例配对，试听不入诊断", async () =
   }
 });
 
-it("开播失败和快速取消各记一次收声，迟到的媒体回调不补报", async () => {
+it("升级录音再次轮到时避开已失效的媒体，紧接的两次升级各响一声", async () => {
+  using _random = spyOn(Math, "random").mockReturnValue(0);
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  const played: HTMLMediaElement[] = [];
+  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    played.push(this);
+    return this.error === null
+      ? Promise.resolve()
+      : Promise.reject(new DOMException("媒体已失效", "NotSupportedError"));
+  });
+  const player = new MediaAudioPlayer({ preload: false });
+  const events: AudioPlaybackEvent[] = [];
+  const unsubscribe = subscribeAudioPlayback((event) => events.push(event));
+  try {
+    player.play("upgrade");
+    await Promise.resolve();
+    const first = played[0];
+    const original = first.src;
+    first.dispatchEvent(new Event("ended"));
+    // 媒体已报错，但 error 事件还在排队。
+    Object.defineProperty(first, "error", { value: { code: 4, message: "无可用音源" } });
+    player.play("upgrade");
+    player.play("upgrade");
+    await Promise.resolve();
+    first.dispatchEvent(new Event("error"));
+    expect(played).toHaveLength(3);
+    expect(played[2].src).toBe(original);
+    for (const audio of played.slice(1)) audio.dispatchEvent(new Event("ended"));
+    expect(events.map((event) => (event.kind === "start" ? "start" : event.reason))).toEqual([
+      "start",
+      "natural",
+      "start",
+      "start",
+      "natural",
+      "natural",
+    ]);
+  } finally {
+    unsubscribe();
+    player.dispose();
+  }
+});
+
+it("播放被拒、升级解码失败和快速取消各记一次收声，迟到的媒体回调不补报", async () => {
+  using _random = spyOn(Math, "random").mockReturnValue(0);
   const played: HTMLMediaElement[] = [];
   const ready = Array.from({ length: 3 }, () => Promise.withResolvers<void>());
   using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
@@ -235,11 +280,12 @@ it("开播失败和快速取消各记一次收声，迟到的媒体回调不补�
   try {
     player.play("cityConquest");
     await clock.advance(14);
-    ready[0].reject(new Error("媒体拒绝开播"));
+    ready[0].reject(new DOMException("媒体拒绝开播", "NotAllowedError"));
     await clock.settle();
 
-    player.play("reactionOpen");
+    player.play("upgrade");
     await clock.advance(7);
+    Object.defineProperty(played[1], "error", { value: { code: 3, message: "解码中断" } });
     played[1].dispatchEvent(new Event("error"));
     ready[1].reject(new Error("媒体同时拒绝开播"));
     await clock.settle();
@@ -247,7 +293,7 @@ it("开播失败和快速取消各记一次收声，迟到的媒体回调不补�
     player.play("victory");
     await clock.advance(14);
     player.stop("all");
-    ready[2].resolve();
+    ready[2].reject(new DOMException("已暂停", "AbortError"));
     played[2].dispatchEvent(new Event("ended"));
     await clock.settle();
 
@@ -258,13 +304,25 @@ it("开播失败和快速取消各记一次收声，迟到的媒体回调不补�
         atMs: 14,
         instanceId: expect.any(Number),
         reason: "failed",
+        failure: {
+          clip: "city-conquest.ogg",
+          source: "play",
+          name: "NotAllowedError",
+          message: "媒体拒绝开播",
+        },
       },
       {
         kind: "end",
-        sound: "reactionOpen",
+        sound: "upgrade",
         atMs: 21,
         instanceId: expect.any(Number),
         reason: "failed",
+        failure: {
+          clip: "wood_misc_01.ogg",
+          source: "media",
+          code: 3,
+          message: "解码中断",
+        },
       },
       {
         kind: "end",

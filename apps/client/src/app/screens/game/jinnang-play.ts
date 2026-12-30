@@ -1,10 +1,9 @@
 import { useMemo, useState } from "react";
-import type { Board } from "@dafung/core/engine/board";
 import { isSkillOption, type ChoiceOption } from "@dafung/core/engine/choices";
 import { shieldAfterFortification, shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { defenseAfterRecovery, defenseAfterSiege } from "@dafung/core/engine/defense";
 import { recoveryAmount } from "@dafung/core/engine/trend-recovery";
-import type { SeatBoard, SeatCity } from "@dafung/core/protocol/seat-queries";
+import type { SeatBoard, SeatBoardMap, SeatCity } from "@dafung/core/protocol/seat-queries";
 import {
   JINNANG_ATTACK_LIMIT_PER_TURN,
   isReactionCard,
@@ -76,14 +75,14 @@ export function cityChangePreview(
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */
 export function useJinnangPlay(
   view: SeatView,
-  board: Board,
+  map: SeatBoardMap,
   seatBoard: SeatBoard,
   visibleBoard: SeatBoard,
   act: SeatAction,
 ) {
   const [reading, setReading] = useState<ReadingDraft | null>(null);
   const { jinnang, interactive, decisionPoint, snapshot } = view;
-  const preview = useMemo(() => jinnangPreview(view, board, seatBoard), [view, board, seatBoard]);
+  const preview = useMemo(() => jinnangPreview(view, map, seatBoard), [view, map, seatBoard]);
   if (jinnang === null) return null;
   const { options, selectedOption, targets, canConfirm, stratagem } = jinnang;
   const attacksLeft = JINNANG_ATTACK_LIMIT_PER_TURN - snapshot.attackJinnangPlayed;
@@ -256,7 +255,7 @@ export function useJinnangPlay(
         const attack = jinnangCardOf(name.readingCardId).tags.includes("攻");
         // 按住时用权威城况校验候选并计数。落印前，城名与国号跟随沙盘揭晓。
         const scope =
-          card === selected ? preview.scope : jinnangPreview(view, board, seatBoard, card).scope;
+          card === selected ? preview.scope : jinnangPreview(view, map, seatBoard, card).scope;
         return {
           ...name,
           attackStatus: attack ? attackStatus : undefined,

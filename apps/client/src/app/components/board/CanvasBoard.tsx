@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { recordFrameWork, timeFrameWait } from "@app/frameDiag";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { BOARD_ASPECT_RATIO, type BoardLayout } from "./board-viewport";
 import { TILE_SCALE, cityHighlight, cityTransform, type CityScene } from "./city-scene";
@@ -84,6 +85,17 @@ interface RasterCache {
   fonts: Promise<void>;
 }
 
+// 无主底图不含城名、序号、席位或命中区域。同页换局保留每档的一张高清成片。
+const vacantByPage = new WeakMap<Document, RasterCache["vacant"]>();
+function vacantSprites() {
+  let vacant = vacantByPage.get(document);
+  if (!vacant) {
+    vacant = new Map();
+    vacantByPage.set(document, vacant);
+  }
+  return vacant;
+}
+
 interface BoardImage {
   cities: readonly CityScene[];
   scale: number;
@@ -106,6 +118,7 @@ function PendingCity({ tier, state }: CityScene) {
 }
 
 export function CanvasBoard({
+  gameId,
   svgRef,
   pixelRatio,
   layout,
@@ -116,6 +129,7 @@ export function CanvasBoard({
   onFirstPaint,
   children,
 }: {
+  gameId?: string;
   svgRef: React.RefObject<SVGSVGElement | null>;
   pixelRatio: number | undefined;
   layout: BoardLayout;
@@ -131,6 +145,7 @@ export function CanvasBoard({
   const artRef = useRef<SVGGElement>(null);
   const cache = useRef<RasterCache | null>(null);
   const lastPaint = useRef<BoardImage | null>(null);
+  const firstCommit = useRef<number | null>(null);
   const [image, setImage] = useState<BoardImage | null>(null);
   const painted = image === null ? null : image.cities;
   const [failure, setFailure] = useState<string>();
@@ -188,6 +203,7 @@ export function CanvasBoard({
 
     async function draw() {
       function present(image: BoardImage) {
+        if (lastPaint.current === null) firstCommit.current = performance.now();
         lastPaint.current = image;
         setImage(image);
         setFailure(undefined);
@@ -213,12 +229,13 @@ export function CanvasBoard({
         if (last.cities === paintCities && last.scale >= scale && !last.sprites.includes(null))
           return;
       }
+      const start = performance.now();
       if (cache.current === null)
         cache.current = {
           sprites: new Map(),
-          vacant: new Map(),
-          terrain: decodeTerrain(),
-          fonts: loadBoardFonts(paintCities),
+          vacant: vacantSprites(),
+          terrain: timeFrameWait(gameId, "terrainWait", decodeTerrain()),
+          fonts: timeFrameWait(gameId, "fontWait", loadBoardFonts(paintCities)),
         };
       const prepared = cache.current;
       const spritesByArt = new Map<string, CitySprite>();
@@ -228,17 +245,23 @@ export function CanvasBoard({
           spritesByArt.set(key, previous);
           return;
         }
+        const ready = prepared.vacant.get(key);
+        if (ready && ready.scale >= scale) {
+          spritesByArt.set(key, { scale: ready.scale, bitmap: Promise.resolve(ready.bitmap) });
+          return;
+        }
         const source = artRef.current!.children[index] as SVGGElement;
         if (source.getAttribute("data-city-art") !== String(city.tile.index))
           throw new Error("城池贴图与盘面状态顺序不一致");
         const appearance = { tier: city.tier, ownerColorIndex: city.state.ownerColorIndex };
-        const building = buildingBitmap(buildingAppearanceKey(appearance), source);
-        const bitmap = rasterizeCity(source, building, appearance, scale);
+        const building = buildingBitmap(buildingAppearanceKey(appearance), source, gameId);
+        const bitmap = rasterizeCity(source, building, appearance, scale, gameId);
         spritesByArt.set(key, { scale, bitmap });
       });
       // 只留本批在用的贴图，换主和高亮不会积累旧版本。
       prepared.sprites = spritesByArt;
       const images = art.keys.map((key) => spritesByArt.get(key)!.bitmap);
+      recordFrameWork(gameId, "boardPrepare", start);
       const [, sprites] = await Promise.all([
         prepared.terrain,
         Promise.all(images),
@@ -253,8 +276,12 @@ export function CanvasBoard({
           !state.isActive &&
           !state.isCityPicked &&
           cityHighlight(state) === null
-        )
-          prepared.vacant.set(art.keys[index], { scale, bitmap: sprites[index] });
+        ) {
+          const key = art.keys[index];
+          const current = prepared.vacant.get(key);
+          if (!current || current.scale < scale)
+            prepared.vacant.set(key, { scale, bitmap: sprites[index] });
+        }
       });
       present({ sprites, scale, cities: paintCities });
     }
@@ -275,7 +302,7 @@ export function CanvasBoard({
       disposed = true;
       if (pending !== null) cancelAnimationFrame(pending);
     };
-  }, [layout, pixelRatio, paintCities, sameMap, art]);
+  }, [gameId, layout, pixelRatio, paintCities, sameMap, art]);
 
   const ready = failure === undefined && sameMap;
   const paintedCities = ready ? cities : [];
@@ -284,11 +311,12 @@ export function CanvasBoard({
     if (reportedFirstPaint.current) return;
     if (ready) {
       reportedFirstPaint.current = true;
+      recordFrameWork(gameId, "boardCommitWait", firstCommit.current!);
       onFirstPaint?.();
     } else if (failure !== undefined) {
       onFirstPaint?.(failure);
     }
-  }, [ready, failure, onFirstPaint]);
+  }, [gameId, ready, failure, onFirstPaint]);
   return (
     <div className="bv-deck" aria-busy={!ready}>
       {ready && (

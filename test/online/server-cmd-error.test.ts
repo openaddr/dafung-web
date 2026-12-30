@@ -425,7 +425,11 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
       const resumed = await connect(0);
       const resumeAnchor = await playing(resumed);
-      expect(resumeAnchor).toEqual(publicAnchor);
+      expect(resumeAnchor).toEqual({
+        ...publicAnchor,
+        logOffset: 0,
+        log: observer.frames.flatMap((frame) => (frame.type === "snapshot" ? frame.log : [])),
+      });
       const finalPlay = encode("出牌", { ...card, targets: [0] });
       proxy.setDropEveryN("toClient", 1);
       actor.sendRaw(finalPlay);
@@ -446,8 +450,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
         "开窗摘要",
         2000,
       );
-      expect(opened.log.slice(0, resumeAnchor.log.length)).toEqual(resumeAnchor.log);
-      expect(opened.log.slice(resumeAnchor.log.length)).toEqual([
+      expect(opened.logOffset).toBe(resumeAnchor.logCount);
+      expect(opened.log).toEqual([
         expect.objectContaining({
           detail: expect.stringContaining("reactionWindow kind=jinnang card=兵粮寸断"),
         }),
@@ -469,8 +473,8 @@ describeSlow("server WS 命令回报与对局日志", () => {
         "手答后的座位摘要",
         2000,
       );
-      expect(settled.log.slice(0, opened.log.length)).toEqual(opened.log);
-      expect(settled.log.slice(opened.log.length)).toContainEqual(
+      expect(settled.logOffset).toBe(opened.logCount);
+      expect(settled.log).toContainEqual(
         expect.objectContaining({
           detail: expect.stringContaining("jinnangUse player=p2 card=兵粮寸断"),
         }),
@@ -567,7 +571,10 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const played = (s: SnapshotMsg) => s.jinnangDiscard.includes("横征暴敛");
       const guestAfter = await guest.waitSnapshot(played, "新出牌选项", 2000);
       anchor = await host.waitSnapshot(played, "出牌校准", 2000);
-      expect(guestAfter.players[1].jinnangHand).toEqual(["投石", "投石", "临阵磨枪"]);
+      expect(guestAnchor.players[1].jinnangHand).toEqual([
+        "横征暴敛",
+        ...guestAfter.players[1].jinnangHand,
+      ]);
       await submit("结束出牌", guestAfter.decisionPoint, { type: "useJinnang", cardId: null });
       const passed = await guest.waitFor(
         (m) =>
@@ -579,7 +586,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
       expect(passed).toMatchObject({ decisionPoint: null });
       const passLog = await waitLog(guest, "结束出牌日志");
       expect(await waitLog(host, "同局结束出牌日志")).toEqual(passLog);
-      expect(passLog.offset).toBe(anchor.log.length);
+      expect(passLog.offset).toBe(anchor.logCount);
       guest.sendRaw('{"type":"cmd","cmd":{"type":"rollAndMove"},"requestId":20}');
       expect(await guest.waitFor((m) => m.type === "error", "拒绝裸掷骰帧", 2000)).toEqual({
         type: "error",
@@ -608,14 +615,16 @@ describeSlow("server WS 命令回报与对局日志", () => {
       const reconnected = await connect(1, guestToken);
       const restored = await readReconnectSnapshot(reconnected, 2000);
       expect(restored.gameId).toBe(first.gameId);
+      expect(restored.logOffset).toBe(0);
       expect(restored.log).toEqual([
-        ...anchor.log,
+        ...host.frames.flatMap((frame) => (frame.type === "snapshot" ? frame.log : [])),
         ...passLog.lines,
         ...roll.lines,
         ...offline.lines,
       ]);
       expect(restored.players[0].jinnangHand).toEqual([]);
       expect(restored.players[0].jinnangHandCount).toBeGreaterThan(0);
+      expect(restored.players[1].jinnangHand).toEqual(guestAfter.players[1].jinnangHand);
 
       // 行军后的购地授权仍属于座位 1。错用购地决策点发动技能，拒绝随提交编号交还原席。
       expect(restored.turnPhase).toBe("AwaitingDecision");

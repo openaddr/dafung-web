@@ -4,7 +4,7 @@ import { defaultSetupSeats } from "@app/screens/setup/setup-defaults";
 import { MAP, autoSetup, createEngine } from "../../scripts/engine-helpers";
 
 describe("六人标准局开局种子哨兵", () => {
-  it("定都长沙，结束出牌后首掷五步，跨过街亭落凉州待购", () => {
+  it("定都长沙，结束出牌后首掷两步，落成都待购", () => {
     const e = createEngine({
       seats: defaultSetupSeats("魏"),
       seed: 142_878,
@@ -22,8 +22,8 @@ describe("六人标准局开局种子哨兵", () => {
     e.submitCommand({ type: "useJinnang", cardId: null });
     expect(e.turnPhase).toBe("Roll");
     e.rollAndMove();
-    expect(e.presentation.lastRoll?.die).toBe(5);
-    expect(e.board.at(e.players[0].position).name).toBe("凉州");
+    expect(e.presentation.lastRoll?.die).toBe(2);
+    expect(e.board.at(e.players[0].position).name).toBe("成都");
     expect(e.turnPhase).toBe("AwaitingDecision");
   });
 });

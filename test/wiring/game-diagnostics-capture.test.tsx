@@ -10,6 +10,7 @@ import {
   type AudioPlaybackEvent,
 } from "@app/fx/audio";
 import { loadArchivedGame } from "@app/gameLogArchive";
+import { formatGameDiagnosticSummary } from "@app/game-diagnostic-summary";
 import { BoundarySocket } from "./boundary-socket";
 import { TESTIDS } from "@app/screens/game/testids";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -224,18 +225,20 @@ it("联机日志截止使用收包时钟，尾段和校准锚持续推进可信�
   }
 });
 
-function GameRoute() {
-  return useGameStore((state) => state.screen) === "game" ? <GameScreen /> : null;
+function GameRoute({ preparing = false }: { preparing?: boolean }) {
+  return useGameStore((state) => state.screen) === "game" ? (
+    <GameScreen preparing={preparing} />
+  ) : null;
 }
 
-function mountGame(): void {
+function mountGame(preparing = false): void {
   container = document.createElement("div");
   document.body.append(container);
   act(() => {
     root = createRoot(container!);
     root.render(
       <StrictMode>
-        <GameRoute />
+        <GameRoute preparing={preparing} />
       </StrictMode>,
     );
   });
@@ -246,6 +249,34 @@ function clickTestId(testId: string): void {
   if (button === null) throw new Error(`缺少操作入口 ${testId}`);
   button.click();
 }
+
+it("切入沙盘即开采，懒加载前后的首屏与同页下一局分开归档", async () => {
+  const { checkpointGameDiagnostics, watchGameEntry } = await import("@app/game-diagnostics");
+  const watch = watchGameEntry(pkg.version);
+  try {
+    const authority = startAuthority();
+    const { sockets } = await join();
+    sockets[0]!.receive(snapshotOf(authority));
+    await checkpointGameDiagnostics(authority.gameId);
+    const pending = (await loadArchivedGame(authority.gameId))!.capture!.perf!.opening!;
+    expect(pending.mountedAt).toBeUndefined();
+    expect(pending.decision).toBeUndefined();
+    mountGame();
+    act(() => returnHome());
+    const before = (await loadArchivedGame(authority.gameId))!.capture!.perf!.opening!;
+    expect(before.enteredAt).toBe(pending.enteredAt);
+    expect(before.mountedAt!).toBeGreaterThanOrEqual(pending.enteredAt);
+    const next = startAuthority();
+    const rejoined = await join();
+    act(() => rejoined.sockets[0]!.receive(snapshotOf(next)));
+    await checkpointGameDiagnostics(next.gameId);
+    const after = (await loadArchivedGame(next.gameId))!.capture!.perf!.opening!;
+    expect(after.entry).toBe("again");
+    expect(after.enteredAt).toBeGreaterThanOrEqual(before.mountedAt!);
+  } finally {
+    watch();
+  }
+});
 
 it("卸载诊断观察时归档，正在播放的演出音效继续响", async () => {
   using _play = spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
@@ -298,7 +329,19 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   const { sockets } = await join();
   const socket = sockets[0]!;
   socket.receive(snapshotOf(authority));
-  mountGame();
+  mountGame(true);
+  await checkpointGameDiagnostics(authority.gameId);
+  const preparing = (await loadArchivedGame(authority.gameId))?.capture?.perf?.opening;
+  expect(preparing?.enteredAt).toBeNumber();
+  expect(preparing?.revealedAt).toBeUndefined();
+  expect(preparing?.decision).toBeUndefined();
+  act(() =>
+    root!.render(
+      <StrictMode>
+        <GameRoute />
+      </StrictMode>,
+    ),
+  );
   await checkpointGameDiagnostics(authority.gameId);
   expect((await loadArchivedGame(authority.gameId))?.capture?.client).toMatchObject({
     setupPhase: "PickCapital",
@@ -318,14 +361,22 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   act(() => clickTestId(TESTIDS.capitalCandidate(authority.offeredCapitals[0])));
   expect(confirmCapital()?.disabled).toBe(true);
   await checkpointGameDiagnostics(authority.gameId);
-  const capitalTimeline = (await loadArchivedGame(authority.gameId))?.capture?.timeline;
+  const selection = (await loadArchivedGame(authority.gameId))!.capture!;
+  const opening = selection.perf!.opening!;
+  expect(opening.enteredAt).toBe(preparing!.enteredAt);
+  expect(opening.revealedAt!).toBeGreaterThanOrEqual(opening.enteredAt);
+  expect(opening.candidatesAt!).toBeGreaterThanOrEqual(opening.revealedAt!);
+  expect(opening.decision?.kind).toBe("pickCapital");
+  expect(opening.decision!.at).toBeGreaterThanOrEqual(opening.candidatesAt!);
+  expect(opening.selectedAt!).toBeGreaterThanOrEqual(opening.decision!.at);
+  const capitalTimeline = selection.timeline;
   expect(
     capitalTimeline?.events.flatMap((event) =>
       event.kind === "state" && event.changes.controls
         ? [event.changes.controls.decisionScroll]
         : [],
     ),
-  ).toEqual(["available", "hidden"]);
+  ).toEqual(["hidden", "available", "hidden"]);
 
   startReaction(authority);
   act(() => socket.receive(snapshotOf(authority)));
@@ -355,6 +406,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   expect(decline()).toBeNull();
   await checkpointGameDiagnostics(authority.gameId);
   const capture = (await loadArchivedGame(authority.gameId))?.capture;
+  expect(capture?.perf?.opening?.decision).toEqual(opening.decision);
   expect(capture?.client).toMatchObject({
     pending: true,
     reaction: { asked: true, muted: true, playable: [], canDecline: false },
@@ -542,6 +594,77 @@ it("在诊断面板直接保存和复制时均刷新当前局", async () => {
   const summary = await written.promise;
   expect(summary).toContain(`局 ID ${authority.gameId}`);
   expect(summary).toContain(copyError);
+});
+
+it("升级播放被拒和载入失败各进一次摘要和近期错误，静音、播完只进时间线", async () => {
+  const authority = startAuthority();
+  const { sockets } = await join();
+  sockets[0]!.receive(snapshotOf(authority));
+  mountGame();
+  const played: HTMLMediaElement[] = [];
+  using _warn = spyOn(console, "warn").mockImplementation(() => {});
+  using _play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    played.push(this);
+    if (played.length === 1) {
+      const message = `缺少触摸 ${sockets[0].connectionToken} token=private-token Bearer private-auth`;
+      return Promise.reject(new DOMException(message, "NotAllowedError"));
+    }
+    if (played.length === 2) {
+      Object.defineProperty(this, "error", {
+        value: { code: 2, message: "读取失败 content://private-path/clip.ogg" },
+      });
+      return Promise.reject(new DOMException("无法播放", "NotSupportedError"));
+    }
+    return Promise.resolve();
+  });
+  setAudio(new MediaAudioPlayer({ preload: false }));
+  const player = getAudio();
+  player.play("upgrade");
+  player.play("upgrade");
+  await Promise.resolve();
+  player.setMuted(true);
+  player.play("upgrade");
+  player.setMuted(false);
+  player.play("upgrade");
+  await Promise.resolve();
+  played[2].dispatchEvent(new Event("ended"));
+
+  const game = await openDiagnostics(authority.gameId);
+  const bundle = await saveDiagnosticFile("content://diagnostics/selected.json");
+  const summary = formatGameDiagnosticSummary(game!);
+  const events = game!.capture!.timeline!.events.filter((event) => event.kind === "audio");
+  expect(events.map((event) => (event.stage === "end" ? event.reason : "start"))).toEqual([
+    "failed",
+    "failed",
+    "muted",
+    "start",
+    "natural",
+  ]);
+  expect(bundle).toMatchObject({
+    errors: [
+      { message: expect.stringContaining("NotAllowedError") },
+      { message: expect.stringContaining("读取失败") },
+    ],
+    timeline: {
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          failure: expect.objectContaining({ source: "play", name: "NotAllowedError" }),
+        }),
+        expect.objectContaining({ failure: expect.objectContaining({ source: "media", code: 2 }) }),
+      ]),
+    },
+  });
+  expect(summary).toContain(`音效 #${events[0].instanceId} upgrade 结束（播放失败）`);
+  expect(summary).toContain("NotAllowedError");
+  expect(summary).toContain("缺少触摸");
+  expect(summary).toContain("读取失败");
+  expect(summary.match(/播放失败/gu)).toHaveLength(2);
+  for (const text of [JSON.stringify(bundle), summary]) {
+    expect(text).not.toContain(sockets[0].connectionToken);
+    expect(text).not.toContain("private-");
+  }
 });
 
 it("未决提交遇到连接错误，导出的诊断隐去当前授权及迟到错误中的连接授权", async () => {
