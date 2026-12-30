@@ -1,5 +1,5 @@
 // 行军、途经拦检、落格与都城补给。购地和城防升级通过引擎公共命令结算。
-// 拦检应答通过 g.marchTraverse 从当前城续算。
+// 拦检应答通过 g.resumeMarch 从当前城续算。
 import type { GameEngine } from "./authority";
 import { computeChoices } from "./choices";
 import { copyTreasureVisit } from "./treasure-trade";
@@ -8,7 +8,11 @@ import { formatCityUpgrade, restoreCapitalDefense } from "./defense";
 import { buy, upgrade, type PropertyDef, type TransactionResult } from "./economy";
 import { requireHolding } from "./player";
 import { matchesReactionWindow } from "./jinnang";
-import { consumeReactionCard, openReactionWindow, type MarchDecision } from "./reaction-window";
+import {
+  openReactionWindow,
+  type MarchReactionView,
+  type ReactionCardSpend,
+} from "./reaction-window";
 import { cashAfterGain, formatMoney } from "./money";
 import {
   emitGameEvent,
@@ -102,48 +106,40 @@ export function rollAndMove(g: GameEngine): string | void {
     `roll player=${mover.id} die=${roll.die} steps=${steps} bonus=${bonus} from=#${fromPos}`,
   );
 
-  marchTraverse(g, 0, []);
+  marchTraverse(g, 0);
 }
 
-/** 路线上的己城可以从当前城开始选，原落点和必停都城以后的城池均不可选。 */
-function marchTargets(g: GameEngine, owner: Player, traversed: number[], start: number): number[] {
-  const targets: number[] = [];
-  for (let i = start; i < traversed.length - 1; i++) {
-    const tile = traversed[i];
-    if (tile === g.activePlayer.capitalIndex) break;
-    if (g.findOwner(g.board.at(tile).propertyId) === owner) targets.push(tile);
+/** 城主只决定是否在暂驻城拦停。放行后从已走到的格数续行。 */
+export function resumeMarch(
+  g: GameEngine,
+  inspection: MarchReactionView,
+  stop?: ReactionCardSpend,
+): void {
+  if (stop === undefined) {
+    marchTraverse(g, inspection.path.traversed.length);
+    return;
   }
-  return targets;
+  const mover = g.activePlayer;
+  const owner = g.players[stop.seat];
+  const city = g.board.at(inspection.tileIndex);
+  g.logEvent(
+    "system",
+    owner.guohao,
+    `${owner.guohao} 打出【${stop.cardId}】，${mover.guohao} 止步于${city.name}`,
+    `reactionAmbushStop owner=${owner.id} mover=${mover.id} tile=#${city.index}`,
+  );
+  g.lastMove = inspection.path;
+  settleMarchLanding(g, mover, city.index, stop);
 }
 
-/** 按行军进度续走。已进入的城先检查拦停，只有离开才算经过。
- *  每次开窗保存此前的决定，直至实际落格一并清除。 */
-export function marchTraverse(g: GameEngine, walked: number, decisions: MarchDecision[]): void {
+/** 离开才算经过。放行与未开窗都在进入下一格前结算一次。 */
+function marchTraverse(g: GameEngine, walked: number): void {
   const mover = g.activePlayer;
   const moverSeat = g.activeIndex;
   const path = requireMovePath(g, "marchTraverse");
   const { traversed, from } = path;
   for (let walkedCount = walked; walkedCount < traversed.length; walkedCount++) {
-    if (walkedCount > 0) {
-      const current = traversed[walkedCount - 1];
-      const stop = decisions.find((choice) => choice.use && choice.targetTileIndex === current);
-      if (stop?.use) {
-        const { seat, cardId, handIndex } = stop;
-        const owner = g.players[seat];
-        const city = g.board.at(current);
-        consumeReactionCard(g, stop);
-        g.logEvent(
-          "system",
-          owner.guohao,
-          `${owner.guohao} 打出【${cardId}】，${mover.guohao} 止步于${city.name}`,
-          `reactionAmbushStop owner=${owner.id} mover=${mover.id} tile=#${city.index}`,
-        );
-        g.lastMove = g.board.computePath(from, walkedCount, mover.capitalIndex);
-        settleMarchLanding(g, mover, current, { seat, cardId, handIndex });
-        return;
-      }
-      settlePassedCity(g, mover, moverSeat, current);
-    }
+    if (walkedCount > 0) settlePassedCity(g, mover, moverSeat, traversed[walkedCount - 1]);
     const tIdx = traversed[walkedCount];
     // ① 途经他人棋子(座位序,确定性;主体=行军者,ctx.passedSeat=被途经者)
     for (let seat = 0; seat < g.players.length; seat++) {
@@ -174,7 +170,6 @@ export function marchTraverse(g: GameEngine, walked: number, decisions: MarchDec
       const owner = g.findOwner(g.board.at(tIdx).propertyId);
       if (owner != null && owner !== mover && !owner.isBankrupt) {
         const ownerSeat = g.players.indexOf(owner);
-        if (decisions.some((decision) => decision.seat === ownerSeat)) continue;
         const ambushId = owner.jinnangHand.find((id) => matchesReactionWindow(id, "march"));
         if (ambushId != null) {
           if (g.lastRoll === null) throw new Error("拦检缺少行军骰点");
@@ -190,12 +185,7 @@ export function marchTraverse(g: GameEngine, walked: number, decisions: MarchDec
               totalSteps: traversed.length,
               path: g.board.computePath(from, walkedCount + 1, mover.capitalIndex),
             },
-            {
-              kind: "march",
-              stepsToTile: walkedCount + 1,
-              marchTargets: marchTargets(g, owner, traversed, walkedCount),
-              decisions,
-            },
+            { kind: "march" },
           );
           return; // 人类等应答，电脑代答已在同一次调用里续走。
         }

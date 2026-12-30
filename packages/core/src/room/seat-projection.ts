@@ -328,9 +328,6 @@ function summaryForSeat(
 ): SeatSummary {
   const pendingJinnang = seat === progress.decisionOwner ? e.pendingJinnang : null;
   const pendingSkill = seat === progress.decisionOwner ? e.pendingSkill : null;
-  const march = e.pendingReaction?.payload;
-  const decision =
-    march?.kind === "march" ? march.decisions.find((d) => d.seat === seat) : undefined;
   return {
     ...progress,
     ...details,
@@ -370,7 +367,6 @@ function summaryForSeat(
     pendingJinnang: pendingJinnang === null ? null : { ...pendingJinnang },
     pendingSkill: pendingSkill === null ? null : { ...pendingSkill },
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
-    marchTargetTileIndex: decision?.use ? decision.targetTileIndex : null,
     jinnangDeckCount: e.jinnangDeckCount,
     jinnangDiscard: shared.jinnangDiscard,
     log: shared.log,

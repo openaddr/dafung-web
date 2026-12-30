@@ -116,14 +116,12 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   layout,
   cities,
   onTileClick,
-  targetsOnly,
   ready,
 }: {
   layout: BoardLayout;
   cities: readonly CityScene[];
   ready: boolean;
   onTileClick?: (index: number) => void;
-  targetsOnly?: boolean;
 }) {
   const { centers, projection } = layout;
   const { cities: recap, turn } = useContext(CityDamageRecap);
@@ -136,13 +134,13 @@ export const BoardCityTargets = memo(function BoardCityTargets({
     return () => window.clearTimeout(id);
   }, [highlighted, turn]);
   // WebView 可能把城间空白派给邻近按钮。按下必须在当前可见触区，抬指不能借用新阶段的动作。
-  const selecting =
-    !targetsOnly &&
-    cities.some(({ state }) => state.isCityTarget && state.capitalCandidateOrder === null);
+  const selecting = cities.some(
+    ({ state }) => state.isCityTarget && state.capitalCandidateOrder === null,
+  );
   const down = useRef<{ city: SVGGElement; action: typeof onTileClick; box: DOMRect } | null>(null);
   const press = useTapOrLongPress<SVGGElement>({
-    // 快查、拦检、出牌选城三者之间切换时撤销按压。
-    scope: selecting ? "select-city" : targetsOnly ? "march-inspection" : "quick-look",
+    // 暂停操作或切换快查与出牌选城时撤销按压。
+    scope: onTileClick === undefined ? "inactive" : selecting ? "select-city" : "quick-look",
     onTap(city) {
       down.current = null;
       onTileClick?.(Number(city.dataset.tile));
@@ -187,8 +185,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
         const { tile, state } = city;
         const hit = projection?.targets[tile.index];
         const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
-        const hidden = targetsOnly && !state.isCityTarget;
-        const click = grouped || hidden ? undefined : onTileClick;
+        const click = grouped ? undefined : onTileClick;
         const lost = recap.get(tile.index)?.lost === true;
         const description = cityAccessibleDescription(city);
         return (
@@ -207,7 +204,6 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             data-city-fire-source={(state.firePreview !== null && state.isCityPicked) || undefined}
             data-city-reaction-target={state.reactionTarget ?? undefined}
             role={click ? "button" : "img"}
-            aria-hidden={hidden || undefined}
             aria-label={tile.name}
             aria-description={lost ? `${description}，本回合前失城` : description}
             aria-pressed={click && state.isCityTarget ? state.isCityPicked : undefined}

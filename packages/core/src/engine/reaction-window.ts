@@ -113,7 +113,7 @@ export interface ReactionAnswer {
   use: boolean;
   cardId?: string;
   handIndex?: number;
-  /** 仅在用半路杀出时指定，确认后保密至行人到达该城。 */
+  /** 打出半路杀出时须与本窗的暂驻城一致。 */
   targetTileIndex?: number;
 }
 
@@ -126,11 +126,6 @@ export interface ReactionCardSpend {
 }
 
 type ReactionPlay = ReactionCardSpend & { handIndex: number };
-
-/** 本次行军中已做出决定的城主。放行与指定拦检城都只问一次。 */
-export type MarchDecision =
-  | { seat: number; use: false }
-  | (ReactionPlay & { use: true; targetTileIndex: number });
 
 export interface JinnangPlay {
   userSeat: number;
@@ -156,13 +151,8 @@ export type ReactionPayload =
       root: JinnangPlay;
       negatesRoot: boolean;
     }
-  | {
-      /** 完整行军路径在 lastMove。此前各席决定仅存于权威，不进入开窗公告。 */
-      kind: "march";
-      stepsToTile: number;
-      marchTargets: number[];
-      decisions: MarchDecision[];
-    };
+  // 完整路线在 lastMove，已走路径在本窗公告。
+  | { kind: "march" };
 
 /** 响应窗挂起态(#281):公告 + 应答记录 + 续结算载荷。全部随快照序列化(SNAPSHOT_FIELDS
  *  单点清单);超时由权威侧提交普通 respondReaction 命令（ADR-0017）。
@@ -306,12 +296,9 @@ function selectedReactionPlays(pr: PendingReaction): ReactionPlay[] {
 function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAnswer): void {
   pr.answers.push(a);
   const p = g.players[a.seat];
-  const closed = reactionAllAnswered(pr);
-  const spentCards = !closed
-    ? undefined
-    : pr.payload.kind === "march"
-      ? []
-      : selectedReactionPlays(pr);
+  const plays = reactionAllAnswered(pr) ? selectedReactionPlays(pr) : undefined;
+  // 拦停由 marchArrived 公开出牌，副本只在落点扣一次牌。
+  const spentCards = plays !== undefined && pr.view.kind === "march" ? [] : plays;
   emitGameEvent(g, a.seat, {
     kind: "reactionAnswered",
     use: a.use,
@@ -325,16 +312,15 @@ function appendReactionAnswer(g: GameEngine, pr: PendingReaction, a: ReactionAns
     a.use ? `${p.guohao} 反应:选择【${a.cardId}】` : `${p.guohao} 反应:不用`,
     `reactionRespond seat=${p.id} use=${a.use ? 1 : 0} card=${a.cardId ?? "-"}`,
   );
-  if (spentCards !== undefined) {
+  if (plays !== undefined) {
     g.pendingReaction = null; // 续结算可在同一转移中开下一窗。
-    for (const play of spentCards) consumeReactionCard(g, play);
-    if (pr.payload.kind === "march") {
-      const { stepsToTile, decisions } = pr.payload;
-      g.marchTraverse(stepsToTile, [...decisions, marchDecision(a)]);
+    for (const play of plays) consumeReactionCard(g, play);
+    if (pr.view.kind === "march") {
+      g.resumeMarch(pr.view, plays[0]);
     } else if (pr.payload.kind === "pindian") {
-      g.settlePindian(pr.payload.pindian, spentCards);
+      g.settlePindian(pr.payload.pindian, plays);
     } else {
-      resolveReactionWindow(g, pr, spentCards[0]);
+      resolveReactionWindow(g, pr, plays[0]);
     }
   }
 }
@@ -353,9 +339,9 @@ export function respondReaction(
     return "当前没有可应答的响应窗";
   const pr = g.pendingReaction;
   if (pr == null) throw new Error("respondReaction:AwaitingReaction 相位无挂起响应窗(状态机 bug)");
-  // 拦检必须指定保留至到达的那张牌。直接驱动的识破、拼点场景仍可按牌名用首张。
+  // 拦检必须指定打出的牌位。直接驱动的识破、拼点场景仍可按牌名用首张。
   const index =
-    pr.payload.kind !== "march" &&
+    pr.view.kind !== "march" &&
     use &&
     handIndex === undefined &&
     cardId !== undefined &&
@@ -371,7 +357,7 @@ export function respondReaction(
   appendReactionAnswer(g, pr, answer);
 }
 
-/** 权威与座位接口共同校验本席手牌、当前窗资格和可选拦检城。 */
+/** 权威与座位接口共同校验本席手牌、当前窗资格和暂驻城。 */
 export function reactionAnswerError(
   g: { players: readonly { jinnangHand: readonly string[] }[] },
   pr: PendingReaction,
@@ -393,24 +379,10 @@ export function reactionAnswerError(
       return `respondReaction:【${cardId}】非本窗可打的反应牌`;
   } else if (cardId !== undefined || handIndex !== undefined)
     return "respondReaction:选择不用时不能指定反应锦囊";
-  if (use && pr.payload.kind === "march") {
-    if (targetTileIndex === undefined || !pr.payload.marchTargets.includes(targetTileIndex))
-      return "respondReaction:请选择本次行军可拦检的己城";
+  if (use && pr.view.kind === "march") {
+    if (targetTileIndex !== pr.view.tileIndex) return "respondReaction:只能在当前暂驻城拦停";
   } else if (targetTileIndex !== undefined) return "respondReaction:本次应答不能指定拦检城";
   return null;
-}
-
-function marchDecision({
-  seat,
-  use,
-  cardId,
-  handIndex,
-  targetTileIndex,
-}: ReactionAnswer): MarchDecision {
-  if (!use) return { seat, use };
-  if (cardId === undefined || handIndex === undefined || targetTileIndex === undefined)
-    throw new Error("拦检应答缺少指定的锦囊或城池");
-  return { seat, use, cardId, handIndex, targetTileIndex };
 }
 
 /** 收窗后按挂起点继续识破链结算。 */
@@ -561,10 +533,7 @@ function logSupersededCounters(g: GameEngine, pr: PendingReaction, winnerSeat: n
 }
 
 /** 结算已生效的反应牌，扣除手牌并放入弃牌堆。 */
-export function consumeReactionCard(
-  g: GameEngine,
-  { seat, cardId, handIndex }: ReactionPlay,
-): void {
+function consumeReactionCard(g: GameEngine, { seat, cardId, handIndex }: ReactionPlay): void {
   const p = g.players[seat];
   if (p.jinnangHand[handIndex] !== cardId)
     throw new Error("响应窗结算：所选反应锦囊已离开指定位置");

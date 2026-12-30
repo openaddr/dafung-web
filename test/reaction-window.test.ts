@@ -371,6 +371,33 @@ describe("响应窗应答与恢复", () => {
 });
 
 describe("半路杀出(MarchPassedCity 响应窗)", () => {
+  it("同一城主连守两城，首城放行后次城重新询问并可就地拦停", () => {
+    const {
+      e,
+      mover,
+      ownerSeat,
+      checkpoint,
+      destination: second,
+    } = marchUp({
+      ownerCards: ["半路杀出"],
+      ownerTreasure: true,
+      steps: 3,
+    });
+    grantProperty(e, ownerSeat, second.propertyId, 1);
+
+    e.rollAndMove();
+    expect(e.pendingReaction?.view).toMatchObject({ ownerSeat, tileIndex: checkpoint.index });
+    const firstSeq = e.pendingReaction!.seq;
+    expect(e.respondReaction(ownerSeat, true, "半路杀出", 0, second.index)).toBeString();
+    e.respondReaction(ownerSeat, false);
+    expect(e.pendingReaction?.view).toMatchObject({ ownerSeat, tileIndex: second.index });
+    expect(e.pendingReaction!.seq).toBeGreaterThan(firstSeq);
+    e.respondReaction(ownerSeat, true, "半路杀出", 0, second.index);
+    expect(e.pendingReaction).toBeNull();
+    expect(e.players[ownerSeat].jinnangHand).toEqual([]);
+    expect(mover.position).toBe(second.index);
+  });
+
   // #1441:守行军挂起载荷经真实 JSON 往返后仍能续走;固定走廊、毫秒级,不比较两份实现。
   it("拦检挂起 JSON 恢复:拒拦后续走原落点,未用牌保留且源局不变", () => {
     const { e, moverSeat, ownerSeat, start, checkpoint, destination } = marchUp({
@@ -464,7 +491,7 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
     expect(b.mover.position).toBe(b.destination.index);
   });
 
-  it("拦检拒绝漏选牌位、漏选城或指定原落点，保留当前窗及全部手牌", () => {
+  it("拦检拒绝漏传牌位、漏传暂驻城或指定原落点，保留当前窗及全部手牌", () => {
     const { e, mover, ownerSeat, checkpoint, destination } = marchUp({
       ownerCards: ["半路杀出", "半路杀出"],
       ownerTreasure: true,

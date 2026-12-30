@@ -139,23 +139,25 @@ function marchAwaitingSecondOwner() {
   submit({ type: "rollAndMove" });
   for (const { snapshot } of replicas)
     expect(snapshot.events.some((event) => event.kind === "skillFired")).toBe(false);
-  submit({ ...play, seat: 1, targetTileIndex: last.index });
+  submit({ type: "respondReaction", seat: 1, use: false });
   for (const { snapshot } of replicas)
     expect(snapshot.events.filter((event) => event.kind === "skillFired")).toMatchObject([
       { seat: 1, skillId: "shengougolei", propertyId: first.propertyId },
     ]);
-  expect(replicas[1].snapshot.marchTargetTileIndex).toBe(last.index);
+  expect(replicas[1].snapshot.pendingReaction?.view).toMatchObject({
+    ownerSeat: 2,
+    tileIndex: middle.index,
+  });
   expect(game.submitCommand({ ...play, seat: 1, targetTileIndex: first.index })).toBeString();
   return { game, first, middle, replicas, cash, submit, play };
 }
 
-it("拦检中作废，三席事件和重连都只保留已走路段，撤下选择与询问，不扣牌也不能续答", () => {
+it("拦检中作废，三席事件和重连都只保留已走路段，撤下询问，不扣牌也不能续答", () => {
   const { game, first, middle, replicas, play } = marchAwaitingSecondOwner();
   game.abortGame("拦检中作废");
   for (const [seat, replica] of replicas.entries()) {
     applySeatEventsForTest(replica, game, seat);
     for (const { snapshot } of [replica, seatReplicaForTest(game, seat)]) {
-      expect(snapshot.marchTargetTileIndex).toBeNull();
       expect(snapshot.pendingReaction).toBeNull();
       expect(snapshot.lastMove?.traversed).toEqual([first.index, middle.index]);
       expect(snapshot.players[1].jinnangHandCount).toBe(1);
@@ -165,7 +167,7 @@ it("拦检中作废，三席事件和重连都只保留已走路段，撤下选�
   expect(game.submitCommand({ ...play, seat: 2, targetTileIndex: middle.index })).toBeString();
 });
 
-it("另一城主先拦停，三席只看见实际出牌，未到达的拦检城和用牌选择随行军结束清除", () => {
+it("另一城主拦停，三席只看见实际出牌，首城城主保留手牌与经过收益", () => {
   const { game, first, middle, replicas, cash, submit, play } = marchAwaitingSecondOwner();
   submit({ ...play, seat: 2, targetTileIndex: middle.index });
   expect(game.matchStatistics.seats[1].cards).toMatchObject({ played: 0, intercepted: 0 });
@@ -178,8 +180,8 @@ it("另一城主先拦停，三席只看见实际出牌，未到达的拦检城�
     expect(players[1]).toMatchObject({ cash: cash + 20, jinnangHandCount: 1 });
     expect(players[2].jinnangHandCount).toBe(0);
     const restored = seatReplicaForTest(game, seat).snapshot;
-    expect(replica.snapshot.marchTargetTileIndex).toBeNull();
-    expect(restored.marchTargetTileIndex).toBeNull();
+    expect(replica.snapshot.pendingReaction).toBeNull();
+    expect(restored.pendingReaction).toBeNull();
     expect(restored.players).toEqual(players);
     expect(JSON.stringify(restored.log)).not.toMatch(/targetTileIndex|handIndex|reactionRespond/);
   }

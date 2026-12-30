@@ -48,7 +48,7 @@ import { settlePindian } from "./pindian-settlement";
 import {
   respondReaction,
   type JinnangPlay,
-  type MarchDecision,
+  type MarchReactionView,
   type PendingReaction,
   type ReactionAnswer,
   type ReactionCardSpend,
@@ -78,12 +78,12 @@ import { drawTreasureAt, resolveTreasureOwner } from "./treasure-flow";
 import { settleMarketSwing } from "./market-flow";
 // 移动结算域(#323,ADR-0019):行军三件/地产决策/落格结算/都城补给在
 // movement-flow.ts,壳内同名公共方法薄委托转发;reaction-window 续走经壳上
-// marchTraverse 回调,开拦检窗由域模块直调 openReactionWindow。
+// resumeMarch 回调,开拦检窗由域模块直调 openReactionWindow。
 import {
   buyProperty,
   capitalSupplyOf,
   endDecision,
-  marchTraverse,
+  resumeMarch,
   pendingLandDef,
   resolveLanding,
   rollAndMove,
@@ -434,8 +434,8 @@ export class GameEngine {
   }
 
   /** 拦检应答后从本次行军已走到的城池继续结算。 */
-  marchTraverse(walked: number, decisions: MarchDecision[]): void {
-    marchTraverse(this, walked, decisions);
+  resumeMarch(inspection: MarchReactionView, stop?: ReactionCardSpend): void {
+    resumeMarch(this, inspection, stop);
   }
 
   /** 反应窗应答(#281 公共入口,UI/bot 驱动器/联机/超时代发同走):薄委托。 */

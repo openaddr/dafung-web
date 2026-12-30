@@ -2314,7 +2314,11 @@ describe("右栏珍宝交易", () => {
     const inspection = controller.seatView.snapshot.pendingReaction?.view;
     if (inspection?.kind !== "march") throw new Error(`${city.name}缺少拦检窗`);
     expect(inspection.tileIndex).toBe(city.index);
-    expect(el.querySelector(TESTIDS.cityTargetPicked(inspection.tileIndex))).not.toBeNull();
+    const reactionTarget = () =>
+      el
+        .querySelector(TESTIDS.city(inspection.tileIndex))!
+        .getAttribute("data-city-reaction-target");
+    expect(reactionTarget()).toBe("march");
 
     act(() => {
       engine.submitCommand({
@@ -2334,7 +2338,7 @@ describe("右栏珍宝交易", () => {
     expect(notice?.querySelector("[data-stage=stopped]")?.getAttribute("aria-label")).toBe(
       `${owner.guohao}打出半路杀出`,
     );
-    expect(el.querySelector(TESTIDS.cityTargetPicked(inspection.tileIndex))).toBeNull();
+    expect(reactionTarget()).toBeNull();
     expect(docQ(TESTIDS.duelOverlay)).toBeNull();
     const tradePanel = docQ(TESTIDS.treasureTrade)!;
     const offer = tradePanel.querySelector("footer")!;
@@ -3385,7 +3389,7 @@ it("从玩家详情的城池等级表应答不出，回到原题名和原行，�
   expect(docQ(T.tileDetailScroll)).not.toBeNull();
 });
 
-it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成本席珍宝报价再回战报", async () => {
+it("从滚动战报进入拦检，系统返回保留计时，拦停后先完成本席珍宝报价再回战报", async () => {
   const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
   Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
   using _isTauri = spyOn(tauriCore, "isTauri").mockReturnValue(true);
@@ -3435,8 +3439,9 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     (entry() as HTMLButtonElement).focus();
     click(entry()!);
     expect(report.closest("[hidden]") !== null).toBe(true);
-    // 唯一己城随牌一起选中，系统返回应直接暂收，保留这次选择。
-    expect(el.querySelector(TESTIDS.cityTargetPicked(city.index))).not.toBeNull();
+    // 系统返回直接暂收，再展开时仍可在本城出牌。
+    expect(docQ(TESTIDS.reactionText)!.textContent).toContain(city.name);
+    expect(docQ(TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
     (docQ(TESTIDS.reactionDecline) as HTMLButtonElement).focus();
     const pressBack = () => act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
     pressBack();
@@ -3446,7 +3451,8 @@ it("从滚动战报进入拦检，系统返回保留计时，胜出后先完成�
     expect(list.scrollTop).toBe(72);
     expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
     click(entry()!);
-    expect(el.querySelector(TESTIDS.cityTargetPicked(city.index))).not.toBeNull();
+    expect(docQ(TESTIDS.reactionText)!.textContent).toContain(city.name);
+    expect(docQ(TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
     click(docQ(TESTIDS.reactionConfirm)!);
     await settle();
 

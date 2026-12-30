@@ -121,7 +121,7 @@ export function useSeatDecisions(
     land === null
       ? null
       : { seat: activeIndex, turn: turnNumber, tileIndex: land.decision.landing.tileIndex };
-  // 拦停的剩余路段仍在走时，待答城主不能提前泄露选中的城。
+  // 旁观席棋子仍在路上时，交易城主跟随实际落位显示。
   const trade =
     visitTile !== null &&
     approaching?.turn !== turnNumber &&

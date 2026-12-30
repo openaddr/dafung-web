@@ -192,7 +192,7 @@ function GameScreenLive({
     roundInHeading,
     suspendReading,
   });
-  const { responding, waitForReaction, march, marchChoiceScope } = response;
+  const { responding, waitForReaction } = response;
   const decisions = useSeatDecisions(seatView, board, seats, response);
   const { priority, scrollDecision, roundSkill, ownerTrade, landing } = decisions;
   const dialogPeek = useGameDialogPeek({
@@ -296,13 +296,6 @@ function GameScreenLive({
     pickTarget,
   });
   const { targets, seatTargets, headingSeat, headingPlayer } = focus;
-  const pickMarchCity = useCallback(
-    (id: number) => {
-      // 长帧后抬指可能先于截止回调到达。
-      if (controller.interactive) pickTarget(id);
-    },
-    [controller, pickTarget, marchChoiceScope],
-  );
   const cityTargeting = targets?.domain === "city";
   const pickingCity = cityTargeting && !peeking;
   const { pickCity, cityIssue, rangeRejection } = useCityRange(
@@ -320,25 +313,18 @@ function GameScreenLive({
   const awaitingTargets = pending && seatView.jinnang?.confirmAction === "selectTargets";
   // 城格按抬要核对同一回调。选择与查阅任一入口换代都撤掉旧手势。
   const handleTileClick = pickingCity ? pickCity : inspectTile;
-  // 暂驻城由棋子缺口环指示，选城时只给本席的实际目标描实线。
-  const citySelection =
-    march !== null
-      ? {
-          cityTargetTiles: new Set(march.marchTargets),
-          cityPickedTileIndex: march.selectedMarchTarget,
-        }
-      : pickingCity
-        ? {
-            cityTargetTiles: new Set(targets.available.map((option) => option.id)),
-            cityPickedTileIndex: targets.selected[0] ?? null,
-            rangeRejection,
-          }
-        : {
-            cityTargetTiles: selectableTiles,
-            cityPickedTileIndex: showLand
-              ? landDecision.decision.landing.tileIndex
-              : selectedCapitalTile,
-          };
+  const citySelection = pickingCity
+    ? {
+        cityTargetTiles: new Set(targets.available.map((option) => option.id)),
+        cityPickedTileIndex: targets.selected[0] ?? null,
+        rangeRejection,
+      }
+    : {
+        cityTargetTiles: selectableTiles,
+        cityPickedTileIndex: showLand
+          ? landDecision.decision.landing.tileIndex
+          : selectedCapitalTile,
+      };
 
   // 设置、断线遮罩与系统返回共用离局确认。
   const [confirmHome, setConfirmHome] = useState(false);
@@ -534,19 +520,14 @@ function GameScreenLive({
         />
         <section id="board-wrap" className="board-area" aria-label="沙盘">
           <BoardView
-            inert={waitForReaction && marchChoiceScope === null}
-            marchChoiceScope={marchChoiceScope}
+            inert={waitForReaction}
             mapId={controller.mapId}
             board={board}
             seatBoard={tokenBoard}
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
-              marchChoiceScope !== null
-                ? pickMarchCity
-                : !awaitingTargets && (!panelOccupied || pickingCity)
-                  ? handleTileClick
-                  : undefined
+              !awaitingTargets && (!panelOccupied || pickingCity) ? handleTileClick : undefined
             }
             {...citySelection}
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
@@ -561,8 +542,7 @@ function GameScreenLive({
                 ? strikeFrame
                 : undefined
             }
-            inspectionTile={march === null ? publicCards.announcedInspectionTile : undefined}
-            marchTargetTileIndex={seats.marchTargetTileIndex}
+            inspectionTile={publicCards.announcedInspectionTile}
             quickLookTile={quickLookVisible ? quickLook.tileIndex : undefined}
             locatedSeat={focus.visibleLocatedSeat}
             onLocateSeat={focus.locatePawn}
@@ -571,7 +551,9 @@ function GameScreenLive({
             previewPawns={jinnangAction?.previewPawns}
             pawnTargets={focus.pawnTargets}
             activeTileIndex={
-              march !== null || actor === null || marching.has(actor.id) ? null : actor.position
+              liveWindow?.kind === "march" || actor === null || marching.has(actor.id)
+                ? null
+                : actor.position
             }
             activePlayerId={actor?.id}
             isSetupPhase={opening !== null || capitalBoard.receipt !== null}

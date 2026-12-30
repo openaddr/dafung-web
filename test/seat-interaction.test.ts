@@ -253,7 +253,7 @@ it("每次询问只为受询席草选首张识破，可撤选放行，换选后�
   expect(engine.players[1].jinnangHand).toEqual(["冲车", "识破诡计", "修缮"]);
 });
 
-it("拦检返回只撤手选城，撤牌同时清城，同窗重连不恢复已撤草选", () => {
+it("拦检只可在暂驻城出牌，同窗重连不恢复已撤草选", () => {
   const engine = playingEngine();
   const [start, first, last] = unownedRoute(engine, 4);
   placePlayer(engine, 0, start.index);
@@ -273,25 +273,20 @@ it("拦检返回只撤手选城，撤牌同时清城，同窗重连不恢复已�
     decisionOptions: reactionChoicesForSeat(engine, 1),
   };
   seat.publish(frame);
-  const pick = { type: "toggleTarget", id: last.index } as const;
-  seat.act(pick);
-  expect(seat.act({ type: "back" }).status).toBe("draft");
-  seat.publish(frame, { reconnect: true });
-  expect(seat.view.reaction).toMatchObject({
-    selectedCard: { handIndex: 0 },
-    selectedMarchTarget: null,
-    canClearMarchTarget: false,
-    canConfirm: false,
-  });
-  seat.act(pick);
+  expect(seat.act({ type: "toggleTarget", id: last.index }).status).toBe("unavailable");
   seat.act({ type: "selectCard", handIndex: 0 });
   seat.publish(frame, { reconnect: true });
-  expect(seat.view.reaction).toMatchObject({ selectedCard: null, selectedMarchTarget: null });
-  expect(seat.act(pick).status).toBe("unavailable");
+  expect(seat.view.reaction).toMatchObject({ selectedCard: null, canConfirm: false });
   seat.act({ type: "selectCard", handIndex: 0 });
-  expect(seat.view.reaction).toMatchObject({ selectedMarchTarget: null, canConfirm: false });
-  seat.act(pick);
-  expect(seat.view.reaction?.canConfirm).toBe(true);
-  seat.act({ type: "pass" });
-  expect(submitted).toEqual([{ type: "respondReaction", seat: 1, use: false }]);
+  expect(seat.act({ type: "confirm" }).status).toBe("submitted");
+  expect(submitted).toEqual([
+    {
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "半路杀出",
+      handIndex: 0,
+      targetTileIndex: first.index,
+    },
+  ]);
 });

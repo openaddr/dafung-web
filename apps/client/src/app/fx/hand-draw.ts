@@ -163,7 +163,7 @@ export function trendDraws(
   return null;
 }
 
-/** 拦检收窗只定意向。席位张数、未查看牌和详情都跟随实际离手的牌位。 */
+/** 拦停由落点事件扣牌。席位张数、未查看牌和详情都跟随实际离手的牌位。 */
 export function spentJinnangCards(event: GameEvent, seats: readonly unknown[]) {
   if (event.kind === "skillActivated" && event.skillKind === "exchange") {
     const seat = eventSeat(seats, event);
@@ -214,7 +214,6 @@ export function recordHandChanges(
           mover: eventSeat(seats, event),
           turn: event.turn,
           inspectionTile: before.lastMove.landIndex,
-          targetTileIndex: before.marchTargetTileIndex,
           hand: before.players[seat].jinnangHand,
           jinnangDeckCount: before.jinnangDeckCount,
           jinnangDiscard: before.jinnangDiscard,

@@ -67,7 +67,7 @@ function promptFor(s: GameSnapshot): string {
     case "AwaitingRoundSkillDraft":
       return "各席正在确认轮首技能";
     case "AwaitingReaction":
-      return `响应窗(cmd {"type":"respondReaction","seat":<n>,"use":false} 不出；用牌传 use:true、cardId 与 handIndex，拦检另传 targetTileIndex)。待应答座位及受影响范围见 status.reaction。`;
+      return `响应窗(cmd {"type":"respondReaction","seat":<n>,"use":false} 不出；用牌传 use:true、cardId 与 handIndex，拦检另传当前暂驻城的 targetTileIndex)。待应答座位及受影响范围见 status.reaction。`;
     case "AwaitingTreasureOwner":
       return `${s.players[s.decisionOwner].guohao} 城主抉择:公道买卖(fair <id>)/坐地起价(premium <id>)/跳过(tskip)`;
     case "AwaitingBankruptcySettle":

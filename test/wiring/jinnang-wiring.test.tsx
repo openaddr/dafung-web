@@ -598,76 +598,39 @@ it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确�
   expect(seat(0).getAttribute("aria-label")).not.toContain("已答");
 });
 
-it("拦检在沙盘改选或撤城，返回只撤手选城，提交后保留本席标记到行人抵达", () => {
+it("同一城主连续拦检，首城放行后右栏换城，第二城可直接出牌", () => {
   using back = androidBack();
   const { el, engine, writeEngine, snap, completeCommand } = startGame((e) => {
     armPhase(e, { activeIndex: 1, turnPhase: "Roll" });
-    setBot(e, 2, false);
     giveJinnang(e, 0, ["半路杀出", "急行令", "半路杀出"]);
-    giveJinnang(e, 2, ["半路杀出"]);
   }, true);
-  const [start, first, other, last] = unownedRoute(engine, 5);
+  const [start, first, second] = unownedRoute(engine, 4);
   writeEngine((e) => {
     placePlayer(e, 1, start.index);
-    grantProperty(e, 0, first.propertyId, 1);
-    grantProperty(e, 2, other.propertyId, 1);
-    grantProperty(e, 0, last.propertyId, 1);
-    pinDice(e, "march", [4]);
+    for (const city of [first, second]) grantProperty(e, 0, city.propertyId, 1);
+    pinDice(e, "march", [3]);
     e.rollAndMove();
   });
-  const city = (tile: TileDef) => el.querySelector(TESTIDS.city(tile.index))!;
   const confirm = () => q(el, TESTIDS.reactionConfirm) as HTMLButtonElement;
-  const second = () => q(el, TESTIDS.reactionHand)!.querySelector('[data-hand-index="2"]')!;
-  const deadline = useGameStore.getState().reactionDeadlineAt;
-  expect(confirm().disabled).toBe(true);
-  expect(city(first).closest('[inert], [aria-hidden="true"]')).toBeNull();
-  expect(city(first).getAttribute("aria-pressed")).toBe("false");
-  expect(city(last).getAttribute("aria-pressed")).toBe("false");
-  expect(city(other).getAttribute("role")).not.toBe("button");
-  click(city(other));
-  expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).toBeNull();
-  click(city(first));
+  const notice = () => q(el, TESTIDS.reactionText)!.textContent;
+  expect(notice()).toContain(first.name);
   expect(confirm().disabled).toBe(false);
-  click(city(last));
-  expect(city(first).getAttribute("aria-pressed")).toBe("false");
-  expect(city(last).getAttribute("aria-pressed")).toBe("true");
-  click(city(last));
-  expect(confirm().disabled).toBe(true);
-
-  click(city(first));
-  click(second());
-  expect(city(first).getAttribute("aria-pressed")).toBe("true");
-  click(second());
-  expect(city(first).hasAttribute("aria-pressed")).toBe(false);
-  click(second());
-  expect(confirm().disabled).toBe(true);
-  click(city(last));
-  back.press();
-  expect(confirm().disabled).toBe(true);
-  expect(second().getAttribute("aria-pressed")).toBe("true");
-  back.press();
-  click(q(el, TESTIDS.reactionEntry)!);
-  click(city(last));
-  click(q(el, TESTIDS.reactionMinimize)!);
-  // 暂收后，点另一座候选只能快查，不能改掉已选的城。
-  click(city(first));
-  expect(q(el, SCROLL_TESTIDS.tileDetailScroll)).not.toBeNull();
-  click(q(el, TESTIDS.reactionEntry)!);
-  expect(city(last).getAttribute("aria-pressed")).toBe("true");
-  expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
-
-  click(confirm());
-  click(city(first));
-  expect(el.querySelector(TESTIDS.cityTargetPicked(last.index))).not.toBeNull();
+  click(q(el, TESTIDS.reactionDecline)!);
   completeCommand();
-  expect(snap().marchTargetTileIndex).toBe(last.index);
-  expect(city(last).getAttribute("aria-description")).toContain("已指定拦停");
-  expect(city(last).hasAttribute("aria-pressed")).toBe(false);
+
+  expect(notice()).toContain(second.name);
   expect(snap().players[0].jinnangHand).toHaveLength(3);
-  writeEngine((e) => e.respondReaction(2, false));
-  expect(snap().players[1].position).toBe(last.index);
+  expect(confirm().disabled).toBe(false);
+  const otherCard = () => q(el, TESTIDS.reactionHand)!.querySelector('[data-hand-index="2"]')!;
+  click(otherCard());
+  back.press();
+  expect(q(el, TESTIDS.reactionBanner)).toBeNull();
+  click(q(el, TESTIDS.reactionEntry)!);
+  expect(otherCard().getAttribute("aria-pressed")).toBe("true");
+  click(confirm());
+  completeCommand();
+  expect(snap().players[1].position).toBe(second.index);
   expect(snap().players[0].jinnangHand).toEqual(["半路杀出", "急行令"]);
-  expect(city(last).getAttribute("aria-description")).not.toContain("已指定拦停");
 });
 
 /** 只提供测量边界。排法、牌位对应和翻组均走实际手牌架。 */

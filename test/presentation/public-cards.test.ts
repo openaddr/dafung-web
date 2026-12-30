@@ -352,7 +352,7 @@ it("原牌和五张实扣识破在跨批、合批与活窗重连时同序，未�
   expect(publicCardsForSnapshot(projectSeatSummary(game, 2))).toBeNull();
 });
 
-it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播报同步实际落点", async () => {
+it("蜀放行时不亮牌，吴途中拦停只亮吴的半路杀出，播报同步实际落点", async () => {
   const game = match(false, true);
   armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
   const [start, first, checkpoint, later] = unownedRoute(game, 5);
@@ -366,16 +366,7 @@ it("蜀指定后城时不亮牌，吴途中拦停只亮吴的半路杀出，播�
   pinDice(game, "march", [4]);
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   const asked = seatReplicaForTest(game, 2).snapshot;
-  expect(
-    game.submitCommand({
-      type: "respondReaction",
-      seat: 2,
-      use: true,
-      cardId: "半路杀出",
-      handIndex: 0,
-      targetTileIndex: later.index,
-    }),
-  ).toBeUndefined();
+  expect(game.submitCommand({ type: "respondReaction", seat: 2, use: false })).toBeUndefined();
   const intermediate = extractBatchEvents(
     game,
     redactEvents(game.gameEvents, 2),

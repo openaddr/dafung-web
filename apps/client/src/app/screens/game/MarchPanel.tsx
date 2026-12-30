@@ -64,7 +64,7 @@ function arrivalAt(arrival: MarchArrival | MarchTrail | null, landing: ArrivalCo
   return arrival?.stage === "arrived" && sameMarchArrival(arrival, landing) ? arrival : null;
 }
 
-// 早到的应答可能已换窗或收窗。只从当前公开的拦检窗读待答席，不读选城和手牌。
+// 早到的应答可能已换窗或收窗。只从当前公开的拦检窗读待答席。
 function waitingMarchOwner(snapshot: GameSnapshot, readout: MarchReadout) {
   const view = snapshot.pendingReaction?.view;
   return view?.kind === "march" &&

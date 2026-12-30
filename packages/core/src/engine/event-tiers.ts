@@ -110,7 +110,7 @@ export const EVENT_TIERS = {
   marchArrived: {
     fold: "must-fold",
     fx: "presented",
-    why: "行军落位与路径，拦停时按 interceptedBy 亮牌扣牌，清除本人已选的拦检城",
+    why: "行军落位与路径，拦停时按 interceptedBy 亮牌扣牌",
   },
   landingResolved: {
     fold: "must-fold",
@@ -296,7 +296,7 @@ export const EVENT_TIERS = {
   reactionAnswered: {
     fold: "must-fold",
     fx: "presented",
-    why: "收窗按权威清单扣账。拦检只同步本人指定的城，实际出牌见 marchArrived",
+    why: "收窗按权威清单扣账。拦检的实际出牌见 marchArrived",
   },
   duelResolved: {
     fold: "declarative",

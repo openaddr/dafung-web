@@ -133,7 +133,7 @@ export interface MarchArrivedBody {
   kind: "marchArrived";
   tileIndex: number;
   path: MovePath;
-  /** 到达选定城时才亮牌、扣牌，手牌位置仅交付出牌席。 */
+  /** 在暂驻城拦停时亮牌、扣牌，手牌位置仅交付出牌席。 */
   interceptedBy?: ReactionCardSpend;
 }
 /** 权威在城池落格结算后宣告相位及决策载荷。 */

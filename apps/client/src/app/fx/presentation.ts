@@ -87,7 +87,7 @@ export type MarchMoving = MarchActor & {
   timeline?: MarchTimeline;
 };
 
-/** 实际落点与此前已离开的城格。拦检的私选城和手牌位置都不在这份公开回执里。 */
+/** 实际落点与此前已离开的城格。公开回执不含手牌位置。 */
 export interface MarchLanding {
   tileIndex: number;
   cityName: string;
@@ -330,12 +330,11 @@ export interface SeatChange {
   readonly prize?: { turn: number; treasures: readonly TreasureRecord[] };
   /** 途经收入独立于亮牌进度，等棋子真正离开才归账。 */
   readonly passed?: PassiveSkillCue;
-  /** 亮牌前保留本席已确认的城。拦停者可能是更早止步的另一位城主。 */
+  /** 拦停亮牌前保留暂驻城与扣牌前的手牌、牌堆。 */
   readonly interception?: {
     mover: number;
     turn: number;
     inspectionTile: number;
-    targetTileIndex: number | null;
     hand: readonly string[];
     jinnangDeckCount: number;
     jinnangDiscard: readonly string[];

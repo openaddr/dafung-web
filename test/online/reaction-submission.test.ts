@@ -438,7 +438,7 @@ it.each([
   }
 });
 
-it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定的一张牌", async () => {
+it("魏在首城超时，吴放行后魏在下一座己城重新计时，归座只扣选中的牌", async () => {
   const cards = ["半路杀出", "火烧连营", "半路杀出"];
   const room = await openHeadlessTestRoom([], (game) => {
     startCardContest(game);
@@ -464,37 +464,19 @@ it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定�
   const decision = () => projectMcpSeatDecision({ view: projectMcpSeatView(wei.view) });
   expect(decision()).toMatchObject({
     decision: {
-      marchTargets: [first.index, last.index],
-      selectedMarchTarget: null,
+      window: { kind: "march", tileIndex: first.index },
       selectedHandIndex: 0,
-      canCancel: true,
-      canConfirm: false,
-    },
-  });
-  expect(wei.act({ type: "confirm" }).status).toBe("unavailable");
-  expect(wei.act({ type: "toggleTarget", id: first.index }).status).toBe("draft");
-  expect(wei.act({ type: "toggleTarget", id: last.index }).status).toBe("draft");
-  expect(wei.act({ type: "toggleTarget", id: middle.index }).status).toBe("unavailable");
-  expect(wei.act({ type: "selectCard", handIndex: 2 }).status).toBe("draft");
-  const deadlineAt = room.now() + 1000;
-  await room.advance(125);
-  await room.connect(wei);
-  expect(decision()).toMatchObject({
-    decision: {
-      selectedHandIndex: 2,
-      selectedMarchTarget: last.index,
-      canClearMarchTarget: true,
       canConfirm: true,
-      deadlineAt,
     },
   });
-  expect(wei.act({ type: "confirm" })).toEqual({ status: "submitted" });
+  const firstPoint = wei.view.decisionPoint;
+  expect(wei.act({ type: "toggleTarget", id: last.index }).status).toBe("unavailable");
+  await room.advance(1000);
   const frames = await Promise.all(peers.map((peer) => peer.readUntil(answered, "轮到吴拦检")));
-  expect(wu.view.reaction).toMatchObject({ marchTargets: [middle.index] });
+  expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({ tileIndex: middle.index });
   expect(wei.view.decisionPoint).toBeNull();
   for (const [i, peer] of peers.entries()) {
     expect(peer.view.snapshot.trendContest?.scores).toEqual([0, 0, 0]);
-    expect(peer.view.snapshot.marchTargetTileIndex).toBe(peer === wei ? last.index : null);
     expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 20, jinnangHandCount: 3 });
     const answer = frames[i].events.find((event) => event.kind === "reactionAnswered");
     expect(answer).toMatchObject({ spentCards: [] });
@@ -504,20 +486,36 @@ it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定�
       expect(JSON.stringify(frames[i])).not.toContain("targetTileIndex");
     }
   }
+  expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
+  await Promise.all(peers.map((peer) => peer.readUntil(answered, "魏在下一座己城再次拦检")));
+  const point = wei.view.decisionPoint;
+  expect(point).not.toBe(firstPoint);
+  const deadlineAt = room.now() + 1000;
+  expect(decision()).toMatchObject({
+    decision: {
+      window: { kind: "march", tileIndex: last.index },
+      selectedHandIndex: 0,
+      canConfirm: true,
+      deadlineAt,
+    },
+  });
+  expect(wei.act({ type: "selectCard", handIndex: 2 }).status).toBe("draft");
+  await room.advance(125);
   room.restart();
   await Promise.all(peers.map(room.connect));
-  for (const peer of peers) {
-    expect(projectMcpSeatView(peer.view).snapshot.marchTargetTileIndex).toBe(
-      peer === wei ? last.index : null,
-    );
-    expect(JSON.stringify(peer.view.snapshot.log)).not.toMatch(
-      /targetTileIndex|reactionRespond|reactionAmbushStop/,
-    );
-  }
+  expect(wei.view.decisionPoint).toBe(point);
+  expect(decision()).toMatchObject({
+    decision: {
+      window: { tileIndex: last.index },
+      selectedHandIndex: 2,
+      canConfirm: true,
+      deadlineAt,
+    },
+  });
   expect(wei.view.snapshot.players[2].jinnangHand).toEqual(cards);
-  expect(wu.act({ type: "pass" })).toEqual({ status: "submitted" });
+  expect(wei.act({ type: "confirm" })).toEqual({ status: "submitted" });
   for (const peer of peers) {
-    const { events } = await peer.readUntil(eventFrame("marchArrived"), "蜀在魏选择的城止步");
+    const { events } = await peer.readUntil(eventFrame("marchArrived"), "蜀在魏的第二座城止步");
     const arrival = events.find((event) => event.kind === "marchArrived")!;
     expect(arrival.tileIndex).toBe(last.index);
     expect(arrival.interceptedBy).toEqual({
@@ -525,7 +523,6 @@ it("魏选后面的己城，吴放行后才在该城公开拦检并扣魏选定�
       cardId: "半路杀出",
       ...(peer === wei ? { handIndex: 2 } : {}),
     });
-    expect(peer.view.snapshot.marchTargetTileIndex).toBeNull();
     expect(peer.view.snapshot.trendContest).toMatchObject({
       scores: [0, 0, 1],
       scoredCards: peer === wei ? [{ seat: 2, cardId: "半路杀出" }] : [],
@@ -556,16 +553,13 @@ it("拦检沿用按张应答，行人直接停在拦检城", async () => {
   await wu.readUntil(eventFrame("reactionOpened"), `吴收到${checkpoint.name}拦检窗`);
   expect(wu.view.reaction).toMatchObject({
     kind: "march",
-    marchTargets: [checkpoint.index],
     selectedCard: { handIndex: 0 },
-    selectedMarchTarget: checkpoint.index,
-    canClearMarchTarget: false,
     canConfirm: true,
   });
   expect(wu.act({ type: "selectCard", handIndex: 0 })).toEqual({ status: "draft" });
-  expect(wu.view.reaction).toMatchObject({ selectedMarchTarget: null, canConfirm: false });
+  expect(wu.view.reaction).toMatchObject({ selectedCard: null, canConfirm: false });
   expect(wu.act({ type: "selectCard", handIndex: 2 })).toEqual({ status: "draft" });
-  expect(wu.view.reaction?.selectedMarchTarget).toBe(checkpoint.index);
+  expect(wu.view.reaction?.canConfirm).toBe(true);
   expect(wu.act({ type: "confirm" })).toEqual({ status: "submitted" });
   const arrivals = await Promise.all(
     [shu, wu].map((peer) => peer.readUntil(eventFrame("marchArrived"), `蜀止步${checkpoint.name}`)),

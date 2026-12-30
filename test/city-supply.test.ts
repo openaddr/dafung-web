@@ -70,6 +70,12 @@ it.each([
   const resumed = makeEngine(42);
   resumed.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
   const replica = seatReplicaForTest(resumed, owner);
+  submit(resumed, { type: "respondReaction", seat: owner, use: false });
+  applySeatEventsForTest(replica, resumed, owner);
+  expect(replica.snapshot.pendingReaction?.view).toMatchObject({
+    ownerSeat: owner,
+    tileIndex: nextCheckpoint.index,
+  });
   submit(resumed, {
     type: "respondReaction",
     seat: owner,

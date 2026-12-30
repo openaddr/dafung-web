@@ -74,19 +74,6 @@ export function useReactionResponse(
       activeHand: responding && reactionVisible && !reactionLocked ? reaction.hand : null,
     });
   const showReactionEntry = reactionVisible && (!responding || responseInspection !== null);
-  const march =
-    responding && seatView.reaction?.kind === "march" && seatView.reaction.selectedCard !== null
-      ? seatView.reaction
-      : null;
-  const marchChoiceScope =
-    march !== null &&
-    march.marchTargets.length > 1 &&
-    reactionVisible &&
-    !reactionLocked &&
-    !gameDialogOpen &&
-    responseInspection === null
-      ? responseKey
-      : null;
   useReactionReminder(identity, interactive && reactionVisible ? reaction.deadlineAt : null, {
     lastAnswer,
     series: reaction === null ? null : reaction.series,
@@ -119,8 +106,7 @@ export function useReactionResponse(
   }, [responding, responseKey]);
   useDialogStackSlot(responding && reactionVisible, false, () => {
     if (reactionLocked || !controller.interactive) return;
-    if (march?.canClearMarchTarget) answer({ type: "back" });
-    else minimizeReaction();
+    minimizeReaction();
   });
 
   function openReaction(origin?: Element | null) {
@@ -142,8 +128,6 @@ export function useReactionResponse(
 
   return {
     responding,
-    march,
-    marchChoiceScope,
     waitForReaction: responding || awaitingReceipt,
     reactionVisible,
     reactionLocked,
@@ -205,13 +189,6 @@ export function useReactionResponse(
             preview={responseRack.preview}
             selected={reaction.hand.selection?.cardId}
           />
-          {march && (
-            <span role="status" className="sr-only">
-              {march.selectedMarchTarget === null
-                ? `可在沙盘选择拦停城池，${march.marchTargets.map((id) => seatBoard.cities[id].tile.name).join("、")}`
-                : `已选拦停城池，${seatBoard.cities[march.selectedMarchTarget].tile.name}`}
-            </span>
-          )}
         </div>
         <fieldset
           key={responseKey}

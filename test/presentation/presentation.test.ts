@@ -100,7 +100,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
   it.each([
     { result: "出牌止步", use: true },
     { result: "不出续走", use: false },
-  ])("同一城主只拦检一次，第二城 $result 时只走实际余段", async (scene) => {
+  ])("同一城主逐城拦检，第二城 $result 时只走实际余段", async (scene) => {
     const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
@@ -141,6 +141,15 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       seat: mover,
       die: 4,
     });
+    const continued = step({ type: "respondReaction", seat: owner, use: false });
+    expect(roadEnds(continued)).toEqual([next.index]);
+    anchorMarches(continued, engineSink);
+    await present(continued, sink);
+    expect(marchReadouts().at(-1)).toMatchObject({
+      stage: "inspection",
+      cityName: next.name,
+      walked: 3,
+    });
     const resolution = step({
       type: "respondReaction",
       seat: owner,
@@ -150,7 +159,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     anchorMarches(resolution, engineSink);
     // 内存出口读过前段，生产棋子尚未起步。早到的回复不能把它从出发城挪到拦检城。
     expect(marchStartTile(e.players[mover].id)).toBe(start.index);
-    expect(roadEnds(resolution)).toEqual(scene.use ? [next.index] : [next.index, end.index]);
+    expect(roadEnds(resolution)).toEqual(scene.use ? [] : [end.index]);
     expect(e.players[mover].position).toBe(destination.index);
     await present(resolution, sink);
     expect(marchReadouts().at(-1)).toMatchObject({
@@ -1483,6 +1492,8 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
     const pre = e.players.map(({ position }) => position);
     expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
     const opening = e.gameEvents;
+    expect(e.submitCommand({ type: "respondReaction", seat: 1, use: false })).toBeUndefined();
+    const continued = e.gameEvents;
     expect(
       e.submitCommand({
         type: "respondReaction",
@@ -1493,7 +1504,7 @@ describe("播放器 present + memorySink(顺序=事件数组顺序)", () => {
         targetTileIndex: destination.index,
       }),
     ).toBeUndefined();
-    const events = extractBatchEvents(e, opening.concat(e.gameEvents), pre);
+    const events = extractBatchEvents(e, opening.concat(continued, e.gameEvents), pre);
 
     const sink = createMemorySink();
     await present(events, sink);
