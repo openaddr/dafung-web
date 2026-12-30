@@ -53,7 +53,7 @@ const CityReadout = memo(function CityReadout({
   city: CityScene;
   painted: CityScene;
   projection: PlaqueProjection;
-  lost?: boolean;
+  lost: boolean;
   dim: boolean;
 }) {
   const { tile, state } = city;
@@ -94,8 +94,8 @@ const CityReadout = memo(function CityReadout({
           highlight={cityHighlight(plaque)}
           maxWidth={projection.width}
         />
-        {/* 裂盾、倒旗共用匾下读数位。目标、定位与新受击优先。 */}
-        {lost !== undefined &&
+        {/* 失城倒旗让位给选目标、定位和新受击读数。 */}
+        {lost &&
           !state.isCityTarget &&
           !state.isSeatHolding &&
           !state.isSeatLocation &&
@@ -103,26 +103,16 @@ const CityReadout = memo(function CityReadout({
           !state.firePreview &&
           !state.defenseReadout &&
           !state.cityChangePreview && (
-            <g
+            <path
               transform={`translate(0 ${CITY_PLAQUE.readoutY})`}
+              fill={rgba(Theme.danger)}
               stroke={rgba(Theme.bgDeep)}
               opacity={dim ? 0.65 : 1}
               style={{ transition: "opacity var(--dur-fast) var(--ease-out)" }}
               strokeWidth={2.5}
               strokeLinejoin="round"
-            >
-              {lost ? (
-                <path
-                  fill={rgba(Theme.danger)}
-                  d="M-13 6L12 -8L14 -5L9 -2L14 6L6 6L1 10L-2 4L-11 9Z"
-                />
-              ) : (
-                <path
-                  fill={rgba(Theme.goldBright)}
-                  d="M-11 -8L0 -11L-4 0H0L-3 10Q-11 6 -11 -8ZM4 -10L11 -8Q11 7 0 11L5 -3H1Z"
-                />
-              )}
-            </g>
+              d="M-13 6L12 -8L14 -5L9 -2L14 6L6 6L1 10L-2 4L-11 9Z"
+            />
           )}
         <BoardCityBurning
           tileIndex={tile.index}
@@ -150,9 +140,9 @@ export const BoardCityTargets = memo(function BoardCityTargets({
 }) {
   const { centers, projection } = layout;
   const { cities: recap, turn } = useContext(CityDamageRecap);
-  // 同一回合的多城一起淡下，重读、补页或换位不重启高亮。
+  // 同一回合的倒旗一起淡下，重读、补页或换位不重启高亮。
   const [dimmedTurn, setDimmedTurn] = useState<number>();
-  const highlighted = recap.size > 0 && turn !== dimmedTurn;
+  const highlighted = turn !== dimmedTurn && [...recap.values()].some((city) => city.lost);
   useEffect(() => {
     if (!highlighted) return;
     const id = window.setTimeout(() => setDimmedTurn(turn), CITY_STRIKE.readoutMs);
@@ -199,7 +189,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
         const grouped = projection?.groups.some((group) => group.tiles.includes(tile.index));
         const hidden = targetsOnly && !state.isCityTarget;
         const click = grouped || hidden ? undefined : onTileClick;
-        const lost = recap.get(tile.index)?.lost;
+        const lost = recap.get(tile.index)?.lost === true;
         const description = cityAccessibleDescription(painted ?? city, state);
         return (
           <g
@@ -219,9 +209,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
             role={click ? "button" : "img"}
             aria-hidden={hidden || undefined}
             aria-label={tile.name}
-            aria-description={
-              lost === undefined ? description : `${description}，本回合前${lost ? "失城" : "受损"}`
-            }
+            aria-description={lost ? `${description}，本回合前失城` : description}
             aria-pressed={click && state.isCityTarget ? state.isCityPicked : undefined}
             tabIndex={click ? 0 : undefined}
             {...(click && cityPress)}
@@ -256,7 +244,7 @@ export const BoardCityTargets = memo(function BoardCityTargets({
                   painted={painted}
                   projection={projection.plaque}
                   lost={lost}
-                  dim={lost !== undefined && !highlighted}
+                  dim={lost && !highlighted}
                 />
               </g>
             ) : null}
