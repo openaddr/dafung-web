@@ -115,6 +115,48 @@
   order: 1;
 }
 
+/* 越界说明和原目标共用读屏区。牌文过长时仍给距离与改选建议留位。 */
+.match-card-action-reading > [role="status"]:has(.match-city-range) {
+  flex: none;
+}
+
+.match-city-range {
+  flex-basis: 100%;
+  margin-block: 5px 2px;
+  border-inline-start: 2px solid var(--color-danger);
+  padding: 3px 4px 3px 8px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--color-panel-hi) 75%, transparent),
+    transparent
+  );
+  color: var(--color-paper);
+  font: 13px / 1.5 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+}
+
+.match-city-range > span {
+  color: color-mix(in srgb, var(--color-danger) 70%, var(--color-paper));
+  white-space: nowrap;
+}
+
+.match-city-range > div {
+  color: var(--color-gold-bright);
+}
+
+.skill-resource-reading > .match-card-action-reading:has(.match-city-range) {
+  grid-area: auto / 1 / auto / -1;
+}
+
+@container match-panel (width < 215px) {
+  .match-city-range {
+    margin-block: 2px;
+    padding: 1px 2px 1px 5px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+}
+
 .match-target-summary,
 .match-target-object {
   display: flex;
@@ -174,7 +216,8 @@
   color: color-mix(in srgb, var(--color-danger) 52%, var(--color-paper));
 }
 
-.match-card-action-reading:has(> [data-target], .match-attack-preview) > .match-card-reading {
+.match-card-action-reading:has(> [data-target], .match-attack-preview, .match-city-range)
+  > .match-card-reading {
   min-block-size: 1lh;
 }
 
@@ -226,6 +269,7 @@
   .match-target-summary,
   .match-attack-preview,
   .match-action-copy,
+  .match-city-range,
   .match-card-action-reading > .match-card-reading {
     font-size: 12px;
     line-height: 15px;

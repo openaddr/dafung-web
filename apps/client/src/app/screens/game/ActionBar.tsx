@@ -8,6 +8,7 @@ import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { CITY_JINNANG_RANGE, jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { jinnangText, ramRange } from "@dafung/core/engine/trend-range";
 import type { JinnangScope } from "./jinnang-targets";
+import type { CityRangeHint } from "./use-city-range";
 import { heldCardAction } from "./jinnang-play";
 import { MatchSeal } from "./MatchHeading";
 import { CurrentDamageRanking } from "./CityDamageRanking";
@@ -77,7 +78,7 @@ function JinnangReading({ cardId, describedBy }: { cardId: string; describedBy?:
 }
 
 interface ReadingProps {
-  detail?: string;
+  detail?: string | CityRangeHint;
   attackStatus?: string;
   readingCardId?: string;
   scope?: JinnangScope;
@@ -93,10 +94,12 @@ interface ReadingProps {
 }
 
 export function HandReading({
+  cityIssue,
   preview,
   readCard,
   damageBonus,
 }: {
+  cityIssue?: ReadingProps["detail"];
   damageBonus: number;
   preview: RackPreviewStore;
   readCard: (
@@ -108,7 +111,14 @@ export function HandReading({
   const selectedElsewhere = useStore(preview, (state) => state.selectedElsewhere);
   const reading = readCard(held, selectedElsewhere);
   if (reading === null && damageBonus === 0) return null;
-  return <ActionReading key={reading?.handIndex} {...reading} damageBonus={damageBonus} />;
+  return (
+    <ActionReading
+      key={reading?.handIndex}
+      {...reading}
+      detail={cityIssue === undefined ? reading?.detail : cityIssue}
+      damageBonus={damageBonus}
+    />
+  );
 }
 
 export function ReactionReading({
@@ -234,8 +244,17 @@ export function ActionReading({
           damageBonus > 0 && (
             <div className="match-action-copy">本回合攻城伤害 ＋{damageBonus}</div>
           )}
-        {detail === undefined && scope?.attack && <AttackPreview {...scope.attack} />}
-        {detail !== undefined && <div className="match-action-copy">{detail}</div>}
+        {typeof detail !== "string" && scope?.attack && <AttackPreview {...scope.attack} />}
+        {typeof detail === "object" && (
+          <div key={detail.id} className="match-city-range">
+            {detail.city}距你 {detail.distance} 格，
+            <span>
+              超出射程<span className="sr-only"> {detail.excess} 格</span>。
+            </span>
+            <div>{detail.advice}</div>
+          </div>
+        )}
+        {typeof detail === "string" && <div className="match-action-copy">{detail}</div>}
         {attackStatus !== undefined && (
           <div className="match-action-copy match-attack-remaining">{attackStatus}</div>
         )}

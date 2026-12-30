@@ -216,6 +216,14 @@ interface CityTargetBoard {
   }[];
 }
 
+/** 出牌选项与本席越界提示共用锦囊射程。连营只限火源，全图选城不限距离。 */
+export function jinnangCityRange(effect: JinnangEffect, trend: WorldTrend | PublicTrend | null) {
+  if (effect.kind === "fireWall") return CITY_JINNANG_RANGE;
+  if (effect.kind === "cityDamage" && effect.range === "ram") return ramRange(trend);
+  if (effect.kind === "cityDefenseRecovery") return effect.maxDistance;
+  return null;
+}
+
 /** 有主城池的可选条件随牌效而定，出牌阶段与电脑共享候选。 */
 export function ownedJinnangCityTargets(
   e: CityTargetBoard & { readonly trend: WorldTrend | PublicTrend | null },
@@ -230,12 +238,7 @@ export function ownedJinnangCityTargets(
   )
     throw new Error(`ownedJinnangCityTargets:锦囊效果 ${effect.kind} 缺少选城规则`);
   const isAttack = effect.kind === "cityDamage";
-  const maxDistance =
-    isAttack && effect.range === "ram"
-      ? ramRange(e.trend)
-      : effect.kind === "cityDefenseRecovery"
-        ? effect.maxDistance
-        : null;
+  const maxDistance = jinnangCityRange(effect, e.trend);
   const from = e.players[userSeat].position;
   const targets: OwnedJinnangCityTarget[] = [];
   for (const [ownerSeat, owner] of e.players.entries()) {

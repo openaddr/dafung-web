@@ -34,6 +34,8 @@ import {
 import { CityStrikeMark } from "./CityStrikeMark";
 import { CityStrikeMotion } from "./CityStrikeMotion";
 import { FireWall } from "./FireWall";
+import { CityRangeRejection } from "./CityRangeRejection";
+import type { CityRangeRejection as RangeRejection } from "./city-range-rejection";
 import { AmbushMotion, PawnCardMotion } from "./JinnangMotion";
 import { pawnEffect, queuedPublicCards, visiblePublicCards } from "./public-cards";
 import { useFxStore, type CashFlyFx, type SealFx, type PublicCardsFx } from "./fxStore";
@@ -538,10 +540,12 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   cities,
   fireTiles,
   draftLine,
+  rangeRejection,
 }: {
   cities: readonly CityScene[];
   fireTiles: readonly number[];
   draftLine?: CardLine;
+  rangeRejection?: RangeRejection;
   layout: BoardLayout;
   board: import("@dafung/core/engine/board").Board;
 }) {
@@ -595,7 +599,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
           引用(氛围层 capital-glow 同法先例) */}
       <svg className="bv-fx-defs" width={0} height={0} aria-hidden="true">
         <defs>
-          {(draftLine || aim || lines.length > 0) && (
+          {(draftLine || rangeRejection || aim || lines.length > 0) && (
             <clipPath id="fx-line-clip">
               <path clipRule="evenodd" d={lineClip(layout, cities)} />
             </clipPath>
@@ -794,6 +798,14 @@ export const BoardFxLayer = memo(function BoardFxLayer({
             </Fragment>
           );
         })}
+      {rangeRejection && layout.projection && (
+        <CityRangeRejection
+          key={rangeRejection.id}
+          event={rangeRejection}
+          layout={layout}
+          cities={cities}
+        />
+      )}
     </BoardHost>
   );
 });

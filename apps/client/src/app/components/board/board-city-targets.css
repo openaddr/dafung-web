@@ -8,3 +8,11 @@
   stroke-dasharray: 4 3;
   vector-effect: non-scaling-stroke;
 }
+.bv-city-touch {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.bv-city-target[data-pressing] .bv-city-touch {
+  opacity: 1;
+  transition-duration: var(--dur-instant);
+}

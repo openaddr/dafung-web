@@ -7,7 +7,7 @@ export function useTapOrLongPress<T extends Element = HTMLElement>({
   onTap,
   onLongPress,
 }: {
-  scope?: boolean;
+  scope?: string | boolean;
   onTap?: (trigger: T) => void;
   onLongPress?: (trigger: T) => void;
 }) {

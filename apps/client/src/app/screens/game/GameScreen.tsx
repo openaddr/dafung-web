@@ -58,6 +58,7 @@ import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
 import { TreasureTradePanel } from "./TreasureTradePanel";
 import { pendingTrade } from "./TreasureTransfer";
 import { useJinnangPlay } from "./jinnang-play";
+import { useCityRange } from "./use-city-range";
 import { NoticeBanner } from "./NoticeBanner";
 import { PeekModal } from "./PeekModal";
 import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
@@ -304,16 +305,21 @@ function GameScreenLive({
   );
   const cityTargeting = targets?.domain === "city";
   const pickingCity = cityTargeting && !peeking;
+  const { pickCity, cityIssue, rangeRejection } = useCityRange(
+    board,
+    seatView,
+    pickingCity &&
+      interactive &&
+      !connDown &&
+      !gameDialogOpen &&
+      !resourcePanelsHidden &&
+      !preparing,
+    pickTarget,
+  );
   // 已提交选目标，等权威候选到达再接受新的城格手势，期间不切入快查。
   const awaitingTargets = pending && seatView.jinnang?.confirmAction === "selectTargets";
   // 城格按抬要核对同一回调。选择与查阅任一入口换代都撤掉旧手势。
-  const handleTileClick = useCallback(
-    (tileIndex: number) => {
-      if (pickingCity) pickTarget(tileIndex);
-      else inspectTile(tileIndex);
-    },
-    [cityTargeting, peeking, pickTarget, inspectTile],
-  );
+  const handleTileClick = pickingCity ? pickCity : inspectTile;
   // 暂驻城由棋子缺口环指示，选城时只给本席的实际目标描实线。
   const citySelection =
     march !== null
@@ -325,6 +331,7 @@ function GameScreenLive({
         ? {
             cityTargetTiles: new Set(targets.available.map((option) => option.id)),
             cityPickedTileIndex: targets.selected[0] ?? null,
+            rangeRejection,
           }
         : {
             cityTargetTiles: selectableTiles,
@@ -443,6 +450,7 @@ function GameScreenLive({
     if (jinnangAction === null || resourceTab !== "jinnang") return null;
     return (
       <HandReading
+        cityIssue={cityIssue}
         damageBonus={jinnangAction.damageBonus}
         preview={rack.preview}
         readCard={jinnangAction.readCard}
@@ -875,7 +883,7 @@ function GameScreenLive({
                     )}
                     selected
                   >
-                    <ActionReading detail={jinnangAction.detail} scope={jinnangAction.scope} />
+                    <ActionReading detail={cityIssue} scope={jinnangAction.scope} />
                   </SkillReading>
                 )}
               </Tabs.Panel>

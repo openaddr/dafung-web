@@ -29,6 +29,7 @@ import {
   type StrikeFrame,
 } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
+import type { CityRangeRejection } from "@app/fx/city-range-rejection";
 import { cityDamageReadouts } from "@app/fx/city-visibility";
 import { CITY_STRIKE } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
@@ -72,6 +73,8 @@ interface BoardViewProps {
   onFirstPaint?: (error?: string) => void;
   /** 本席当前可选的都城或出牌目标城。 */
   cityTargetTiles?: ReadonlySet<number>;
+  /** 本席越界点按的反馈，与已经选中的城和预览分开。 */
+  rangeRejection?: CityRangeRejection;
   /** 本席当前需要比较防御值和护盾的城池。与命中范围、可点城格分别投影。 */
   cityReadoutTiles?: ReadonlySet<number>;
   /** 草选补防或布防时，只给点中的城预览实际前后值。 */
@@ -152,6 +155,7 @@ export const BoardView = memo(function BoardView({
   onTileClick,
   onFirstPaint,
   cityTargetTiles,
+  rangeRejection,
   cityReadoutTiles,
   cityChangePreview,
   cityPickedTileIndex,
@@ -525,6 +529,7 @@ export const BoardView = memo(function BoardView({
         cities={cities}
         fireTiles={fireTiles}
         draftLine={draftLine}
+        rangeRejection={rangeRejection}
       />
       {/* 把回合金环与本席微光叠在定位描边上，两种状态可同时读出。 */}
       <AmbientLayer
