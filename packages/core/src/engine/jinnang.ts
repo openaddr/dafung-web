@@ -138,7 +138,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 6,
     tags: ["即时"],
     targetDomain: "reaction",
-    text: "对手行军首次途经你的城池时，指定沿途一座己城。待其行至该城，打出此牌令其止步。",
+    text: "对手行军每途经你的一座城池，你都可以打出此牌，令其在该城止步。",
     effect: { kind: "ambush" },
   },
   {

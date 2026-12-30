@@ -36,6 +36,14 @@ import { marchRoad } from "./effect-viewport";
 export const marchPos = new Map<string, BoardAnchor & { atInspection?: boolean }>();
 const tokenCenters = new WeakMap<HTMLElement, CityCenters>();
 
+/** 续行时下一座城的答复可能已经送达，定位和玩家详情只显示棋子实际走到的格。 */
+export function visibleTokenTile(
+  player: { id: string; position: number },
+  marching: ReadonlySet<string>,
+): number {
+  return marching.has(player.id) ? marchPos.get(player.id)!.tileIndex : player.position;
+}
+
 /** 摘要只还原仍有效的暂驻或已走末段。没有行军会话，也不派发落地效果。 */
 export function restoreMarch(
   snapshot: SeatSnapshot,

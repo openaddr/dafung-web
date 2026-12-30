@@ -21,7 +21,7 @@ export interface SeatPlayer extends PublicPlayerRecord {
   jinnangHandCount: number;
 }
 
-/** 用牌位置和选定的拦检城只回给应答席。 */
+/** 用牌位置只回给应答席。 */
 export type SeatReactionAnswer = ReactionAnswer;
 
 /** 本席可见的反应窗公告与应答进度。 */
@@ -90,8 +90,6 @@ export interface SeatSummary extends SeatProgress, SeatDecisionDetails {
   pendingJinnang: PendingJinnang | null;
   pendingSkill: PendingActiveSkill | null;
   pendingReaction: SeatReaction | null;
-  /** 本席已确认、行人尚未走到的拦检城。 */
-  marchTargetTileIndex: number | null;
   jinnangDeckCount: number;
   jinnangDiscard: string[];
   log: LogEvent[];

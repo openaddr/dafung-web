@@ -127,10 +127,6 @@ export function useMatchSeats(
     inspectionMarch,
     approaching,
     piles: approaching === undefined ? snapshot : approaching,
-    marchTargetTileIndex:
-      approaching && snapshot.marchTargetTileIndex === null
-        ? approaching.targetTileIndex
-        : snapshot.marchTargetTileIndex,
     selfPlayer,
     hand: approaching && stop.seat === selfSeat ? approaching.hand : hand,
     warlords,

@@ -3348,19 +3348,16 @@ it.each(["起飞前", "飞行中", "合批"])("回都后开放珍宝交易时只
   expect(detail?.textContent).toContain("+1000 两");
 });
 
-it.each(["走完余段", "主动查阅", "重连校准", "立即交涉"])(
-  "拦检选后城并同批落地，%s才撤下本席标记并扣牌",
-  async (handoff) => {
-    const authority = playingAuthority(2, ["甲", "乙", "丙"]);
-    armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
-    const [start, first, , last] = unownedRoute(authority, 5);
-    placePlayer(authority, 0, start.index);
-    for (const city of [first, last]) grantProperty(authority, 1, city.propertyId, 1);
-    giveJinnang(authority, 1, ["半路杀出"]);
-    if (handoff !== "立即交涉") giveTreasure(authority, 1, []);
-    pinDice(authority, "march", [4]);
-    const { socket, clock, deliver, summary, sounds } = await mountSettlement(authority);
-    expect(authority.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+it("联机拦检连续放行与出牌分别提交，本席在第二城拦停后直接交涉", async () => {
+  const authority = playingAuthority(2, ["甲", "乙", "丙"]);
+  armPhase(authority, { activeIndex: 0, turnPhase: "Roll" });
+  const [start, first, , last] = unownedRoute(authority, 5);
+  placePlayer(authority, 0, start.index);
+  for (const city of [first, last]) grantProperty(authority, 1, city.propertyId, 1);
+  giveJinnang(authority, 1, ["半路杀出"]);
+  pinDice(authority, "march", [4]);
+  const { socket, clock, sounds } = await mountSettlement(authority);
+  const inspect = async () => {
     const { seq } = authority.pendingReaction!;
     await act(async () =>
       socket.receive({
@@ -3370,67 +3367,41 @@ it.each(["走完余段", "主动查阅", "重连校准", "立即交涉"])(
         reactionTiming: { seq, remainingMs: 6000 },
       }),
     );
-    const city = () => container.querySelector(TESTIDS.city(last.index))!;
-    act(() => city().dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await click(TESTIDS.reactionConfirm);
-    const { cmd, submissionId } = socket.sent[0].submission;
+  };
+  const answer = async (button: string) => {
+    await click(button);
+    const { cmd, submissionId } = socket.sent.at(-1)!.submission;
     if (cmd.type !== "respondReaction") throw new Error("未提交拦检应答");
     expect(authority.submitCommand(cmd)).toBeUndefined();
     await act(async () =>
       socket.receive({ type: "submissionResult", outcome: "accepted", submissionId }),
     );
-    const clashes = () => sounds.filter((event) => event === "ambushClash");
-    expect(clashes()).toHaveLength(0);
-    if (handoff === "立即交涉") {
-      expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
-      await act(async () =>
-        socket.receive({
-          ...seatEventBatch(authority, 1),
-          decisionPoint: "指定后城拦停接交涉",
-          decisionOptions: treasureDecisionOf(authority),
-        }),
-      );
-      expect(control(TESTIDS.treasureTradeSkip).disabled).toBe(false);
-      expect(useFxStore.getState().marchArrival).toMatchObject({
-        stage: "arrived",
-        tileIndex: last.index,
-      });
-      await clock.advance(MARCH.maxSegMs);
-      expect(clashes()).toHaveLength(1);
-      return;
-    }
-    await deliver(authority.gameEvents);
-    expect(controller.seatView.snapshot.marchTargetTileIndex).toBeNull();
-    expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 1 });
-    expect(city().getAttribute("aria-description")).toContain("已指定拦停");
-    expect(control(TESTIDS.jinnangToggle).getAttribute("aria-label")).toContain("1 张");
-    await click(TESTIDS.jinnangToggle);
-    expect(control(TESTIDS.jinnangCard("半路杀出")).getAttribute("data-hand-index")).toBe("0");
-    if (handoff === "走完余段") {
-      await act(nextFrame);
-      await clock.frames(MARCH.maxSegMs * 2);
-      expect(useFxStore.getState().publicCards?.table).toMatchObject({ stage: "stopped" });
-    } else if (handoff === "主动查阅") {
-      await click(TESTIDS.topbarOverview);
-      expect(control(TESTIDS.warlordsHand(1)).textContent).toBe("0");
-    } else {
-      act(() => socket.disconnect());
-      await click(TESTIDS.connectionRetry);
-      await act(async () => {
-        sockets[1].open();
-        sockets[1].receive(summary());
-      });
-      expect(useFxStore.getState().publicCards).toBeNull();
-    }
-    expect(city().getAttribute("aria-description")).not.toContain("已指定拦停");
-    await clock.advance(MARCH.maxSegMs);
-    expect(clashes()).toHaveLength(handoff === "走完余段" ? 1 : 0);
-    expect(control(TESTIDS.jinnangToggle).getAttribute("aria-label")).toContain("0 张");
-    expect(
-      container.querySelector(`[data-testid="${TESTIDS.jinnangCard("半路杀出")}"]`),
-    ).toBeNull();
-  },
-);
+  };
+
+  expect(authority.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  await inspect();
+  expect(control(TESTIDS.reactionText).textContent).toContain(first.name);
+  await answer(TESTIDS.reactionDecline);
+  await inspect();
+  expect(control(TESTIDS.reactionText).textContent).toContain(last.name);
+  expect(sounds).not.toContain("ambushClash");
+  await answer(TESTIDS.reactionConfirm);
+  expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
+  await act(async () =>
+    socket.receive({
+      ...seatEventBatch(authority, 1),
+      decisionPoint: "第二城拦停接交涉",
+      decisionOptions: treasureDecisionOf(authority),
+    }),
+  );
+  expect(control(TESTIDS.treasureTradeSkip).disabled).toBe(false);
+  expect(useFxStore.getState().marchArrival).toMatchObject({
+    stage: "arrived",
+    tileIndex: last.index,
+  });
+  await clock.advance(MARCH.maxSegMs);
+  expect(sounds.filter((event) => event === "ambushClash")).toHaveLength(1);
+});
 
 async function observeInterception(finalTurn: "合批" | "拒售后" | false) {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
@@ -3448,6 +3419,8 @@ async function observeInterception(finalTurn: "合批" | "拒售后" | false) {
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   const { clock, deliver } = await mountSettlement(game);
   async function stop() {
+    expect(game.submitCommand({ type: "respondReaction", seat: 2, use: false })).toBeUndefined();
+    await deliver(game.gameEvents);
     expect(
       game.submitCommand({
         type: "respondReaction",

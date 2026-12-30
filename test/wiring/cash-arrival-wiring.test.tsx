@@ -309,7 +309,7 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
   engine.gainSkill(0, "jixing");
   for (const owner of [1, 2]) engine.gainSkill(owner, "shengougolei");
   for (const owner of [1, 2, 3]) giveJinnang(engine, owner, ["半路杀出"]);
-  // 蜀在第一座城一次放行四城。晋没有深沟高垒，放行后这一批只会有蜀的末笔收入。
+  // 蜀先连放三城，吴、晋放行后再遇蜀。晋没有深沟高垒。
   const owners = [1, 1, 1, 2, 3, 1];
   for (const [index, owner] of owners.entries()) {
     grantProperty(engine, owner, engine.board.at(index + 1).propertyId, 1);
@@ -327,16 +327,14 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
     return events;
   };
   const cues: number[] = [];
-  const pass = async (seat: number, recipient: number, income: number[]) => {
+  const pass = async (seat: number, income: number) => {
     expect(engine.pendingReaction?.view).toMatchObject({ kind: "march", ownerSeat: seat });
-    const before = engine.players[recipient].cash;
+    const before = engine.players[seat].cash;
     const events = await step({ type: "respondReaction", seat, use: false });
     expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject(
-      income.map((delta) => ({ seat: recipient, reason: "skill", delta })),
+      income === 0 ? [] : [{ seat, reason: "skill", delta: income }],
     );
-    expect(engine.players[recipient].cash - before).toBe(
-      income.reduce((sum, value) => sum + value),
-    );
+    expect(engine.players[seat].cash - before).toBe(income);
     cues.push(view.recordings("coin").length);
   };
   const expectReceipt = (seat: number) =>
@@ -345,25 +343,28 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
       cash: 20,
     });
   await step({ type: "rollAndMove" });
-  // 追平时首批三城照常入账，但不占用蜀本次行军的首声。
+  // 追平时首城照常入账，但不占用蜀本次行军的首声。
   setSnapPin(snap);
   try {
-    await pass(1, 1, [20, 20, 20]);
+    await pass(1, 20);
     if (!snap) expectReceipt(1);
   } finally {
     setSnapPin(false);
   }
-  await pass(2, 2, [20]);
+  await pass(1, 20);
+  await pass(1, 20);
+  await pass(2, 20);
   expectReceipt(2);
   await view.advance(CITY_STRIKE.feedbackMs * 3);
-  await pass(3, 1, [20]);
+  await pass(3, 0);
+  await pass(1, 20);
   expectReceipt(1);
   expect(engine.pendingReaction).toBeNull();
   await step({ type: "endDecision" });
   await step({ type: "rollAndMove" });
-  await pass(2, 2, [20]);
+  await pass(2, 20);
   expectReceipt(2);
-  expect(cues).toEqual(snap ? [0, 1, 2, 3] : [1, 2, 2, 3]);
+  expect(cues).toEqual([snap ? 0 : 1, 1, 1, 2, 2, 2, 3]);
 });
 
 it.each(modes)("纯岁俸静默，各席仍各自收到技名和实收（%s）", async (motion) => {

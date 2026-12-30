@@ -268,7 +268,7 @@ it.each([
   { response: "拦停", seat: 2, city: "晋阳", walked: 2, passed: [1] },
   { response: "放行", seat: 1, city: "幽州", walked: 3, passed: [1, 2] },
 ])(
-  "魏从凉州走四步，蜀指定幽州，吴在晋阳$response，归座只见实际拦停者",
+  "魏从凉州走四步，蜀在咸阳放行，吴在晋阳$response，归座只见实际拦停者",
   async ({ response, seat, city, walked, passed }) => {
     using run = march(3, "凉州");
     await run.submit({ type: "rollAndMove" });
@@ -282,11 +282,10 @@ it.each([
       cardId: "半路杀出",
       handIndex: 0,
     } as const;
-    await run.submit({ ...answer, seat: 1, targetTileIndex: run.route[3].index });
+    await run.submit({ type: "respondReaction", seat: 1, use: false });
     expect(run.progress).toMatch(/1\/4.*继续行军.*等待吴/);
     expect(run.progress).not.toMatch(/等待蜀|幽州|半路杀出/);
     expect(run.receipt?.arrival).toBeNull();
-    expect(run.snapshot.marchTargetTileIndex).toBeNull();
     await run.step();
     expect(run.shuCash).toBe(10_020);
     expect(run.progress).toMatch(/魏.*2\/4.*暂驻晋阳.*等待吴/);
@@ -296,9 +295,11 @@ it.each([
     } else {
       await run.submit({ type: "respondReaction", seat: 2, use: false });
       expect(run.progress).toMatch(/2\/4.*继续行军/);
-      expect(run.progress).not.toMatch(/幽州|蜀/);
+      expect(run.progress).toContain("等待蜀");
       expect(run.reportedStop).toBe(false);
       await run.step();
+      expect(run.progress).toMatch(/3\/4.*暂驻幽州.*等待蜀/);
+      await run.submit({ ...answer, seat: 1, targetTileIndex: run.route[3].index });
     }
     const arrival = { cityName: city, walked, passed, interceptedBy: { seat, cardId: "半路杀出" } };
     expect(run.receipt).toMatchObject({ die: 4, totalSteps: 4, arrival });
@@ -424,19 +425,12 @@ it("走完一格收到半路杀出，旁观席看完到首座拦检城的四格�
   });
 });
 
-it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见到亮牌和扣牌", async () => {
+it("吴在第一城放行，蜀放行后吴再拦停，旁观席在落点同时见到亮牌和扣牌", async () => {
   using run = march(3, "吴有两城");
   const wuHand = () =>
     useFxStore.getState().pendingSeatChanges.find(({ seat, hand }) => seat === 2 && hand)?.hand;
   await run.submit({ type: "rollAndMove" });
-  await run.submit({
-    type: "respondReaction",
-    seat: 2,
-    use: true,
-    cardId: "半路杀出",
-    handIndex: 0,
-    targetTileIndex: run.route[5].index,
-  });
+  await run.submit({ type: "respondReaction", seat: 2, use: false });
   expect(useFxStore.getState().publicCards).toBeNull();
   expect(wuHand()).toBeUndefined();
   run.reconnect();
@@ -446,6 +440,15 @@ it("吴指定后城，蜀放行后才走完余段，旁观席在落点同时见�
   expect(run.progress).not.toContain(run.route[5].name);
   await run.submit({ type: "respondReaction", seat: 1, use: false });
   expect(useFxStore.getState().marchReadout).toMatchObject({ stage: "moving", walked: 4 });
+  expect(run.progress).toContain("等待吴");
+  await run.submit({
+    type: "respondReaction",
+    seat: 2,
+    use: true,
+    cardId: "半路杀出",
+    handIndex: 0,
+    targetTileIndex: run.route[5].index,
+  });
   // 已放行但棋子还没离开，不能宣读经过或下一格的拦停结果。
   await run.step(0);
   expect(run.location).toBe(temporary);

@@ -33,7 +33,7 @@ import type { CityRangeRejection } from "@app/fx/city-range-rejection";
 import { cityDamageReadouts } from "@app/fx/city-visibility";
 import { CITY_STRIKE } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
-import { marchPos, useMarchSteps } from "@app/fx/useMarch";
+import { marchPos, useMarchSteps, visibleTokenTile } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
 
 export type BoardPlayer = BoardSeat;
@@ -62,8 +62,6 @@ interface BoardViewProps {
   board: Board;
   /** 应答接管棋子和城格，沙盘上的公开叠牌仍可由读屏查阅。 */
   inert?: boolean;
-  /** 选择拦停城池时只开放候选。换窗后合并入口也要撤掉旧触点。 */
-  marchChoiceScope?: string | null;
   mapId: string | null;
   seatBoard: SeatBoard;
   /** 当前视角玩家 id(L47:自己棋子加玩家色微光圈;未开局不传)。 */
@@ -109,8 +107,6 @@ interface BoardViewProps {
   /** 公告中的锦囊目标城与拦检暂驻城。 */
   announcedCities?: Extract<JinnangReactionView["targets"], { kind: "city" }>;
   inspectionTile?: number;
-  /** 行人未到达前，已指定的拦停城池只对本人标记。 */
-  marchTargetTileIndex?: number | null;
   /** 本席正在快查的城池，与拦检和草选分别标记。 */
   quickLookTile?: number;
   /** #762 当前回合方玩家 id(棋子金呼吸环,「谁在打」的棋盘锚;透传 TokenLayer)。 */
@@ -148,7 +144,6 @@ function useDamageReadout(frame: StrikeFrame | null) {
 export const BoardView = memo(function BoardView({
   board,
   inert,
-  marchChoiceScope,
   mapId,
   seatBoard,
   viewSeat,
@@ -172,7 +167,6 @@ export const BoardView = memo(function BoardView({
   fireWallResult,
   announcedCities,
   inspectionTile,
-  marchTargetTileIndex,
   quickLookTile,
   activePlayerId,
   className,
@@ -181,8 +175,7 @@ export const BoardView = memo(function BoardView({
   const locatedPlayer = locatedSeat === undefined ? undefined : seatBoard.seats[locatedSeat];
   const locatedTile = useFxStore(({ marching }) => {
     if (!locatedPlayer || (isSetupPhase && locatedPlayer.capitalIndex < 0)) return undefined;
-    if (!marching.has(locatedPlayer.id)) return locatedPlayer.position;
-    return marchPos.get(locatedPlayer.id)!.tileIndex;
+    return visibleTokenTile(locatedPlayer, marching);
   });
   const moving = useFxStore(({ marchReadout, marching }) =>
     locatedPlayer &&
@@ -321,8 +314,7 @@ export const BoardView = memo(function BoardView({
       }
       const occupants = stationed.filter((player) => player.position === tile.index);
       let reactionTarget: TileVisualState["reactionTarget"] = null;
-      if (tile.index === marchTargetTileIndex) reactionTarget = "ambush";
-      else if (tile.index === inspectionTile) reactionTarget = "march";
+      if (tile.index === inspectionTile) reactionTarget = "march";
       else if (targeted) reactionTarget = announcedFire === undefined ? "city" : "fire";
       const preview =
         targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index);
@@ -351,10 +343,7 @@ export const BoardView = memo(function BoardView({
         protectedBy: result?.protectedBy,
         loweredLevel: result?.loweredLevel,
         cityChangePreview: cityPickedTileIndex === tile.index ? cityChangePreview : undefined,
-        isCityPicked:
-          cityPickedTileIndex === tile.index ||
-          sourceTileIndex === tile.index ||
-          reactionTarget === "ambush",
+        isCityPicked: cityPickedTileIndex === tile.index || sourceTileIndex === tile.index,
         isSeatLocation: seatLocations.has(tile.index),
         occupants: occupants.map((player) => player.guohao).join("、"),
         occupantCount: occupants.length,
@@ -392,7 +381,6 @@ export const BoardView = memo(function BoardView({
     fireWallResult,
     sourceTileIndex,
     inspectionTile,
-    marchTargetTileIndex,
   ]);
 
   function locationAt(tileIndex: number) {
@@ -455,8 +443,7 @@ export const BoardView = memo(function BoardView({
       "--bv-world-scale": viewport.scale,
       "--bv-world-transform": `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
     } as CSSProperties);
-  const targetsOnly = marchChoiceScope != null;
-  const groupScope = targetsOnly ? marchChoiceScope : pawnTargets ? pawnTargets.scope : "browse";
+  const groupScope = pawnTargets ? pawnTargets.scope : "browse";
   const stack = (
     <div
       className={`bv-stack ${className ?? ""}`}
@@ -475,27 +462,20 @@ export const BoardView = memo(function BoardView({
             : { tileIndex: locatedTile, moving: timeline !== undefined }
         }
         quickLookTile={quickLookTile}
-        targetsOnly={targetsOnly}
         onTileClick={onTileClick}
         onFirstPaint={onFirstPaint}
       >
         {onTileClick &&
-          layout.projection?.groups.map((group) => {
-            const tiles = targetsOnly
-              ? group.tiles.filter((index) => cities[index].state.isCityTarget)
-              : group.tiles;
-            if (tiles.length === 0) return null;
-            return (
-              <CityGroupPicker
-                key={`${groupScope}:${tiles.join("-")}`}
-                group={{ ...group, tiles }}
-                cities={cities}
-                onTileClick={onTileClick}
-                action={pawnAction}
-                players={stationed.filter((player) => tiles.includes(player.position))}
-              />
-            );
-          })}
+          layout.projection?.groups.map((group) => (
+            <CityGroupPicker
+              key={`${groupScope}:${group.tiles.join("-")}`}
+              group={group}
+              cities={cities}
+              onTileClick={onTileClick}
+              action={pawnAction}
+              players={stationed.filter((player) => group.tiles.includes(player.position))}
+            />
+          ))}
       </CanvasBoard>
       {timeline && (
         <BoardHost id="bv-locate">

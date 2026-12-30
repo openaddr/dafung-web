@@ -5,6 +5,8 @@ import { Tabs } from "@base-ui/react/tabs";
 import { groupHeldTreasures, treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import { recordFrameWork } from "@app/frameDiag";
 import { useGameStore } from "@app/store/gameStore";
+import { useFxStore } from "@app/fx/fxStore";
+import { visibleTokenTile } from "@app/fx/useMarch";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { useDialogButtonTouch } from "@app/components/ui/dialog-controls";
@@ -222,6 +224,7 @@ function SeatSummary({
   standing: CashStanding;
   won: boolean;
 }) {
+  const tile = useFxStore(({ marching }) => visibleTokenTile(seatBoard.seats[seat], marching));
   return (
     <dl className="zl-summary">
       <div>
@@ -232,7 +235,7 @@ function SeatSummary({
             ? "已破产"
             : player.capitalIndex < 0
               ? "未定"
-              : seatBoard.cities[seatBoard.seats[seat].position].tile.name}
+              : seatBoard.cities[tile].tile.name}
           】
         </dd>
       </div>

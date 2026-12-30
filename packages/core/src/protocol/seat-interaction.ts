@@ -143,9 +143,6 @@ export interface ContestPrizeInteractionView {
 type ReactionInteractionView = NonNullable<ReturnType<typeof reactionStatusForSeat>> & {
   readonly playable: readonly ReactionCardOption[];
   readonly selectedCard: ReactionCardOption | null;
-  readonly marchTargets: readonly number[];
-  readonly selectedMarchTarget: number | null;
-  readonly canClearMarchTarget: boolean;
   readonly canConfirm: boolean;
   readonly muted: boolean;
   readonly deadlineAt: number | null;
@@ -254,7 +251,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
   private selectedBankruptcyAssets: BankruptcyAsset[] = [];
   private targetDraft: TargetDraft | null = null;
   private reactionCard: ReactionCardOption | null = null;
-  private manualMarchTarget: number | null = null;
   private mutedReactionTurn: string | null = null;
   private autoPassedPoint: string | null = null;
 
@@ -488,31 +484,12 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
               ({ handIndex, cardId }) => handIndex === chosen.handIndex && cardId === chosen.cardId,
             ) ?? null);
       this.reactionCard = selectedCard;
-      const marchTargets = reactionDecision === null ? [] : reactionDecision.marchTargets;
-      if (
-        newDecision ||
-        selectedCard === null ||
-        marchTargets.length < 2 ||
-        (this.manualMarchTarget !== null && !marchTargets.includes(this.manualMarchTarget))
-      )
-        this.manualMarchTarget = null;
-      const selectedMarchTarget =
-        selectedCard !== null && marchTargets.length === 1
-          ? marchTargets[0]
-          : this.manualMarchTarget;
       const { canRespond } = reactionStatus;
       reaction = {
         ...reactionStatus,
         playable,
         selectedCard,
-        marchTargets,
-        selectedMarchTarget,
-        canClearMarchTarget: canRespond && this.manualMarchTarget !== null,
-        canConfirm:
-          canRespond &&
-          !muted &&
-          selectedCard !== null &&
-          (reactionStatus.kind !== "march" || selectedMarchTarget !== null),
+        canConfirm: canRespond && !muted && selectedCard !== null,
         muted: reactionStatus.asked && muted,
         deadlineAt: state.reactionDeadlineAt ?? null,
       };
@@ -730,7 +707,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     if (reaction !== null) {
       if (!reaction.canRespond || reaction.muted) return unavailable("本席当前不能应答此响应窗");
-      const { selectedCard, selectedMarchTarget } = reaction;
+      const { selectedCard } = reaction;
       switch (intent.type) {
         case "selectCard": {
           const choice = reaction.playable.find(({ handIndex }) => handIndex === intent.handIndex);
@@ -739,18 +716,6 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
           this.publish(state);
           return { status: "draft" };
         }
-        case "toggleTarget":
-          if (selectedCard === null) return unavailable("请先选择反应锦囊");
-          if (reaction.marchTargets.length < 2 || !reaction.marchTargets.includes(intent.id))
-            return unavailable("本次无法选择该城拦检");
-          this.manualMarchTarget = selectedMarchTarget === intent.id ? null : intent.id;
-          this.publish(state);
-          return { status: "draft" };
-        case "back":
-          if (!reaction.canClearMarchTarget) return unavailable("尚未手选拦检城");
-          this.manualMarchTarget = null;
-          this.publish(state);
-          return { status: "draft" };
         case "cancel":
           if (selectedCard === null) return unavailable("尚未选择反应锦囊");
           this.reactionCard = null;
@@ -758,17 +723,17 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
           return { status: "draft" };
         case "pass":
           return send(declineReaction(state.seat));
-        case "confirm":
+        case "confirm": {
           if (selectedCard === null) return unavailable("请先选择反应锦囊");
-          if (reaction.kind === "march" && selectedMarchTarget === null)
-            return unavailable("请先选择拦检城");
+          const { view } = state.snapshot.pendingReaction!;
           return send({
             type: "respondReaction",
             seat: state.seat,
             use: true,
             ...selectedCard,
-            ...(selectedMarchTarget === null ? {} : { targetTileIndex: selectedMarchTarget }),
+            ...(view.kind === "march" && { targetTileIndex: view.tileIndex }),
           });
+        }
         default:
           return unavailable("现在需要应答");
       }

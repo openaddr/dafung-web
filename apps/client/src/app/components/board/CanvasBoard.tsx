@@ -112,7 +112,6 @@ export function CanvasBoard({
   cities,
   seatLocation,
   quickLookTile,
-  targetsOnly,
   onTileClick,
   onFirstPaint,
   children,
@@ -123,7 +122,6 @@ export function CanvasBoard({
   cities: readonly CityScene[];
   seatLocation?: { tileIndex: number; moving: boolean };
   quickLookTile?: number;
-  targetsOnly?: boolean;
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
   children?: React.ReactNode;
@@ -336,13 +334,7 @@ export function CanvasBoard({
             ) : null;
           })}
         </g>
-        <BoardCityTargets
-          layout={layout}
-          cities={cities}
-          ready={ready}
-          onTileClick={onTileClick}
-          targetsOnly={targetsOnly}
-        />
+        <BoardCityTargets layout={layout} cities={cities} ready={ready} onTileClick={onTileClick} />
       </svg>
       {ready && children}
       {failure !== undefined ? (

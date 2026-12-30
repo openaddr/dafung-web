@@ -1,6 +1,6 @@
 # ADR-0075 响应窗公告与锦囊演出的数据契约
 
-2026-11-26 接受，2026-11-27 实施。2026-11-29 随 [#1710](https://github.com/openaddr/dafung-web/issues/1710) 改为整张识破，随 [#1751](https://github.com/openaddr/dafung-web/issues/1751) 接入沙盘亮牌。
+2026-11-26 接受，2026-11-27 实施。2026-11-29 随 [#1710](https://github.com/openaddr/dafung-web/issues/1710) 改为整张识破，随 [#1751](https://github.com/openaddr/dafung-web/issues/1751) 接入沙盘亮牌。2026-12-31 修订行军拦检，改为逐城询问。
 
 出牌指示线曾把座位号当作城格号，识破结果线也曾因后续宣布覆盖游标而丢失。权威分别交付开窗公告、出牌宣布和识破结算的事实，实时与重连后收到的新事件走同一演出通路。见[联机架构](../explanation/联机架构.md)与[事件流同步模型](./0020-event-stream-sync-model.md)。
 
@@ -9,8 +9,8 @@
 - 权威公布原锦囊的影响范围。普通单城锦囊按城格公布目标城，火烧连营分别公布火源和受击城，横征暴敛按座位公布被征收者。反识破继续公开原锦囊的范围、本环出牌者以及本环站住时原锦囊作废或恢复。公告的 `counter.previous` 按先后记录本环之前每一张实际打出的识破，每项仅含出牌席 `seat` 与牌名 `cardId`。第一张识破的该列表为空。本环的出牌席与牌名读公告自身的 `userSeat` 和 `cardId`。
 - 用牌应答指定锦囊牌名和手牌位置。识破窗内多席用牌时，只有座次最先的一席打出所选的那张。拼点窗内各席打出的牌都消耗。实际出牌席与牌名公开，牌位只交付持牌席。反识破逐环分配新窗号与权威截止，公开的 `counter.rootSeq` 沿用原锦囊的窗号。在同一实际回合重连时，近期播报用这个窗号把后续收到的结果接回原行动。见[反识破反应链](./0060-counter-counter-reaction-chain.md)。
 - `reactionAnswered` 的提交内容只交付应答席。收窗时，其他席收到 `seat: null` 的同类事件，仅携带实际扣牌清单 `spentCards` 和公共时序。末答席即使未获采用也能回读自己的提交。识破和拼点按清单扣牌，无人出牌时清单为空。
-- [行军拦检](../reference/rules/03-回合与行军.md#途经他人城池拦检半路杀出281)的 `reactionAnswered.spentCards` 一律为空，选当前城也一样。若选择前方的城，行人可能提前停下，收窗时扣牌会泄露城主的选择。只有城主本人收到 `reactionAnswered.targetTileIndex`，可从座位摘要的 `marchTargetTileIndex` 恢复已确认的城格。
-- 实际拦停时，副本按 `marchArrived.interceptedBy` 扣牌。其中 `seat`、`cardId` 公开，`handIndex` 只发给出牌席。未走到所选城池就保留原牌。各席在行军结束时清除本人标记。见[同步模型](../explanation/联机架构.md#5-同步模型)。
+- [行军拦检](../reference/rules/03-回合与行军.md#途经他人城池拦检半路杀出281)每途经一座可拦检的城池就开一个新窗，放行或超时仅对当前城生效。用牌时 `targetTileIndex` 必须与当前公告的 `tileIndex` 一致，只有城主本人收到 `reactionAnswered.targetTileIndex`。
+- 拦检的 `reactionAnswered.spentCards` 一律为空。实际拦停时，副本按 `marchArrived.interceptedBy` 扣牌。其中 `seat`、`cardId` 公开，`handIndex` 只发给出牌席。见[同步模型](../explanation/联机架构.md#5-同步模型)。
 
 ## 锦囊演出
 
