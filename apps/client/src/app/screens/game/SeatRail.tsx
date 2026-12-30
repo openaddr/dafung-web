@@ -219,9 +219,9 @@ const SeatCell = memo(function SeatCell({
     ? String(Math.abs(receipt)).length
     : Math.max(0, ...cashFloats.map(({ delta }) => String(Math.abs(delta)).length));
   const seal = playerSealPaint(p.colorIndex);
-  const cashGap = standing && (
+  const standingMark = (standing?.lead || standing?.reached) && (
     <span className="cash-gap" data-lead={standing.lead} aria-hidden>
-      {standing.caption}
+      {standing.reached && standing.caption}
     </span>
   );
   // 长按只查阅，不改变定位或出牌目标。出局席已无棋可定位，保留轻点查阅。
@@ -393,18 +393,13 @@ const SeatCell = memo(function SeatCell({
           <span style={{ width: `${100 * standing.ratio}%` }} />
         </span>
       )}
-      {(standing?.lead || standing?.reached || self) &&
-        !seatSkill &&
-        !marchOrder &&
-        !confirmed &&
-        !payment &&
-        cashGap}
+      {!seatSkill && !marchOrder && !confirmed && !payment && standingMark}
       {receiptEdge &&
         standing?.lead &&
         createPortal(
           <span data-testid={TESTIDS.seatEdgeLead(seat)} data-cash-lead={seat}>
             <span>{p.guohao}</span>
-            {cashGap}
+            {standingMark}
           </span>,
           receiptEdge,
         )}
