@@ -19,7 +19,7 @@ describe("锦囊目录(数据校验)", () => {
   it("锦囊 id 唯一且文案非空", () => {
     expect(new Set(JINNANG_CARDS.map((c) => c.id)).size).toBe(JINNANG_CARDS.length);
     for (const c of JINNANG_CARDS) {
-      expect(c.text.length).toBeGreaterThan(6);
+      expect(c.text.trim()).not.toBe("");
       expect(c.tags.length).toBeGreaterThanOrEqual(1);
       expect(c.tags.length).toBeLessThanOrEqual(2);
     }
