@@ -4,7 +4,7 @@ import { diceShuffle } from "./jinnang";
 
 /** 起手随开局交付，只返回实际入手张数。 */
 export function drawJinnang(g: GameEngine, seat: number, count: number): number {
-  return dealJinnang(g, seat, count).length;
+  return dealJinnang(g, seat, count, "starting").length;
 }
 
 /** 回合摸牌、制衡、竞赛领奖和补牌共用一次入手事件，牌面只交给本席。 */
@@ -12,16 +12,21 @@ export function drawJinnangWithEvent(
   g: GameEngine,
   seat: number,
   count: number,
-  origin?: JinnangDrawnBody["origin"],
+  origin: JinnangDrawnBody["origin"],
 ): void {
-  const cardIds = dealJinnang(g, seat, count, origin === "contest-prize" ? undefined : origin);
+  const cardIds = dealJinnang(g, seat, count, origin);
   if (cardIds.length > 0)
     emitGameEvent(g, seat, {
       kind: "jinnangDrawn",
-      ...(origin === undefined ? {} : { origin }),
+      origin,
       count: cardIds.length,
       cardIds,
     });
+}
+
+/** 活动补牌和净化按来源合记一行，其他发牌逐张记。 */
+function isGroupedDraw(origin: string): origin is keyof typeof BONUS_DRAW_NAME {
+  return Object.hasOwn(BONUS_DRAW_NAME, origin);
 }
 
 /** 从牌库抽牌。牌库空时洗回弃牌，两堆都空且一张也没有摸到才发 jinnangExhausted。
@@ -30,11 +35,12 @@ function dealJinnang(
   g: GameEngine,
   seat: number,
   count: number,
-  origin?: keyof typeof BONUS_DRAW_NAME,
+  origin: "starting" | JinnangDrawnBody["origin"],
 ): string[] {
   const p = g.players[seat];
   if (!p || p.isBankrupt) return [];
   const cards: string[] = [];
+  const grouped = isGroupedDraw(origin);
   for (let k = 0; k < count; k++) {
     if (g.jinnangDeck.length === 0) {
       if (g.jinnangDiscard.length === 0) {
@@ -46,15 +52,15 @@ function dealJinnang(
     const id = g.jinnangDeck.pop()!;
     p.jinnangHand.push(id);
     cards.push(id);
-    if (origin === undefined)
+    if (!grouped)
       g.logEvent(
         "system",
         p.guohao,
         `${p.guohao} 抽了一张锦囊(手牌 ${p.jinnangHand.length})`,
-        `jinnangDraw player=${p.id} handSize=${p.jinnangHand.length}`,
+        `jinnangDraw player=${p.id} origin=${origin} handSize=${p.jinnangHand.length}`,
       );
   }
-  if (origin !== undefined) {
+  if (grouped) {
     const name = BONUS_DRAW_NAME[origin];
     g.logEvent(
       "system",

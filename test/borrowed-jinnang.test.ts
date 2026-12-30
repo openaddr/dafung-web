@@ -28,7 +28,7 @@ it("拆掉仅扣盾后借来的投石，城主空手且本轮不再借箭，次�
   function checkPile(discard: string[]) {
     expect(game.jinnangDiscard).toEqual(discard);
     const handCount = game.players.reduce((n, p) => n + p.jinnangHandCount, 0);
-    expect(game.jinnangDeckCount + discard.length + handCount).toBe(108);
+    expect(game.jinnangDeckCount + discard.length + handCount).toBe(JINNANG_DECK_LIST.length);
     expect([...game.jinnangDeck, ...game.jinnangDiscard, ...hands()].sort()).toEqual(
       [...JINNANG_DECK_LIST].sort(),
     );
@@ -71,7 +71,7 @@ it("拆掉仅扣盾后借来的投石，城主空手且本轮不再借箭，次�
   expect(game.submitCommand({ type: "endDecision" })).toBeUndefined();
   if (game.turnPhase === "AwaitingRoundSkillDraft") answerRoundSkillDraft(game);
   expect(game.round).toBe(2);
-  expect(game.jinnangDeckCount).toBe(103);
+  expect(game.jinnangDeckCount).toBe(JINNANG_DECK_LIST.length - 5);
   checkPile([]);
   play("冲车", city.index);
   expect(owner.jinnangHand).toEqual(["冲车"]);

@@ -15,10 +15,18 @@ import {
   giveJinnang,
   grantProperty,
   placePlayer,
+  setCash,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { armUnopposedJinnang as armJinnang } from "./jinnang-hand";
-import { makeBotGame as makeEngine, prepareBotGame } from "./guanzhong-opening";
+import {
+  makeBotGame as makeEngine,
+  makeFactionGame,
+  makeThreeSeatGame,
+  prepareBotGame,
+} from "./guanzhong-opening";
+import { finishTurnAndDraft } from "./turn-end";
 
 const SEATS3: SeatConfig[] = [
   { name: "A", isBot: false, guohao: "魏" },
@@ -55,6 +63,85 @@ function stubDice(e: GameEngine, float = 0.99) {
 }
 
 describe("锦囊 bot 策略(#148)", () => {
+  it("手牌末尾的临阵磨枪先于两张冲车和投石，三击都增伤", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", activeIndex: 1 });
+    placePlayer(e, 1, 13);
+    grantProperty(e, 0, e.board.at(13).propertyId, 1);
+    armJinnang(e, ["冲车", "冲车", "投石", "临阵磨枪"]);
+
+    botAct(e);
+
+    expect(e.jinnangDiscard).toEqual(["临阵磨枪", "冲车", "冲车", "投石"]);
+    expect(e.players[0].properties).toMatchObject([{ defense: 16 }]);
+  });
+
+  it("一张磨枪足以让投石攻陷敌城，第二张留待下回合", () => {
+    const e = makeEngine();
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
+    const { propertyId } = e.board.at(13);
+    grantProperty(e, 1, propertyId, 1);
+    setDefense(e, 1, propertyId, 4);
+    armJinnang(e, ["临阵磨枪", "投石", "临阵磨枪"]);
+
+    botAct(e);
+
+    expect(e.findOwner(propertyId)).toBe(e.activePlayer);
+    expect(e.activePlayer.jinnangHand).toEqual(["临阵磨枪"]);
+    expect(e.turnPhase).toBe("Roll");
+  });
+
+  it("火烧连营后，只有施火者在燃烧到期的回合才为它磨枪", () => {
+    const e = makeEngine(42, SEATS3);
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
+    placePlayer(e, 0, 13);
+    grantProperty(e, 1, e.board.at(13).propertyId, 1);
+    armJinnang(e, ["火烧连营"]);
+    botAct(e);
+    placePlayer(e, 0, 1); // 即便跨轮选到火攻，敌城也在射程外。
+    for (const seat of [0, 1, 2]) {
+      const player = armJinnang(e, ["临阵磨枪"]);
+      botAct(e);
+      expect(player).toBe(e.players[seat]);
+      expect(player.jinnangHand).toEqual(["临阵磨枪"]);
+      finishTurnAndDraft(e);
+    }
+    const source = armJinnang(e, ["临阵磨枪"]);
+    botAct(e);
+    expect(source.jinnangHand).toEqual([]);
+    finishTurnAndDraft(e);
+    expect(e.players[1].properties).toMatchObject([{ defense: 35 }]);
+    expect(e.cityDamageBonus).toBe(0);
+  });
+
+  it("蜀的燃烧先耗掉吴的空城计，魏为同批到期的合肥磨枪并接城", () => {
+    const e = makeFactionGame(["蜀", "吴", "汉", "魏"]);
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
+    const first = e.board.at(13);
+    const second = e.board.at(14);
+    grantProperty(e, 1, first.propertyId, 1);
+    grantProperty(e, 1, second.propertyId, 1);
+    setDefense(e, 1, first.propertyId, 4);
+    setDefense(e, 1, second.propertyId, 15);
+    e.gainSkill(1, "kongchengji");
+    placePlayer(e, 0, first.index);
+    armJinnang(e, ["火烧连营"]);
+    e.resolveJinnang("火烧连营");
+    e.resolveJinnang({ type: "useJinnang", cardId: "火烧连营", targets: [first.index] });
+    for (let i = 0; i < 3; i++) finishTurnAndDraft(e);
+
+    placePlayer(e, 3, second.index);
+    e.gainSkill(3, "huogong");
+    const wei = armJinnang(e, ["临阵磨枪"]);
+    e.resolveSkill("huogong");
+    e.resolveSkill("huogong", [second.index]);
+    botAct(e);
+    finishTurnAndDraft(e);
+
+    expect(e.findOwner(first.propertyId)).toBe(e.players[1]);
+    expect(e.findOwner(second.propertyId)).toBe(wei);
+  });
+
   it("用无目标的急行令当投石，托管接手时沿用投石的目标段", () => {
     const e = makeEngine();
     armPhase(e, { phase: "Playing", round: 13, turnPhase: "AwaitingJinnang", activeIndex: 1 });
@@ -163,6 +250,71 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e2.turnPhase).toBe("Roll");
   });
 
+  it("电脑制衡时保留过河拆桥，用满三张「攻」后仍拆掉临近达标的领跑者的最后一张牌", () => {
+    const e = makeEngine(42, SEATS3);
+    armPhase(e, { phase: "Playing", activeIndex: 1 });
+    e.gainSkill(1, "zhiheng");
+    grantProperty(e, 2, e.board.at(13).propertyId, 1);
+    setCash(e, 0, e.targetNetWorth - 1);
+    armJinnang(e, ["投石", "投石", "投石", "过河拆桥"]);
+    giveJinnang(e, 0, ["冲车"]);
+    giveJinnang(e, 2, ["布防", "布防"]);
+    setJinnangPiles(e, ["略胜一筹"], []);
+
+    botAct(e);
+
+    expect(e.jinnangDiscard).toEqual(["投石", "投石", "投石", "过河拆桥", "冲车"]);
+    expect(e.players[0].jinnangHandCount).toBe(0);
+    expect(e.turnPhase).toBe("Roll");
+  });
+
+  it("过河拆桥先拆并列领跑者中牌多的一席，弃牌后张数相同就改拆先行动的一席", () => {
+    const e = makeEngine(42, SEATS3);
+    armPhase(e, { phase: "Playing", activeIndex: 1 });
+    armJinnang(e, ["过河拆桥", "过河拆桥"]);
+    giveJinnang(e, 0, ["冲车", "冲车"]);
+    giveJinnang(e, 2, ["增援"]);
+
+    botAct(e);
+
+    expect(e.jinnangDiscard).toEqual(["过河拆桥", "冲车", "过河拆桥", "增援"]);
+  });
+
+  it("托管接续过河拆桥，读档反识破后只对另一席再拆一次，无人可拆就留牌并打急行令", () => {
+    const e = makeThreeSeatGame();
+    armPhase(e, { phase: "Playing", activeIndex: 0 });
+    armJinnang(e, ["过河拆桥", "识破诡计", "过河拆桥", "过河拆桥", "急行令"]);
+    giveJinnang(e, 1, ["识破诡计"]);
+    giveJinnang(e, 2, ["投石"]);
+    e.submitCommand({ type: "useJinnang", cardId: "过河拆桥", handIndex: 0 });
+    botAct(e);
+    expect(e.turnPhase).toBe("AwaitingReaction");
+
+    const restored = makeThreeSeatGame();
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(e.snapshot())));
+    const counter = {
+      type: "respondReaction",
+      cardId: "识破诡计",
+      handIndex: 0,
+      use: true,
+    } as const;
+    expect(restored.submitCommand({ ...counter, seat: 1 })).toBeUndefined();
+    expect(restored.submitCommand({ ...counter, seat: 0 })).toBeUndefined();
+    expect(restored.log.at(-1)?.brief).toContain("无牌可弃");
+    botAct(restored);
+
+    expect(restored.jinnangDiscard).toEqual([
+      "过河拆桥",
+      "识破诡计",
+      "识破诡计",
+      "过河拆桥",
+      "投石",
+      "急行令",
+    ]);
+    expect(restored.activePlayer.jinnangHand).toEqual(["过河拆桥"]);
+    expect(restored.turnPhase).toBe("Roll");
+  });
+
   it("窃玉偷香:目标=珍宝最多者(并列取座位序小);执行夺一张", () => {
     const e = prepared(42, SEATS3);
     const user = e.players[0];
@@ -182,7 +334,7 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(e.turnPhase).toBe("Roll");
   });
 
-  it("火烧连营按命中敌城数、等级和与格序选择火源，可从第 3 格起火", () => {
+  it("火烧连营比较连带命中、等级和守城收益，可从第 3 格起火", () => {
     const e = makeEngine(42, SEATS3);
     armPhase(e, { phase: "Playing", activeIndex: 0 });
     const city = (i: number) => e.board.at(i).propertyId;
@@ -195,7 +347,8 @@ describe("锦囊 bot 策略(#148)", () => {
     expect(jinnangIntent(e, "火烧连营")).toEqual({ use: false, targets: [] });
 
     placePlayer(e, 0, 5);
-    expect(jinnangIntent(e, "火烧连营")).toEqual({ use: true, targets: [4, 5, 7, 8, 3, 6, 2] });
+    // 同为 3 级城，下邳比辽东的守城收益更高，优先从第 6 格而非第 3 格起火。
+    expect(jinnangIntent(e, "火烧连营")).toEqual({ use: true, targets: [4, 5, 7, 8, 6, 3, 2] });
     // 移到 1 后，只有从前方第 3 格起火才能同时命中 5 和 6。
     placePlayer(e, 0, 1);
     botAct(e);

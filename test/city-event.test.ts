@@ -5,11 +5,14 @@ import { botAct } from "@dafung/core/engine/bot";
 import { CITY_TIERS } from "@dafung/core/engine/economy";
 import { createDice } from "@dafung/core/engine/dice";
 import {
+  armFirstTrend,
+  armPhase,
   giveJinnang,
   giveTreasure,
   grantProperty,
   pinDice,
   placePlayer,
+  setCash,
 } from "@dafung/core/engine/planter";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import guanzhongData from "../packages/core/maps/guanzhong.json";
@@ -87,26 +90,34 @@ describe("关中图城池落格", () => {
   });
 
   it.each([
-    { city: "卧龙岗", level: 2, treasure: "hat", price: 100 },
-    { city: "卧龙岗", level: 3, treasure: "hat", price: 300 },
-    { city: "卧龙岗", level: 2, treasure: "edict", price: 950 },
-    { city: "都城", level: 3, treasure: "hat", price: 100 },
+    { situation: "开局", city: "卧龙岗", level: 2, treasure: "hat", price: 100 },
+    { situation: "访客即将达标", city: "卧龙岗", level: 3, treasure: "hat", price: 300 },
+    { situation: "访客即将达标", city: "卧龙岗", level: 2, treasure: "edict", price: 950 },
+    { situation: "百业兴旺", city: "都城", level: 3, treasure: "hat", price: 100 },
   ])(
-    "电脑城主在 $level 级 $city 出售 $treasure 时收 $price 两",
-    ({ city, level, treasure, price }) => {
+    "$situation，电脑城主在 $level 级 $city 出售 $treasure 收 $price 两",
+    ({ situation, city, level, treasure, price }) => {
       const e = startGame();
       const ownerSeat = 1 - e.activeIndex;
       const tile = city === "都城" ? e.board.at(e.players[ownerSeat].capitalIndex) : wolong;
       grantProperty(e, ownerSeat, tile.propertyId, level);
       giveTreasure(e, ownerSeat, [TREASURES.find(({ id }) => id === treasure)!]);
+      if (situation === "访客即将达标") setCash(e, e.activeIndex, e.targetNetWorth - 100);
+      if (situation === "百业兴旺") {
+        armPhase(e, { round: 8 });
+        armFirstTrend(e, "百业兴旺");
+      }
 
+      const sellerCash = e.players[ownerSeat].cash;
       march(e, tile.index - 1, 1);
       botAct(e);
 
       expect(e.gameEvents.find((event) => event.kind === "treasureTraded")).toMatchObject({
         sellerSeat: ownerSeat,
+        treasureId: treasure,
         price,
       });
+      expect(e.players[ownerSeat].cash).toBe(sellerCash + price);
     },
   );
 

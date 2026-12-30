@@ -352,6 +352,7 @@ it("过河拆桥逐张选牌，重连后反识破只弃一张，原牌位只交�
   const room = await openHeadlessTestRoom(["急行令", "冲车", "冲车", "识破诡计"], (engine) => {
     giveJinnang(engine, 0, cards);
     giveJinnang(engine, 2, ["寻宝"]);
+    engine.dice.setRngState(4_151_932_303); // 三张中拆掉首张急行令，保留两张冲车。
   });
   const peers = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
   const [shu, wu] = peers;

@@ -1,4 +1,4 @@
-// 帧诊(帧率诊断,ADR-0047):对局屏挂载即采的极轻性能采样器——真机取证通道,
+// 帧诊(帧率诊断,ADR-0047):切入对局即采的极轻性能采样器——真机取证通道,
 // 桌面探针(4x CPU 节流)测不到真机体感,本件把「哪类演出卡、卡在哪一层」随诊断包带出来。
 // 采样三路:
 //   ① rAF 帧距——主线程产帧节奏;合成器/栅格欠债时 Blink 背压会让帧距整体右移
@@ -13,6 +13,7 @@
 // 回调(天然稀疏);每个前台窗口和卡顿快照读 store(零 DOM 查询);缓冲全有界。
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
+import type { DecisionOptions } from "@dafung/core/protocol/wire";
 import { readMotion, type MotionReading } from "./hooks/use-media-query";
 import type { PressTrace } from "./hooks/use-long-press";
 
@@ -21,11 +22,43 @@ type FrameWork =
   | "stage"
   | "publish"
   | "archive"
+  | "mapLayout"
+  | "boardMeasure"
+  | "boardPrepare"
+  | "terrainWait"
+  | "fontWait"
+  | "atlasWait"
+  | "buildingDecodeWait"
+  | "groundDecodeWait"
+  | "cityEncodeWait"
+  | "cityDecodeWait"
+  | "cityPaint"
+  | "boardCommitWait"
   | "cardDecodeWait"
   | "cardPaint"
   | "detailCommitWait"
   | "reportCommitWait";
-type LongestWork = Partial<Record<FrameWork, { startTime: number; duration: number }>>;
+interface WorkTiming {
+  startTime: number;
+  duration: number;
+}
+type LongestWork = Partial<Record<FrameWork, WorkTiming>>;
+
+/** 同一 WebView 文档内按局区分首局、再开局和原局重进。首次证据不随滚动时间线淘汰。 */
+interface OpeningTrace {
+  entry: "first" | "again" | "resume";
+  enteredAt: number;
+  mountedAt?: number;
+  boardReadyAt?: number;
+  failedAt?: number;
+  revealedAt?: number;
+  frameAt?: number;
+  candidatesAt?: number;
+  decision?: { kind: DecisionOptions["kind"]; at: number };
+  selectedAt?: number;
+  longestTask?: WorkTiming;
+  work: Partial<Record<FrameWork, WorkTiming & { count: number; totalMs: number }>>;
+}
 
 interface FrameWindow {
   /** 单位为 performance.now 相对毫秒。新版记录实际起止，历史归档只有估算起点。 */
@@ -143,6 +176,7 @@ export interface FrameDiagDump {
   slowFrames: SlowFrame[];
   /** 下列字段仅新版采集提供。历史归档缺失表示未记录。 */
   timeOrigin?: number;
+  opening?: OpeningTrace;
   longTaskSupported?: boolean;
   initialVisibility?: DocumentVisibilityState;
   visibility?: FrameVisibilityEvent[];
@@ -229,6 +263,7 @@ interface WindowHighlights {
 interface DiagSession {
   readContext: () => PerfCtx;
   gameId?: string;
+  opening?: OpeningTrace;
   longestWork: LongestWork;
   startedAt: number;
   timeOrigin: number;
@@ -261,6 +296,30 @@ interface DiagSession {
 
 let session: DiagSession | null = null;
 let lastDump: FrameDiagDump | null = null;
+const previousMatch = new WeakMap<Document, string>();
+
+export function recordOpeningStage(
+  gameId: string,
+  stage: "mountedAt" | "boardReadyAt" | "failedAt",
+) {
+  if (session?.gameId === gameId && session.opening) session.opening[stage] ??= performance.now();
+}
+
+/** 在布局提交中读取实际开放的入口。候选可供旁观席查看，不等于本席可以选都。 */
+export function recordOpeningControls(
+  gameId: string,
+  candidates: boolean,
+  decision: DecisionOptions["kind"] | undefined,
+  selected: boolean,
+): void {
+  if (session?.gameId !== gameId || !session.opening || session.foregroundSince === null) return;
+  const trace = session.opening;
+  const at = performance.now();
+  trace.revealedAt ??= at;
+  if (candidates) trace.candidatesAt ??= at;
+  if (decision !== undefined) trace.decision ??= { kind: decision, at };
+  if (selected) trace.selectedAt ??= at;
+}
 
 function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlights): FrameWindow {
   const stats = summarizeDeltas(s.deltas);
@@ -314,13 +373,38 @@ function sealWindow(s: DiagSession, t1: number): void {
 }
 
 /** 同局、同一前台段内计时。解码就绪与视图提交的等待单列，不计为脚本执行。 */
-export function recordFrameWork(gameId: string, work: FrameWork, startTime: number): void {
+export function recordFrameWork(
+  gameId: string | undefined,
+  work: FrameWork,
+  startTime: number,
+): void {
   const s = session;
-  if (s === null || s.gameId !== gameId) return;
+  if (gameId === undefined || s === null || s.gameId !== gameId) return;
   if (s.foregroundSince === null || startTime < s.foregroundSince) return;
   const duration = performance.now() - startTime;
   const previous = s.longestWork[work];
   if (!previous || duration > previous.duration) s.longestWork[work] = { startTime, duration };
+  // 首画可能晚于首个有效窗。两者均到齐后，只更新正常帧窗。
+  if (s.opening && (s.highlights.firstWindow === null || s.opening.frameAt === undefined)) {
+    const prior = s.opening.work[work];
+    const longest = prior && prior.duration >= duration ? prior : { startTime, duration };
+    s.opening.work[work] = {
+      ...longest,
+      count: prior ? prior.count + 1 : 1,
+      totalMs: prior ? prior.totalMs + duration : duration,
+    };
+  }
+}
+
+/** 异步资源已开始获取。就绪或失败时记录剩余的实际等待，不计为绘制。 */
+export function timeFrameWait<T>(
+  gameId: string | undefined,
+  work: Extract<FrameWork, `${string}Wait`>,
+  pending: Promise<T>,
+): Promise<T> {
+  if (gameId === undefined) return pending;
+  const start = performance.now();
+  return pending.finally(() => recordFrameWork(gameId, work, start));
 }
 
 function observeForeground(
@@ -376,7 +460,7 @@ export function recordAttack(card: string, reason: AttackTrace["reason"]) {
     );
 }
 
-/** GameScreen 挂载时开启会话，采集和停采均归本次句柄。 */
+/** 切入对局时开启会话，采集和停采均归本次句柄。 */
 export function startFrameDiag(
   readContext: () => PerfCtx,
   gameId?: string,
@@ -419,6 +503,15 @@ export function startFrameDiag(
     curLoaf: { count: 0, scriptMs: 0, styleLayoutMs: 0 },
     curLongTasks: { n: 0, ms: 0 },
   };
+  if (gameId !== undefined) {
+    const last = previousMatch.get(document);
+    s.opening = {
+      entry: last === undefined ? "first" : last === gameId ? "resume" : "again",
+      enteredAt: startedAt,
+      work: {},
+    };
+    previousMatch.set(document, gameId);
+  }
   session = s;
 
   let last: number | null = null;
@@ -426,6 +519,7 @@ export function startFrameDiag(
   let worstDelta = JANK_MS;
   const loop = () => {
     const now = performance.now();
+    if (s.opening?.revealedAt !== undefined) s.opening.frameAt ??= now;
     if (last !== null) {
       const delta = now - last;
       s.windowMax = Math.max(s.windowMax, delta);
@@ -504,6 +598,12 @@ export function startFrameDiag(
     observeForeground(s, "longtask", (entry) => {
       s.curLongTasks.n++;
       s.curLongTasks.ms += entry.duration;
+      const opening = s.opening;
+      if (opening && (s.highlights.firstWindow === null || opening.frameAt === undefined)) {
+        const { startTime, duration } = entry;
+        if (!opening.longestTask || duration > opening.longestTask.duration)
+          opening.longestTask = { startTime, duration };
+      }
     });
   }
 
@@ -542,6 +642,7 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
   }
   return {
     startedAt: s.startedAt,
+    opening: s.opening && { ...s.opening, work: { ...s.opening.work } },
     stoppedAt,
     loafSupported: s.loafSupported,
     longTaskSupported: s.longTaskSupported,

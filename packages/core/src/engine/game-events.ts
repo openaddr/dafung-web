@@ -399,7 +399,7 @@ export const BONUS_DRAW_NAME = {
 /** 摸牌、领奖、补牌或制衡时实际入手的锦囊。座位、来源和张数公开，牌面只交给该座位。起手另随开局交付。 */
 export interface JinnangDrawnBody {
   kind: "jinnangDrawn";
-  origin?: "contest-prize" | keyof typeof BONUS_DRAW_NAME;
+  origin: "turn" | "exchange" | "contest-prize" | keyof typeof BONUS_DRAW_NAME;
   count: number;
   cardIds?: string[];
 }

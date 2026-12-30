@@ -167,8 +167,12 @@ export class LocalController extends GameController {
     }
     if (msg.type === "snapshot") {
       this.applyRoomFields(msg.seats);
-      this.acceptSeatSummary(msg, receivedAtMonotonic);
-      this.recordSeatLog(this.logIdentity(), msg, { receivedAt: Date.now(), receivedAtMonotonic });
+      const added = this.acceptSeatSummary(msg, receivedAtMonotonic);
+      if (added instanceof Error) throw added;
+      this.recordSeatLog(this.logIdentity(), added, {
+        receivedAt: Date.now(),
+        receivedAtMonotonic,
+      });
       this.sync();
       return;
     }
@@ -181,10 +185,12 @@ export class LocalController extends GameController {
       const replica = this.replica;
       if (replica === null) throw new Error("单机收到未校准的日志增量");
       const added = replica.appendLog(msg);
+      if (added instanceof Error) throw added;
       this.recordSeatLog(this.logIdentity(), added, {
         receivedAt: Date.now(),
         receivedAtMonotonic,
       });
+      if (added !== null) this.sync();
       return;
     }
     if (msg.type === "submissionResult") {

@@ -205,6 +205,25 @@ export function skillById(id: string): SkillDef {
   return skill;
 }
 
+/** 只估算当下可触发的公开技能收入，不派发时机或修改持技。 */
+export function skillIncome(
+  g: { readonly round: number; readonly players: readonly Pick<Player, "heldSkills">[] },
+  seat: number,
+  id: "chubianbujing" | "yuli" | "delongwangshu",
+) {
+  const held = g.players[seat].heldSkills.find((skill) => skill.skillId === id);
+  if (held === undefined) return 0;
+  const skill = skillById(id);
+  if (!isTriggerSkill(skill) || skill.params?.amount === undefined)
+    throw new Error(`预估收入：技能 ${id} 缺少收入参数`);
+  if (
+    skill.cooldown !== undefined &&
+    skillCooldownLeft(g.round, held.lastFiredRound, skill.cooldown) > 0
+  )
+    return 0;
+  return skill.params.amount;
+}
+
 /** 按技 id 查主动技(技 id 同时是玩家持技的冷却键,与 TriggerSkill.id 同口径);
  *  查无/非主动 = 数据 bug,炸出。 */
 export function activeSkillById(id: string): ActiveSkillDef {

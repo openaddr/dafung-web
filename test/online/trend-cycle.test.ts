@@ -22,6 +22,7 @@ it("联机从间隔、预告到生效逐席恢复，抽尽洗回时重发只补�
     ["临阵磨枪", "修缮", "增援"],
   ];
   const room = await openHeadlessTestRoom([], (g) => {
+    g.dice.setRngState(4_151_932_303); // 跳轮期间避开岁俸触发领奖，第 78 轮休养生息。
     const last = (g.roundAnchor + 2) % 3;
     function endRound(round: number) {
       armPhase(g, {

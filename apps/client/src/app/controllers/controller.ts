@@ -217,17 +217,23 @@ export abstract class GameController {
     receivedAt: number,
     reconnect = false,
     knownMarch: MarchReadout | null = null,
-  ): void {
+  ) {
     const before = this.seatSnapshot;
     const sameGame = before !== null && before.gameId === msg.gameId;
     const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
-    this.replica = new SeatReplica(msg);
-    this.reactionClock.observe(this.replica, receivedAt);
     const restoring = reconnect || !sameGame;
+    let added: SnapshotMsg | ReturnType<SeatReplica["calibrate"]>;
+    // 同一连接重发从第 0 行起的摘要，也须核对与已收前缀重叠的每一行。
+    if (restoring || this.replica === null) {
+      this.replica = new SeatReplica(msg);
+      added = msg;
+    } else added = this.replica.calibrate(msg);
+    this.reactionClock.observe(this.replica, receivedAt);
     if (restoring) useFxStore.getState().resetCashBaseline();
     // 开局批可先于摘要到达。先接入在途演出，再按席校准一次，行军沿用同一批公开记录。
     this.fx.play(prePositions, null, null, sameGame ? before : null);
-    this.fx.publicActions.calibrate(this.replica.snapshot, this.map.board);
+    if (this.replica.logGap === null)
+      this.fx.publicActions.calibrate(this.replica.snapshot, this.map.board);
     if (restoring)
       restoreMarch(
         this.replica.snapshot,
@@ -237,6 +243,7 @@ export abstract class GameController {
       );
     this.alignForDecision(this.replica);
     this.checkRollSeal(sameGame && !reconnect);
+    return added;
   }
 
   protected acceptSeatEvents(msg: EventBatchMsg, receivedAt: number): void {
@@ -418,7 +425,6 @@ export abstract class GameController {
         error,
       );
     });
-    if (!snapshot) this.sync();
   }
 
   private diagnosticRequest(command: DiagnosticCommand): DiagnosticRequest {

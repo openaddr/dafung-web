@@ -94,7 +94,7 @@ export function beginTurnJinnang(g: GameEngine): void {
       `turnDrawSkipped player=${player.id}`,
     );
   } else {
-    drawJinnangWithEvent(g, g.activeIndex, JINNANG_TURN_DRAW + trendDrawBonus(g.trend));
+    drawJinnangWithEvent(g, g.activeIndex, JINNANG_TURN_DRAW + trendDrawBonus(g.trend), "turn");
   }
   if (hasUsableJinnang(g)) {
     g.turnPhase = "AwaitingJinnang";
@@ -379,7 +379,7 @@ export function resolveSkill(
         `${user.guohao} 发动【${skill.name}】，换了 ${count} 张锦囊，${formatExchangeDiscard(discard.discardedCardIds)}`,
         `skillActivate owner=${user.id} skill=${skillId} kind=${skill.kind} count=${count}`,
       );
-      drawJinnangWithEvent(g, g.activeIndex, count);
+      drawJinnangWithEvent(g, g.activeIndex, count, "exchange");
     } else fireActiveSkill(g, plan.skill, plan.tileIndex);
   }
   settleJinnangExit(g, plan.kind === "cancel");

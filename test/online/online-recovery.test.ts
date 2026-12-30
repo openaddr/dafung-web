@@ -19,10 +19,13 @@ import {
 } from "@dafung/core/engine/planter";
 import { useFxStore } from "@app/fx/fxStore";
 import { readPublicActions } from "@app/fx/public-actions";
+import { readCityDamage } from "@app/fx/city-damage-history";
+import { seatCashEntries } from "@app/fx/seat-cash-history";
+import { loadArchivedGame } from "@app/gameLogArchive";
 import { OnlineController } from "@app/controllers/online";
 import type { GameControllerDiagnosticEvent } from "@app/controllers/controller";
 import { FakeSocket, installSeatServer, roomFields } from "./online-seat-socket";
-import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries";
 import { useGameStore } from "@app/store/gameStore";
 import { getController, setController } from "@app/controllers/registry";
 import { returnHome } from "@app/screens/shared/return-home";
@@ -33,7 +36,12 @@ import {
   deriveReactionDeadline,
   installReactionDeadline,
 } from "@dafung/core/room/reaction-deadline";
-import { assembleDownlinkShot, lobbyView } from "@dafung/core/room/seat-projection";
+import {
+  assembleDownlinkShot,
+  lobbyView,
+  prepareDownlinkShot,
+  projectSeatSummary,
+} from "@dafung/core/room/seat-projection";
 import { seatEventBatch } from "../wiring/seat-summary";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
 import zhongyuanData from "../../packages/core/maps/zhongyuan.json" with { type: "json" };
@@ -138,7 +146,7 @@ function hydrate(socket: FakeSocket, engine: GameEngine, step?: RecoveryStep) {
   const shot = assembleDownlinkShot(room, online, controller.seat, [], true);
   const snapshot: SnapshotMsg = JSON.parse(shot.snapshot);
   socket.receive(snapshot);
-  return { snapshot, ...shot.decisionCursor };
+  return { snapshot, logCursor: shot.logCursor, ...shot.decisionCursor };
 }
 
 function finishOpening(engine: GameEngine, ...unowned: string[]) {
@@ -184,6 +192,99 @@ function replacementController(mapSource?: MapSource): OnlineController {
 }
 
 describe("OnlineController 原座恢复", () => {
+  it.each(["缩短", "错位"])("同局同连接的全量校准重发不归档，前缀%s仍可出牌", async (fault) => {
+    const engine = authority();
+    finishOpening(engine);
+    armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    giveJinnang(engine, 1, ["急行令"]);
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const socket = sockets[0];
+    socket.open();
+    const { snapshot } = hydrate(socket, engine);
+    const updates: GameControllerDiagnosticEvent[] = [];
+    controller.subscribeDiagnostics((event) => updates.push(event));
+    socket.receive(snapshot);
+    const log =
+      fault === "缩短"
+        ? snapshot.log.slice(0, -1)
+        : [{ ...snapshot.log[0], brief: "被改写的开局" }, ...snapshot.log.slice(1)];
+    socket.receive({ ...snapshot, log, logCount: log.length });
+
+    expect(controller.publicLogFailure?.message).toContain("断档");
+    expect(controller.seatSnapshot!.log).toEqual(snapshot.log);
+    expect((await loadArchivedGame(engine.gameId))?.log?.lines).toEqual(snapshot.log);
+    expect(updates).toMatchObject([{ kind: "authorityLog", source: "snapshot" }]);
+    expect(controller.dispatchIntent({ type: "pass" })).toEqual({ status: "submitted" });
+  });
+
+  it("校准日志缺段时继续交接出牌权，原座重连后补齐唯一的终局记录", async () => {
+    const engine = authority();
+    finishOpening(engine);
+    armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+    setCash(engine, 1, engine.targetNetWorth - 20);
+    placePlayer(
+      engine,
+      1,
+      (engine.players[1].capitalIndex + engine.board.count - 1) % engine.board.count,
+    );
+    pinDice(engine, "march", [1]);
+    giveJinnang(engine, 1, ["横征暴敛", "急行令"]);
+    giveJinnang(engine, 0, ["军情密探"]);
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const socket = sockets[0];
+    socket.open();
+    const { snapshot: first, logCursor } = hydrate(socket, engine);
+    const cash = first.players[1].cash;
+    const play = { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 } as const;
+    submitAndDeliver(socket, engine, play);
+    const { room, online } = recoveryRoom(engine, { decisionRevision: 1 });
+    const shot = prepareDownlinkShot(room, online, [], true)(1, logCursor);
+    const calibration: SnapshotMsg = JSON.parse(shot.snapshot!);
+    expect(JSON.stringify(calibration.log)).not.toContain("军情密探");
+    const missing = {
+      ...calibration,
+      logOffset: calibration.logOffset + 1,
+      log: calibration.log.slice(1),
+    };
+    socket.receive(missing);
+    expect(controller.sessionReady).toBe(true);
+    const failure = controller.publicLogFailure;
+    expect(failure?.message).toContain("断档");
+    expect(controller.seatSnapshot!.log).toEqual(first.log);
+    expect(controller.seatSnapshot!.players[1].cash).toBe(cash + 20);
+    expect(controller.seatSnapshot!.pendingDebt).toBeNull();
+    expect(controller.seatView.decisionPoint).toBe(calibration.decisionPoint);
+    expect(controller.dispatchIntent({ type: "pass" })).toEqual({ status: "submitted" });
+    expect((await loadArchivedGame(engine.gameId))?.log?.lines).toEqual(first.log);
+
+    failure!.retry();
+    sockets[1].open();
+    sockets[1].receive(calibration);
+    expect(controller.sessionReady).toBe(false);
+    expect(useNetStore.getState().connectionFailure).toContain("前缀");
+    controller.reconnect();
+    const rejoined = sockets[2];
+    rejoined.open();
+    const restored = hydrate(rejoined, engine, { decisionRevision: 1 });
+    expect(controller.publicLogFailure).toBeNull();
+    expect(controller.seatSnapshot!.log).toEqual(projectSeatSummary(engine, 1).log);
+    expect(useNetStore.getState().lastEvents).toBeNull();
+    failure!.retry();
+    expect(sockets).toHaveLength(3);
+    const pass = JSON.parse(rejoined.sent[0]) as InboundMsg;
+    if (pass.submission.cmd.type !== "useJinnang") throw new Error("重连未重发结束出牌命令");
+    expect(engine.submitCommand(pass.submission.cmd)).toBeUndefined();
+    expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    const final = prepareDownlinkShot(room, online, [], true)(1, restored.logCursor);
+    rejoined.receive(JSON.parse(final.snapshot!));
+    rejoined.receive(JSON.parse(final.snapshot!));
+    const archive = await loadArchivedGame(engine.gameId);
+    expect(archive?.log?.lines).toEqual(projectSeatSummary(engine, 1).log);
+    expect(archive?.log?.lines.filter((row) => row.category === "final")).toHaveLength(1);
+  });
+
   it.each(["主动离局", "房主解散"])("%s后不保留本席手牌和窥探回执", async (exit) => {
     const engine = authority();
     finishOpening(engine);
@@ -255,7 +356,7 @@ describe("OnlineController 原座恢复", () => {
     controller.reconnect();
     socket = sockets[1]!;
     socket.open();
-    hydrate(socket, engine);
+    const { logCursor } = hydrate(socket, engine);
     expect(actions()?.map(({ id }) => id)).toEqual([root?.id]);
     submitAndDeliver(socket, engine, {
       type: "respondReaction",
@@ -289,6 +390,44 @@ describe("OnlineController 原座恢复", () => {
     expect(actions()?.[0].source).toEqual(root?.source);
     expect(actions()?.[0].id).not.toBe(root?.id);
     expect(actions()?.[1]).toBe(restored);
+
+    // 两次攻城接在重连前缀之后。重复校准不能重记收支、重放旧牌或覆盖整份归档。
+    const updates: GameControllerDiagnosticEvent[] = [];
+    controller.subscribeDiagnostics((event) => updates.push(event));
+    const { room, online } = recoveryRoom(engine);
+    const shot = prepareDownlinkShot(room, online, [], true)(1, logCursor);
+    const repeated: SnapshotMsg = JSON.parse(shot.snapshot!);
+    expect(repeated.logOffset).toBe(logCursor.publicOffset);
+    socket.receive(repeated);
+    socket.receive(repeated);
+    expect(updates.filter((event) => event.kind === "authorityLog")).toMatchObject([
+      { source: "snapshot", offset: 0, count: logCursor.publicOffset },
+      { source: "tail", offset: logCursor.publicOffset, count: repeated.log.length },
+    ]);
+    const current = controller.seatSnapshot!;
+    const expected = projectSeatSummary(engine, 1);
+    expect(current.log).toEqual(expected.log);
+    expect(current.events).toEqual([]);
+    expect(actions()).toHaveLength(2);
+    const groups = readPublicActions(current, MAP.board, engine.turnNumber);
+    const { hits } = readCityDamage(
+      groups,
+      engine.turnNumber,
+      source.index,
+      { pending: [], frame: null },
+      null,
+    );
+    expect(hits.map((hit) => hit.actionId)).toEqual([root!.id, actions()![0].id]);
+    const board = readSeatBoard(current.players, MAP);
+    const income = groups.flatMap((group) =>
+      group.actions.flatMap((action) => seatCashEntries(0, board, group, action, current.log)),
+    );
+    expect(income.filter((row) => row.city === source.index).map((row) => row.amount)).toEqual([
+      15, 15,
+    ]);
+    const archive = await loadArchivedGame(engine.gameId);
+    expect(archive?.log?.lines).toEqual(expected.log);
+    expect(archive?.archiveFailures).toEqual([]);
   });
 
   it("断线错过下一座城的拦检窗，重连后抵达仍接回原掷骰", async () => {

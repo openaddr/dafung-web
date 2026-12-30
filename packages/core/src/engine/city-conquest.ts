@@ -1,6 +1,6 @@
 import type { GameEngine } from "./authority";
 import type { CityDamageEntry, CityReward } from "./city-damage";
-import type { PropertyHolding } from "./model";
+import type { Player } from "./model";
 import { moneyShare, roundedMoneyPercent } from "./money";
 
 const CONQUEST_REWARD_PERCENT = 5;
@@ -19,13 +19,15 @@ interface ConquestReward {
   kind: "last-hit" | "pool";
 }
 
-function eligibleDamage(g: GameEngine, ownerSeat: number, holding: PropertyHolding) {
-  return holding.damageRanking.filter(
-    ({ seat }) => seat !== ownerSeat && !g.players[seat].isBankrupt,
-  );
+export interface ConquestBoard extends Pick<GameEngine, "activeIndex" | "board" | "catalog"> {
+  players: readonly Pick<Player, "cash" | "capitalIndex" | "isBankrupt">[];
 }
 
-function seatOrderFromActor({ activeIndex, players }: GameEngine) {
+function eligibleDamage(g: ConquestBoard, ownerSeat: number, ranking: readonly CityDamageEntry[]) {
+  return ranking.filter(({ seat }) => seat !== ownerSeat && !g.players[seat].isBankrupt);
+}
+
+function seatOrderFromActor({ activeIndex, players }: ConquestBoard) {
   const count = players.length;
   const distance = (seat: number) => (seat - activeIndex + count) % count;
   return (a: { seat: number }, b: { seat: number }) => distance(a.seat) - distance(b.seat);
@@ -33,15 +35,15 @@ function seatOrderFromActor({ activeIndex, players }: GameEngine) {
 
 /** 都城保留原城主，分池金额取攻陷当时实际失去的现金。 */
 export function planCapitalConquest(
-  g: GameEngine,
+  g: ConquestBoard,
   ownerSeat: number,
-  holding: PropertyHolding,
+  ranking: readonly CityDamageEntry[],
   tileIndex: number,
 ): { cashLoss: CapitalCashLoss | null; rewards: CityReward[] } {
   const amount = Math.floor(g.players[ownerSeat].cash / 2);
   if (amount === 0) return { cashLoss: null, rewards: [] };
 
-  const eligible = eligibleDamage(g, ownerSeat, holding);
+  const eligible = eligibleDamage(g, ownerSeat, ranking);
   if (eligible.length === 0) return { cashLoss: { amount, toTreasury: true }, rewards: [] };
 
   eligible.sort(seatOrderFromActor(g));
@@ -53,21 +55,22 @@ export function planCapitalConquest(
 
 /** 伤害榜决定接城人，座位环序决定分池次序与取整余差。 */
 export function planCityConquest(
-  g: GameEngine,
+  g: ConquestBoard,
   ownerSeat: number,
-  holding: PropertyHolding,
+  ranking: readonly CityDamageEntry[],
   attackerSeat: number | null,
   tileIndex: number,
 ): { toSeat: number | null; succession: CitySuccession; rewards: CityReward[] } {
-  const eligible = eligibleDamage(g, ownerSeat, holding);
+  const eligible = eligibleDamage(g, ownerSeat, ranking);
   const winner = eligible[0];
   if (winner === undefined) return { toSeat: null, succession: "unowned", rewards: [] };
   // 只和合格接城者比较，在改按发奖顺序排列之前定格。
   const succession =
     eligible.length > 1 && eligible[1].damage === winner.damage ? "firstToReach" : "highestDamage";
 
-  const property = g.catalog.get(holding.propertyId);
-  if (property === null) throw new Error(`攻陷奖励:城 ${holding.propertyId} 不在目录`);
+  const { propertyId } = g.board.at(tileIndex);
+  const property = g.catalog.get(propertyId);
+  if (property === null) throw new Error(`攻陷奖励:城 ${propertyId} 不在目录`);
   const compareSeats = seatOrderFromActor(g);
   eligible.sort(compareSeats);
 
@@ -108,7 +111,7 @@ function splitConquestPool(pool: number, eligible: CityDamageEntry[]): ConquestR
 }
 
 function describeConquestRewards(
-  g: GameEngine,
+  g: ConquestBoard,
   tileIndex: number,
   rewards: ConquestReward[],
 ): CityReward[] {

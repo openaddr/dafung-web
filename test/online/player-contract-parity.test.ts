@@ -2,6 +2,7 @@ import { expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readVictoryTurns } from "@app/fx/victory-turns";
 import { createMemorySocketPair } from "@dafung/core/room/memory-transport";
 import { submissionMsg, type SubmissionResultMsg } from "@dafung/core/protocol/wire";
 import { SeatConnections } from "@dafung/core/room/seat-connections";
@@ -156,22 +157,18 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   }
 
   const actor = players[1];
-  // 首动席从所选都城走五步，终点须是可购的郡城。
+  // 首动席从所选都城走四步，终点须是可购的名城。
   const { cities, seats } = actor.queries.board;
   const from = seats[1].capitalIndex;
-  const { tile: destination, owner, property } = cities[(from + 5) % cities.length];
+  const { tile: destination, owner, property } = cities[(from + 4) % cities.length];
   expect(owner).toBeNull();
-  expect(property.tier).toBe("郡");
+  expect(property.tier).toBe("名");
   expect(players[0].view.snapshot.players[1]).toMatchObject({
     jinnangHand: [],
     jinnangHandCount: 4,
   });
-  expect(actor.view.snapshot.players[1].jinnangHand).toEqual([
-    "横征暴敛",
-    "投石",
-    "投石",
-    "临阵磨枪",
-  ]);
+  const originalHand = [...actor.view.snapshot.players[1].jinnangHand];
+  expect(originalHand[1]).toBe("投石");
   expect(actor.act({ type: "selectCard", handIndex: 1 })).toEqual({ status: "draft" });
   for (const type of ["confirm", "cancel"] as const) {
     expect(actor.act({ type })).toEqual({ status: "submitted" });
@@ -206,6 +203,7 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
       cashBeforeLevy[1] + 20,
     ]);
   }
+  expect(originalHand).toEqual(["横征暴敛", ...actor.view.snapshot.players[1].jinnangHand]);
   record("横征暴敛", levyReceipt);
 
   expect(actor.act({ type: "pass" })).toEqual({ status: "submitted" });
@@ -295,7 +293,11 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
       );
       let offset = 0;
       for (const frame of socket.frames) {
-        if (frame.type === "snapshot") offset = frame.log.length;
+        if (frame.type === "snapshot") {
+          expect(frame.logOffset).toBe(offset);
+          offset += frame.log.length;
+          expect(frame.logCount).toBe(offset);
+        }
         if (frame.type === "gameLog") {
           expect(frame.offset).toBe(offset);
           offset += frame.lines.length;
@@ -307,7 +309,13 @@ async function playToTheEnd({ roomId, sockets }: PlayerRoom) {
   );
   expect(reports[0]).toEqual(reports[1]);
   expect(sockets[0].frames.some(eventFrame("jinnangTargetStepChanged"))).toBe(false);
-  return { trace, reports };
+  const reviews = players.map((player) =>
+    readVictoryTurns(player.view.snapshot.log, MAP.board.tiles),
+  );
+  expect(reviews[0]).toEqual(reviews[1]);
+  expect(reviews[0].victor.cash).toBe(3480);
+  expect(reviews[0].turns).toMatchObject([{ actor: 1, round: 1, turn: 1 }]);
+  return { trace, reports, review: reviews[0] };
 }
 
 async function playViaWebSocket() {

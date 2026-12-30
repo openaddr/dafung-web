@@ -11,6 +11,7 @@ import {
   grantProperty,
   setCash,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { restoreGameSnapshot, serializeGame } from "@dafung/core/engine/snapshot";
 import mapData from "../packages/core/maps/guanzhong.json";
@@ -28,14 +29,25 @@ function makeEngine() {
   });
 }
 
-it("累计结算随存档恢复，终局事件、重连和归档交付相同统计", () => {
+it("跳过摸牌后制衡换入两张再打出，存档恢复、终局事件、重连和归档交付相同统计", () => {
   const first = makeEngine();
   const city = "prop-jinyang";
   const tile = tileIndexOfProperty(first.board, city);
   grantProperty(first, 1, city, 1);
   setDefense(first, 1, city, 9);
-  giveJinnang(first, 1, ["布防", "急行令"]);
-  armPhase(first, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 1 });
+  armPhase(first, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+  first.gainSkill(1, "zhiheng");
+  giveJinnang(first, 0, ["兵粮寸断"]);
+  giveJinnang(first, 1, ["冲车", "投石"]);
+  setJinnangPiles(first, ["急行令", "布防"], []);
+  const skip = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+  first.submitCommand(skip);
+  first.submitCommand({ ...skip, targets: [1] });
+  first.endTurn();
+  const exchange = { type: "useSkill", skillId: "zhiheng" } as const;
+  const cards = first.activePlayer.jinnangHand.map((cardId, handIndex) => ({ cardId, handIndex }));
+  first.submitCommand(exchange);
+  first.submitCommand({ ...exchange, cards });
   first.submitCommand({ type: "useJinnang", cardId: "布防" });
   first.submitCommand({ type: "useJinnang", cardId: "布防", targets: [tile] });
   expect(applyCityDamage(first, first.players[1], city, 1, first.players[0])).toMatchObject({
@@ -68,7 +80,7 @@ it("累计结算随存档恢复，终局事件、重连和归档交付相同统�
     {
       economy: { cash: 30001 },
       city: { taken: 9, blocked: 6, lost: 1 },
-      cards: { played: 2 },
+      cards: { missedDraw: 1, drawn: 0, exchanged: 2, bonus: 0, played: 2 },
     },
     { city: { dealt: 3, breached: 1, captured: 0 } },
   ]);

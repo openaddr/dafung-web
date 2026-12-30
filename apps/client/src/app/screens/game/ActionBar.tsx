@@ -1,5 +1,5 @@
 // 组件收口：拍板按钮使用 TargetActionButton。
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { useJinnangTrend } from "@app/components/card/JinnangCardFace";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
@@ -11,7 +11,7 @@ import type { JinnangScope } from "./jinnang-targets";
 import type { CityRangeHint } from "./use-city-range";
 import { heldCardAction } from "./jinnang-play";
 import { MatchSeal } from "./MatchHeading";
-import { CurrentDamageRanking } from "./CityDamageRanking";
+import { AttackEstimate, AttackSummary, singleAttackResult } from "./AttackEstimate";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
@@ -133,17 +133,19 @@ export function ReactionReading({
 }
 
 function TargetSummary({ scope }: { scope: JinnangScope }) {
-  const { confirmation, label, summary, objects } = scope;
-  if (confirmation?.kind === "single") {
+  const { confirmation, label, summary, objects, estimate } = scope;
+  // 火攻从技能页确认发动，选中的目标仍和单城锦囊一样列出。
+  if (confirmation?.kind === "single" || (estimate && !confirmation)) {
     const [target] = objects;
     return (
       <div className="match-target-summary">
-        <Sym name="target" size={14} />
-        {summary}
+        {!estimate && <Sym name="target" size={14} />}
+        {!estimate && summary}
         <span className="match-target-object" role="group" aria-label={label}>
           <MatchSeal player={target.player} />
           {target.city}
         </span>
+        {estimate && <span>{singleAttackResult(estimate)}</span>}
       </div>
     );
   }
@@ -218,7 +220,14 @@ export function ActionReading({
   stratagem,
 }: ReadingProps) {
   const summaryId = useId();
-  const standings = scope?.standings;
+  const estimate = scope?.estimate;
+  const summary = useRef<HTMLDivElement>(null);
+  const target = estimate?.sourceTileIndex;
+  const issue = typeof detail === "object" ? detail.id : undefined;
+  useLayoutEffect(() => {
+    // 读到上一城的明细后改选，仍从本击摘要开始，不移动沙盘上的焦点。
+    if (target !== undefined) summary.current!.scrollIntoView({ block: "start" });
+  }, [target, issue]);
   const touch = useButtonTouch(stratagem?.active);
   return (
     <div className="match-card-action-reading">
@@ -236,8 +245,15 @@ export function ActionReading({
           当作{stratagem.cardId}
         </TargetActionButton>
       )}
-      <div id={summaryId} role="status" aria-atomic="true" data-target={scope?.confirmation?.kind}>
+      <div
+        ref={summary}
+        id={summaryId}
+        role="status"
+        aria-atomic="true"
+        data-target={scope?.confirmation?.kind}
+      >
         {scope && <TargetSummary scope={scope} />}
+        {estimate && <AttackSummary {...estimate} />}
         {readingCardId === undefined &&
           detail === undefined &&
           damageBonus !== undefined &&
@@ -263,15 +279,8 @@ export function ActionReading({
             {stratagem.cardId} · {stratagem.reason}
           </div>
         )}
-        {standings?.cities.map((city) => (
-          <CurrentDamageRanking
-            key={city.tile.index}
-            city={city}
-            seats={standings.seats}
-            targeting
-          />
-        ))}
       </div>
+      {estimate && <AttackEstimate {...estimate} />}
       {readingCardId !== undefined && (
         <JinnangReading
           cardId={readingCardId}

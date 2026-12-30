@@ -1,9 +1,10 @@
 import { CMD_BRIEF } from "@dafung/core/engine/game-events";
 import type { GameDiagnosticCapture } from "./game-diagnostic-record";
-import type {
-  GameDiagnosticTimelineDump,
-  GameDiagnosticTimelineEvent,
-  GameDiagnosticTimelineState,
+import {
+  audioFailureText,
+  type GameDiagnosticTimelineDump,
+  type GameDiagnosticTimelineEvent,
+  type GameDiagnosticTimelineState,
 } from "./game-diagnostic-timeline";
 
 type Time = (at: number) => number;
@@ -161,6 +162,8 @@ function formatEvent(event: Exclude<TimelineEvent, { kind: "state" }>): string {
     case "authorityLog":
       return `收到${event.source === "snapshot" ? "权威快照" : "权威日志尾段"} ${authorityRange(event)}`;
     case "audio":
+      if (event.stage === "end" && event.failure !== undefined)
+        return audioFailureText(event, event.failure);
       return `音效 #${event.instanceId} ${event.sound} ${event.stage === "start" ? "开始" : `结束（${AUDIO_END[event.reason]}）`}`;
     case "error":
       return `错误 ${event.message}`;

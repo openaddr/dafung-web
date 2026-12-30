@@ -224,22 +224,42 @@ export interface GameLogCursor {
 
 export const INITIAL_GAME_LOG_CURSOR: GameLogCursor = { rawOffset: 0, publicOffset: 0 };
 
+/** 每拍仅在权威和公开行号都相同时共用一份投影或编码。 */
+export function shareByLogCursor<T extends object>(assemble: (cursor: GameLogCursor) => T) {
+  const entries = new Map<string, T>();
+  return (cursor: GameLogCursor) => {
+    const key = `${cursor.rawOffset}/${cursor.publicOffset}`;
+    const cached = entries.get(key);
+    if (cached !== undefined) return cached;
+    const result = assemble(cursor);
+    entries.set(key, result);
+    return result;
+  };
+}
+
+/** 摘要和独立尾段共用这对游标。只有公开区间进入协议。 */
+function logAfter(engine: GameEngine, cursor: GameLogCursor) {
+  const { log, gameId } = engine;
+  const { rawOffset, publicOffset } = cursor;
+  if (rawOffset > log.length) throw new Error(`对局 ${gameId} 的日志游标越过末行:${rawOffset}`);
+  const lines = projectGameLog(log, rawOffset);
+  const next = { rawOffset: log.length, publicOffset: publicOffset + lines.length };
+  return { offset: publicOffset, lines, next };
+}
+
 export function assembleGameLogDelta(
   engine: GameEngine,
   cursor: GameLogCursor,
   capturedAt: number,
 ): { next: GameLogCursor; message: GameLogMsg | null } {
-  const { log, gameId } = engine;
-  const { rawOffset, publicOffset } = cursor;
-  if (rawOffset > log.length) throw new Error(`对局 ${gameId} 的日志游标越过末行:${rawOffset}`);
-  if (rawOffset === log.length) return { next: cursor, message: null };
-  const lines = projectGameLog(log, rawOffset);
+  if (cursor.rawOffset === engine.log.length) return { next: cursor, message: null };
+  const { offset, lines, next } = logAfter(engine, cursor);
   return {
-    next: { rawOffset: log.length, publicOffset: publicOffset + lines.length },
+    next,
     message:
       lines.length === 0
         ? null
-        : { type: "gameLog", gameId, offset: publicOffset, lines, capturedAt },
+        : { type: "gameLog", gameId: engine.gameId, offset, lines, capturedAt },
   };
 }
 
@@ -295,16 +315,12 @@ export function seatDecisionDetailsOf(
 
 /** 只保留公开事实，生命周期限于本次同步装配。对手手牌始终为空。 */
 function publicSummaryOf(e: GameEngine) {
-  const rawOffset = e.log.length;
-  const log = projectGameLog(e.log, 0, rawOffset);
   const players = e.players.map((player): SeatPlayer => ({
     ...publicPlayerRecordOf(player),
     jinnangHand: [],
     jinnangHandCount: player.jinnangHandCount,
   }));
   return {
-    log,
-    logCursor: { rawOffset, publicOffset: log.length },
     players,
     trend: publicTrend(e.trend),
     contestPrize: structuredClone(e.contestPrize),
@@ -315,17 +331,18 @@ function publicSummaryOf(e: GameEngine) {
 }
 
 /** 逐席列出可观察事实。私有抉择只给决策席，窥探牌面在当次事件送达。 */
-export function projectSeatSummary(e: GameEngine, seat: number): SeatSummary {
-  return summaryForSeat(e, seat, publicSummaryOf(e));
+export function projectSeatSummary(e: GameEngine, seat: number) {
+  return summaryForSeat(e, seat, publicSummaryOf(e), logAfter(e, INITIAL_GAME_LOG_CURSOR));
 }
 
 function summaryForSeat(
   e: GameEngine,
   seat: number,
   shared: ReturnType<typeof publicSummaryOf>,
+  { offset, lines, next }: ReturnType<typeof logAfter>,
   progress = seatProgressOf(e),
   details = seatDecisionDetailsOf(e, seat),
-): SeatSummary {
+): SeatSummary & { logOffset: number } {
   const pendingJinnang = seat === progress.decisionOwner ? e.pendingJinnang : null;
   const pendingSkill = seat === progress.decisionOwner ? e.pendingSkill : null;
   return {
@@ -369,29 +386,39 @@ function summaryForSeat(
     pendingReaction: projectSeatReaction(e.pendingReaction, seat),
     jinnangDeckCount: e.jinnangDeckCount,
     jinnangDiscard: shared.jinnangDiscard,
-    log: shared.log,
-    logCount: shared.log.length,
+    log: lines,
+    logOffset: offset,
+    logCount: next.publicOffset,
   };
 }
 
 /** 大厅返回房间字段，开局后同时附上接收座位可见的局面。 */
 export function clientView(r: RoomSession, onlineSeats: Set<number>, seat: number) {
-  return prepareClientView(r, onlineSeats).viewForSeat(seat);
+  return prepareClientView(r, onlineSeats)(seat, INITIAL_GAME_LOG_CURSOR).snapshot;
 }
 
 /** 同拍共用公开记录。手牌、竞赛计分牌名、反应窗和抉择仍逐席投影。 */
 function prepareClientView(r: RoomSession, onlineSeats: Set<number>) {
   const lobby = lobbyView(r, onlineSeats);
   const engine = r.engine;
-  if (engine === null) return { viewForSeat: () => lobby, logCursor: INITIAL_GAME_LOG_CURSOR };
+  if (engine === null) return () => ({ snapshot: lobby, logCursor: INITIAL_GAME_LOG_CURSOR });
   const shared = publicSummaryOf(engine);
-  return {
-    viewForSeat: (seat: number, progress?: SeatProgress, details?: SeatDecisionDetails) => ({
-      ...lobby,
-      type: "snapshot" as const,
-      ...summaryForSeat(engine, seat, shared, progress, details),
-    }),
-    logCursor: shared.logCursor,
+  const logFor = shareByLogCursor((cursor) => logAfter(engine, cursor));
+  return (
+    seat: number,
+    cursor: GameLogCursor,
+    progress?: SeatProgress,
+    details?: SeatDecisionDetails,
+  ) => {
+    const log = logFor(cursor);
+    return {
+      snapshot: {
+        ...lobby,
+        type: "snapshot" as const,
+        ...summaryForSeat(engine, seat, shared, log, progress, details),
+      },
+      logCursor: log.next,
+    };
   };
 }
 
@@ -631,7 +658,12 @@ export function assembleDownlinkShot(
   withSnapshot: boolean,
   previousDecision?: SeatDecisionCursor,
 ): DownlinkShot {
-  return prepareDownlinkShot(r, onlineSeats, batch, withSnapshot)(viewerSeat, previousDecision);
+  return prepareDownlinkShot(
+    r,
+    onlineSeats,
+    batch,
+    withSnapshot,
+  )(viewerSeat, INITIAL_GAME_LOG_CURSOR, previousDecision);
 }
 
 /** 每拍只准备一次摘要的公共字段，装配时同时产出本席事件和摘要。 */
@@ -645,7 +677,11 @@ export function prepareDownlinkShot(
   const engine = r.engine;
   const game = engine === null ? null : { engine, progress: seatProgressOf(engine) };
   const view = engine?.turnPhase === "AwaitingReaction" ? engine.pendingReaction?.view : null;
-  return (viewerSeat: number, previousDecision?: SeatDecisionCursor): DownlinkShot => {
+  return (
+    viewerSeat: number,
+    cursor: GameLogCursor,
+    previousDecision?: SeatDecisionCursor,
+  ): DownlinkShot => {
     const reactionTiming =
       view != null && reactionQueriesSeat(view, viewerSeat) ? reactionTimingOf(r) : undefined;
     const decisionPoint = seatDecisionPointOf(r, viewerSeat);
@@ -681,14 +717,19 @@ export function prepareDownlinkShot(
           })
         : null;
     if (summary === null) return { events, decisionCursor, snapshot: null, logCursor: null };
-    const snapshot = summary.viewForSeat(viewerSeat, state?.progress, state?.decisionDetails);
+    const { snapshot, logCursor } = summary(
+      viewerSeat,
+      cursor,
+      state?.progress,
+      state?.decisionDetails,
+    );
     return {
       events,
       decisionCursor,
       snapshot: encodeDownlink(
         snapshot.type === "snapshot" ? { ...snapshot, ...decision } : snapshot,
       ),
-      logCursor: summary.logCursor,
+      logCursor,
     };
   };
 }

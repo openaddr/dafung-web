@@ -27,6 +27,7 @@ import type {
   MarchArrival,
   MarchReadout,
   MarchTrail,
+  PassiveSkillCue,
   SeatSkillCue,
   PeekRevealed,
   PresentationEvent,
@@ -172,6 +173,13 @@ type SeatSkillFx = SeatSkillCue & {
   showingSource?: boolean;
   pending: readonly SeatSkillCue[];
 };
+
+/** 随机应变换入岁俸时仍要提示换技。只合并已经到账的岁俸。 */
+export function isSalaryIncome(
+  cue: SeatSkillCue,
+): cue is PassiveSkillCue & { skillId: "suifeng"; cash: number } {
+  return cue.skillId === "suifeng" && cue.cash !== undefined;
+}
 
 /** 金钱飞行归账(#764):进账从来源棋子格飞一枚铜钱至收账者席位格。一条记录 =
  *  一枚在途铜钱(present 侧已按「同席位同帧合并总差额」收敛,sink 只收合并后的)。
@@ -1015,7 +1023,12 @@ export const useFxStore = create<FxState>()(
       const display = (fx: SeatSkillFx) =>
         set((s) => ({ seatSkills: new Map(s.seatSkills).set(seat, fx) }));
       const current = get().seatSkills.get(seat);
-      if (current) {
+      // 岁俸不排队。同一次停留只更新合计，其他技能随时接替它。
+      if (current && isSalaryIncome(cue)) {
+        if (isSalaryIncome(current)) display({ ...current, cash: current.cash + cue.cash });
+        return;
+      }
+      if (current && !isSalaryIncome(current)) {
         display({ ...current, pending: [...current.pending, cue] });
         return;
       }

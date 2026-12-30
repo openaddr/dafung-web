@@ -13,7 +13,10 @@ import { isTauri } from "@tauri-apps/api/core";
 import { loadMapById } from "@dafung/core/engine/map-source";
 import { getDefaultMapId, getMapSource } from "@app/map-sources";
 import { loadGameScreen, loadLocalController, startWarmup } from "@app/warmup";
-import { setController } from "@app/controllers/registry";
+import { getController, setController } from "@app/controllers/registry";
+import { recordGameDiagnosticError, watchGameEntry } from "@app/game-diagnostics";
+import { recordOpeningStage } from "@app/frameDiag";
+import { VERSION } from "../version";
 import { AudioProvider } from "@app/fx/AudioProvider";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
 import { BACKGROUND_MUSIC_TRACKS } from "@app/fx/background-music-tracks";
@@ -49,6 +52,7 @@ export function App() {
   if (screen !== "game" && screen !== previousScreen) setPreviousScreen(screen);
 
   useEffect(startWarmup, []);
+  useLayoutEffect(() => watchGameEntry(VERSION), []);
 
   // 只有冷启动到首页时题字。离屏、切后台或减少动态效果均结束本次开场。
   const reducedMotion = usePrefersReducedMotion();
@@ -64,7 +68,10 @@ export function App() {
   const [firstPaint, setFirstPaint] = useState<{ gameId: string; error?: string } | null>(null);
   const reportFirstPaint = useCallback(
     (error?: string) => {
-      if (gameId !== undefined) setFirstPaint({ gameId, error });
+      if (gameId === undefined) return;
+      recordOpeningStage(gameId, error === undefined ? "boardReadyAt" : "failedAt");
+      if (error !== undefined) recordGameDiagnosticError(getController()!, gameId, error);
+      setFirstPaint({ gameId, error });
     },
     [gameId],
   );

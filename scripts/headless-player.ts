@@ -10,7 +10,7 @@ import {
   readWarReport,
 } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import { SeatReactionClock, SeatReplica } from "@dafung/core/protocol/seat-replica";
+import { GameLogGap, SeatReactionClock, SeatReplica } from "@dafung/core/protocol/seat-replica";
 import { SEAT_REPLACED, type ServerMsg } from "@dafung/core/protocol/wire";
 import { createBuiltinMapLoader } from "../apps/server/src/map-files";
 import type { OnlineClient } from "./online-client";
@@ -51,6 +51,13 @@ export class HeadlessPlayer {
   get connectionFailure(): string | null {
     this.applyReceived();
     return this.failure;
+  }
+
+  /** 断档只影响历史查询，操作权继续随局面更新。 */
+  get logGap() {
+    this.applyReceived();
+    if (this.replica === null) throw new Error("座位尚未收到入座摘要");
+    return this.replica.logGap;
   }
 
   get view() {
@@ -157,7 +164,12 @@ export class HeadlessPlayer {
       if (this.replica !== null && this.replica.snapshot.gameId !== message.gameId)
         this.outbox = new PlayerCommandOutbox();
       this.map = loadMap(message.mapId);
-      this.replica = new SeatReplica(message);
+      if (!this.ready || this.replica === null || this.replica.snapshot.gameId !== message.gameId)
+        this.replica = new SeatReplica(message);
+      else {
+        const added = this.replica.calibrate(message);
+        if (added instanceof GameLogGap) console.error(added.message);
+      }
       this.autoPilotOn = message.seats[this.seat].autoPilot;
       const reconnect = !this.ready;
       this.ready = true;
@@ -173,7 +185,9 @@ export class HeadlessPlayer {
       this.publish();
     } else if (message.type === "gameLog") {
       if (this.replica === null || !this.ready) throw new Error("收到未校准的日志增量");
-      if (this.replica.appendLog(message) !== null) this.publish();
+      const added = this.replica.appendLog(message);
+      if (added instanceof GameLogGap) console.error(added.message);
+      else if (added !== null) this.publish();
     } else if (message.type === "lobby") {
       this.autoPilotOn = message.seats[this.seat].autoPilot;
       this.publish();

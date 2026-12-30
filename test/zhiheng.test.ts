@@ -73,7 +73,7 @@ it("换牌事件按本人原牌位扣牌，其他席和战报只保留按牌名�
   );
 });
 
-it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回 89 张后播报仍只列公开弃牌", () => {
+it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回后播报仍只列公开弃牌", () => {
   const game = table(8);
   game.gainSkill(0, exchange.skillId);
   const pile = [...JINNANG_DECK_LIST];
@@ -81,7 +81,8 @@ it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回 89 张后播�
     giveJinnang(game, seat, pile.splice(0, count));
   const firstDraw = pile.pop()!;
   setJinnangPiles(game, [firstDraw], pile);
-  expect(game.jinnangDiscard).toHaveLength(84);
+  const discardCount = JINNANG_DECK_LIST.length - 23 - 1;
+  expect(game.jinnangDiscard).toHaveLength(discardCount);
   const cards = game.activePlayer.jinnangHand.map((cardId, handIndex) => ({ cardId, handIndex }));
   game.submitCommand(exchange);
   game.submitCommand({ ...exchange, cards });
@@ -93,8 +94,10 @@ it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回 89 张后播�
     "冲车",
     "随机应变",
   ]);
-  expect(game.gameEvents.find((e) => e.kind === "jinnangReshuffled")).toMatchObject({ count: 89 });
-  expect(game.jinnangDeckCount).toBe(85);
+  expect(game.gameEvents.find((e) => e.kind === "jinnangReshuffled")).toMatchObject({
+    count: discardCount + 5,
+  });
+  expect(game.jinnangDeckCount).toBe(JINNANG_DECK_LIST.length - 23);
   expect(game.jinnangDiscard).toEqual([]);
   const hands = game.players.flatMap((player) => player.jinnangHand);
   expect(hands).toHaveLength(23);
@@ -127,7 +130,7 @@ it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回 89 张后播�
       figure: { kind: "cards", count: 5 },
       text: expect.stringContaining("弃置兵粮寸断 ×2、军情密探 ×2、横征暴敛 ×1"),
     },
-    { text: "魏 摸 5 张锦囊" },
+    { text: "魏 换入 5 张锦囊" },
   ]);
   expect(JSON.stringify([latest, peer.log])).not.toMatch(/过河拆桥|冲车|随机应变|handInd/);
 });

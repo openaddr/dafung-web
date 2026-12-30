@@ -2,7 +2,7 @@
 import { Button } from "@base-ui/react/button";
 import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { copyDiagnosticSummary, exportDiagnostics } from "@app/diagExport";
@@ -35,7 +35,7 @@ interface GameDiagnosticDialogProps {
 }
 
 type ActionState =
-  | { phase: "idle" | "saving" | "copying" }
+  | { phase: "idle" | "saving" | "copying" | "reading" }
   | { phase: "done" | "error"; message: string };
 
 const playedAtFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -61,7 +61,9 @@ export function GameDiagnosticDialog({
     failures: readonly GameArchiveFailure[];
   } | null>(null);
   const [action, setAction] = useState<ActionState>({ phase: "idle" });
-  const busy = action.phase === "saving" || action.phase === "copying";
+  const [review, setReview] = useState<ReactElement | null>(null);
+  const busy =
+    action.phase === "saving" || action.phase === "copying" || action.phase === "reading";
   const selected = games?.find((game) => game.gameId === selectedGameId);
   const archiveFailures = checkedArchive?.gameId === selectedGameId ? checkedArchive.failures : [];
   const reportedCapture = archiveFailures.some(
@@ -133,6 +135,18 @@ export function GameDiagnosticDialog({
     }
   };
 
+  const openTurns = async (gameId: string) => {
+    setAction({ phase: "reading" });
+    try {
+      const { archivedVictoryTurns } = await import("../game/scroll/VictoryTurnsDialog");
+      setReview(await archivedVictoryTurns(gameId, () => setReview(null)));
+      setAction({ phase: "idle" });
+    } catch (error: unknown) {
+      const detail = error instanceof Error ? error.message : String(error);
+      setAction({ phase: "error", message: `无法查阅关键回合。${detail}` });
+    }
+  };
+
   const copySummary = async (gameId: string): Promise<void> => {
     setAction({ phase: "copying" });
     try {
@@ -156,6 +170,7 @@ export function GameDiagnosticDialog({
     >
       <DialogContent
         data-testid={GAME_DIAG_TID.dialog}
+        inert={review !== null}
         data-current-diagnostics={current !== undefined || undefined}
         initialFocus={false}
         className="w-[min(92vw,520px)] gap-2.5 px-5 pt-3 pb-4"
@@ -240,6 +255,18 @@ export function GameDiagnosticDialog({
         </ScrollArea>
         <div className="shrink-0 border-t border-[var(--hairline)] pt-2">
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {current === undefined && (
+              <Button
+                data-testid={GAME_DIAG_TID.turns}
+                disabled={selected === undefined || busy}
+                className="note-btn mr-auto min-h-10 rounded px-3 font-brush focus-visible:outline-gold disabled:opacity-50"
+                onClick={() => {
+                  if (selected !== undefined) void openTurns(selected.gameId);
+                }}
+              >
+                {action.phase === "reading" ? "读取中…" : "关键回合"}
+              </Button>
+            )}
             {onBack !== undefined && (
               <Button
                 className="note-btn mr-auto min-h-10 rounded px-3 font-brush focus-visible:outline-gold"
@@ -280,6 +307,7 @@ export function GameDiagnosticDialog({
         </div>
         <RoundClose />
       </DialogContent>
+      {review}
     </Dialog>
   );
 }

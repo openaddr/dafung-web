@@ -568,15 +568,17 @@ export class RoomRegistry {
     );
     room.engine = engine;
     this.observe(room, { ev: "start", mapId: room.mapId });
-    // 开局房间行(ADR-0014):座位构成随开局写入对局日志(大厅期的加入以此汇总呈现)
+    // 大厅空席已由电脑补齐，按引擎定稿的座次和国号记录开局身份。
+    const seats = engine.players.map(({ isBot, guohao }, seat) => ({
+      seat,
+      kind: isBot ? "bot" : "human",
+      guohao,
+    }));
+    const botCount = seats.filter((s) => s.kind === "bot").length;
     this.logRoom(
       room,
-      `房间开局:${room.seatCount} 座(${room.seats.filter((s) => s.kind === "bot").length} bot),地图 ${room.mapId}`,
-      JSON.stringify({
-        type: "start",
-        mapId: room.mapId,
-        seats: room.seats.map((s, i) => ({ seat: i, kind: s.kind, guohao: s.guohao })),
-      }),
+      `房间开局 ${seats.length} 席（真人 ${seats.length - botCount} 席，电脑 ${botCount} 席），地图 ${room.mapId}`,
+      JSON.stringify({ type: "start", mapId: room.mapId, seats }),
     );
     this.persist(room);
     onUpdate?.(room); // 开局首帧(Setup 态:offeredCapitals=首位选都者的候选)

@@ -285,7 +285,11 @@ describe("反应窗与出牌宣布的联机契约", () => {
     const cash = authority.players.map((player) => player.cash);
     play("净化");
 
-    expect(authority.matchStatistics.seats[0].cards).toMatchObject({ played: 2, drawn: 0 });
+    expect(authority.matchStatistics.seats[0].cards).toMatchObject({
+      played: 2,
+      drawn: 0,
+      bonus: 1,
+    });
     for (const [seat, replica] of replicas.entries()) {
       const draws = replica.snapshot.events.filter((event) => event.kind === "jinnangDrawn");
       expect(draws).toMatchObject([{ seat: 0, count: 1, origin: "purify" }]);
@@ -1052,7 +1056,7 @@ describe("座位副本从权威事件推进抉择与资产", () => {
       otherReplica.snapshot.events.filter((event) => event.kind.startsWith("jinnang")),
     ).toEqual([
       { kind: "jinnangReshuffled", count: 1, ...base },
-      { kind: "jinnangDrawn", count: 2, ...base },
+      { kind: "jinnangDrawn", origin: "turn", count: 2, ...base },
     ]);
     expect(recovered.snapshot.players[nextSeat]).toMatchObject({
       jinnangHand: [],

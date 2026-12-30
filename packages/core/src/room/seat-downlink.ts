@@ -8,6 +8,7 @@ import {
   INITIAL_GAME_LOG_CURSOR,
   lobbyView,
   prepareDownlinkShot,
+  shareByLogCursor,
   shouldCalibrate,
   type GameLogCursor,
   type SeatDecisionCursor,
@@ -28,19 +29,12 @@ interface SeatCursor {
   meta: string | null;
 }
 
-/** 同一次下发中，只有权威行号和公开行号都相同的连接才能共用已编码的战报。 */
 function prepareLogFrames(engine: GameEngine) {
   const capturedAt = Date.now();
-  const frames = new Map<string, { frame: string | null; next: GameLogCursor }>();
-  return (cursor: GameLogCursor) => {
-    const key = `${cursor.rawOffset}/${cursor.publicOffset}`;
-    const cached = frames.get(key);
-    if (cached !== undefined) return cached;
+  return shareByLogCursor((cursor) => {
     const { message, next } = assembleGameLogDelta(engine, cursor, capturedAt);
-    const result = { frame: message === null ? null : encodeDownlink(message), next };
-    frames.set(key, result);
-    return result;
-  };
+    return { frame: message === null ? null : encodeDownlink(message), next };
+  });
 }
 
 class RoomDelivery {
@@ -153,7 +147,7 @@ export class SeatDownlink<Endpoint extends object> {
     for (const seat of online) {
       const ep = endpoints.get(seat)!;
       const cursor = this.cursors.get(ep)!;
-      const shot = assemble(seat, cursor.decisions);
+      const shot = assemble(seat, cursor.log, cursor.decisions);
       let accepted = true;
       const enqueue = (kind: DownlinkKind, frame: string, commit: () => void) => {
         delivery.pending.push(() => {

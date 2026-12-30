@@ -28,6 +28,8 @@ import {
 } from "@app/components/board/board-viewport";
 import { CITY_ART_CELL, CITY_ART_URLS } from "@app/components/board/city-art";
 import { prepareBoardArt } from "@app/components/board/board-raster";
+import { startFrameDiag } from "@app/frameDiag";
+import { readEffectCounts } from "@app/fx/fxStore";
 import {
   CITY_ART_BOX,
   TILE_SCALE,
@@ -741,6 +743,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     for (const callback of queued.values()) callback(0);
   }
 
+  const diag = startFrameDiag(readEffectCounts, game.gameId);
   try {
     using thumbs = observeResize(".city-ledger-thumb");
     // 准备页先解码底图，起兵时直接用这一张。
@@ -750,6 +753,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
         <>
           <TileThumb city={city} />
           <CanvasBoard
+            gameId={game.gameId}
             svgRef={svgRef}
             pixelRatio={1}
             layout={layout}
@@ -767,7 +771,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       const board = staticBoard()!;
       expect(board.getAttribute("viewBox")).toBe(svg.getAttribute("viewBox"));
       expect(board.getAttribute("preserveAspectRatio")).toBe("xMidYMid meet");
-      expect(board.querySelector("image")!.getAttribute("transform")).toBe(
+      expect(board.querySelector("use")!.getAttribute("transform")).toBe(
         cityTransform(points[tile.index]),
       );
       expect(board.querySelector("polygon")!.getAttribute("points")).toBe(
@@ -780,6 +784,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
         <>
           <TileThumb city={city} />
           <CanvasBoard
+            gameId={game.gameId}
             svgRef={svgRef}
             pixelRatio={1}
             layout={layout}
@@ -825,6 +830,13 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     await expectSharedRoof();
     const firstRoof = roof()!;
     expect(decoded.has(firstRoof)).toBe(true);
+    expect(diag.collect().opening?.work).toMatchObject({
+      terrainWait: { count: 1 },
+      buildingDecodeWait: { count: 2 },
+      cityDecodeWait: { count: 1 },
+      cityPaint: { duration: expect.any(Number) },
+      boardCommitWait: { count: 1 },
+    });
     expect(svg.getAttribute("viewBox")).toBe("-800 -750 1600 1550");
     expect(svg.getAttribute("preserveAspectRatio")).toBe("xMidYMid meet");
     expect(deck.getAttribute("aria-busy")).toBe("false");
@@ -988,7 +1000,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       runFrames();
     });
     expect(roof()).toBe(focusedRoof);
-    expect(staticBoard()!.querySelector("image")!.getAttribute("opacity")).toBe("0.72");
+    expect(staticBoard()!.querySelector("use")!.getAttribute("opacity")).toBe("0.72");
     expect(cityDecodes).toHaveLength(4);
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(2);
@@ -1141,23 +1153,26 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     // 凉州和咸阳共用无主郡城贴图，晋阳另用县城。城名、读屏与点按仍各自独立。
     nextCities[1].state.isCityTarget = true;
     const openings: number[] = [];
-    const nextBoard = decodingImages(new Set(nextCities.map((city) => city.tier)).size);
+    const distinctTiers = new Set(nextCities.map((city) => city.tier)).size;
+    const nextBoard = decodingImages(distinctTiers);
     nextCityDecode = (index) => cityDecodes[index]();
-    act(() =>
-      root.render(
-        <>
-          <TileThumb city={upgraded} />
-          <CanvasBoard
-            svgRef={svgRef}
-            pixelRatio={2}
-            layout={nextLayout}
-            cities={nextCities}
-            onFirstPaint={reportFirstPaint}
-            onTileClick={(index) => openings.push(index)}
-          />
-        </>,
-      ),
-    );
+    const renderNext = (selections: number[], pixelRatio: number) =>
+      act(() =>
+        root.render(
+          <>
+            <TileThumb city={upgraded} />
+            <CanvasBoard
+              svgRef={svgRef}
+              pixelRatio={pixelRatio}
+              layout={nextLayout}
+              cities={nextCities}
+              onFirstPaint={reportFirstPaint}
+              onTileClick={(index) => selections.push(index)}
+            />
+          </>,
+        ),
+      );
+    renderNext(openings, 2);
     await act(async () => {
       runFrames();
       await nextBoard;
@@ -1169,10 +1184,10 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(backdrop.querySelector("polygon")?.getAttribute("points")).toBe(
       nextLayout.centers.map(({ x, y }) => `${x},${y}`).join(" "),
     );
-    expect(backdrop.querySelectorAll("image[href]")).toHaveLength(nextCities.length);
+    expect(backdrop.querySelectorAll("image[href]")).toHaveLength(distinctTiers);
     // 320 dpi 测得的 495×390 中栏。即使窗口又换了密度，本次绘制仍须沿用测量时的比值。
-    const paintedTiles = Array.from(backdrop.querySelectorAll("image"), (tile) =>
-      tile.getAttribute("href")!,
+    const paintedTiles = Array.from(backdrop.querySelectorAll("use"), (tile) =>
+      backdrop.querySelector(tile.getAttribute("href")!)!.getAttribute("href")!,
     );
     for (const src of new Set(paintedTiles)) {
       expect(decoded.has(src)).toBe(true);
@@ -1235,7 +1250,33 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       expect(openings).toEqual([index]);
     }
     expect(firstPaintReports).toStrictEqual([undefined]);
+    // 同一 WebView 再战时无主城不重复编解码，交互用新一局的候选和回调。
+    const beforeRematch = rasters.size;
+    const readyForRematch = cityDecodes.length;
+    const rematchOpens: number[] = [];
+    act(() => root.render(null));
+    renderNext(rematchOpens, 2);
+    await act(async () => runFrames());
+    expect(cityDecodes).toHaveLength(readyForRematch);
+    expect(rasters.size).toBe(beforeRematch);
+    expect(firstPaintReports).toStrictEqual([undefined, undefined]);
+    svgRef
+      .current!.querySelector(TESTIDS.city(1))!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(rematchOpens).toEqual([1]);
+
+    // 新密度需要重绘。失败时不能拿先前的图揭开对局。
+    act(() => root.render(null));
+    Image.prototype.decode = async () => {
+      throw new Error("贴图解码中断");
+    };
+    renderNext(rematchOpens, 4);
+    await act(async () => runFrames());
+    expect(firstPaintReports.at(-1)).toBe("贴图解码中断");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("贴图解码中断");
+    expect(container.querySelector(".bv-city-backdrop") === null).toBe(true);
   } finally {
+    diag.stop();
     act(() => root.unmount());
     window.requestAnimationFrame = oldRequestFrame;
     window.cancelAnimationFrame = oldCancelFrame;

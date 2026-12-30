@@ -177,7 +177,7 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
       targetPropertyId: "changan",
       targetTileIndex: 0,
     },
-    { kind: "jinnangDrawn", count: 2 },
+    { kind: "jinnangDrawn", origin: "turn", count: 2 },
     { kind: "jinnangAnnounced", cardId: "横征暴敛", targetSeats: [1, 2] },
     {
       kind: "duelResolved",

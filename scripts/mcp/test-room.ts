@@ -236,8 +236,11 @@ export class McpTestRoom {
     limit: number,
     format: "brief" | "structured",
   ) {
-    const { snapshot } = this.playingSeat(this.connectedSeat(credentials)).view;
-    const { gameId, log, logCount } = snapshot;
+    const player = this.playingSeat(this.connectedSeat(credentials));
+    const gap = player.logGap;
+    if (gap !== null)
+      throw new RoomError(409, `${gap.message}，请调用 reconnect_seat 归座后重新读取日志`);
+    const { gameId, log, logCount } = player.view.snapshot;
     if (offset > logCount) throw new RoomError(400, `日志行号 ${offset} 超出末尾游标 ${logCount}`);
     const nextOffset = Math.min(offset + limit, logCount);
     const entries = log.slice(offset, nextOffset).map((line, index) => {

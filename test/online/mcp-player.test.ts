@@ -234,12 +234,12 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     }
 
     const { view: opening } = await observe(guest);
-    // 首动席从所选都城走五步，终点须是可购的郡城。
+    // 首动席从所选都城走四步，终点须是可购的名城。
     const { cities, seats } = (await call<{ board: SeatBoard }>("read_board", guest)).board;
     const from = seats[1].capitalIndex;
-    const { tile: destination, owner, property } = cities[(from + 5) % cities.length];
+    const { tile: destination, owner, property } = cities[(from + 4) % cities.length];
     expect(owner).toBeNull();
-    expect(property.tier).toBe("郡");
+    expect(property.tier).toBe("名");
     const levy = opening.jinnang?.options.find(({ id }) => id === "横征暴敛");
     if (levy?.handIndex === undefined) throw new Error("首动席缺少横征暴敛");
     const activeHandCount = opening.snapshot.players[1].jinnangHandCount;

@@ -6,6 +6,7 @@ import {
   type FrameRow,
 } from "./game-diagnostic-summary-frames";
 import { formatCapturedScene, prepareDiagnosticTimeline } from "./game-diagnostic-summary-timeline";
+import { audioFailureText } from "./game-diagnostic-timeline";
 
 const MAX_SUMMARY_CHARS = 8_000;
 const MAX_LOG_LINES = 50;
@@ -97,7 +98,12 @@ export function formatGameDiagnosticSummary(game: ArchivedGame): string {
   const frameRows = new Set<FrameRow>();
   const errorRows = new Set<string>();
   const timelineErrors = new Set(
-    dump?.events.flatMap((event) => (event.kind === "error" ? [event.message] : [])),
+    dump?.events.flatMap((event) => {
+      if (event.kind === "error") return [event.message];
+      if (event.kind === "audio" && event.stage === "end" && event.failure !== undefined)
+        return [audioFailureText(event, event.failure)];
+      return [];
+    }),
   );
   const errors = [
     ...game.archiveFailures.map(gameArchiveFailureText),

@@ -32,12 +32,8 @@ import type { SeatIntent, SeatIntentResult } from "@dafung/core/protocol/seat-in
 import type { MarchReadout } from "@app/fx/presentation";
 import { abandonAllMarches } from "@app/fx/useMarch";
 import { PlayerCommandOutbox } from "@dafung/core/protocol/player-command-outbox";
+import { GameLogGap } from "@dafung/core/protocol/seat-replica";
 import { GameController, type MessageReceiptTime } from "./controller";
-
-interface GameLogPrefix {
-  identity: GameArchiveIdentity;
-  failure: { message: string; retry: () => void } | null;
-}
 
 interface ReceivedMessage<T extends ServerMsg = ServerMsg> extends MessageReceiptTime {
   msg: T;
@@ -63,10 +59,15 @@ export class OnlineController extends GameController {
   #connectionToken: string | null = null;
   /** 首次入座或确认被替换后，下一次手动拨号才可主动归座。 */
   private reconnectId: string | null = null;
-  /** 战报与归档共用座位副本中的公开日志前缀。 */
-  private gameLog: GameLogPrefix | null = null;
   get publicLogFailure() {
-    return this.gameLog === null ? null : this.gameLog.failure;
+    const replica = this.replica;
+    if (replica === null || replica.logGap === null) return null;
+    return {
+      message: "公开日志断档，重试将重新连接本席",
+      retry: () => {
+        if (this.replica === replica && this.sessionReady) this.connect();
+      },
+    };
   }
   seat = -1;
   protected override get mySeat(): number {
@@ -179,7 +180,6 @@ export class OnlineController extends GameController {
   private adoptRoom(reply: RoomJoinReply): void {
     this.outbox = new PlayerCommandOutbox();
     this.replica = null;
-    this.gameLog = null;
     this.roomId = reply.roomId;
     this.seat = reply.seat;
     this.seatToken = reply.seatToken;
@@ -364,10 +364,28 @@ export class OnlineController extends GameController {
       }
       this.applyRoomFields(msg);
       const recovering = this.connectionStatus === "calibrating";
-      this.acceptSeatSummary(msg, receivedAtMonotonic, recovering, this.disconnectedMarch);
+      let added: ReturnType<typeof this.acceptSeatSummary>;
+      try {
+        added = this.acceptSeatSummary(
+          msg,
+          receivedAtMonotonic,
+          recovering,
+          this.disconnectedMarch,
+        );
+      } catch (error) {
+        if (!(error instanceof GameLogGap)) throw error;
+        this.failCalibration(error.message);
+        return;
+      }
       this.disconnectedMarch = null;
       const retries = recovering ? this.outbox.unacknowledged : [];
-      this.anchorGameLog(msg, { receivedAt, receivedAtMonotonic });
+      const identity: GameArchiveIdentity = {
+        gameId: msg.gameId,
+        mode: "online",
+        mapId: msg.mapId,
+      };
+      if (added instanceof GameLogGap) this.reportLogError(added.message);
+      else this.recordSeatLog(identity, added, { receivedAt, receivedAtMonotonic });
       this.completeCalibration(recovering);
       if (retries.length > 0) {
         if (this.sock === null) throw new Error("重连摘要缺少原座连接");
@@ -422,42 +440,16 @@ export class OnlineController extends GameController {
     this.sync();
   }
 
-  private anchorGameLog(msg: SnapshotMsg, time: MessageReceiptTime): void {
-    const identity: GameArchiveIdentity = { gameId: msg.gameId, mode: "online", mapId: msg.mapId };
-    this.gameLog = { identity, failure: null };
-    this.recordSeatLog(identity, msg, time);
-  }
-
   private appendGameLog(msg: GameLogMsg, time: MessageReceiptTime): void {
-    const prefix = this.gameLog;
     const replica = this.replica;
-    if (
-      !this.sessionReady ||
-      replica === null ||
-      prefix === null ||
-      prefix.identity.gameId !== msg.gameId
-    ) {
+    if (!this.sessionReady || replica === null || replica.snapshot.gameId !== msg.gameId) {
       this.reportLogError("收到未校准或非本局的日志增量");
       return;
     }
-    if (prefix.failure !== null) return;
-    let added: ReturnType<typeof replica.appendLog>;
-    try {
-      added = replica.appendLog(msg);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.reportLogError(message);
-      // 日志断档不阻断本席操作。播报与战报共用一次原座校准，旧页重试不能重拨新连接。
-      prefix.failure = {
-        message: "公开日志断档，重试将重新连接本席",
-        retry: () => {
-          if (this.gameLog === prefix && this.sessionReady) this.connect();
-        },
-      };
-      this.sync();
-      return;
-    }
-    this.recordSeatLog(prefix.identity, added, time);
+    const added = replica.appendLog(msg);
+    if (added instanceof GameLogGap) this.reportLogError(added.message);
+    else this.recordSeatLog({ gameId: msg.gameId, mode: "online", mapId: this.mapId }, added, time);
+    if (added !== null) this.sync();
   }
 
   private reportLogError(message: string): void {
@@ -512,7 +504,6 @@ export class OnlineController extends GameController {
     const sock = this.sock;
     this.sock = null;
     sock?.close();
-    this.gameLog = null;
     this.seatToken = null;
     this.reconnectId = null;
     this.releaseSeat();

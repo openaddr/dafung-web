@@ -610,7 +610,7 @@ export class GameEngine {
       case "useJinnang":
         return this.resolveJinnang(cmd);
       case "useSkill":
-        return resolveSkill(this, cmd);
+        return this.resolveSkill(cmd);
     }
   }
 
@@ -733,8 +733,15 @@ export class GameEngine {
     return resolveJinnang(this, { type: "useJinnang", cardId: card, targets, cancel });
   }
 
-  /** 按技能 ID 发动主动技。 */
-  resolveSkill(skillId: string, targets?: number[], cancel?: boolean): string | void {
+  /** 按技能 ID 选技和选城，指定手牌位置时传完整命令。 */
+  resolveSkill(command: ActiveSkillCommand): string | void;
+  resolveSkill(skillId: string, targets?: number[], cancel?: boolean): string | void;
+  resolveSkill(
+    skillId: ActiveSkillCommand | string,
+    targets?: number[],
+    cancel?: boolean,
+  ): string | void {
+    if (typeof skillId === "object") return resolveSkill(this, skillId);
     return resolveSkill(this, { skillId, targets, cancel });
   }
 

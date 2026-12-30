@@ -1,8 +1,10 @@
-import { expect, it } from "bun:test";
+import { expect, it, spyOn } from "bun:test";
 import assert from "node:assert/strict";
 import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import type { RoomSeatCredentials } from "@dafung/core/protocol/lobby-api";
 import type { SeatIntent } from "@dafung/core/protocol/seat-interaction";
+import type { ServerMsg, SnapshotMsg } from "@dafung/core/protocol/wire";
+import * as transport from "@dafung/core/room/memory-transport";
 import { MAP } from "../../scripts/engine-helpers";
 import { projectMcpSeatDecision } from "../../scripts/mcp/seat-decision";
 import type { McpTestRoom } from "../../scripts/mcp/test-room";
@@ -58,6 +60,49 @@ async function act(
       : { status: expected, receipt: { outcome: "accepted" } },
   );
 }
+
+it("公开日志断档时读日志明确报错，仍可选都，原座重连后恢复完整分页", async () => {
+  using links = spyOn(transport, "createMemorySocketPair");
+  const rooms = new McpTestRooms();
+  try {
+    const { credentials: host } = rooms.create({
+      seatCount: 2,
+      botIdx: new Set(),
+      hostConfig: { seed: 25_058 },
+    });
+    const room = rooms.get(host.roomId);
+    const guest = room.join();
+    const result = links.mock.results[guest.seat];
+    assert.equal(result.type, "return");
+    const link = result.value;
+    let opening: SnapshotMsg | undefined;
+    link.client.onMessage((raw) => {
+      const frame = JSON.parse(raw) as ServerMsg;
+      if (frame.type === "snapshot") opening = frame;
+    });
+    rooms.pickMap(host, "guanzhong");
+    await rooms.start(host);
+    assert.ok(opening);
+    const { logCount, log } = opening;
+    link.host.send(
+      JSON.stringify({
+        ...opening,
+        logOffset: logCount + 1,
+        logCount: logCount + 2,
+        log: log.slice(-1),
+      }),
+    );
+    expect(() => room.readLog(guest, 0, 100, "structured")).toThrow("reconnect_seat");
+    await pickCapitals(room, [host, guest]);
+    expect(() => room.readLog(guest, 0, 100, "brief")).toThrow("reconnect_seat");
+    await room.reconnect(guest);
+    expect(room.readLog(guest, 0, 100, "structured")).toEqual(
+      room.readLog(host, 0, 100, "structured"),
+    );
+  } finally {
+    await rooms.close();
+  }
+});
 
 it("只向有权选都的座位交付候选、草选和确认步骤", async () => {
   const rooms = new McpTestRooms();
@@ -232,7 +277,8 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 3,
       botIdx: new Set(),
-      hostConfig: { seed: 173_201 },
+      // 两名对手都有识破，首动席在兵粮寸断和临阵磨枪后只剩反应牌。
+      hostConfig: { seed: 1_881_216 },
     });
     const room = rooms.get(host.roomId);
     const respondent = room.join();
@@ -249,21 +295,21 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
         {
           kind: "card",
           cardId: "兵粮寸断",
-          handIndex: 3,
+          handIndex: 2,
           available: true,
           cardText: expect.any(String),
           cardTags: ["谋"],
         },
       ]),
     });
-    await act(room, host, { type: "selectCard", handIndex: 3 }, "draft");
+    await act(room, host, { type: "selectCard", handIndex: 2 }, "draft");
     await act(room, host, { type: "confirm" });
     const targetPoint = decisionFor(room, host).decisionPoint;
     await act(room, host, { type: "toggleTarget", id: 1 }, "draft");
     expect(decisionFor(room, host).decision).toMatchObject({
       kind: "playJinnang",
       stage: "target",
-      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 3 },
+      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 2 },
       targets: {
         domain: "seat",
         min: 1,
@@ -312,7 +358,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     });
     await act(room, respondent, { type: "pass" });
 
-    // 打出临阵磨枪后只剩净化和半路杀出，直接进入掷骰阶段。
+    // 打出临阵磨枪后只剩半路杀出和略胜一筹，直接进入掷骰阶段。
     await act(room, host, { type: "selectCard", handIndex: 1 }, "draft");
     await act(room, host, { type: "confirm" });
     expect(projectMcpSeatDecision(room.observe(respondent))).toMatchObject({
@@ -337,14 +383,14 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const guest = room.join();
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
-    // 本局首摇两步，选择前方两格是县城的都城。
+    // 本局首摇五步，选择前方五格是县城的都城。
     const capitals = await pickCapitals(
       room,
       [host, guest],
       (seat, index) =>
-        seat !== guest.seat || MAP.catalog.get(MAP.board.at(index + 2).propertyId)!.tier === "县",
+        seat !== guest.seat || MAP.catalog.get(MAP.board.at(index + 5).propertyId)!.tier === "县",
     );
-    const destination = MAP.board.at(capitals[guest.seat] + 2);
+    const destination = MAP.board.at(capitals[guest.seat] + 5);
     const opening = decisionFor(room, guest);
     assert.ok(opening.decision.kind === "playJinnang" && opening.decision.stage === "hand");
     const levy = opening.decision.options.find(

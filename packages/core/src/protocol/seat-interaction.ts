@@ -41,13 +41,20 @@ import type {
 } from "./wire";
 
 type JinnangTargetState = Readonly<Pick<SeatSnapshot, "pendingJinnang" | "pendingSkill">>;
+type SiegeTarget = { cardId: string; tileIndex: number };
 
 /** 交互只消费已经投给本座的局面。调用方可以保留其余公开字段供查询。 */
 type PlayerSeatSnapshot = ReactionSeatSnapshot &
   JinnangTargetState &
   Pick<
     SeatSnapshot,
-    "gameId" | "players" | "activeIndex" | "turnNumber" | "roundSkillDraft" | "choices"
+    | "gameId"
+    | "players"
+    | "activeIndex"
+    | "turnNumber"
+    | "roundSkillDraft"
+    | "choices"
+    | "attackJinnangPlayed"
   >;
 
 export interface SeatInteractionState<S extends PlayerSeatSnapshot> extends SeatDecision {
@@ -225,7 +232,7 @@ function pendingCommand({ pendingJinnang: card, pendingSkill }: JinnangInteracti
   return { type: "useSkill" as const, skillId };
 }
 
-function reactionTurnOf({ snapshot, seat }: SeatInteractionState<PlayerSeatSnapshot>): string {
+function seatTurnOf({ snapshot, seat }: SeatInteractionState<PlayerSeatSnapshot>): string {
   return JSON.stringify([snapshot.gameId, snapshot.turnNumber, snapshot.activeIndex, seat]);
 }
 
@@ -250,6 +257,8 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
   private exchangeCards: SkillHandCard[] = [];
   private selectedBankruptcyAssets: BankruptcyAsset[] = [];
   private targetDraft: TargetDraft | null = null;
+  private submittedSiege: SiegeTarget | null = null;
+  private lastSiege: SiegeTarget | null = null;
   private reactionCard: ReactionCardOption | null = null;
   private mutedReactionTurn: string | null = null;
   private autoPassedPoint: string | null = null;
@@ -273,11 +282,9 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     const ownsJinnangPhase = decisionOptions?.kind === "playJinnang" && decisionPoint !== null;
     const open = ownsJinnangPhase && !autopilotOn;
     // 重连用权威选项校验草稿，只有原决策点结束或换局换座才整份重置。
-    const newDecision =
-      previous === null ||
-      previous.decisionPoint !== decisionPoint ||
-      previous.seat !== seat ||
-      previous.snapshot.gameId !== snapshot.gameId;
+    const turn = seatTurnOf(state);
+    const newTurn = previous === null || seatTurnOf(previous) !== turn;
+    const newDecision = newTurn || previous.decisionPoint !== decisionPoint;
     const draft = snapshot.roundSkillDraft;
     if (newDecision) this.selectedRoundSkillId = null;
     const roundSkillDraft =
@@ -304,9 +311,16 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       seat,
       reactionDecision !== null && interactive,
     );
-    if (this.mutedReactionTurn !== reactionTurnOf(state)) this.mutedReactionTurn = null;
+    if (this.mutedReactionTurn !== turn) this.mutedReactionTurn = null;
     const muted = this.mutedReactionTurn !== null;
+    // 实际扣牌才计入「攻」，即使随后被识破。重连跨过多击时无法沿用本次提交。
+    if (newTurn || autopilotOn) this.lastSiege = null;
+    else {
+      const attacks = snapshot.attackJinnangPlayed - previous.snapshot.attackJinnangPlayed;
+      if (attacks !== 0) this.lastSiege = attacks === 1 ? this.submittedSiege : null;
+    }
     if (newDecision || !open) {
+      this.submittedSiege = null;
       this.selected = null;
       this.exchangeCards = [];
     }
@@ -420,6 +434,14 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
       const { pendingJinnang, pendingSkill, choices } = snapshot;
       const step = currentTargets(snapshot);
       const exchanging = step === "exchange";
+      // 仅进入目标段时建议上次确认的城。是否仍可选由本步选项集裁定。
+      if (
+        newDecision &&
+        pendingJinnang !== null &&
+        this.lastSiege !== null &&
+        this.lastSiege.cardId === playedCardId(pendingJinnang)
+      )
+        this.targetDraft = { id: this.lastSiege.tileIndex };
       const targets = this.applyTargetDraft(exchanging ? null : step);
       const options =
         targets === null
@@ -700,7 +722,7 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     }
     if (intent.type === "muteReactions") {
       if (!reaction?.canRespond || reaction.muted) return unavailable("本席当前不能应答此响应窗");
-      this.mutedReactionTurn = reactionTurnOf(state);
+      this.mutedReactionTurn = seatTurnOf(state);
       this.autoPassedPoint = decisionPoint;
       this.publish(state);
       return send(declineReaction(state.seat));
@@ -845,6 +867,13 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
             cards: this.exchangeCards,
           });
         if (targets === null) return send(optionCommand(selectedOption!));
+        if (jinnang.pendingJinnang !== null) {
+          const cardId = playedCardId(jinnang.pendingJinnang);
+          this.submittedSiege =
+            jinnangCardOf(cardId).effect.kind === "cityDamage"
+              ? { cardId, tileIndex: targets.selected[0] }
+              : null;
+        }
         return send({ ...pendingCommand(jinnang), targets: [...targets.selected] });
     }
   }

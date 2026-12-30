@@ -19,7 +19,7 @@ import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { useAutopilotOn, useNetStore } from "@app/store/netStore";
 import { strikeCashReceipt } from "@app/fx/city-strike";
-import { useFxStore } from "@app/fx/fxStore";
+import { isSalaryIncome, useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { FX } from "@app/fx/timings";
 import { skillIncomeLabel, useSeatCash } from "@app/fx/seat-cash";
@@ -169,7 +169,10 @@ const SeatCell = memo(function SeatCell({
   const handCount = p.jinnangHandCount;
   const treasureCount = p.treasures.length;
   const cityCount = p.properties.length;
-  const seatSkill = useFxStore((s) => s.seatSkills.get(seat));
+  // 岁俸只给余额着色。读屏查席位时可读出合计，不逐次打断其他技能和分银。
+  const skill = useFxStore((s) => s.seatSkills.get(seat));
+  const salary = skill && isSalaryIncome(skill) ? skill : null;
+  const seatSkill = salary ? undefined : skill;
   const origin = seatSkill?.kind === "passiveSkill" && seatSkill.source;
   const skillName = seatSkill && skillById(seatSkill.skillId).name;
   const exit = useFxStore(({ bankruptcyExit }) =>
@@ -187,7 +190,13 @@ const SeatCell = memo(function SeatCell({
           ? "，锦囊已空，摸牌 0 张"
           : `，摸牌 ${draw} 张`;
   const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张${drawStatus}，珍宝 ${treasureCount} 件`;
-  const reading = standing ? `${assets}，${standing.description}` : assets;
+  const reading = [
+    assets,
+    salary && `${skillById(salary.skillId).name}到账 ${salary.cash} 两`,
+    standing?.description,
+  ]
+    .filter(Boolean)
+    .join("，");
   const income = useFxStore(({ strike }) =>
     strike.income?.rewards.find((reward) => reward.seat === seat && reward.cashAfter === cash),
   );
@@ -241,6 +250,8 @@ const SeatCell = memo(function SeatCell({
     cashFloats[0]?.levy && value === 0 ? formatMoney(value) : formatCashChange(value);
   // 城旁已完整显示的实扣只保留席位余额和读屏。合计净额与旁人的收益仍各自显示。
   const payment = staticReceipt ? change : cashFloats[0];
+  const showSalary =
+    salary && !target && !paying && receipt === null && (!payment || payment.delta > 0);
   const delta = useSeatEdgeDelta(payment);
   const splitCash =
     seatSkill && (cashFloats[0]?.levy || (origin && origin.kind === "loss" && receipt !== null));
@@ -336,7 +347,7 @@ const SeatCell = memo(function SeatCell({
         </span>
         {/* 飞钱对齐本行高度，余额可独立滚动。 */}
         <span
-          className="cash"
+          className={showSalary ? "cash text-money" : "cash"}
           data-scheme-cue={paying ? "pay" : undefined}
           style={paying ? { animationDuration: `${FX.cashFlyMs}ms` } : undefined}
         >
@@ -464,11 +475,7 @@ const SeatCell = memo(function SeatCell({
           className="seat-skill"
           key={seatSkill.id}
           data-replaced={seatSkill.kind === "skillReplaced" || undefined}
-          data-changed={
-            seatSkill.skillId !== "suifeng" && (seatSkill.cash || seatSkill.steps)
-              ? true
-              : undefined
-          }
+          data-changed={seatSkill.cash || seatSkill.steps ? true : undefined}
           data-source={origin && seatSkill.showingSource ? origin.kind : undefined}
         >
           <span>

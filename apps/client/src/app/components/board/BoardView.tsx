@@ -14,6 +14,7 @@ import { fireWallSplashTiles } from "@dafung/core/engine/choices";
 import type { JinnangReactionView } from "@dafung/core/engine/reaction-window";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat, SeatBoard } from "@dafung/core/protocol/seat-queries";
+import { recordFrameWork } from "@app/frameDiag";
 import { Sym } from "@app/screens/shared/Sym";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeBoardLayout } from "./board-viewport";
@@ -59,6 +60,7 @@ function LocationSeal({
 }
 
 interface BoardViewProps {
+  gameId?: string;
   board: Board;
   /** 应答接管棋子和城格，沙盘上的公开叠牌仍可由读屏查阅。 */
   inert?: boolean;
@@ -142,6 +144,7 @@ function useDamageReadout(frame: StrikeFrame | null) {
 }
 
 export const BoardView = memo(function BoardView({
+  gameId,
   board,
   inert,
   mapId,
@@ -237,7 +240,9 @@ export const BoardView = memo(function BoardView({
     const svg = svgRef.current!;
     let measuredDpr: number;
     const measure = () => {
+      const start = performance.now();
       const { width, height } = svg.getBoundingClientRect();
+      recordFrameWork(gameId, "boardMeasure", start);
       if (width <= 0 || height <= 0) return;
       const dpr = window.devicePixelRatio;
       measuredDpr = dpr;
@@ -259,11 +264,13 @@ export const BoardView = memo(function BoardView({
       resize.disconnect();
       density.disconnect();
     };
-  }, []);
-  const layout = useMemo(
-    () => computeBoardLayout(board, area && { mapId, ...area }),
-    [board, mapId, area],
-  );
+  }, [gameId]);
+  const layout = useMemo(() => {
+    const start = performance.now();
+    const projection = computeBoardLayout(board, area && { mapId, ...area });
+    recordFrameWork(gameId, "mapLayout", start);
+    return projection;
+  }, [gameId, board, mapId, area]);
   const outline = useMarchSteps(timeline, layout.centers);
   const cityLabel = useMarchSteps(timeline);
 
@@ -452,6 +459,7 @@ export const BoardView = memo(function BoardView({
       data-location-tight={tightLocation || undefined}
     >
       <CanvasBoard
+        gameId={gameId}
         svgRef={svgRef}
         pixelRatio={area?.dpr}
         layout={layout}

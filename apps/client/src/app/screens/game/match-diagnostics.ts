@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { GameController } from "@app/controllers/controller";
 import type { GameDiagnosticControl, GameDiagnosticControls } from "@app/game-diagnostic-timeline";
+import { recordOpeningControls, recordOpeningStage } from "@app/frameDiag";
 import { mountGameDiagnostics, observeGameDiagnosticControls } from "@app/game-diagnostics";
 import { VERSION } from "../../../version";
 
@@ -19,7 +20,14 @@ export function useMatchDiagnostics(
     target,
     peeking,
     preparing,
-  }: Omit<GameDiagnosticControls, "decisionScroll">,
+    candidates,
+    selected,
+    blocked,
+  }: Omit<GameDiagnosticControls, "decisionScroll"> & {
+    candidates: boolean;
+    selected: boolean;
+    blocked: boolean;
+  },
 ) {
   const decisionScrollControl = useRef<GameDiagnosticControl>("hidden");
   const onDecisionVisibilityChange = useCallback(
@@ -43,6 +51,28 @@ export function useMatchDiagnostics(
       }),
     [controller, gameId, capital, jinnang, reaction, target, peeking, preparing],
   );
+  useLayoutEffect(() => {
+    recordOpeningStage(gameId, "mountedAt");
+  }, [gameId]);
+  useLayoutEffect(() => {
+    if (preparing) return;
+    const { interactive, decisionOptions } = controller.seatView;
+    const kind = decisionOptions?.kind;
+    const available =
+      kind === "pickCapital"
+        ? capital === "available"
+        : kind === "playJinnang"
+          ? jinnang === "available"
+          : kind === "respondReaction"
+            ? reaction === "available"
+            : decisionScrollControl.current === "available";
+    recordOpeningControls(
+      gameId,
+      candidates,
+      available && interactive && !blocked && !peeking ? kind : undefined,
+      selected,
+    );
+  });
 
   return onDecisionVisibilityChange;
 }
