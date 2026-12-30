@@ -207,7 +207,7 @@ describe("SnapshotEffects 落后即校准:吸附重档(#610,ADR-0029 ③)", () =
     expect(useFxStore.getState().marching.size).toBeGreaterThan(0); // 锚定先行(play 拍)
     await drain(fx);
     expect(useFxStore.getState().marching.size).toBe(0);
-    const receipts = fx.broadcasts.store.getState()[0].actions[0].receipts;
+    const receipts = fx.publicActions.store.getState()[0].actions[0].receipts;
     expect(
       receipts.flatMap((row) =>
         row.kind === "notice" && row.figure?.kind === "money" ? [row.figure.amount] : [],

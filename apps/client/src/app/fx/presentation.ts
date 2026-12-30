@@ -10,13 +10,14 @@ import type { PindianRoll } from "@dafung/core/engine/pindian";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { SoundEvent } from "./audio";
+import type { CashLoss } from "./skill-income";
 import type {
   DuelResolvedBody,
   GameEvent,
   TreasureExploredBody,
 } from "@dafung/core/engine/game-events";
 import type { PawnSound, PublicCardsCue } from "./public-cards";
-import { currentMarchBonuses, type MarchBonus } from "./march-bonuses";
+import { currentMarchBonuses, marchPlan, type MarchBonus } from "./march-bonuses";
 import type {
   CardAim,
   CardLine,
@@ -64,9 +65,7 @@ export function marchInspectionOf(snapshot: Readonly<SeatSnapshot> | null): Marc
   return {
     seat: reaction.userSeat,
     turn: snapshot.turnNumber,
-    die: reaction.die,
-    totalSteps: reaction.totalSteps,
-    ...(bonuses.length > 0 && { bonuses }),
+    ...marchPlan(reaction, bonuses),
     walked: reaction.path.traversed.length,
     tileIndex: reaction.tileIndex,
     approach: reaction.path.traversed.slice(),
@@ -88,27 +87,33 @@ export type MarchMoving = MarchActor & {
   timeline?: MarchTimeline;
 };
 
-export type MarchArrival = MarchActor & {
-  stage: "arrived";
-  lastRoad: [number, number];
+/** 实际落点与此前已离开的城格。拦检的私选城和手牌位置都不在这份公开回执里。 */
+export interface MarchLanding {
   tileIndex: number;
   cityName: string;
-  interceptedBy?: { guohao: string; cardId: string };
-  /** 只在实际播出拦停时定时，重开播报不从头起枪。 */
-  stopBeat?: { at: number; duration: number };
-  /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
-  resumed?: true;
+  walked: number;
+  passed: readonly number[];
   capitalHalt: boolean;
-  ownCapital: boolean;
-  supply?: CapitalSupply;
-  /** 已追平或主动查阅，保留轮廓，不再起旗。 */
-  aligned?: boolean;
-};
+  interceptedBy?: { seat: number; guohao: string; cardId: string };
+}
 
-/** 读档只恢复棋盘留印和仍在等待的行军读数，不重放落地效果。 */
+export type MarchArrival = MarchActor &
+  MarchLanding & {
+    stage: "arrived";
+    lastRoad: [number, number];
+    /** 只在实际播出拦停时定时，重开播报不从头起枪。 */
+    stopBeat?: { at: number; duration: number };
+    /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
+    resumed?: true;
+    ownCapital: boolean;
+    supply?: CapitalSupply;
+    /** 已追平或主动查阅，保留轮廓，不再起旗。 */
+    aligned?: boolean;
+  };
+
+/** 行军已结束且没有相关落地抉择时，读档只恢复棋盘留印。 */
 export type MarchTrail = Pick<MarchArrival, "seat" | "origin" | "tileIndex" | "lastRoad"> & {
   stage: "restored";
-  progress?: MarchRoll & { stage: "restored"; walked: number; tileIndex: number };
 };
 
 export function lastMarchRoad(path: MovePath): [number, number] {
@@ -171,7 +176,7 @@ export type SkillIncomeSource =
   | { kind: "city"; tileIndex: number; name: string; march: MarchRoll }
   | { kind: "die"; die: number; guohao: string }
   | { kind: "card"; cardId: string; guohao: string }
-  | { kind: "loss"; guohao: string; amount: number; capital?: string }
+  | CashLoss
   | { kind: "treasure"; treasure: TreasureRecord };
 
 /** 换技与触发共用席位读数，换入本身没有实收或增步。 */
@@ -201,23 +206,20 @@ export interface LevyPayment {
   receipts: ReadonlyMap<number, { delta: number }>;
   bonuses: { skill: PassiveSkillCue; playerId: string; from: BoardAnchor }[];
   sellerChanges: readonly SellerCash[];
-  balances: ReadonlyMap<number, number>;
-  changes: ReadonlyMap<number, number>;
 }
 
 export type SellerCash =
   | (TreasureDelivery & {
-      /** 保留播报使用的原回执身份，付清前的公开读数只留在本次演出。 */
+      /** 公开行动和交割演出以原回执认领同一笔成交。 */
       payment: TreasureDelivery;
-      buyerCashBefore: number;
       treasure: TreasureRecord;
     })
   | {
       kind: "sellerChange";
       turn: number;
       sellerSeat: number;
-      cashBefore: number;
-      sellerCashAfter: number;
+      /** 卖家随后收到的技能实收，沿用触发它的原付款回执。 */
+      payment?: CashLoss["payment"];
     };
 
 /** 处变不惊在宣布时已进账，原锦囊的实际城损可能随收窗另批到达。 */
@@ -319,11 +321,13 @@ export interface HandDrawEvent {
   readonly self: boolean;
 }
 
-/** 席位锦囊手牌、现金和购地按公开行动进度揭晓。 */
+/** 席位资产按公开行动进度揭晓。 */
 export interface SeatChange {
   readonly seq: number;
   readonly seat: number;
   readonly cash: number;
+  /** 一次竞赛领奖的多件珍宝共用首件的得印。 */
+  readonly prize?: { turn: number; treasures: readonly TreasureRecord[] };
   /** 途经收入独立于亮牌进度，等棋子真正离开才归账。 */
   readonly passed?: PassiveSkillCue;
   /** 亮牌前保留本席已确认的城。拦停者可能是更早止步的另一位城主。 */

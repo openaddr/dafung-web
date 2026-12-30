@@ -120,9 +120,8 @@ export function cityBurnTurnsRemaining(progress: number): number {
   return CITY_BURN_TURNS - progress;
 }
 
-export function cityAccessibleDescription(
-  { tier, state }: CityScene,
-  {
+export function cityAccessibleDescription({ tier, state }: CityScene): string {
+  const {
     isSeatLocation,
     capitalCandidateOrder,
     isSeatHolding,
@@ -134,8 +133,7 @@ export function cityAccessibleDescription(
     isCityPicked,
     firePreview,
     reactionTarget,
-  }: TileVisualState = state,
-): string {
+  } = state;
   const parts = [Theme.cityTierNames[tier]];
   if (capitalCandidateOrder !== null) parts.push(`第${capitalCandidateOrder}座候选城`);
   if (isSeatLocation) parts.push("当前所选棋子所在城");

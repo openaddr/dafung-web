@@ -1,5 +1,6 @@
 // 组件收口：活动行用 Base UI Button，查阅与返回沿用局内 Dialog、ScrollArea。
 import { Button } from "@base-ui/react/button";
+import type { PrizeIncome } from "@app/fx/contest-standings";
 import { useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
@@ -20,8 +21,8 @@ import { TESTIDS } from "./testids";
 
 interface TrendStandingsProps {
   contest: TrendContest;
-  prize: ContestPrizeReceipt | null;
-  income?: readonly [string, number][];
+  prize: ContestPrizeReceipt | { kind: "pendingPrize" } | null;
+  income?: PrizeIncome;
   before?: readonly number[];
   settling?: boolean;
   players: readonly Pick<SeatPlayer, "colorIndex" | "guohao" | "isBankrupt">[];
@@ -59,9 +60,11 @@ function Rank({ rank, prior }: { rank: number; prior?: number }) {
   );
 }
 
-function prizeResult(prize: ContestPrizeReceipt | null) {
+function prizeResult(prize: TrendStandingsProps["prize"]) {
   if (prize === null) return "待领奖";
   switch (prize.kind) {
+    case "pendingPrize":
+      return "待到账";
     case "cash":
       return `已领 ${formatMoney(prize.cash)}`;
     case "jinnang":
@@ -114,9 +117,11 @@ export function TrendStandings({
         : contest.leadingSeats.length === 0
           ? "无人获奖"
           : "并列拼点";
-  const earned = income
-    ?.map(([skill, amount]) => `${skill} ${formatCashChange(amount)}`)
-    .join("、");
+  const earned =
+    income &&
+    Array.from(income.totals, ([skill, amount]) => `${skill} ${formatCashChange(amount)}`).join(
+      "、",
+    );
   const spokenState =
     contest.phase === "active"
       ? `生效中，含本轮${progress}`
@@ -185,7 +190,9 @@ export function TrendStandings({
                 <RoundClose testid={TESTIDS.modalClose} />
               </header>
               <ScrollArea className="min-h-0">
-                {prize?.kind === "treasure" && <PrizeTreasures treasures={prize.treasures} />}
+                {prize?.kind === "treasure" && (
+                  <PrizeTreasures treasures={prize.treasures} income={income?.byTreasure} />
+                )}
                 {earned && <p>{earned}</p>}
                 <p>
                   {period}，{description}

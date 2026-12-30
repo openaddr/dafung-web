@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { readPublicActions } from "@app/fx/public-actions";
 import {
   armFirstTrend,
   armPhase,
@@ -63,7 +63,7 @@ it("单机末席额外回合也只领一次，轮末补给与下轮正常摸牌�
       expect(snapshot.players.map((s) => s.jinnangHandCount)).toEqual([3, 1, 3]);
       expect(snapshot.players[p.seat].jinnangHand).toEqual(g.players[p.seat].jinnangHand);
       expect(snapshot.trend).toBeNull();
-      const { groups } = readBroadcastHistory(snapshot, g.board);
+      const groups = readPublicActions(snapshot, g.board, 1);
       const settlement = broadcastReceipts(groups.filter((group) => group.kind === "roundEnd"));
       expect(
         settlement.filter((r) => r.kind === "notice" && r.title.includes("休养生息")),

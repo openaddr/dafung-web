@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { useStore } from "zustand";
 import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction } from "@app/fx/action-visibility";
+import type { PublicActionGroup } from "@app/fx/public-actions";
+import type { StrikePlayback } from "@app/fx/city-strike";
+import { actionCounterChain } from "@app/fx/counter-chain";
 import { cardMotionMs } from "@app/fx/timings";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Motion } from "@dafung/core/engine/theme";
@@ -126,20 +129,22 @@ export function useReactionReminder(
 
 /** 新窗已接管亮牌。只摘同回合紧邻的上一件行动，沿用播报里实际打出的识破和终判。 */
 export function previousCounterReceipt(
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   turn: number,
   board: SeatBoard,
+  playback: StrikePlayback,
+  progressSeq?: number,
 ) {
   const prior = groups.find((group) => group.kind === "turn" && group.turn === turn)?.actions[1];
   if (!prior?.verdict) return null;
-  const { verdict, receipts, targets } = prior;
+  const visible = visibleStrikeAction(prior, playback, progressSeq);
+  const { verdict, receipts, targets } = visible;
+  if (!verdict) return null;
   const result = receipts.find((row) => row.kind === "notice" && row.seq === verdict.seq);
   if (result?.kind !== "notice") throw new Error("识破结算缺少原计判词");
-  const order = verdict.before.flatMap((row) =>
-    row.kind === "notice" && row.response?.kind === "played"
-      ? [board.seats[row.response.seat].guohao]
-      : [],
-  );
+  const chain = actionCounterChain(visible);
+  if (!chain) throw new Error("识破结算缺少公开牌序");
+  const order = chain.links.map(({ card }) => board.seats[card.seat].guohao);
   const damage = receipts.flatMap((row) =>
     row.kind === "city" && row.damageLoss
       ? [`${board.cities[row.tileIndex].tile.name} ${row.damageLoss}`]
@@ -155,6 +160,7 @@ export function previousCounterReceipt(
 }
 
 export function ReactionAnnouncement({
+  titleRef,
   seq,
   order,
   text,
@@ -162,6 +168,7 @@ export function ReactionAnnouncement({
   pending,
   onMinimize,
 }: {
+  titleRef: RefObject<HTMLHeadingElement | null>;
   seq: number;
   order: number;
   text: string;
@@ -202,7 +209,7 @@ export function ReactionAnnouncement({
       data-next={order === 1 ? undefined : order % 2 === 0 ? "even" : "odd"}
     >
       <div data-testid={TESTIDS.reactionText} role="status" aria-atomic="true">
-        <h2 key={order} className="reaction-request-title" tabIndex={-1}>
+        <h2 ref={titleRef} key={order} className="reaction-request-title" tabIndex={-1}>
           {order > 1 && <span className="sr-only">第 {order} 次询问，</span>}
           {text}
         </h2>

@@ -13,6 +13,7 @@ import type {
   SeatPresentationState,
 } from "@dafung/core/protocol/seat-record";
 import { getAudio, type PlaybackStopMode } from "@app/fx/audio";
+import { alignPassedCities, marchAfter, MarchChoreography } from "@app/fx/march-choreography";
 import { currentMarchBonuses } from "@app/fx/march-bonuses";
 import type {
   CapitalSupply,
@@ -24,7 +25,7 @@ import type {
   TreasureExplorationEvent,
 } from "@app/fx/presentation";
 import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
-import { duelTies, RecentBroadcast } from "@app/fx/recent-broadcast";
+import { duelTies, PublicActions } from "@app/fx/public-actions";
 import { queuePendingReceipts, useFxStore } from "@app/fx/fxStore";
 import { pawnEffect, type PublicCardsCue } from "@app/fx/public-cards";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -57,7 +58,7 @@ function pendingHit(hit: PresentationEvent | undefined) {
 /** 待播块:play() 入队的表现单元(一批 = 一块)。 */
 interface QueuedChunk {
   readonly turn: number;
-  readonly duelWindowTurn: number | undefined;
+  readonly settlementTurn: number | undefined;
   /** 非零时队列还在播合批中的较早回合。 */
   lastTurnStart: number;
   /** 入队时刻(校准辅尺基准:批龄 = 出队时刻 − 本值)。 */
@@ -67,24 +68,12 @@ interface QueuedChunk {
   nextEvent: number;
   readonly boardPlayback: BoardPlayback;
   readonly publicCards: readonly PublicCardsCue[];
-  /** 每个实际回合只有一次行军。查阅旧补给不影响同席额外回合的行军。 */
-  readonly alignedMarchTurns: Map<number, "read" | "trade">;
+  readonly marches: MarchChoreography;
   readonly strikeSignal: AbortSignal;
   readonly impact: ReturnType<typeof pendingHit>;
 }
 
 const nowMs = (): number => performance.now();
-
-/** 查阅或接续操作直接交还已确认的行军收入，不补画过格和归账声。 */
-function alignPassedCities(through?: number, mover?: number) {
-  const { pendingSeatChanges, showSeatSkill } = useFxStore.getState();
-  for (const { passed } of pendingSeatChanges) {
-    if (passed?.source?.kind !== "city") continue;
-    const { march } = passed.source;
-    if (mover !== undefined && march.seat !== mover) continue;
-    if (through === undefined || march.turn <= through) showSeatSkill(passed);
-  }
-}
 
 /** 终局仍按拍揭晓回都恢复和到期燃烧。只有回到零防都城的恢复回执会清空伤害榜。 */
 function keepForVictory(event: PresentationEvent): boolean {
@@ -97,7 +86,7 @@ function keepForVictory(event: PresentationEvent): boolean {
 }
 
 export class SnapshotEffects {
-  readonly broadcasts = new RecentBroadcast();
+  readonly publicActions = new PublicActions();
 
   /** 各段行军和结算按到达顺序交接。同回合的攻城命中后，行军可以先走。 */
   private fxQueue: Promise<void> = Promise.resolve();
@@ -204,7 +193,7 @@ export class SnapshotEffects {
     }
     if (!verdicts.length) return;
     for (const card of verdicts) card.reading!.abort();
-    for (const group of this.broadcasts.store.getState()) {
+    for (const group of this.publicActions.store.getState()) {
       for (const action of group.actions) {
         const { verdict } = action;
         if (!verdict || !verdicts.some((card) => card.verdict === verdict.event)) continue;
@@ -256,28 +245,13 @@ export class SnapshotEffects {
     alignPassedCities(turn, seat);
     let latest: MarchReadout | null = null;
     for (const chunk of this.queued) {
-      for (const event of chunk.events) {
-        const march =
-          event.kind === "marchReadout"
-            ? event.readout
-            : event.kind === "diceRolled" || event.kind === "tokenMoved"
-              ? event.march
-              : undefined;
-        if (march?.seat !== seat || (turn !== undefined && march.turn > turn)) continue;
-        chunk.alignedMarchTurns.set(march.turn, march.turn === tradeTurn ? "trade" : "read");
-        if (event.kind === "marchReadout") latest = event.readout;
-      }
+      const stop = chunk.marches.align(chunk.events, seat, turn, tradeTurn);
+      if (stop) latest = stop;
     }
     useFxStore
       .getState()
       .setMarchReadout(latest?.stage === "arrived" ? { ...latest, aligned: true } : latest);
-    const { pendingSeatChanges } = useFxStore.getState();
-    const pending = pendingSeatChanges.filter(
-      ({ interception }) =>
-        interception?.mover !== seat || (turn !== undefined && interception.turn > turn),
-    );
-    if (pending.length !== pendingSeatChanges.length)
-      useFxStore.setState({ pendingSeatChanges: pending });
+    useFxStore.getState().playback.alignInterception(seat, turn);
     abandonMarch(id, turn);
   }
 
@@ -286,15 +260,8 @@ export class SnapshotEffects {
     const { marchReadout, marchArrival } = useFxStore.getState();
     let latest = marchReadout ?? (marchArrival?.stage === "arrived" ? marchArrival : null);
     for (const chunk of this.queued) {
-      for (const event of chunk.events.slice(chunk.boardPlayback.start)) {
-        if (event.kind === "marchReadout") latest = event.readout;
-        if (
-          event.kind === "diceRolled" ||
-          event.kind === "treasureExploration" ||
-          (event.kind === "publicCards" && event.enter === "root")
-        )
-          latest = null;
-      }
+      for (const event of chunk.events.slice(chunk.boardPlayback.start))
+        latest = marchAfter(latest, event);
     }
     return latest;
   }
@@ -408,9 +375,7 @@ export class SnapshotEffects {
       return chunk.events.slice(start).filter((event) => {
         // 平局后已用新响应窗亮过下一轮原骰，不重播上一轮。
         if (event.kind === "duelSigns" && event.contest === null) return false;
-        if (event.kind === "tokenMoved" || event.kind === "diceRolled")
-          return !event.march || !chunk.alignedMarchTurns.has(event.march.turn);
-        if (event.kind === "marchReadout") return !chunk.alignedMarchTurns.has(event.readout.turn);
+        if (chunk.marches.alignedEvent(event)) return false;
         if (
           event.kind === "supplyRain" &&
           event.sound &&
@@ -482,7 +447,7 @@ export class SnapshotEffects {
       this.cancelQueuedPlayback();
       finishPresentation();
       abandonAllMarches("aborted");
-      this.broadcasts.accept(state, events);
+      this.publicActions.accept(state, events);
       return;
     }
     // 亮牌或回都补给可能仍在排队。开窗或判胜到达即撤下旧提示，结算声照常随画面交接。
@@ -509,7 +474,7 @@ export class SnapshotEffects {
       useFxStore.getState().strike.pending,
       priorView?.kind === "pindian" && priorView.preview.kind !== "treasure"
         ? duelTies(
-            this.broadcasts.store.getState(),
+            this.publicActions.store.getState(),
             events[0].turn,
             priorView.preview.kind === "contest" ? priorView.preview.name : null,
           )
@@ -523,15 +488,16 @@ export class SnapshotEffects {
       : received;
     const strikeSignal = useFxStore.getState().strikeAbort.signal;
     const receipts = queuePendingReceipts(presentation, previousSeat === null);
-    // 普通批原样入队，终局播报只取本批末回合的攻城，不能带入旧批或漏掉被裁的回执。
+    // 普通批原样入队，终局只关联本批末回合的攻城，不能带入旧批或漏掉被裁的回执。
     const results = victory
       ? received.filter((row) => row.kind === "strikeResult")
       : receipts.strikes;
     const changes: SeatChange[] = [];
-    this.broadcasts.accept(state, events, results, {
+    this.publicActions.accept(state, events, results, {
       cues: extracted,
       starts: this.cursors.cueStarts,
       trades: this.cursors.trades,
+      skillIncomes: this.cursors.skillIncomes,
       changes,
       previous: previousSeat,
     });
@@ -539,18 +505,8 @@ export class SnapshotEffects {
     const { handDraws } = useFxStore.getState();
     if (victory) handDraws.clear();
     else if (selfSeat !== null && !prefersReducedMotion()) handDraws.prepare(selfSeat, changes);
-    // 播报按整批下标写回进度后，再查实际入队的首拍。
-    const firstProgress = presentation.find((event) => event.progress)?.progress;
-    if (this.playing || firstProgress) {
-      const { progress, pendingSeatChanges } = useFxStore.getState();
-      const start = progress === null && firstProgress;
-      if (start || changes.length) {
-        useFxStore.setState({
-          ...(start && { progress: start }),
-          ...(changes.length > 0 && { pendingSeatChanges: pendingSeatChanges.concat(changes) }),
-        });
-      }
-    }
+    // 公开行动按整批下标写回进度后，再查实际入队的首拍。
+    useFxStore.getState().playback.queue(presentation, changes, this.playing);
     if (victory === undefined && presentation.length === 0) return;
     const { explorations, duels } = receipts;
     const first = presentation[0];
@@ -569,18 +525,19 @@ export class SnapshotEffects {
         : null;
     const chunk: QueuedChunk = {
       turn: events.at(-1)!.turn,
-      duelWindowTurn: events.find(
+      settlementTurn: events.find(
         (event) =>
-          event.kind === "reactionOpened" &&
-          event.view.kind === "pindian" &&
-          event.view.preview.kind !== "treasure",
+          (event.kind === "trendContestChanged" && event.contest?.phase === "finished") ||
+          (event.kind === "reactionOpened" &&
+            event.view.kind === "pindian" &&
+            event.view.preview.kind !== "treasure"),
       )?.turn,
       lastTurnStart: this.cursors.lastTurnStart,
       enqueuedAt: nowMs(),
       events: presentation,
       nextEvent: 0,
       boardPlayback: { start: 0, stop: new AbortController() },
-      alignedMarchTurns: new Map(),
+      marches: new MarchChoreography(this.fxSink),
       strikeSignal,
       impact: pendingHit(presentation.at(-1)),
       publicCards: finale === null ? receipts.publicCards : [],
@@ -613,9 +570,7 @@ export class SnapshotEffects {
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(finale.scroll());
       if (!this.playing) {
-        const { progress, pendingSeatChanges } = useFxStore.getState();
-        if (progress !== null || pendingSeatChanges.length > 0)
-          useFxStore.setState({ progress: null, pendingSeatChanges: [] });
+        useFxStore.getState().playback.drain();
         this.onIdle?.();
       }
     };
@@ -652,7 +607,7 @@ export class SnapshotEffects {
             onEvent: () => {
               chunk.nextEvent++;
             },
-            alignedMarchTurns: chunk.alignedMarchTurns,
+            marches: chunk.marches,
             alignedSupplies: this.alignedSupplies,
             strikeSignal,
             alignedExplorations: this.alignedExplorations,
@@ -700,14 +655,14 @@ export class SnapshotEffects {
       isCurrent: () => this.queued.has(chunk),
       queuedCapitals: true,
       boardPlayback: chunk.boardPlayback,
-      supplyBeforeDuel: chunk.duelWindowTurn,
+      settlementTurn: chunk.settlementTurn,
       priorStrike: settlement,
       onEvent: (index) => {
         chunk.nextEvent = index + 1;
         if (index === chunk.lastTurnStart) chunk.lastTurnStart = 0;
         if (chunk.events[index] === chunk.impact?.hit) chunk.impact.release();
       },
-      alignedMarchTurns: chunk.alignedMarchTurns,
+      marches: chunk.marches,
       alignedSupplies: this.alignedSupplies,
       alignedExplorations: this.alignedExplorations,
       strikeSignal: chunk.strikeSignal,
@@ -740,17 +695,16 @@ export class SnapshotEffects {
     let upgrade = false;
     for (const chunk of backlog) {
       for (const event of chunk.events.slice(chunk.boardPlayback.start)) {
+        march = marchAfter(march, event);
         if (event.kind === "publicCards") {
           cards = event;
           if (event.enter === "root") {
-            march = null;
             keepStrike = false;
             fireTurn = undefined;
           }
         }
         if (event.kind === "diceRolled" || event.kind === "treasureExploration") {
           cards = null;
-          march = null;
           keepStrike =
             event.kind === "diceRolled" && fireTurn !== undefined && event.march?.turn === fireTurn;
           fireTurn = undefined;
@@ -761,7 +715,6 @@ export class SnapshotEffects {
           upgrade = event.loss?.origin === "upgrade";
         }
         if (event.kind === "roundOpened" && upgrade) keepStrike = false;
-        if (event.kind === "marchReadout") march = event.readout;
       }
     }
     if (fx.victoryPresentation?.phase === "prelude") fx.setVictoryPresentation(null);

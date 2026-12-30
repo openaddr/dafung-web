@@ -104,12 +104,19 @@ export function useReactionResponse(
     setResponse({ scope: reactionScope, opened: false, order: 0 });
   }
   const reading = useRef<HTMLDivElement>(null);
+  const responsePanel = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (reactionScope === null && !awaitingReceipt) setResponse(null);
   }, [reactionScope, awaitingReceipt]);
   useLayoutEffect(() => {
     if (reading.current !== null) reading.current.scrollTop = 0;
   }, [reactionScope]);
+  useLayoutEffect(() => {
+    // 同窗暂收后牌架先恢复有效牌位。仅在新窗或没有原牌位时从公告读起。
+    if (!responding || responsePanel.current!.contains(document.activeElement)) return;
+    title.current!.focus({ preventScroll: true });
+  }, [responding, responseKey]);
   useDialogStackSlot(responding && reactionVisible, false, () => {
     if (reactionLocked || !controller.interactive) return;
     if (march?.canClearMarchTarget) answer({ type: "back" });
@@ -138,13 +145,6 @@ export function useReactionResponse(
     march,
     marchChoiceScope,
     waitForReaction: responding || awaitingReceipt,
-    // 识破和拼点只知道本席有没有受问。拦检的城主随行军公告公开。
-    responder:
-      reactionVisible && !reactionLocked
-        ? seatView.seat
-        : liveWindow?.kind === "march" && liveWindow.ownerSeat !== seatView.seat
-          ? liveWindow.ownerSeat
-          : null,
     reactionVisible,
     reactionLocked,
     openReaction,
@@ -179,6 +179,7 @@ export function useReactionResponse(
     ) : null,
     panel: responding && (
       <div
+        ref={responsePanel}
         className="reaction-response"
         data-inspection={inspectionMarch !== null || undefined}
         data-exploring={
@@ -187,6 +188,7 @@ export function useReactionResponse(
       >
         <div className="reaction-reading" ref={reading}>
           <ReactionAnnouncement
+            titleRef={title}
             seq={reaction.hand.seq}
             order={response.order}
             text={reaction.notice.text}

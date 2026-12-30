@@ -41,7 +41,7 @@ const income = () => ({
   turn: 2,
   round: 1,
   complete: true,
-  rewards: [{ seat: 0, playerId: "p0", guohao: "魏", amount: 5, cashBefore: 10, cashAfter: 15 }],
+  rewards: [{ seat: 0, playerId: "p0", guohao: "魏", amount: 5, cashAfter: 15 }],
 });
 
 function listenForDraw() {

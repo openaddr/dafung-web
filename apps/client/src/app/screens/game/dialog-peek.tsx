@@ -49,7 +49,7 @@ function restoreDialogs(dialogs: Dialogs) {
 interface Reading {
   dialogs: Dialogs;
   restorePanel: (() => void) | null;
-  focus: HTMLElement | null;
+  focus: HTMLElement | SVGElement | null;
 }
 
 export function useGameDialogPeek({
@@ -65,6 +65,7 @@ export function useGameDialogPeek({
   accessory: boolean;
   panelRef: RefObject<HTMLElement | null>;
 }) {
+  const gameLayout = useRef<HTMLDivElement>(null);
   const surfaces = useRef(new Map<string, DialogPeekSurface>());
   const [session, setSession] = useState<Dialogs | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
@@ -100,9 +101,10 @@ export function useGameDialogPeek({
         panel === null || panel.hasAttribute("data-broadcast-scroll")
           ? null
           : rememberScroll(panel);
+      // 自动进入应答时，读屏焦点也可能在席位格、棋子或资源页签。
       const focus =
-        active instanceof HTMLElement &&
-        (panel?.contains(active) ||
+        (active instanceof HTMLElement || active instanceof SVGElement) &&
+        (gameLayout.current!.contains(active) ||
           Array.from(dialogs.values()).some(({ element }) => element.current?.contains(active)))
           ? active
           : null;
@@ -124,11 +126,19 @@ export function useGameDialogPeek({
     restoreReading.current = null;
     restoreDialogs(saved.dialogs);
     if (panelRef.current?.hasAttribute("data-broadcast-scroll") !== true) saved.restorePanel?.();
-    // Base UI 在弹层重新挂入焦点栈后解除 inert。
+    // Base UI 在弹层重新挂入焦点栈后解除 inert。期间若已接到下一问，撤回旧还焦。
+    let returning = true;
     queueMicrotask(() => {
-      if (saved.focus?.isConnected && !saved.focus.closest("[hidden], [inert], :disabled"))
+      if (
+        returning &&
+        saved.focus?.isConnected &&
+        !saved.focus.closest("[hidden], [inert], :disabled")
+      )
         saved.focus.focus({ preventScroll: true });
     });
+    return () => {
+      returning = false;
+    };
   }, [panelRef, reading]);
 
   const minimize = useCallback(
@@ -178,7 +188,7 @@ export function useGameDialogPeek({
   const reveal = useCallback(
     (dialogs: Dialogs, returnToDecision: boolean) => {
       const remaining = new Map(session);
-      let focusTarget: HTMLElement | undefined;
+      let focusTarget: HTMLElement | SVGElement | undefined;
       for (const id of dialogs.keys()) {
         remaining.delete(id);
         const target = returnFocus.current.get(id);
@@ -215,6 +225,7 @@ export function useGameDialogPeek({
   }, [hidden, reveal]);
 
   return {
+    gameLayout,
     resumeMenu,
     context: useMemo(
       () => ({ enabled, hidden, accessory, register, minimize }),
@@ -223,6 +234,7 @@ export function useGameDialogPeek({
     peeking,
     minimized: session !== null,
     readingSuspended: reading !== null,
+    dialogsSuspended: reading !== null && reading.dialogs.size > 0,
     priorityReady: priority === null || reading !== null,
     restoreButton,
     decisionMinimize,

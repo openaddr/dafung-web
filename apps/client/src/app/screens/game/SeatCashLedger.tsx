@@ -4,12 +4,11 @@ import { useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { useFxStore } from "@app/fx/fxStore";
-import { visibleBroadcast, visibleStrikeAction } from "@app/fx/recent-broadcast";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { seatCashEntries, type CashEntry } from "@app/fx/seat-cash-history";
 import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { RoundClose } from "@app/screens/shared/RoundClose";
-import type { useBroadcastHistory } from "./broadcast-reading";
+import type { useActionHistory } from "./action-history";
 import { CityInspectionContext } from "./city-inspection";
 import { CityQuickLookDialog } from "./CityQuickLook";
 import { CitySettlementPanel, signedMoney } from "./CitySettlementPanel";
@@ -97,16 +96,16 @@ export function SeatCashLedger({
   board,
   round,
   history,
+  groups,
   onInspectCity,
 }: Lookup & {
   seat: number;
-  history: ReturnType<typeof useBroadcastHistory>["history"];
+  history: ReturnType<typeof useActionHistory>["history"];
+  groups: readonly PublicActionGroup[];
 }) {
   const inspection = useContext(CityInspectionContext);
   if (!inspection) throw new Error("玩家收支缺少本局公开记录");
-  const { groups, turn, playback, progress, logFailure, log } = inspection;
-  const pending = useFxStore((s) => s.pendingSeatChanges);
-  const supplies = useFxStore((s) => s.pendingSupplies);
+  const { turn, logFailure, log } = inspection;
   const [selected, setSelected] = useState<string | null>(null);
   const { firstTurn, waiting, loadEarlier, hasMore } = history;
   const failure =
@@ -120,16 +119,14 @@ export function SeatCashLedger({
   const entries = useMemo(() => {
     const seen = new Set<string>();
     const rows: CashEntry[] = [];
-    for (const group of visibleBroadcast(groups.concat(history.groups), progress)) {
+    for (const group of groups.concat(history.groups)) {
       if (seen.has(group.id)) continue;
       seen.add(group.id);
-      for (const action of group.actions) {
-        const visible = visibleStrikeAction(action, playback, progress?.seq);
-        rows.push(...seatCashEntries(seat, board, group, visible, pending, supplies, log));
-      }
+      for (const action of group.actions)
+        rows.push(...seatCashEntries(seat, board, group, action, log));
     }
     return rows.sort((a, b) => b.turn - a.turn || a.actionId - b.actionId);
-  }, [groups, history.groups, progress, playback, pending, supplies, seat, board, log]);
+  }, [groups, history.groups, seat, board, log]);
   const current = entries.find((entry) => entry.id === selected);
   return (
     <section aria-label="近期收支" data-testid={TESTIDS.cashLedger} className="zl-cash-ledger">

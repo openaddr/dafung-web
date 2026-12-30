@@ -13,7 +13,7 @@ import type {
 import type { SeatBoard, WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
-import type { BroadcastAction } from "@app/fx/recent-broadcast";
+import type { PublicAction } from "@app/fx/public-actions";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { CityName } from "../CityLevelsDialog";
 import { CityPortrait } from "../TileThumb";
@@ -25,7 +25,7 @@ import { SCROLL_TESTIDS as T } from "./testids";
 interface BankruptcyScrollProps {
   debtor: Pick<WarlordDetails, "guohao" | "properties" | "treasures">;
   reservedTreasureId: string | null;
-  tradeUpgrade?: BroadcastAction["tradeUpgrade"];
+  tradeUpgrade?: PublicAction["tradeUpgrade"];
   seatBoard: SeatBoard;
   view: BankruptcyInteractionView;
   interactive: boolean;

@@ -2932,6 +2932,52 @@ it.each([
   else expect(modalQ(TESTIDS.jinnangDetail) === detail).toBe(true);
 });
 
+it.each([0, 1])(
+  "制衡洗回同名牌，公开张数先减后增，换入只公开实得张数（出牌席 %i）",
+  async (seat) => {
+    clock = installControlledClock({ monotonic: true });
+    const { el, controller } = startGame((e) => {
+      armPhase(e, { activeIndex: seat, turnPhase: "AwaitingJinnang" });
+      e.gainSkill(seat, "zhiheng");
+      giveJinnang(e, seat, ["冲车", "识破诡计", "冲车", "急行令"]);
+      setJinnangPiles(e, ["布防"], []);
+    });
+    click(q(el, TESTIDS.pileTreasures)!);
+    const exchange = { type: "useSkill", skillId: "zhiheng" } as const;
+    await act(async () =>
+      controller.play(exchange, {
+        ...exchange,
+        cards: [
+          { handIndex: 1, cardId: "识破诡计" },
+          { handIndex: 2, cardId: "冲车" },
+          { handIndex: 0, cardId: "冲车" },
+        ],
+      }),
+    );
+    const board = q(el, TESTIDS.noticeBanner)!;
+    expect(board.textContent).toMatch(/冲车−2.*识破诡计−1/);
+    const count = () => q(el, TESTIDS.seatAttr(seat, "hand"))!.textContent;
+    const reading = () => q(el, TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
+    expect(count()).toBe("1");
+    expect(reading()).toContain("锦囊 1 张");
+    if (seat === 0) expect(q(el, TESTIDS.jinnangToggle)!.textContent).toBe("锦囊1");
+    expect(board.textContent).not.toContain("+3");
+    expect(board.querySelector('[role="status"]')!.getAttribute("aria-label")).not.toContain(
+      "换入",
+    );
+    click(q(el, TESTIDS.pileSkills)!);
+    await clock.advance(PUBLIC_CARDS.enterMs);
+    expect(count()).toBe("4");
+    expect(reading()).toContain("锦囊 4 张");
+    expect(board.textContent).toContain("+3");
+    expect(board.textContent).not.toMatch(/布防|急行令/);
+    expect(board.querySelector('[role="status"]')!.getAttribute("aria-label")).toMatch(
+      /制衡.*弃置冲车 ×2、识破诡计 ×1，换入 3 张/,
+    );
+    expect(q(el, TESTIDS.pileSkills)!.getAttribute("aria-selected")).toBe("true");
+  },
+);
+
 it("旁观席停在珍宝页，连续拆桥按次揭晓实际弃牌和对应席位张数", async () => {
   clock = installControlledClock({ monotonic: true });
   const { el, controller, engine } = startGame((e) => {
@@ -2956,6 +3002,19 @@ it("旁观席停在珍宝页，连续拆桥按次揭晓实际弃牌和对应席�
   expect(result()?.getAttribute("aria-label")).toContain(engine.players[3].guohao + "弃置火烧连营");
   expect(board.textContent).toContain("火烧连营");
   expect([hand(2), hand(3)]).toEqual(["0", "0"]);
+  const drops = controller.publicActions
+    .getState()[0]
+    .actions.flatMap(({ receipts }) =>
+      receipts.flatMap((row) =>
+        row.kind === "notice" && row.outcome?.kind === "dismantle"
+          ? [[row.seat, row.outcome.cardId]]
+          : [],
+      ),
+    );
+  expect(drops).toEqual([
+    [3, "火烧连营"],
+    [2, "冲车"],
+  ]);
   expect(q(el, TESTIDS.pileTreasures)!.getAttribute("aria-selected")).toBe("true");
 });
 
@@ -2988,6 +3047,13 @@ it.each([true, false])("拆桥在识破链结束才区分无牌可弃和被识�
   expect(label).not.toContain("弃置");
   expect(hand()).toBe("0");
   expect(board.textContent).not.toContain("−1");
+  const [action] = controller.publicActions.getState()[0].actions;
+  expect(action.source).toEqual({ kind: "jinnang", cardId: "过河拆桥", seat: 1 });
+  const drop = action.receipts.find(
+    (row) => row.kind === "notice" && row.outcome?.kind === "dismantle",
+  );
+  if (restore) expect(drop).toMatchObject({ seat: 2, outcome: { cardId: null } });
+  else expect(drop).toBeUndefined();
 });
 
 it("吸附到兵粮寸断时只留受计席的跳摸状态，不重斩粮袋", async () => {
@@ -3007,6 +3073,32 @@ it("吸附到兵粮寸断时只留受计席的跳摸状态，不重斩粮袋", a
   expect(table.getAttribute("aria-label")).toContain(engine.players[2].guohao + "跳过下次摸牌");
   expect(q(el, TESTIDS.seatLocate(2))!.getAttribute("aria-label")).toContain("锦囊 1 张，兵粮寸断");
   expect(el.querySelector('[data-card-motion="skipDraw"]')).toBeNull();
+});
+
+it("连续三席最终各有一张锦囊，资源页仍能区分跳摸、空堆和摸到最后一张", async () => {
+  changeMotion("reduce");
+  const { el, engine, controller, writeEngine } = startGame((e) => {
+    const first = e.roundAnchor;
+    armPhase(e, { activeIndex: first, turnPhase: "AwaitingJinnang" });
+    for (const seat of e.players.keys()) giveJinnang(e, seat, ["冲车"]);
+    giveJinnang(e, first, ["兵粮寸断"]);
+    giveJinnang(e, (first + 3) % 4, []);
+    const card = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+    e.submitCommand(card);
+    e.submitCommand({ ...card, targets: [(first + 1) % 4] });
+    setJinnangPiles(e, [], []);
+  });
+  click(q(el, TESTIDS.pileSkills)!);
+  for (const reason of ["已跳过摸牌", "锦囊已空", "摸牌 1 张"]) {
+    writeEngine((e) => {
+      armPhase(e, { turnPhase: "AwaitingDecision" });
+      if (reason === "摸牌 1 张") setJinnangPiles(e, ["投石"], []);
+    });
+    await act(async () => controller.play({ type: "endDecision" }));
+    const seat = q(el, TESTIDS.seatLocate(engine.activeIndex))!;
+    expect(seat.getAttribute("aria-label")).toContain("锦囊 1 张");
+    expect(seat.getAttribute("aria-label")).toContain(reason);
+  }
 });
 
 describe("军情密探即时窥探弹层", () => {

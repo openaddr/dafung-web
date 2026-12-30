@@ -1,85 +1,7 @@
-import {
-  firstBroadcastTurn,
-  readBroadcastHistory,
-  type BroadcastGroup,
-} from "@app/fx/recent-broadcast";
 import type { Board } from "@dafung/core/engine/board";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
-
-interface Archive {
-  firstTurn: number;
-  through: number;
-  groups: readonly BroadcastGroup[];
-}
-
-const NO_GROUPS: readonly BroadcastGroup[] = [];
-
-export function useBroadcastHistory(active: boolean, snapshot: SeatSnapshot, board: Board) {
-  const [archive, setArchive] = useState<Archive | null>(null);
-  const [failure, setFailure] = useState<{ gap: boolean; message: string } | null>(null);
-  const latestFirst = firstBroadcastTurn(snapshot.turnNumber);
-  const firstTurn = archive === null ? latestFirst : archive.firstTurn;
-  const gap = archive !== null && archive.through < latestFirst - 1;
-  const hasMore = firstTurn > 1 || gap;
-  // 事件可先于公开日志到达。读到下一回合后，才知道上一回合的轮末账已齐。
-  const tail = snapshot.log.at(-1);
-  const waiting = hasMore && (tail === undefined || tail.turn < latestFirst);
-
-  const beginReading = useCallback(() => {
-    setArchive((current) =>
-      current === null
-        ? { firstTurn: latestFirst, through: latestFirst - 1, groups: NO_GROUPS }
-        : current,
-    );
-  }, [latestFirst]);
-  const reset = useCallback(() => {
-    setArchive(null);
-    setFailure(null);
-  }, []);
-  const loadEarlier = useCallback(() => {
-    try {
-      if (gap) {
-        const page = readBroadcastHistory(snapshot, board, latestFirst - 1, archive.through + 1);
-        setArchive({
-          firstTurn,
-          through: latestFirst - 1,
-          groups: page.groups.concat(archive.groups),
-        });
-      } else {
-        const page = readBroadcastHistory(snapshot, board, firstTurn - 1);
-        setArchive({
-          firstTurn: page.firstTurn,
-          through: latestFirst - 1,
-          groups: archive === null ? page.groups : archive.groups.concat(page.groups),
-        });
-      }
-      // 补上实时窗口移出的回合后，原来翻页失败的重试入口仍指向原页。
-      if (!gap || failure?.gap) setFailure(null);
-    } catch (error) {
-      beginReading();
-      setFailure({ gap, message: error instanceof Error ? error.message : String(error) });
-    }
-  }, [archive, beginReading, board, failure, firstTurn, gap, latestFirst, snapshot]);
-  // 阅读时固定旧端。实时窗口向前滑动或短断跨过多回合时，只补退出窗口的那一段。
-  useLayoutEffect(() => {
-    if (active && gap && !waiting && !failure?.gap) loadEarlier();
-  }, [active, failure, gap, loadEarlier, waiting]);
-
-  return {
-    reading: archive !== null,
-    beginReading,
-    reset,
-    history: {
-      groups: archive === null ? NO_GROUPS : archive.groups,
-      firstTurn,
-      hasMore,
-      waiting,
-      failure: failure?.message,
-      loadEarlier,
-    },
-  };
-}
+import { useActionHistory } from "./action-history";
 
 interface BroadcastAnchor {
   gameId: string;
@@ -127,7 +49,7 @@ export function useBroadcastReading(
   snapshot: SeatSnapshot,
   board: Board,
 ) {
-  const { reading, history, beginReading, reset } = useBroadcastHistory(active, snapshot, board);
+  const { reading, history, beginReading, reset } = useActionHistory(active, snapshot, board);
   const [expandedAction, setExpandedAction] = useState<number | null>(null);
   const anchor = useRef<BroadcastAnchor | null>(null);
   const lastScrollTop = useRef<number | null>(0);

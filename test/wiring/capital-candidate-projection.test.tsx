@@ -12,7 +12,7 @@ import { TESTIDS } from "@app/screens/game/testids";
 import guanzhong from "../../packages/core/maps/guanzhong.json";
 import { ensureHappyDom, releaseHappyDom } from "./happy-dom-register";
 
-it("换席后城楼仍是上批贴图时，图上序号立即跟随本席候选并撤下旧印", async () => {
+it("换席后图上序号立即跟随本席候选并撤下旧印", async () => {
   const map = loadMap(guanzhong);
   const game = new GameEngine(map.board, map.catalog, createDice(7), {
     seats: ["魏", "蜀"].map((name) => ({ name, guohao: name, isBot: false })),
@@ -30,7 +30,6 @@ it("换席后城楼仍是上批贴图时，图上序号立即跟随本席候选�
     });
     return cities;
   };
-  const painted = readCities();
   const previous = [...game.offeredCapitals];
   expect(game.pickCapital(game.currentSetupPlayerIndex, previous[0]).ok).toBe(true);
   const layout = computeBoardLayout(map.board, { mapId: "guanzhong", width: 293, height: 286 });
@@ -42,7 +41,7 @@ it("换席后城楼仍是上批贴图时，图上序号立即跟随本席候选�
     act(() =>
       root.render(
         <svg>
-          <BoardCityTargets layout={layout} cities={readCities()} paintedCities={painted} />
+          <BoardCityTargets layout={layout} cities={readCities()} ready />
         </svg>,
       ),
     );

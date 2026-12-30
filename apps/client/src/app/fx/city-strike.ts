@@ -1,7 +1,6 @@
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import type { BoardAnchor } from "@app/components/board/board-viewport";
-import { cityFireState, shieldExpiryText } from "@app/components/board/city-scene";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
@@ -10,13 +9,7 @@ import type { HoldingRecord } from "@dafung/core/engine/player-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
-import type {
-  CapitalSupply,
-  CityDamageSound,
-  CityPurchase,
-  LevyPayment,
-  SellerCash,
-} from "./presentation";
+import type { CityDamageSound, LevyPayment, PresentationEvent, SellerCash } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
 import { nextReceiptIndex } from "./settlement-receipt";
 
@@ -90,7 +83,6 @@ export interface StrikeReward {
   playerId: string;
   guohao: string;
   amount: number;
-  cashBefore: number;
   cashAfter: number;
 }
 
@@ -107,7 +99,6 @@ interface StrikeChange {
   beforeShield: number;
   shield: number;
   /** 退盾前后可能属于不同批次，播到本笔时才切换到期说明。 */
-  beforeShieldBatches?: CityShield | null;
   shieldBatches?: CityShield | null;
   shieldLoss: number;
   defenseLoss: number;
@@ -364,7 +355,6 @@ export function cityStatusChange(
     loss: {
       ...change,
       beforeHolding: before.beforeHolding,
-      beforeShieldBatches: before.shield,
       sourceSeat: expired ? null : strike.seat,
       owner,
       ownerColorIndex: state.players[owner].colorIndex,
@@ -418,7 +408,6 @@ export function cityImprovement(
       beforeLevel: before.level,
       beforeDefense: before.defense,
       beforeShield: shield,
-      beforeShieldBatches: batches,
       shieldBatches: batches,
       beforeBurning: before.burning,
       level,
@@ -555,7 +544,6 @@ export function addStrikeReward(
     playerId: id,
     guohao,
     amount: delta,
-    cashBefore: cityReward.cashAfter - delta,
     cashAfter: cityReward.cashAfter,
   });
 }
@@ -631,15 +619,19 @@ export interface CityIncome {
   turn: number;
   round: number;
   complete: boolean;
+  /** 跨批时，主动查阅可先结清至本轮已收到的末城。 */
+  throughTile?: number;
   rewards: StrikeReward[];
 }
 
-export type PendingPayment = StrikeResult | CityIncome | SellerCash | LevyPayment;
+export type PendingPayment =
+  | Extract<PresentationEvent, { kind: "strikeResult" }>
+  | CityIncome
+  | SellerCash
+  | LevyPayment;
 
 export interface StrikePlayback {
   pending: readonly PendingPayment[];
-  /** 后一笔被先查阅时，前一笔的起始余额需要计入已经揭晓的实收。 */
-  inspected?: WeakMap<PendingPayment, ReadonlyMap<number, number>>;
   income?: CityIncome;
   frame: StrikeFrame | null;
 }
@@ -677,181 +669,6 @@ export function pendingCities(item: StrikePlayback["pending"][number]): StrikeCi
   if (item.kind !== "strikeResult") return [];
   if (item.group) return item.group.cities;
   return item.loss === null ? [] : [{ strike: item.strike, loss: item.loss }];
-}
-
-/** 前台只遮住尚未揭晓的读数。当前对局、决策和查询始终由座位副本提供。 */
-export function strikePlaque(
-  { pending, frame }: StrikePlayback,
-  tile: number,
-  locatedSeat?: number,
-) {
-  const cities = pending.flatMap(pendingCities).filter(({ strike }) => strike.tileIndex === tile);
-  const first = cities[0];
-  if (!first) return null;
-  const frames = frame === null ? [] : strikeFrames(frame);
-  const revealed = frames.some(({ strike, loss }) => strike === first.strike && loss !== null);
-  const shownShield = revealed ? first.loss.shield : first.loss.beforeShield;
-  const batches = revealed ? first.loss.shieldBatches : first.loss.beforeShieldBatches;
-  const shieldExpiry = batches == null ? null : shieldExpiryText(batches, first.loss.ownerGuohao);
-  const previousFire = cities.find(({ loss }) => loss.beforeBurning !== undefined)?.loss
-    .beforeBurning;
-  const result = cities.find(
-    (item): item is StrikeCity & { loss: Extract<StrikeLoss, { level: number }> } =>
-      item.loss.beforeLevel !== undefined,
-  );
-  if (!result)
-    return {
-      shieldExpiry,
-      shieldPoints: shownShield,
-      ...(previousFire && cityFireState(previousFire)),
-    };
-  const city = frames.find(({ strike }) => strike === result.strike);
-  const { beforeLevel, beforeDefense, defenseLoss, level, defense, shield } = result.loss;
-  const stage = city?.stage;
-  // 同批先退盾，无盾城等扣防拍才消耗旧火。
-  const waiting =
-    stage === "shield" && result.loss.origin === "burning" && result.loss.shieldLoss === 0;
-  // 有城损回执时必有命中前的火势，更早的净化也须等落线后才熄火。
-  const fire = city && city.loss !== null && !waiting ? result.loss.burning : previousFire!;
-  const marks = {
-    shieldExpiry,
-    ...((result.loss.impact === "capitalBreached" || result.loss.rankingCleared) && {
-      isCapital: true,
-    }),
-    ownerColorIndex: result.loss.ownerColorIndex,
-    ownerGuohao: result.loss.ownerGuohao,
-    // 定位与读屏保留原主到接城拍，不能先按批末副本圈出新主的城。
-    isSeatHolding: result.loss.owner === locatedSeat,
-    ...cityFireState(fire),
-  };
-  switch (stage) {
-    case "taken":
-    case "retained":
-    case "paid": {
-      const { takeover } = result.loss;
-      if (takeover === null) return { ...marks, level, defense, shieldPoints: shield };
-      const { ownerColorIndex, ownerGuohao } = takeover;
-      return {
-        ...marks,
-        ownerColorIndex,
-        ownerGuohao,
-        isSeatHolding: takeover.toSeat === locatedSeat,
-        level: takeover.level,
-        defense: takeover.defense,
-        shieldPoints: 0,
-      };
-    }
-    case "shield":
-      return { ...marks, level: beforeLevel, defense: beforeDefense, shieldPoints: shield };
-    case "defense":
-    case "vacated":
-    case "capitalBreach":
-      return {
-        ...marks,
-        level: beforeLevel,
-        defense: beforeDefense - defenseLoss,
-        shieldPoints: shield,
-      };
-    case "lowered":
-      return { ...marks, level, defense: 0, shieldPoints: shield };
-    case "upgrade":
-    case "restore":
-    case "rebuilt":
-      return { ...marks, level, defense, shieldPoints: shield };
-    default:
-      return { ...marks, level: beforeLevel, defense: beforeDefense, shieldPoints: shownShield };
-  }
-}
-
-/** 城况、当前伤害榜、回执与名下城池一起揭晓，收款仍等铜钱抵达。 */
-export function strikeRevealed({ stage, loss }: StrikeFrame, grouped: boolean) {
-  if (!loss) return false;
-  if (stage === "paid" || stage === "rebuilt" || stage === "taken" || stage === "retained")
-    return true;
-  if (grouped) return stage === "defense" && (loss.impact === "hit" || loss.impact === null);
-  return (
-    stage === "capitalBreach" ||
-    (stage === "defense" && loss.takeover === null && loss.level === loss.beforeLevel)
-  );
-}
-
-/** 第一笔尚未揭晓的变化前，已含同城此前每击。合批与跨批都按待播次序取值。 */
-export function pendingHoldings({ pending, frame }: StrikePlayback) {
-  const before = new Map<string, { seat: number; holding: HoldingRecord }>();
-  const shown = frame === null ? [] : strikeFrames(frame);
-  for (const item of pending) {
-    for (const { strike, loss } of pendingCities(item)) {
-      const city = shown.find((entry) => entry.strike === strike);
-      if (city && strikeRevealed(city, frame?.group !== undefined)) continue;
-      const holding = loss.beforeHolding;
-      if (!holding) throw new Error(`缺少揭晓前的持有记录：${strike.cityName}`);
-      if (!before.has(holding.propertyId))
-        before.set(holding.propertyId, { seat: loss.owner, holding });
-    }
-  }
-  return before;
-}
-
-export function pendingStrikeCash(
-  { pending, frame, income, inspected }: StrikePlayback,
-  seat: number,
-  supply?: CapitalSupply,
-  purchase?: CityPurchase,
-): number | null {
-  // 购地前仍可有攻城入账，购地后的燃烧与守城收益不能提前带出扣款。
-  const landing = supply && (!purchase || supply.turn < purchase.turn) ? supply : purchase;
-  for (const item of pending) {
-    const shown = (before: number) => {
-      const amount = inspected?.get(item)?.get(seat);
-      // 先看后续扣款时，若这笔钱来自尚未到账的前一笔，仍待交割，避免显出负数。
-      return amount === undefined || before + amount < 0 ? before : before + amount;
-    };
-    if (
-      landing &&
-      (landing.turn < item.turn ||
-        (landing.turn === item.turn &&
-          (item.kind === "cityIncome" ||
-            (item.kind === "strikeResult" && item.loss?.origin === "burning"))))
-    )
-      return landing.cashBefore;
-    if (item.kind === "levy") {
-      const before = item.balances.get(seat);
-      if (before !== undefined) return shown(before);
-      continue;
-    }
-    if (item.kind === "treasureTraded" || item.kind === "sellerChange") {
-      if (item.kind === "treasureTraded" && item.buyerSeat === seat)
-        return shown(item.buyerCashBefore);
-      if (item.sellerSeat === seat)
-        return shown(
-          item.kind === "sellerChange" ? item.cashBefore : item.sellerCashAfter - item.price,
-        );
-      continue;
-    }
-    if (item.kind === "cityIncome") {
-      // 玩家查阅过本轮的一部分。其余回执等到末笔再揭晓，已公开的余额保留。
-      if (income?.round === item.round) {
-        const paid = income.rewards.find((entry) => entry.seat === seat);
-        if (paid) return shown(paid.cashAfter);
-      }
-      const reward = item.rewards.find((entry) => entry.seat === seat);
-      if (reward) return shown(reward.cashBefore);
-      continue;
-    }
-    // 取这席第一笔收支。若先得奖再失守，实扣后的余额已含前城奖励。
-    // 保旗拍只报实扣，整批归账时再显示余额，避免提前入账或从旧余额扣出负数。
-    for (const { strike, loss } of pendingCities(item)) {
-      if (loss.owner === seat && loss.capitalLoss !== null) {
-        const { amount, cashAfter } = loss.capitalLoss;
-        const current = frame && strikeFrames(frame).find((city) => city.strike === strike);
-        if (current?.stage === "retained" || current?.stage === "paid") return shown(cashAfter);
-        return shown(cashAfter + amount);
-      }
-      const reward = loss.rewards.find((item) => item.seat === seat);
-      if (reward) return shown(reward.cashBefore);
-    }
-  }
-  return landing ? landing.cashBefore : null;
 }
 
 export interface StrikeCashReceipt {

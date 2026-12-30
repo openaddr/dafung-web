@@ -5,12 +5,19 @@ import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { SeatPresentationState, SeatReaction } from "@dafung/core/protocol/seat-record";
 import { tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import { tokenAnchorOf } from "./city-strike";
-import { addMarchOrder, addMarchSkill, recordMarchBonus, type MarchBonus } from "./march-bonuses";
+import {
+  addMarchOrder,
+  addMarchSkill,
+  marchPlan,
+  recordMarchBonus,
+  type MarchBonus,
+} from "./march-bonuses";
 import { lastMarchRoad } from "./presentation";
 import type {
   CapitalSupply,
   MarchArrival,
   MarchInspection,
+  MarchLanding,
   MarchMoving,
   MarchRoll,
   MarchSegmentFrames,
@@ -33,17 +40,18 @@ type ArrivalEvent = Extract<GameEvent, { kind: "marchArrived" | "capitalHalt" }>
 /** 实时读数和历史播报共用落点，亮牌和连线还需要拦停者的棋子和座位。 */
 export function marchLanding({ board, players }: SeatPresentationState, event: ArrivalEvent) {
   const { tileIndex } = event;
-  const arrival = {
+  const arrival: MarchLanding = {
     tileIndex,
     cityName: board.at(tileIndex).name,
     walked: event.path.traversed.length,
+    passed: event.path.traversed.slice(0, -1),
     capitalHalt: event.kind === "capitalHalt",
   };
   if (event.kind === "capitalHalt" || event.interceptedBy === undefined) return { arrival };
   const { seat, cardId } = event.interceptedBy;
   const { id, guohao } = eventSeatPlayer(players, seat, event.kind);
   return {
-    arrival: { ...arrival, interceptedBy: { guohao, cardId } },
+    arrival: { ...arrival, interceptedBy: { seat, guohao, cardId } },
     interception: { seat, playerId: id, cardId },
   };
 }
@@ -171,9 +179,7 @@ export function createMarchExtractor(
     const roll: ExtractedMarch = {
       seat,
       turn: ev.turn,
-      die: ev.die,
-      totalSteps: ev.totalSteps,
-      ...(bonuses.length > 0 && { bonuses }),
+      ...marchPlan(ev, bonuses),
       from: tokens[seat].position,
     };
     cursors.marchRoll = roll;

@@ -2,13 +2,14 @@ import type { StrikePlayback } from "./city-strike";
 import type { BroadcastNotice } from "./broadcast-notice";
 import type { CitySettlementRow, LandingCashSettlement, RoundSettlement } from "./city-settlement";
 import type { ActionProgress, CapitalSupply, SeatChange } from "./presentation";
-import { visibleStrikeAction, type BroadcastAction, type BroadcastGroup } from "./recent-broadcast";
+import { visibleStrikeAction } from "./action-visibility";
+import { actionsInTurn, type PublicAction, type PublicActionGroup } from "./public-actions";
 import { inspectedStrike } from "./settlement-reading";
 
 export interface CityHit {
   readonly actionId: number;
   readonly id: number;
-  readonly source: BroadcastAction["source"];
+  readonly source: PublicAction["source"];
   readonly damage: NonNullable<CitySettlementRow["damage"]>;
   readonly protected: boolean;
   readonly borrowedCard?: string;
@@ -34,7 +35,7 @@ type CityPayment = Pick<CityHit, "actionId" | "id"> &
 export type CityTurnChange = CityHit | CityAid | CityPayment;
 
 /** 投石、冲车一手只击一城，收牌看同一手已揭晓的原城主回执。 */
-function borrowedCard(shown: BroadcastAction, damage: CityHit["damage"]) {
+function borrowedCard(shown: PublicAction, damage: CityHit["damage"]) {
   if (damage.origin !== "jinnang") return undefined;
   for (const row of shown.receipts)
     if (row.kind === "notice" && row.seat === damage.seat && row.outcome?.kind === "borrow")
@@ -44,7 +45,7 @@ function borrowedCard(shown: BroadcastAction, damage: CityHit["damage"]) {
 
 /** 点城与开疆拓土共用落印和归账时点。查阅过的同城行动可先于其他城结清。 */
 export function revealedCityAction(
-  action: BroadcastAction,
+  action: PublicAction,
   playback: StrikePlayback,
   progress: ActionProgress | null,
   pendingSeats: readonly SeatChange[],
@@ -60,9 +61,9 @@ export function revealedCityAction(
   return visibleStrikeAction(action, playback, progress?.seq);
 }
 
-/** 实时组与公开日志恢复的组走同一读口。播报新行动在前，逐城回查按实际发生顺序。 */
+/** 实时与归座都从公开行动中逐城读取已经揭晓的回执。 */
 export function readCityDamage(
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   turn: number,
   tileIndex: number,
   playback: StrikePlayback,
@@ -71,11 +72,7 @@ export function readCityDamage(
   pendingSeats: readonly SeatChange[] = [],
 ) {
   const changes: CityTurnChange[] = [];
-  const actions = groups
-    .filter((group) => group.turn === turn)
-    .flatMap((group) => group.actions)
-    .sort((a, b) => a.id - b.id);
-  for (const action of actions) {
+  for (const action of actionsInTurn(groups, turn)) {
     const shown = revealedCityAction(action, playback, progress, pendingSeats);
     if (!shown) continue;
     for (const row of shown.receipts) {
@@ -109,7 +106,11 @@ export function readCityDamage(
       changes.push({
         actionId: action.id,
         id: row.id,
-        source: action.source,
+        // 同一次回合收尾可结算不同玩家留下的燃烧。每城只认当击的施火者。
+        source:
+          row.damage.origin === "burning"
+            ? { kind: "settlement", seat: row.damage.sourceSeat }
+            : action.source,
         damage: row.damage,
         protected: row.damage.protected,
         borrowedCard: borrowedCard(shown, row.damage),

@@ -13,9 +13,11 @@ import {
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { recordTradePress } from "@app/frameDiag";
 import { useFxStore } from "@app/fx/fxStore";
+import { deliveredTreasure } from "@app/fx/city-settlement";
 import type { ActionProgress, ArrivalContext } from "@app/fx/presentation";
 import type { StrikePlayback } from "@app/fx/city-strike";
-import { visibleStrikeAction, type BroadcastGroup } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction } from "@app/fx/action-visibility";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import {
   DialogPeekDecision,
   DialogPeekInspection,
@@ -345,7 +347,7 @@ function TreasureTradeContent({
 
 /** 下一席在途或仍等城主答复时保留上笔实收，其他落步将它交回播报历史。 */
 export function tradeReceipt(
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   progress: ActionProgress | null,
   playback: StrikePlayback,
   seats: readonly BoardSeat[],
@@ -359,9 +361,7 @@ export function tradeReceipt(
       if (progress && action.id > progress.actionId) continue;
       if (action.march && group.turn !== keepReceiptTurn) return null;
       if (!action.trade) continue;
-      const trade = visibleStrikeAction(action, playback).receipts.find(
-        (row) => row.kind === "trade",
-      );
+      const trade = deliveredTreasure(visibleStrikeAction(action, playback).receipts);
       if (!trade) continue;
       return (
         <div className="treasure-trade-receipt">

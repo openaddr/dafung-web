@@ -11,8 +11,7 @@ export type ResourceTab = "jinnang" | "treasures" | "skills" | "broadcast";
 interface PileButtonsProps {
   handEntry: Ref<HTMLButtonElement>;
   inert: boolean;
-  player: Pick<SnapshotPlayer, "treasures" | "heldSkills">;
-  handCount: number;
+  player: Pick<SnapshotPlayer, "treasures" | "heldSkills" | "jinnangHandCount">;
   handReady: boolean;
   skillReady: boolean;
 }
@@ -21,11 +20,11 @@ export const PileButtons = memo(function PileButtons({
   handEntry,
   inert,
   player,
-  handCount,
   handReady,
   skillReady,
 }: PileButtonsProps) {
   const touch = useButtonTouch(inert);
+  const handCount = player.jinnangHandCount;
   const treasureCount = player.treasures.length;
   const skillCount = player.heldSkills.length;
   return (

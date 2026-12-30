@@ -19,7 +19,8 @@ import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import { recordMarch, type MarchEnd, type MarchReset, type MarchTrace } from "@app/frameDiag";
 import { motionPreference, prefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
-import { landingRoll } from "./march-bonuses";
+import { marchPlan } from "./march-bonuses";
+import { actionsInTurn, type PublicActionGroup } from "./public-actions";
 import { FX, getCatchupScale, MARCH, nextFrame, scStage, waitForPlayback } from "./timings";
 import type {
   MarchCues,
@@ -39,6 +40,7 @@ const tokenCenters = new WeakMap<HTMLElement, CityCenters>();
 export function restoreMarch(
   snapshot: SeatSnapshot,
   board: Board,
+  groups: readonly PublicActionGroup[],
   known: MarchReadout | null = null,
 ): void {
   const path = snapshot.lastMove;
@@ -73,26 +75,34 @@ export function restoreMarch(
     useFxStore.setState({ marchArrival: { ...known, aligned: true } });
     return;
   }
-  // 拦检可能提前止步，计划取公开掷骰，实走只取已确认的路径。
-  const roll =
-    snapshot.treasureVisitor || snapshot.pendingLand ? landingRoll(snapshot, seat) : null;
+  const trail = { seat, origin, tileIndex: path.landIndex, lastRoad: lastMarchRoad(path) };
+  if (!snapshot.treasureVisitor && !snapshot.pendingLand) {
+    useFxStore.setState({ marchArrival: { stage: "restored", ...trail } });
+    return;
+  }
+  // 仅凭摘要接手落地抉择时，同一次公开行军既有原骰和计划，也有实际拦停者。
+  const turn = snapshot.turnNumber;
+  const actions = actionsInTurn(groups, turn);
+  const march = actions.find((action) => action.march?.seat === seat)?.march;
+  if (
+    !march ||
+    march.die === null ||
+    march.totalSteps === null ||
+    march.arrival?.tileIndex !== path.landIndex
+  )
+    throw new Error("落地抉择缺少本回合的公开行军与落点");
+  const { guohao, colorIndex } = snapshot.players[seat];
   useFxStore.setState({
     marchArrival: {
-      stage: "restored",
-      seat,
-      origin,
-      tileIndex: path.landIndex,
-      lastRoad: lastMarchRoad(path),
-      ...(roll && {
-        progress: {
-          stage: "restored",
-          seat,
-          turn: snapshot.turnNumber,
-          tileIndex: path.landIndex,
-          ...roll,
-          walked: path.traversed.length,
-        },
-      }),
+      ...trail,
+      ...march.arrival,
+      stage: "arrived",
+      turn,
+      guohao,
+      colorIndex,
+      ...marchPlan({ die: march.die, totalSteps: march.totalSteps }, march.bonuses),
+      ownCapital: path.landIndex === path.capitalIndex,
+      aligned: true,
     },
   });
 }

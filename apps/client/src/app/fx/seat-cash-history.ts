@@ -1,34 +1,12 @@
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { CitySettlementReadout } from "./city-settlement";
-import type { BroadcastAction, BroadcastGroup } from "./recent-broadcast";
-import type { SeatChange, CapitalSupply } from "./presentation";
+import { settlementCash } from "./settlement-reading";
+import type { PublicAction, PublicActionGroup } from "./public-actions";
+import type { PaymentEvent } from "./skill-income";
 import { activeSkillById } from "@dafung/core/engine/skills";
 
 type Row = CitySettlementReadout[number];
-
-/** 横征可逐席触发渔利，按最近的实付查。托管交割先有成交行，银行债则在渔利之后才发布清偿。 */
-function triggeringPayment(receipts: CitySettlementReadout, index: number) {
-  for (let i = index - 1; i >= 0; i--) {
-    const item = receipts[i];
-    if (
-      (item.kind === "trade" && item.price > 0) ||
-      (item.kind === "landingCash" && item.reason === "stock" && item.amount < 0) ||
-      (item.kind === "notice" &&
-        item.cashReason === "levyAll" &&
-        item.figure?.kind === "money" &&
-        item.figure.amount < 0) ||
-      (item.kind === "city" &&
-        item.cash.some((pay) => pay.kind === "capitalLoss" && pay.amount < 0))
-    )
-      return item;
-  }
-  for (let i = index + 1; i < receipts.length; i++) {
-    const item = receipts[i];
-    if (item.kind === "bankruptcy" && item.amountPaid > 0) return item;
-  }
-  throw new Error("渔利缺少触发失银的回执");
-}
 
 export interface CashEntry {
   id: string;
@@ -46,10 +24,8 @@ export interface CashEntry {
 export function seatCashEntries(
   seat: number,
   board: SeatBoard,
-  group: BroadcastGroup,
-  action: BroadcastAction,
-  pending: readonly SeatChange[],
-  supplies: readonly CapitalSupply[],
+  group: PublicActionGroup,
+  action: PublicAction,
   log: SeatSnapshot["log"],
 ) {
   const rows: CashEntry[] = [];
@@ -78,7 +54,9 @@ export function seatCashEntries(
       receipts: facts,
     });
   }
-  for (const [i, row] of receipts.entries()) {
+  const paidRows = new Map<PaymentEvent, Row>();
+  for (const row of receipts) if (row.payment) paidRows.set(row.payment, row);
+  for (const row of receipts) {
     switch (row.kind) {
       case "notice": {
         if (group.kind === "opening" && row.seat === seat) {
@@ -90,20 +68,14 @@ export function seatCashEntries(
           break;
         }
         if (row.seat !== seat || row.figure?.kind !== "money") break;
-        if (pending.some(({ seq }) => seq === row.seq)) break;
         const { amount } = row.figure;
         if (row.cashReason === "skill") {
-          const next = receipts[i + 1];
-          if (next?.kind !== "notice" || next.seat !== seat || !next.trigger)
-            throw new Error("技能收支缺少同席触发回执");
-          const { name: skill, tileIndex, moment } = next.trigger;
+          if (!row.trigger) throw new Error("技能收支缺少同席触发回执");
+          const { name: skill, tileIndex, moment, loss, gain } = row.trigger;
           const card = source.kind === "jinnang" ? `${actor} · ${source.cardId}` : null;
-          const payment =
-            moment === "CashLost"
-              ? triggeringPayment(receipts, i)
-              : moment === "TreasureGained"
-                ? receipts.find((item) => item.kind === "trade")
-                : undefined;
+          const paid = gain?.transfer?.kind === "treasureTraded" ? gain.transfer : loss?.payment;
+          const payment = paid && paidRows.get(paid);
+          if (paid && !payment) throw new Error(`${skill}缺少本次行动的付款明细`);
           if (payment?.kind === "trade")
             add(
               row,
@@ -121,13 +93,35 @@ export function seatCashEntries(
             add(row, amount, skill, card ?? payment.change, payment.tileIndex, [payment]);
           else if (payment?.kind === "bankruptcy")
             add(row, amount, skill, "银行清偿", undefined, [payment]);
+          else if (gain?.transfer?.kind === "treasureStolen")
+            add(
+              row,
+              amount,
+              skill,
+              `${name(gain.seat)}从${name(gain.transfer.victimSeat)}窃得${gain.treasure.name}`,
+            );
+          else if (gain?.prizeNumber !== undefined)
+            add(
+              row,
+              amount,
+              skill,
+              `${name(gain.seat)}领取竞赛珍宝 · 第 ${gain.prizeNumber} 件${gain.treasure.name}`,
+            );
+          else if (gain && action.exploration)
+            add(
+              row,
+              amount,
+              skill,
+              `${name(gain.seat)}在${action.exploration.cityName}探得${gain.treasure.name}`,
+              action.exploration.tileIndex,
+            );
           else if (tileIndex !== undefined)
             add(row, amount, skill, `${actor}经过${board.cities[tileIndex].tile.name}`, tileIndex);
           else if (moment === "DieRolled" && action.march)
             add(row, amount, skill, `${actor}掷 ${action.march.die} 点`);
           else if (moment === "TurnStart" && group.seat !== undefined)
             add(row, amount, skill, `${name(group.seat)}回合开始`);
-          else add(row, amount, skill, card ?? next.title);
+          else add(row, amount, skill, card ?? `触发「${skill}」`);
         } else if (row.cashReason === "levyAll" && source.kind === "jinnang") {
           const payments = receipts.filter(
             (item) => item.kind === "notice" && item.cashReason === "levyAll",
@@ -137,14 +131,6 @@ export function seatCashEntries(
         break;
       }
       case "city": {
-        if (
-          pending.some(
-            ({ purchase }) =>
-              purchase?.propertyId === board.cities[row.tileIndex].property.id &&
-              purchase.turn === row.turn,
-          )
-        )
-          break;
         const origin =
           row.origin === "burning" && row.actorSeat !== null
             ? `${name(row.actorSeat)}施火 · 燃烧到期`
@@ -177,7 +163,7 @@ export function seatCashEntries(
         break;
       }
       case "landingCash":
-        if (row.seat === seat && !supplies.some((s) => s.seat === seat && s.turn === row.turn))
+        if (row.seat === seat)
           add(
             row,
             row.amount,
@@ -188,16 +174,21 @@ export function seatCashEntries(
           );
         break;
       case "trade":
-        if (row.buyerSeat === seat || row.sellerSeat === seat)
+      case "bankruptcy": {
+        const paid = settlementCash(row).find((payment) => payment.seat === seat);
+        if (!paid) break;
+        if (row.kind === "bankruptcy") add(row, paid.amount, "清偿", name(seat), undefined, [row]);
+        else
           add(
             row,
-            row.buyerSeat === seat ? -row.price : row.price,
+            paid.amount,
             `${row.buyerSeat === seat ? `向${name(row.sellerSeat)}买入` : `卖给${name(row.buyerSeat)}`} · ${row.treasure.name}`,
             `${name(row.buyerSeat)}向${name(row.sellerSeat)}购买${row.treasure.name}`,
             row.arrival?.tileIndex,
             [row],
           );
         break;
+      }
       case "round": {
         const cash = row.cash.filter((payment) => payment.seat === seat);
         if (cash.length)
@@ -211,19 +202,17 @@ export function seatCashEntries(
           );
         break;
       }
-      case "bankruptcy":
-        if (row.seat === seat && !receipts.some((item) => item.kind === "trade"))
-          add(row, -row.amountPaid, "清偿", name(seat), undefined, [row]);
-        break;
     }
   }
   // 认破产时没有珍宝成交。债主只收实际余银，零余额不列一笔假收支。
   const sweep = action.bankruptcy;
-  if (sweep && (sweep.seat === seat || sweep.creditorSeat === seat)) {
+  if (sweep) {
+    const payment = settlementCash(sweep).find((entry) => entry.seat === seat);
+    if (!payment) return rows;
     const destination = sweep.creditorSeat === null ? "银行" : name(sweep.creditorSeat);
     add(
       receipts.at(-1)!,
-      sweep.seat === seat ? -sweep.sweptCash : sweep.sweptCash,
+      payment.amount,
       "破产清算",
       `${name(sweep.seat)}余银转给${destination}`,
       action.visit?.tileIndex,

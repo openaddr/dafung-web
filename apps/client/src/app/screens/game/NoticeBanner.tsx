@@ -4,6 +4,7 @@ import { formatMoney } from "@dafung/core/engine/money";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { Board } from "@dafung/core/engine/board";
 import { JINNANG_VERDICT, type BroadcastNotice } from "@app/fx/broadcast-notice";
+import { counterLinks, counterLinkText } from "@app/fx/counter-chain";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { activeSkillById } from "@dafung/core/engine/skills";
 import {
@@ -17,7 +18,7 @@ import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { seatRail, visibleSeatAnchor } from "@app/fx/seat-cash";
 import {
   ownFire,
@@ -48,7 +49,7 @@ import type { GameSnapshot } from "@app/store/gameStore";
 import { publicCardPlacement, publicCardStack } from "./public-card-placement";
 import { TESTIDS } from "./testids";
 import { MatchSeal } from "./MatchHeading";
-import { ExchangeCards, exchangeReading, useBorrowedCard } from "./SkillTransfer";
+import { ExchangeCards, exchangeReading, useBorrowedCard, useExchange } from "./SkillTransfer";
 import { Sym } from "../shared/Sym";
 import { TreasureExploration } from "./TreasureExploration";
 import {
@@ -407,9 +408,10 @@ function PublicCardsNotice({
     (state) =>
       queuedPublicCards(state.pendingPublicCards, snapshot.gameId, table, frame) !== undefined,
   );
+  const links = table.kind === "jinnang" ? counterLinks(table) : [];
   const cards =
     table.kind === "jinnang"
-      ? [table.root, ...table.responses]
+      ? [table.root, ...links.map(({ card }) => card)]
       : table.kind === "skill"
         ? [table.root]
         : table.response === null
@@ -419,7 +421,10 @@ function PublicCardsNotice({
   const discard = table.kind === "jinnang" ? table.dismantle : undefined;
   const grip = useMotionBeat(discard && !reducedMotion ? frame?.pawnBeat : undefined);
   const effect = table.kind === "jinnang" ? jinnangCardOf(table.root.cardId).effect.kind : null;
-  const exchange = table.kind === "skill" ? table.exchange : frame?.replacement;
+  const exchange = useExchange(
+    table.kind === "skill" ? table.exchange : undefined,
+    frame?.replacement,
+  );
   let outcome = exchange ? exchangeReading(exchange) : "";
   if (
     table.kind === "jinnang" &&
@@ -447,11 +452,7 @@ function PublicCardsNotice({
       const actor = snapshot.players[card.seat].guohao;
       if ("skillId" in card) return `${actor}发动${activeSkillById(card.skillId).name}`;
       if (table.kind !== "jinnang" || index === 0) return `${actor}打出${card.cardId}`;
-      // 按整叠的公开顺序读出所指，不把同席的两张同名牌合并。
-      const owner = snapshot.players[cards[index - 1].seat].guohao;
-      const target =
-        index === 1 ? `${owner}的${table.root.cardId}` : `第${index - 1}张识破（${owner}）`;
-      return `${actor}用${card.cardId}应对${target}`;
+      return counterLinkText(links[index - 1], snapshot.players);
     })
     .join("，");
 
@@ -827,7 +828,7 @@ export function NoticeBanner({
   verdict,
   broadcastVisible,
 }: {
-  groups: readonly BroadcastGroup[];
+  groups: readonly PublicActionGroup[];
   broadcastVisible: boolean;
   table: PublicCardTable | null;
   frame: PublicCardsFx | null;

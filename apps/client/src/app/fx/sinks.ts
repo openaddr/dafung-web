@@ -12,7 +12,15 @@ import { getAudio, type DeferredSound, type SoundEvent } from "./audio";
 import { duelSignsApi } from "./DuelSignsOverlay";
 import { useFxStore } from "./fxStore";
 import { refreshHandDraws } from "./hand-draw";
-import { CEREMONY, FX, getCatchupScale, holdReadout, type PlaybackSignal } from "./timings";
+import { settlementSignal } from "./settlement-reading";
+import {
+  CEREMONY,
+  FX,
+  getCatchupScale,
+  holdReadout,
+  playbackSignal,
+  type PlaybackSignal,
+} from "./timings";
 import { animateMove, beginMarch } from "./useMarch";
 import type {
   BankruptcyExitEvent,
@@ -72,13 +80,12 @@ export function createEngineSink(): EngineSink {
   const flights = new WeakMap<() => void, CashFlight>();
   // 无轮末回执的普通补给独立飞行。到期燃烧、守城收益可能在飞钱期间才另批到达。
   const flyingSupplies = new Map<number, { cue: CashArrivalCue; arrival: Promise<void> }>();
-  // 同一席紧接着收守城收益时，先留一拍显示上一笔金额。主动交还的铜钱不再等待。
+  // 同一席紧接着收守城收益时，先留一拍显示上一笔金额。
   function holdBeforeIncome(cue: CashArrivalCue, signal: PlaybackSignal) {
-    if (!arrived.has(cue)) return;
     const { sellerCash, supply } = cue;
-    const next = useFxStore
-      .getState()
-      .strike.pending.find((row) => row.kind !== "cityIncome" || row.complete);
+    if (!sellerCash && !arrived.has(cue)) return;
+    const { strike, strikeAbort } = useFxStore.getState();
+    const next = strike.pending.find((row) => row.kind !== "cityIncome" || row.complete);
     if (
       next?.kind === "cityIncome" &&
       next.rewards.some(
@@ -87,7 +94,11 @@ export function createEngineSink(): EngineSink {
           sellerCash?.some(({ turn, sellerSeat }) => turn === next.turn && sellerSeat === seat),
       )
     )
-      return holdReadout(FX.cashGlowMs, signal);
+      // 查阅成交只收回该笔铜钱。下一笔收入仍按自己的信号等候，校准、减动可直接收束。
+      return holdReadout(
+        FX.cashGlowMs,
+        sellerCash ? playbackSignal(strikeAbort.signal, settlementSignal(next)!) : signal,
+      );
   }
   // 城损、印章等同步演出会把同拨进账拆成多次下发。按起飞分组，按抵达归账。
   let launching: CashWave | undefined;

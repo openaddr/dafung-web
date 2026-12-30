@@ -6,7 +6,8 @@ import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameSnapshot, SeatAction, SeatView } from "@app/store/gameStore";
 import { getController } from "@app/controllers/registry";
 import { useFxStore } from "@app/fx/fxStore";
-import type { BroadcastGroup } from "@app/fx/recent-broadcast";
+import type { PrizeIncome } from "@app/fx/contest-standings";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { captureFailureMessage, gameArchiveFailureText } from "@app/game-diagnostic-record";
 import { DialogPeekDecision } from "@app/hooks/dialog-stack";
@@ -23,7 +24,8 @@ interface DecisionScrollLayerProps {
   seatView: SeatView;
   scrollDecision: ScrollDecision | null;
   seatBoard: SeatBoard;
-  turnGroup?: BroadcastGroup;
+  turnGroup?: PublicActionGroup;
+  prizeIncome?: PrizeIncome;
   players: GameSnapshot["players"];
   interactive: boolean;
   act: SeatAction;
@@ -35,6 +37,7 @@ export function DecisionScrollLayer({
   scrollDecision,
   seatBoard,
   turnGroup,
+  prizeIncome,
   players,
   interactive,
   act,
@@ -105,7 +108,8 @@ export function DecisionScrollLayer({
           statistics={snapshot.statistics}
           trendContest={snapshot.trendContest}
           contestPrize={snapshot.contestPrize}
-          bankruptcy={turnGroup?.actions.find((action) => action.bankruptcy)?.bankruptcy}
+          prizeIncome={prizeIncome}
+          exitAction={turnGroup?.actions.find((action) => action.bankruptcy)}
           selfSeat={seat}
           round={snapshot.round}
           seatBoard={seatBoard}

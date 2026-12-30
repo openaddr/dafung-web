@@ -12,8 +12,10 @@ import { act } from "react";
 import { setAudio } from "@app/fx/audio";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useNetStore } from "@app/store/netStore";
+import type { GameEngine } from "@dafung/core/engine/authority";
 import { armPhase, giveJinnang, placePlayer } from "@dafung/core/engine/planter";
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
+import { androidBack } from "./android-back";
 import { BoundarySocket } from "./boundary-socket";
 import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
@@ -36,6 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   screen.cleanup();
+  localStorage.removeItem("dafung.warlordCategory");
   changeMotion("no-preference");
   setAudio(null);
   clock.restore();
@@ -45,10 +48,32 @@ afterAll(async () => {
   await releaseHappyDom();
 });
 
-/** 按本席真实命令结算，下一张牌和上一窗收尾可合并交付。 */
-async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading = false) {
+async function mountQuestions(engine: GameEngine) {
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   const { GameController } = await import("@app/controllers/controller");
+  const socket = new BoundarySocket();
+  class Controller extends GameController {
+    protected readonly mySeat = 0;
+    protected submitCommand(cmd: PlayerCommand, point: string) {
+      this.sendSeatCommand(cmd, point, "TEST", socket);
+    }
+    accept(submissionId: string) {
+      this.acceptSubmissionResult(
+        { type: "submissionResult", outcome: "accepted", submissionId },
+        performance.now(),
+      );
+    }
+    resync() {
+      const message = seatSummary(engine, 0, reactionFrame(engine, 0));
+      this.acceptSeatSummary(message, performance.now());
+      this.sync();
+    }
+  }
+  return { ...screen.mountPlaying(engine, new Controller(engine), <GameScreen />), socket };
+}
+
+/** 按本席真实命令结算，下一张牌和上一窗收尾可合并交付。 */
+async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading = false) {
   const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "吴", isBot: false }]);
   const city = engine.players[0].capitalIndex;
   const attack = cardId === "冲车";
@@ -63,24 +88,8 @@ async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading
     expect(engine.submitCommand(play)).toBeUndefined();
     if (attack) expect(engine.submitCommand({ ...play, targets: [city] })).toBeUndefined();
   }
-  const socket = new BoundarySocket();
-  class Controller extends GameController {
-    protected readonly mySeat = 0;
-    protected submitCommand(cmd: PlayerCommand, point: string) {
-      this.sendSeatCommand(cmd, point, "TEST", socket);
-    }
-    resync() {
-      const message = seatSummary(engine, 0, reactionFrame(engine, 0));
-      this.acceptSeatSummary(message, performance.now());
-      this.sync();
-    }
-  }
   if (!reading) ask();
-  const { el, controller, writeEngine } = screen.mountPlaying(
-    engine,
-    new Controller(engine),
-    <GameScreen />,
-  );
+  const { el, controller, writeEngine, socket } = await mountQuestions(engine);
   if (reading) {
     click(q(el, TESTIDS.topbarOverview)!);
     await clock.settle();
@@ -105,6 +114,101 @@ async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading
     },
   };
 }
+
+it("八席局查末席收支时换席，进入识破再按返回或答完仍接着读原笔", async () => {
+  using back = androidBack();
+  const game = seedPlayingEngine([
+    SEATS[0],
+    ...Array.from({ length: 7 }, (_, i) => ({ name: `座 ${i + 2}`, isBot: true })),
+  ]);
+  armPhase(game, { activeIndex: 0, turnPhase: "Roll" });
+  for (const seat of game.players.keys()) giveJinnang(game, seat, seat === 0 ? ["识破诡计"] : []);
+  const { el, writeEngine, controller, socket } = await mountQuestions(game);
+  const rail = q(el, TESTIDS.seatRail)!;
+  // 无排版的接线只给出可滚动范围，手动滑到末席。
+  Object.defineProperties(rail, { clientHeight: { value: 240 }, scrollHeight: { value: 320 } });
+  rail.scrollTop = 80;
+  const last = q(rail, TESTIDS.seatLocate(7)) as HTMLButtonElement;
+  click(last);
+  last.focus();
+  const touch = { bubbles: true, pointerType: "touch", isPrimary: true, pointerId: 1 };
+  act(() => last.dispatchEvent(new PointerEvent("pointerdown", touch)));
+  await clock.advance(500);
+  click(q(document, TESTIDS.warlordTab("cash"))!);
+  const ledger = q(document, TESTIDS.cashLedger)!;
+  const list = ledger.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+  list.scrollTop = 35;
+  click(ledger.querySelector('[aria-haspopup="dialog"]')!);
+  await clock.settle();
+  const detail = q(document, TESTIDS.cashAction)!;
+  const title = detail.querySelector<HTMLElement>('[data-slot="dialog-title"]')!;
+  title.focus();
+  writeEngine((game) => {
+    game.endTurn();
+    giveJinnang(game, 1, ["横征暴敛"]);
+    expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+  });
+  expect(document.activeElement === title).toBe(true);
+  expect(q(rail, TESTIDS.seatLocate(1))!.getAttribute("aria-label")).toContain("当前回合");
+  expect(q(rail, TESTIDS.seatLocate(0))!.getAttribute("aria-current")).toBe("true");
+  const enter = () => click(q(detail, TESTIDS.reactionEntry)!);
+  enter();
+  await clock.settle();
+  expect(q(el, TESTIDS.reactionText)!.contains(document.activeElement)).toBe(true);
+  back.press();
+  await clock.settle();
+  expect(socket.sent).toHaveLength(0);
+  expect(document.activeElement === title).toBe(true);
+  enter();
+  click(q(el, TESTIDS.reactionDecline)!);
+  const { cmd, submissionId } = socket.sent[0].submission;
+  if (cmd.type !== "respondReaction") throw new Error("应答未提交");
+  expect(cmd).toMatchObject({ seat: 0, use: false });
+  writeEngine((game) => expect(game.submitCommand(cmd)).toBeUndefined());
+  expect(detail.closest("[hidden]")).not.toBeNull();
+  act(() => controller.accept(submissionId));
+  await clock.settle();
+  expect(document.activeElement === title).toBe(true);
+  back.press();
+  expect(list.scrollTop).toBe(35);
+  back.press();
+  await clock.settle();
+  expect(document.activeElement === last).toBe(true);
+  expect(rail.scrollTop).toBe(80);
+  expect(last.getAttribute("aria-pressed")).toBe("true");
+  back.press();
+  expect(last.getAttribute("aria-pressed")).toBe("false");
+  expect(socket.sent).toHaveLength(1);
+});
+
+it("席位格上直接接到应答，暂收还焦原席，再进同窗接续牌位与剩余时间", async () => {
+  using back = androidBack();
+  const game = seedPlayingEngine();
+  armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(game, 0, ["识破诡计", "识破诡计"]);
+  giveJinnang(game, 1, ["横征暴敛"]);
+  const { el, writeEngine, socket } = await mountQuestions(game);
+  const origin = q(el, TESTIDS.seatLocate(2)) as HTMLButtonElement;
+  origin.focus();
+  click(origin);
+  writeEngine((game) => {
+    expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+  });
+  const card = () =>
+    q(el, TESTIDS.reactionHand)!.querySelector<HTMLButtonElement>('[data-hand-index="1"]')!;
+  const seconds = () => Number(q(el, TESTIDS.reactionTimer)!.textContent);
+  const start = seconds();
+  card().focus();
+  click(card());
+  back.press();
+  await clock.advance(1000);
+  expect(document.activeElement === origin).toBe(true);
+  back.press();
+  expect(document.activeElement === card()).toBe(true);
+  expect(card().getAttribute("aria-pressed")).toBe("true");
+  expect(seconds()).toBe(start - 1);
+  expect(socket.sent).toHaveLength(0);
+});
 
 it("查阅玩家详情时同城冲车逐问公告，不随读秒重报或移走焦点", async () => {
   const { timeOut } = await repeatedQuestions("冲车", true);
@@ -159,9 +263,13 @@ it.each(["冲车", "寻宝"] as const)(
     const sounds = recordAudio();
     const { control, next } = await repeatedQuestions(cardId);
     await clock.advance(4000);
+    const asked = () => control(TESTIDS.seatRail).querySelector("[aria-current]");
+    expect(asked() === control(TESTIDS.seatLocate(0))).toBe(true);
     click(control(TESTIDS.reactionDecline));
+    expect(asked()).toBeNull();
     await clock.advance(1999);
     next();
+    expect(asked() === control(TESTIDS.seatLocate(0))).toBe(true);
     const reminders = () => sounds.filter((s) => s === "reactionOpen" || s === "reactionTick");
     expect(reminders()).toEqual(["reactionOpen"]);
     await clock.advance(27000);

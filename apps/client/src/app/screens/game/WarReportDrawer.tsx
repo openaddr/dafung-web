@@ -22,7 +22,8 @@ import { recordFrameWork } from "@app/frameDiag";
 import type { ActionProgress } from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
 import type { StrikePlayback } from "@app/fx/city-strike";
-import { visibleWarReport, type BroadcastGroup } from "@app/fx/recent-broadcast";
+import { visibleWarReport } from "@app/fx/action-visibility";
+import type { PublicActionGroup } from "@app/fx/public-actions";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
 
@@ -43,7 +44,7 @@ function readingAnchor(list: HTMLUListElement) {
   return { list, row, inset: row.getBoundingClientRect().top - top };
 }
 
-/** 关闭战报后继续累计已揭晓的未读行，等公开日志追上播报才更新已读位置。 */
+/** 关闭战报后继续累计已揭晓的未读行，等公开日志追上实时行动才更新已读位置。 */
 export function useWarReport({
   snapshot,
   groups,
@@ -53,7 +54,7 @@ export function useWarReport({
   open,
 }: {
   snapshot: GameSnapshot;
-  groups: readonly BroadcastGroup[];
+  groups: readonly PublicActionGroup[];
   playback: StrikePlayback;
   progress: ActionProgress | null;
   winnerPending: boolean;
@@ -80,27 +81,10 @@ export function useWarReport({
     return groups.some((group) => group.actions.some((action) => action.lastSeq > seq));
   }, [open, snapshot.log, snapshot.logCount, groups]);
   const changes = useFxStore((s) => s.pendingSeatChanges);
-  const warReport = useMemo(() => {
-    const visible = visibleWarReport(reportEntries, snapshot.log, groups, playback, progress);
-    // 途经城的实收后紧接触发。实收行挂触发事实，下一行是该技能的简报。
-    const pending = new Set(changes.filter((row) => row.passed).map((row) => row.seq + 1));
-    if (!pending.size) return visible;
-    const hidden = new Set<number>();
-    for (const { offset } of visible) {
-      if (
-        snapshot.log[offset].broadcast?.some(
-          (fact) =>
-            fact.kind === "skillFired" &&
-            fact.moment === "MarchPassedCity" &&
-            pending.has(fact.seq),
-        )
-      ) {
-        hidden.add(offset);
-        hidden.add(offset + 1);
-      }
-    }
-    return visible.filter(({ offset }) => !hidden.has(offset));
-  }, [reportEntries, snapshot.log, groups, playback, progress, changes]);
+  const warReport = useMemo(
+    () => visibleWarReport(reportEntries, snapshot.log, groups, playback, progress, changes),
+    [reportEntries, snapshot.log, groups, playback, progress, changes],
+  );
   const [warReadOffset, setWarReadOffset] = useState(-1);
   const warUnread = useMemo(() => {
     const readIndex = warReport.findIndex(({ offset }) => offset === warReadOffset);

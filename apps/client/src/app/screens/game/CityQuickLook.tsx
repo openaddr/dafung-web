@@ -1,9 +1,11 @@
 // 组件收口:城池快查的正文为只读，返回走 Base UI Button，玩家详情的子层复用 ui/dialog。
 import { useContext, useRef, type ReactNode, type Ref } from "react";
+import { waitingForTurn } from "@app/fx/public-actions";
 import { readCityDamage } from "@app/fx/city-damage-history";
 import { CityDamageRecap } from "@app/fx/city-damage-recap";
 import { useFxStore } from "@app/fx/fxStore";
 import { CityInspectionContext } from "./city-inspection";
+import { CityTrades } from "./CityTrades";
 import { CityTurnDamage } from "./CityTurnDamage";
 import { TargetActionButton } from "./TargetActionButton";
 import { cityBurnTurnsRemaining, shieldExpiryText } from "@app/components/board/city-scene";
@@ -47,11 +49,7 @@ export function CityQuickLook({
   const { changes } = inspect(turn);
   // 购地、回都和轮末入账后可立即换席。保留上一回合本城的收支，受击仍由原回查交代。
   const previous = inspect(turn - 1).changes.filter((row) => "purchase" in row || "income" in row);
-  const last = log.at(-1);
-  const waiting =
-    turn > 0 &&
-    (last === undefined || last.turn < turn) &&
-    !groups.some((group) => group.turn === turn);
+  const waiting = waitingForTurn(groups, log, turn);
   const { tile, property, owner, capital } = city;
   const isCapital = owner !== null && capital?.seat === owner.seat;
   const burning = owner === null ? null : owner.burning;
@@ -133,6 +131,7 @@ export function CityQuickLook({
         failure={logFailure ?? recap.failure}
       />
       <CurrentDamageRanking city={city} seats={seats} />
+      <CityTrades city={city} seats={seats} inspection={inspection} />
     </article>
   );
 }

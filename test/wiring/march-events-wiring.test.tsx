@@ -319,7 +319,7 @@ it("冲车攻陷后自动掷骰，异城购地按实收报价，易主和飞钱�
   click(TESTIDS.actionButton("buy"));
   await time.settle();
   // 本席是末席，购地还会触发轮末守城收益。逐笔核对本回合两座城的收支。
-  const actions = controller.broadcasts
+  const actions = controller.publicActions
     .getState()
     .find((g) => g.kind === "turn" && g.turn === turn)!.actions;
   const cities = actions.flatMap((action) => action.receipts.filter((row) => row.kind === "city"));

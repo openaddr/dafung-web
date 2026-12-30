@@ -1,13 +1,16 @@
+import { formatMoney } from "@dafung/core/engine/money";
+import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import {
   pendingCities,
-  pendingStrikeCash,
   type CityStrike,
   type PendingPayment as Payment,
   type StrikePlayback,
 } from "./city-strike";
-import type { PresentationEvent } from "./presentation";
-import type { BroadcastAction } from "./recent-broadcast";
+import type { CitySettlementReadout } from "./city-settlement";
+import type { PresentationEvent, SeatChange } from "./presentation";
+import type { PublicCardsCue } from "./public-cards";
+import type { PublicAction } from "./public-actions";
 
 export type StrikeAlignment =
   | "input"
@@ -16,21 +19,77 @@ export type StrikeAlignment =
   | "roundSkillDraft"
   | { payments: StrikePlayback["pending"] };
 
-/** 珍宝页、四签与已打开的玩家详情只读已交接的公开资产。
- * 同一件宝物可能连续转手，倒序撤回未揭晓的交割。入托管时卖家已经离手。 */
-export function visibleTradePlayers(players: WarlordDetails[], playback: StrikePlayback) {
-  const trades = playback.pending.filter((row) => row.kind === "treasureTraded").reverse();
-  if (!trades.length) return players;
+/** 退场、战报和终榜都按本次清算读债主与余银。退宝时只列同一次交涉中已完成的升级。 */
+export function bankruptcySummary(
+  { creditorSeat, sweptCash, returned }: Omit<NonNullable<PublicAction["bankruptcy"]>, "seat">,
+  players: readonly { guohao: string }[],
+  upgrade?: PublicAction["tradeUpgrade"],
+) {
+  const amount = formatMoney(sweptCash);
+  const title = returned
+    ? `破产 · ${returned.name}未成交`
+    : creditorSeat === null
+      ? `破产 · 余银 ${amount}归银行`
+      : "破产";
+  const secondary = [];
+  if (creditorSeat !== null && sweptCash > 0)
+    secondary.push(`${players[creditorSeat].guohao}收余银 ${amount}`);
+  if (returned && upgrade) secondary.push(upgrade.retained);
+  return { title, secondary: secondary.length ? secondary.join(" · ") : undefined };
+}
+
+/** 余额和收支共用交割的收付方向。托管清偿已计在成交里，只有银行债单列付款。 */
+export function settlementCash(
+  row:
+    | Extract<CitySettlementReadout[number], { kind: "trade" | "bankruptcy" }>
+    | NonNullable<PublicAction["bankruptcy"]>,
+) {
+  if ("sweptCash" in row) {
+    const payments = [{ seat: row.seat, amount: -row.sweptCash }];
+    if (row.creditorSeat !== null) payments.push({ seat: row.creditorSeat, amount: row.sweptCash });
+    return payments;
+  }
+  if (row.kind === "trade")
+    return [
+      { seat: row.buyerSeat, amount: -row.price },
+      { seat: row.sellerSeat, amount: row.price },
+    ];
+  return row.payment ? [{ seat: row.seat, amount: -row.amountPaid }] : [];
+}
+
+/** 同一件珍宝可能连续转手。实际回合内先出牌后落地，倒序撤回尚未揭晓的交接。
+ * 窃玉偷香只随实际生效的牌面交接。已入托管的珍宝不再放回卖家手中。 */
+export function visibleTreasurePlayers(
+  players: WarlordDetails[],
+  { pending }: StrikePlayback,
+  cards: readonly PublicCardsCue[],
+  changes: readonly SeatChange[],
+) {
+  const hidden: { turn: number; from: number | null; to: number; treasure: TreasureRecord }[] = [];
+  for (const { table, turn, reading } of cards) {
+    if (table.kind !== "jinnang" || !table.theft || reading?.signal.aborted) continue;
+    const { victimSeat, treasure } = table.theft;
+    hidden.push({ turn, from: victimSeat, to: table.root.seat, treasure });
+  }
+  for (const row of pending) {
+    if (row.kind !== "treasureTraded") continue;
+    const { turn, buyerSeat, sellerSeat, fromReserve, treasure } = row;
+    hidden.push({ turn, from: fromReserve ? null : sellerSeat, to: buyerSeat, treasure });
+  }
+  for (const { seat, prize } of changes) {
+    if (!prize) continue;
+    for (const treasure of prize.treasures)
+      hidden.push({ turn: prize.turn, from: null, to: seat, treasure });
+  }
+  if (!hidden.length) return players;
+  hidden.sort((a, b) => a.turn - b.turn).reverse();
   return players.map((player, seat) => {
-    if (!trades.some((row) => row.buyerSeat === seat || row.sellerSeat === seat)) return player;
     let { treasures } = player;
-    for (const trade of trades) {
-      if (trade.buyerSeat === seat)
-        treasures = treasures.filter((item) => item.id !== trade.treasureId);
-      if (trade.sellerSeat === seat && !trade.fromReserve)
-        treasures = [...treasures, trade.treasure];
+    for (const { from, to, treasure } of hidden) {
+      if (to === seat) treasures = treasures.filter((item) => item.id !== treasure.id);
+      if (from === seat) treasures = [...treasures, treasure];
     }
-    return { ...player, treasures, cash: pendingStrikeCash(playback, seat)! };
+    return treasures === player.treasures ? player : { ...player, treasures };
   });
 }
 
@@ -74,7 +133,15 @@ export function settlementSignal(event: PresentationEvent): AbortSignal | undefi
   return undefined;
 }
 
-export function inspectedPayments(action: BroadcastAction, pending: StrikePlayback["pending"]) {
+/** 同一卖家紧接着可能还会被横征。按触发本笔实收的付款回执识别成交。 */
+export function tradeIncomePayment(
+  row: Extract<Payment, { kind: "sellerChange" }>,
+  trade: PublicAction["trade"],
+) {
+  return trade !== undefined && row.payment === trade.payment;
+}
+
+export function inspectedPayments(action: PublicAction, pending: StrikePlayback["pending"]) {
   // 后一击的城况以同城前一击为起点。倒查到所看的一笔才收相关前序，
   // 同城尚未轮到的后续行动及中途其他城的独立收付保持原次序。
   const tiles = new Set<number>();
@@ -106,7 +173,7 @@ export function inspectedPayments(action: BroadcastAction, pending: StrikePlayba
           (entry) => entry.kind === "round" && entry.number === row.round,
         );
       case "sellerChange":
-        return false;
+        return tradeIncomePayment(row, action.trade);
     }
   });
 }
@@ -117,31 +184,6 @@ export function settlePayments(playback: StrikePlayback, payments: readonly Paym
     reading(paymentKey(row)).abort();
     if (row.kind === "levy") for (const change of row.sellerChanges) settled.add(change);
   }
-  // 只把后笔实收记入前面仍在等候的起始余额。后面的各笔原本已含这笔收付。
-  const inspected = new WeakMap<Payment, ReadonlyMap<number, number>>();
-  const amounts = new Map<number, number>();
-  const add = (seat: number, amount: number) =>
-    amounts.set(seat, (amounts.get(seat) ?? 0) + amount);
   const income = payments.filter((row) => row.kind === "cityIncome").at(-1);
-  for (let i = playback.pending.length - 1; i >= 0; i--) {
-    const row = playback.pending[i];
-    if (!settled.has(row)) {
-      const offsets = new Map(playback.inspected?.get(row));
-      for (const [seat, amount] of amounts) offsets.set(seat, (offsets.get(seat) ?? 0) + amount);
-      if (offsets.size) inspected.set(row, offsets);
-      continue;
-    }
-    if (row.kind === "levy") row.changes.forEach((amount, seat) => add(seat, amount));
-    if (row.kind === "treasureTraded") {
-      add(row.sellerSeat, row.price);
-      add(row.buyerSeat, -row.price);
-    }
-    // 横征中的卖家变动已在实扣里。同轮守城回执逐笔累加，只读本次最后一份。
-    if (row === income) for (const reward of income.rewards) add(reward.seat, reward.amount);
-    for (const { loss } of pendingCities(row)) {
-      if (loss.capitalLoss) add(loss.owner, -loss.capitalLoss.amount);
-      for (const reward of loss.rewards) add(reward.seat, reward.amount);
-    }
-  }
-  return { inspected, pending: playback.pending.filter((row) => !settled.has(row)), income };
+  return { pending: playback.pending.filter((row) => !settled.has(row)), income };
 }

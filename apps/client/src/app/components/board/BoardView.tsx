@@ -25,11 +25,11 @@ import { CityGroupPicker } from "./CityGroupPicker";
 import {
   finalStrikeFrame,
   strikeFrames,
-  strikePlaque,
   tokenAnchorOf,
   type StrikeFrame,
 } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
+import { cityDamageReadouts } from "@app/fx/city-visibility";
 import { CITY_STRIKE } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { marchPos, useMarchSteps } from "@app/fx/useMarch";
@@ -128,7 +128,7 @@ function tileStateEqual(a: TileVisualState, b: TileVisualState): boolean {
   return true;
 }
 
-/** 只决定哪几座城需要显数。数值由 strikePlaque 随退盾、见底、降级和交割逐拍提供。 */
+/** 只决定哪几座城需要显数。已揭晓的读数、城主和等级与查城共用 seatBoard。 */
 function useDamageReadout(frame: StrikeFrame | null) {
   const reduced = usePrefersReducedMotion();
   const [expired, setExpired] = useState<StrikeFrame | null>(null);
@@ -278,44 +278,15 @@ export const BoardView = memo(function BoardView({
   }, [candidateTiles]);
 
   // 城池的绘制输入值等时复用原对象，银两等变化不会触发棋盘重新绘制。
-  const strike = useFxStore((s) => s.strike);
-  const damage = useDamageReadout(strike.frame);
+  const frame = useFxStore((s) => s.strike.frame);
+  const damage = useDamageReadout(frame);
   const previousCities = useRef<CityScene[]>([]);
   const cities = useMemo(() => {
     const previous = previousCities.current;
     const hits = fireWallResult && strikeFrames(fireWallResult);
     const opening =
-      strike.frame?.stage === "source" || strike.frame?.stage === "card"
-        ? strike.frame.strike.readoutTiles
-        : undefined;
-    // 逐城看实扣。火源可能只退盾（没有破防判词），同批邻城仍会扣防。
-    const damaged =
-      damage &&
-      strikeFrames(damage).flatMap(({ strike, loss, stage }) => {
-        if (
-          !loss ||
-          (loss.origin !== "fireBlast" &&
-            !loss.protected &&
-            loss.shieldLoss === 0 &&
-            loss.defenseLoss === 0)
-        )
-          return [];
-        // 退盾拍不提前读出下一拍的扣防，无盾城也等到自己受击。
-        const shielding = stage === "shield";
-        const waiting = shielding && (loss.defenseLoss > 0 || loss.shieldLoss === 0);
-        return [
-          {
-            tile: strike.tileIndex,
-            burning:
-              loss.origin === "burning" && (!shielding || loss.shieldLoss > 0) ? loss : undefined,
-            shieldLoss: shielding && loss.shieldLoss === 0 ? undefined : loss.shieldLoss,
-            defenseLoss: waiting ? undefined : loss.defenseLoss,
-            trendBonus: waiting ? undefined : loss.trendBonus,
-            protectedBy: loss.protected && !waiting ? loss.ownerGuohao : undefined,
-            loweredLevel: loss.impact === "demolished" ? loss.level : undefined,
-          },
-        ];
-      });
+      frame?.stage === "source" || frame?.stage === "card" ? frame.strike.readoutTiles : undefined;
+    const damaged = damage && cityDamageReadouts(damage);
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
       const { owner } = seatCity;
@@ -355,7 +326,6 @@ export const BoardView = memo(function BoardView({
       const visible = {
         ...holding,
         isSeatHolding: locatedSeat !== undefined && owner?.seat === locatedSeat,
-        ...strikePlaque(strike, tile.index, locatedSeat),
       };
       // 破防已熄火时也只读本击的施火席。无来源的城损不能借城主或回合方补位。
       const sourceSeat = result?.burning ? result.burning.sourceSeat : visible.fireSourceSeat;
@@ -400,7 +370,7 @@ export const BoardView = memo(function BoardView({
     seatBoard.cities,
     seatBoard.seats,
     damage,
-    strike,
+    frame,
     activeTileIndex,
     isSetupPhase,
     candidateOrder,

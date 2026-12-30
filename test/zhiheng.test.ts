@@ -1,7 +1,9 @@
 import { expect, it } from "bun:test";
-import { readBroadcastHistory } from "@app/fx/recent-broadcast";
+import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
+import { readPublicActions } from "@app/fx/public-actions";
 import { JINNANG_DECK_LIST } from "@dafung/core/engine/jinnang";
 import { armPhase, giveJinnang, setJinnangPiles } from "@dafung/core/engine/planter";
+import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { makeEngine } from "./guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
@@ -98,10 +100,30 @@ it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回 89 张后播�
   expect(hands).toHaveLength(23);
   expect([...game.jinnangDeck, ...hands].sort()).toEqual([...JINNANG_DECK_LIST].sort());
   const peer = seatReplicaForTest(game, 1).snapshot;
-  const [latest] = readBroadcastHistory(peer, game.board).groups.flatMap((group) => group.actions);
+  const groups = readPublicActions(peer, game.board, 1);
+  const [latest] = groups[0].actions;
+  const playback = { frame: null, pending: [] };
+  const discarded = visibleStrikeAction(latest, playback, latest.id);
+  expect(discarded.draw).toBeUndefined();
+  expect(discarded.receipts).toHaveLength(1);
+  const report = visibleWarReport(readWarReport(peer.log), peer.log, groups, playback, {
+    round: game.round,
+    turn: game.turnNumber,
+    seat: 0,
+    actionId: latest.id,
+    seq: latest.id,
+    marching: false,
+  });
+  expect(report.at(-1)!.brief).toContain("弃置兵粮寸断 ×2");
+  expect(latest.source).toEqual({ kind: "skill", seat: 0, skillId: "zhiheng" });
+  expect(latest.draw).toEqual({ seq: latest.lastSeq, origin: "exchange", seat: 0, count: 5 });
   expect(latest.receipts).toMatchObject([
     {
       seat: 0,
+      outcome: {
+        kind: "exchange",
+        discarded: ["兵粮寸断", "兵粮寸断", "军情密探", "军情密探", "横征暴敛"],
+      },
       figure: { kind: "cards", count: 5 },
       text: expect.stringContaining("弃置兵粮寸断 ×2、军情密探 ×2、横征暴敛 ×1"),
     },

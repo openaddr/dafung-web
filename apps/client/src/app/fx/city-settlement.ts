@@ -9,6 +9,7 @@ import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import type { ArrivalContext } from "./presentation";
 import { cityHit, cityTakeover, type CityDamage, type CityDecision } from "./city-strike";
 import type { BroadcastNotice, BroadcastResponse } from "./broadcast-notice";
+import type { PaymentEvent } from "./skill-income";
 
 interface CityCash {
   seat: number;
@@ -92,6 +93,7 @@ export interface TreasureTradeSettlement {
   readonly sellerSeat: number;
   readonly treasure: TreasureRecord;
   readonly price: number;
+  readonly income: readonly { seat: number; skill: string; amount: number }[];
 }
 
 export interface BankruptcySettlement {
@@ -102,18 +104,27 @@ export interface BankruptcySettlement {
   readonly cashAfter: number;
 }
 
-type SettlementEntry =
+type SettlementEntry = (
   | CitySettlementRow
   | RoundSettlement
   | LandingCashSettlement
   | TreasureTradeSettlement
   | BankruptcySettlement
-  | (BroadcastNotice & { readonly kind: "notice"; readonly response?: BroadcastResponse });
+  | (BroadcastNotice & { readonly kind: "notice"; readonly response?: BroadcastResponse })
+) & {
+  /** 与技能收入共用付款事件。城况分拍揭晓时仍只查这笔事件对应的可见行。 */
+  readonly payment?: PaymentEvent;
+};
 
 export type CitySettlementReadout = readonly (SettlementEntry & {
   readonly id: number;
   readonly turn: number;
 })[];
+
+/** 沙盘与交易回执只认已揭晓的交割。 */
+export function deliveredTreasure(receipts: CitySettlementReadout) {
+  return receipts.find((row) => row.kind === "trade");
+}
 
 interface CitySettlementCursor {
   readout: CitySettlementReadout | null;
@@ -157,9 +168,17 @@ export function recordMatchNotice(
 
 export function recordTreasureTrade(
   cursor: CitySettlementCursor,
-  { buyerSeat, sellerSeat, turn, price }: TreasureTrade,
+  payment: TreasureTrade,
   treasure: TreasureRecord,
 ): void {
+  const { buyerSeat, sellerSeat, turn, price } = payment;
+  // 得宝技能在交割之前派发，只将本次付款对应的技能实收随宝交付。
+  const income = (cursor.readout ?? []).flatMap((row) => {
+    if (row.kind !== "notice" || row.trigger?.gain?.transfer !== payment) return [];
+    if (row.figure?.kind !== "money" || row.seat === null)
+      throw new Error("得宝收益缺少收款席或金额");
+    return [{ seat: row.seat, skill: row.trigger.name, amount: row.figure.amount }];
+  });
   const { visit } = cursor;
   const arrival =
     visit !== null &&
@@ -168,7 +187,16 @@ export function recordTreasureTrade(
     visit.sellerSeat === sellerSeat
       ? { seat: visit.seat, turn: visit.turn, tileIndex: visit.tileIndex }
       : null;
-  appendEntry(cursor, turn, { kind: "trade", arrival, buyerSeat, sellerSeat, treasure, price });
+  appendEntry(cursor, turn, {
+    kind: "trade",
+    arrival,
+    buyerSeat,
+    sellerSeat,
+    treasure,
+    price,
+    payment,
+    income,
+  });
 }
 
 function damageChange(event: CityDamage, losses: string): string {
@@ -358,6 +386,7 @@ export function collectCitySettlement(
     case "bankruptcySettled": {
       add({
         kind: "bankruptcy",
+        ...(event.creditor === null && { payment: event }),
         seat: seat(),
         amountPaid: event.amountPaid,
         saleProceeds: cursor.saleProceeds,
@@ -408,6 +437,7 @@ export function collectCitySettlement(
         const { propertyId } = cityPayment;
         const tileIndex = tile(propertyId);
         const row = cursor.paymentIndex === undefined ? undefined : readout[cursor.paymentIndex];
+        const paid = payment.kind === "capitalLoss" && { payment: event };
         if (
           row?.kind === "city" &&
           row.tileIndex === tileIndex &&
@@ -416,11 +446,12 @@ export function collectCitySettlement(
             : row.resumedPayment === true || payment.kind === "expansion")
         ) {
           cursor.readout = readout.map((entry) =>
-            entry === row ? { ...row, cash: [...row.cash, payment] } : entry,
+            entry === row ? { ...row, ...paid, cash: [...row.cash, payment] } : entry,
           );
         } else {
           // 重连摘要可能已包含扣防。随后收到银两变动时补报此城的金额。
           addCity(propertyId, {
+            ...paid,
             actorSeat: null,
             change: payment.kind === "capitalLoss" ? "都城攻陷" : "城池奖励",
             cash: [payment],
@@ -430,6 +461,7 @@ export function collectCitySettlement(
       } else if (event.reason === "stock" || event.reason === "supply") {
         add({
           kind: "landingCash",
+          ...(event.delta < 0 && { payment: event }),
           reason: event.reason,
           arrival: event.reason === "supply" ? eventArrival : null,
           seat: seat(),

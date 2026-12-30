@@ -4,7 +4,7 @@ import type { SeatView } from "@app/store/gameStore";
 import { readCityDamage, type CityHit } from "./city-damage-history";
 import type { StrikePlayback } from "./city-strike";
 import type { ActionProgress } from "./presentation";
-import { readBroadcastHistory, type BroadcastGroup } from "./recent-broadcast";
+import { readPublicActions, type PublicActionGroup } from "./public-actions";
 
 export interface CityRecap {
   lost: boolean;
@@ -25,21 +25,19 @@ const settled: StrikePlayback = { pending: [], frame: null };
 function previousTurns(
   { snapshot, seat }: SeatView,
   board: Board,
-  live: readonly BroadcastGroup[],
+  live: readonly PublicActionGroup[],
   retry: () => void,
 ) {
-  let page = live;
-  const turns: BroadcastGroup[][] = [];
+  const turns: PublicActionGroup[][] = [];
   for (let turn = snapshot.turnNumber - 1; turn > 0; turn--) {
-    const matches = (group: BroadcastGroup) => group.turn === turn;
-    let groups = page.filter(matches);
+    const matches = (group: PublicActionGroup) => group.turn === turn;
+    let groups = live.filter(matches);
     if (!groups.some((group) => group.kind === "turn")) {
       // 事件可早于日志。看到下一回合的公开行后，才能确定所查回合的收尾已齐。
       const last = snapshot.log.at(-1);
       if (!last || last.turn <= turn) return { turns, waiting: true, failure: null };
       try {
-        page = readBroadcastHistory(snapshot, board, turn).groups;
-        groups = page.filter(matches);
+        groups = readPublicActions(snapshot, board, turn, turn).filter(matches);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return { turns, waiting: false, failure: { message, retry } };
@@ -54,7 +52,7 @@ function previousTurns(
 export function useCityDamageRecap(
   view: SeatView,
   board: Board,
-  groups: readonly BroadcastGroup[],
+  groups: readonly PublicActionGroup[],
   visibleTurn: number | null,
   playback: StrikePlayback,
   progress: ActionProgress | null,
@@ -80,7 +78,7 @@ export function useCityDamageRecap(
   return useMemo(() => {
     if (!previous.turns.length && !previous.waiting && !previous.failure) return emptyRecap;
     const cities = new Map<number, CityRecap>();
-    // 上次行动后的回合已经逐页补齐，补上当前回合，供攻陷榜核对破产时点。
+    // 上次行动后的回合已经补齐，补上当前回合，供攻陷榜核对破产时点。
     const history = [...previous.turns.flat(), ...groups.filter(({ turn }) => turn === current)];
     for (const turnGroups of previous.turns) {
       const tiles = new Set<number>();

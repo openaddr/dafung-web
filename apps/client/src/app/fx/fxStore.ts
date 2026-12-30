@@ -3,6 +3,7 @@
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { HandDraws } from "./hand-draw";
+import { PlaybackProgress, type PlaybackState } from "./playback-progress";
 import { AttackMotion, type AttackBeat } from "./attack-motion";
 import { create, type StoreApi } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
@@ -17,7 +18,6 @@ import {
   PUBLIC_CARDS,
 } from "./timings";
 import type {
-  ActionProgress,
   BankruptcyExitEvent,
   CapitalFounding,
   CapitalSupply,
@@ -30,7 +30,6 @@ import type {
   SeatSkillCue,
   PeekRevealed,
   PresentationEvent,
-  SeatChange,
   SealEvent,
   TreasureExplorationEvent,
 } from "./presentation";
@@ -255,9 +254,8 @@ function spawnTimed<K extends keyof TimedFx>(
   }, durationMs);
 }
 
-interface FxState extends TimedQueues {
-  progress: ActionProgress | null;
-  pendingSeatChanges: readonly SeatChange[];
+interface FxState extends TimedQueues, PlaybackState {
+  playback: PlaybackProgress;
   handDraws: HandDraws;
   /** 首批建都等可见棋盘翻签。其余各席沿用同一表现队列。 */
   capitals: {
@@ -505,6 +503,7 @@ function emptyFx() {
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
     ...emptyFx(),
+    playback: new PlaybackProgress(get, set),
     attacks: new AttackMotion((attack) => set({ attack })),
     capitals: null,
     alignCapitals() {
@@ -593,7 +592,7 @@ export const useFxStore = create<FxState>()(
     retireStrike() {
       pendingRestore.finish();
       set(({ strike }) => ({
-        strike: { pending: strike.pending, inspected: strike.inspected, frame: null },
+        strike: { pending: strike.pending, frame: null },
       }));
     },
 
@@ -618,14 +617,14 @@ export const useFxStore = create<FxState>()(
                 (frame.group ? r.group !== frame.group : r.strike !== frame.strike),
             )
           : strike.pending;
-        return { strike: { frame, pending, inspected: strike.inspected } };
+        return { strike: { frame, pending } };
       });
     },
 
     inspectPayments(payments) {
       if (!payments.length) return [];
       get().attacks.handoff(payments, "查阅或应答");
-      const { pending, inspected, income } = settlePayments(get().strike, payments);
+      const { pending, income } = settlePayments(get().strike, payments);
       const { strike, pendingPublicCards, publicCards, treasureExploration } = get();
       const cards = pendingPublicCards.filter((card) => settlementSignal(card)?.aborted);
       const cue = cards.at(-1);
@@ -649,7 +648,6 @@ export const useFxStore = create<FxState>()(
         strike: {
           ...strike,
           pending,
-          inspected,
           frame: aligned ? { ...finalStrikeFrame(latest), aligned: true } : current,
           ...(income && { income }),
         },
@@ -902,15 +900,10 @@ export const useFxStore = create<FxState>()(
       );
       const frame = strike.frame && strike.frame.strike.turn < turn ? null : strike.frame;
       if (payments.length || frame !== strike.frame) {
-        const { pending, inspected } = settlePayments(strike, payments);
-        update.strike = { ...strike, pending, inspected, frame };
+        const { pending } = settlePayments(strike, payments);
+        update.strike = { ...strike, pending, frame };
       }
-      if (
-        fx.pendingSeatChanges.some(({ interception }) => interception && interception.turn < turn)
-      )
-        update.pendingSeatChanges = fx.pendingSeatChanges.filter(
-          ({ interception }) => !interception || interception.turn >= turn,
-        );
+      fx.playback.alignInterception(undefined, turn - 1);
       if (fx.marchReadout && fx.marchReadout.turn < turn) update.marchReadout = null;
       if (fx.marchArrival && (fx.marchArrival.stage === "restored" || fx.marchArrival.turn < turn))
         update.marchArrival = null;
@@ -1018,10 +1011,7 @@ export const useFxStore = create<FxState>()(
         )
           set({ publicCards: { ...card, enter: null, pawnBeat: undefined, replacement: cue } });
       }
-      if (cue.kind === "passiveSkill" && cue.source?.kind === "city")
-        set(({ pendingSeatChanges }) => ({
-          pendingSeatChanges: pendingSeatChanges.filter((row) => row.passed !== cue),
-        }));
+      if (cue.kind === "passiveSkill" && cue.source?.kind === "city") get().playback.passCity(cue);
       const display = (fx: SeatSkillFx) =>
         set((s) => ({ seatSkills: new Map(s.seatSkills).set(seat, fx) }));
       const current = get().seatSkills.get(seat);
@@ -1160,6 +1150,7 @@ export const useFxStore = create<FxState>()(
     },
 
     resetFx() {
+      get().playback.reset();
       get().attacks.stop("重新同步");
       get().alignCapitals();
       for (const timer of expiryTimers) clearTimeout(timer);
