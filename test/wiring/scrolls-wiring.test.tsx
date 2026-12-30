@@ -1526,7 +1526,7 @@ it("八席首次行动可查开局受损，再次行动补回五回合外的失�
   const { controller, el } = mountScrolls(game);
   const tile = () => el.querySelector(TESTIDS.city(city.index))!;
   const detail = () => docQ(T.tileDetailScroll)!.textContent;
-  expect(tile().getAttribute("aria-description")).toContain("本回合前受损");
+  expect(tile().getAttribute("aria-description")).not.toContain("本回合前");
   click(tile());
   expect(detail()).toMatch(/第 1 回合.*豫.*9→6/);
   click(docQ(T.scrollClose)!);
