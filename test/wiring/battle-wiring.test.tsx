@@ -497,13 +497,17 @@ it.each([
       engine.submitCommand({ ...shield, targets: [tile] });
     }
   });
+  const sounds = recordAudio();
   await launch();
+  const approach = cardId === "冲车" ? "ramRoll" : "stoneFlight";
+  expect(sounds).toEqual([approach]);
   expect(siegeTargets(el)).toEqual([index]);
   await act(async () => click(q(el, TESTIDS.jinnangCard("急行令"))!));
   expect(q(el, TESTIDS.jinnangCard("急行令"))!.getAttribute("aria-pressed")).toBe("true");
   expect(siegeTargets(el)).toEqual([]);
   await clock.advance(CITY_STRIKE.line(true, cardId));
   expect(city()).toContain(`防御 20／20，护盾 ${left}`);
+  expect(sounds).toEqual([approach, "shieldHit"]);
   expect(el.querySelectorAll(".fx-city-shield")).toHaveLength(1);
   expect(el.querySelectorAll(".fx-city-gate")).toHaveLength(0);
   expect(q(document, TESTIDS.cashFly(0))).toBeNull();
@@ -549,10 +553,12 @@ it.each([
     });
     const other = () => el.querySelector(TESTIDS.city(capital))!.getAttribute("aria-description");
     const beforeImpact = defense === 1 ? "下次燃烧可能破防" : "下次燃烧仍有空城计保城机会";
+    const sounds = recordAudio();
     expect(other()).toContain(beforeImpact);
     if (defense === 1) expect(city()).toContain("下次燃烧仍有空城计保城机会");
     await launch();
     await clock.advance(CITY_STRIKE.line(true, "冲车") - 1);
+    expect(sounds).toEqual(reward === 0 ? [] : ["ramRoll"]);
     expect(city()).toContain(`防御 ${defense}／20`);
     expect(city()).not.toContain("空城计");
     expect(city()).not.toContain("下次燃烧可能破防");
@@ -1018,7 +1024,8 @@ it.each([
     expect(el.querySelector(hit)).not.toBeNull();
     await clock.advance(CITY_STRIKE.readoutMs);
     expect(el.querySelectorAll(hit)).toHaveLength(0);
-    if (next === "选牌") expect(sounds).toEqual([sound]);
+    if (next === "选牌")
+      expect(sounds).toEqual([cardId === "冲车" ? "ramRoll" : "stoneFlight", sound]);
     else
       expect(sounds.filter((event) => event === "fireSweep" || event === sound)).toEqual([
         "fireSweep",

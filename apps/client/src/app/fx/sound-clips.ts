@@ -5,7 +5,7 @@ interface Recording {
   /** 同一录音制作多版时，指定与成品异名的原片。 */
   sourceFile?: string;
   volume: number;
-  trim?: { startAt?: number; stopAt: number; releaseMs: number; gain?: number };
+  trim?: { startAt?: number; stopAt: number; attackMs?: number; releaseMs: number; gain?: number };
 }
 
 export type SoundClip = Recording | { kind: "mix"; file: string };
@@ -86,12 +86,24 @@ const clips = {
       woodLatch("wood_falling_04.ogg", 0.1626),
     ],
   },
+  stoneFlight: {
+    kind: "recording",
+    file: "swish-9.ogg",
+    volume: 1,
+    trim: { startAt: 0.025, stopAt: 0.185, attackMs: 3, releaseMs: 40, gain: 0.086 },
+  },
   cityHit: {
     ...stoneHit("stones_01.ogg", 0.035, 0.2188),
     alternatives: [
       stoneHit("stones_02.ogg", 0.285, 0.1746),
       stoneHit("stones_03.ogg", 0.085, 0.1496),
     ],
+  },
+  ramRoll: {
+    kind: "recording",
+    file: "wood_squeak_01.ogg",
+    volume: 1,
+    trim: { startAt: 0.086, stopAt: 0.3, attackMs: 4, releaseMs: 45, gain: 0.12 },
   },
   ramHit: {
     ...ramBlow("impactWood_medium_000.ogg", 0, 0.16),
@@ -126,10 +138,15 @@ const clips = {
   },
   fireSweep: {
     kind: "recording",
+    file: "spell_fire_05.ogg",
+    volume: 1,
+    trim: { startAt: 0.31, stopAt: 0.58, attackMs: 5, releaseMs: 60, gain: 0.83 },
+  },
+  fireBlast: {
+    kind: "recording",
     file: "spell_fire_06.ogg",
     volume: 1,
-    // 提前收掉第二次爆燃，让三倍追帧下的普通归账仍有独立起音。
-    trim: { stopAt: 0.106, releaseMs: 48, gain: 0.46131 },
+    trim: { stopAt: 0.205, attackMs: 3, releaseMs: 58, gain: 0.4 },
   },
   purify: {
     kind: "recording",

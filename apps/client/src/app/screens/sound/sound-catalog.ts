@@ -88,15 +88,17 @@ const rows: Record<SoundEvent, SoundRow> = {
     when: "城防升级或公道买卖实际提升城池等级，木榫连扣两记",
     recordings: [original("upgrade", "旧版木榫扣合")],
   },
+  stoneFlight: { group: "cities", label: "投石破空", when: "投石生效，石弹飞向城楼时响一声" },
   cityHit: {
     group: "cities",
     label: "投石落城",
-    when: "投石、火攻或火烧连营扣防但未破防时，响一记短石击",
+    when: "投石或火烧连营扣防但未破防时，响一记短石击",
     recordings: [
       original("cityHit", "旧版短石击"),
       { label: "石击录音", file: "audio-stone-impact.ogg", volume: 0.137 },
     ],
   },
+  ramRoll: { group: "cities", label: "冲车推进", when: "冲车生效，车架向城门推进时吱响" },
   ramHit: { group: "cities", label: "冲车撞门", when: "冲车扣防但未破防，撞木触门时响一声" },
   mend: { group: "cities", label: "修缮合砖", when: "修缮补回防御值时，随砖块合拢响一锤" },
   reinforce: { group: "cities", label: "增援入城", when: "增援补回防御值时，援旗短促一振" },
@@ -106,6 +108,7 @@ const rows: Record<SoundEvent, SoundRow> = {
     label: "护盾格挡",
     when: "直接攻击只扣护盾时响一声，火烧连营整张牌只扣盾时合响一次",
   },
+  fireBlast: { group: "cities", label: "火攻爆燃", when: "火攻扣防但未破防时，城头响一记爆燃" },
   fireSweep: {
     group: "cities",
     label: "火烧连营",

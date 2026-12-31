@@ -53,6 +53,7 @@ const neighbor = board.at(jinyangIndex + 1);
 const citySounds = new Set([
   "cityHit",
   "ramHit",
+  "fireBlast",
   "shieldHit",
   "fortify",
   "mend",
@@ -289,7 +290,7 @@ it.each(["播放", "静显"])("火攻命中零防都城，跨批%s公开目标�
 });
 
 it.each([
-  { defense: 20, sound: "cityHit", cashAward: 50 },
+  { defense: 20, sound: "fireBlast", cashAward: 50 },
   { defense: 1, sound: "cityBreach", cashAward: 55 },
 ])("火攻把都城防御值从 $defense 扣低，回都只恢复零防", async ({ defense, sound, cashAward }) => {
   const { engine, command, capital, propertyId } = prepareCapitalFireBlast(defense);
@@ -1062,7 +1063,7 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
     // 两枚铜钱的 animationend 可能分开发送，声音和两席实收都在收齐时交接。
     useFxStore.getState().removeCashFly(flights[1].id)!.onArrival!();
     await clock.runAllAsync();
-    expect(sounds).toEqual(["cityConquest"]);
+    expect(sounds).toEqual(["stoneFlight", "cityConquest"]);
     expect(receipts()).toMatchObject([{ cash: [] }]);
     useFxStore.getState().removeCashFly(flights[0].id)!.onArrival!();
     await clock.runAllAsync();
@@ -1081,7 +1082,7 @@ it("魏攻陷蜀的晋阳，吴接城后原城同时向魏、吴归账，重连�
     for (const flight of flights) flight.onArrival!();
     await clock.runAllAsync();
     expect(current()).toEqual({ pending: [], frame: null });
-    expect(sounds).toEqual(["cityConquest", "coin"]);
+    expect(sounds).toEqual(["stoneFlight", "cityConquest", "coin"]);
   } finally {
     fx.resetEventFace();
     clock.uninstall();
