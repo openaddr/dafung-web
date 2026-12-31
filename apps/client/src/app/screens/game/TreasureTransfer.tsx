@@ -1,10 +1,14 @@
+import { useLayoutEffect, useState } from "react";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useFxStore } from "@app/fx/fxStore";
 import { deliveredTreasure, type TreasureTradeSettlement } from "@app/fx/city-settlement";
 import type { StrikePlayback } from "@app/fx/city-strike";
 import { visibleStrikeAction, visibleTradeUpgrade } from "@app/fx/action-visibility";
 import type { PublicAction, PublicActionGroup } from "@app/fx/public-actions";
-import type { GameSnapshot } from "@app/store/gameStore";
+import { tradeIncomePayment } from "@app/fx/settlement-reading";
+import { UI } from "@app/fx/timings";
+import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
+import { useNetStore } from "@app/store/netStore";
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import { treasureCatalogEntryOf, type TreasureDef } from "@dafung/core/engine/treasures";
@@ -110,7 +114,55 @@ export function tradeResult(visible: PublicAction): BoardTrade | null {
   };
 }
 
-/** 落城后只读公开交涉。归账和明细同拍，下一次出牌或行军让出亮牌位置。 */
+/** 每个实际回合至多一次交涉。只给实时结果留位，归座和补页带回的历史只供查阅。 */
+function useLiveTradeTurn() {
+  const [liveTurn, setLiveTurn] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const dismiss = () => setLiveTurn(null);
+    document.addEventListener("visibilitychange", dismiss);
+    const unsubscribe = useNetStore.subscribe(({ lastEvents, connection }, previous) => {
+      if (connection !== previous.connection) return dismiss();
+      if (lastEvents === previous.lastEvents) return;
+      if (lastEvents === null) return dismiss();
+      // 换席和摸牌仍可核账。下一次公开操作接手后，即使旧铜钱还在飞也不补牌。
+      let granted = false;
+      for (let i = lastEvents.length - 1; i >= 0; i--) {
+        const event = lastEvents[i];
+        switch (event.kind) {
+          case "treasureTradeSkipped":
+          case "treasureTraded":
+          case "treasureReturnedToDeck":
+            return setLiveTurn(event.turn);
+          case "jinnangPhaseResumed":
+            if (event.turnPhase === "Roll") return dismiss();
+            break;
+          case "contestPrizeGranted":
+          case "skillGained":
+            granted = true;
+            break;
+          case "roundSkillDraftOpened":
+            if (granted) return dismiss();
+            break;
+          case "diceRolled":
+          case "skillActivated":
+          case "jinnangAnnounced":
+          case "jinnangTargetStepChanged":
+          case "reactionOpened":
+            return dismiss();
+        }
+      }
+      // 同批随交涉自动发奖、授技时保留结果。另批领奖或全桌选技收齐才收起。
+      if (granted) dismiss();
+    });
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", dismiss);
+    };
+  }, []);
+  return [liveTurn, setLiveTurn] as const;
+}
+
+/** 落城后只读公开交涉。归账和明细同拍，本席实际草选才让出沙盘。 */
 export function useBoardTrade(
   snapshot: GameSnapshot,
   board: Board,
@@ -118,12 +170,59 @@ export function useBoardTrade(
 ): BoardTrade | null {
   const progress = useFxStore((state) => state.progress);
   const playback = useFxStore((state) => state.strike);
-  const moving = useFxStore((state) => state.marchReadout?.stage === "moving");
+  const covered = useFxStore(
+    (state) =>
+      state.marchReadout?.stage === "moving" ||
+      state.publicCards !== null ||
+      state.treasureExploration !== null,
+  );
   const prelude = useFxStore((state) => state.victoryPresentation?.phase === "prelude");
-  if ((snapshot.phase !== "Playing" && !prelude) || moving || snapshot.pendingReaction) return null;
+  const selecting = useGameStore(({ seatView }) => {
+    if (seatView === null) return false;
+    const { jinnang, roundSkillDraft, contestPrize } = seatView;
+    return (
+      (jinnang !== null && (jinnang.selectedOption !== null || jinnang.stage !== "hand")) ||
+      roundSkillDraft?.selectedSkillId != null ||
+      contestPrize?.selectedIndex != null
+    );
+  });
+  const [liveTurn, setLiveTurn] = useLiveTradeTurn();
   const { treasureVisitor } = snapshot;
   const turn = progress === null ? snapshot.turnNumber : progress.turn;
-  if (treasureVisitor !== null && turn === snapshot.turnNumber) {
+  const hidden =
+    (snapshot.phase !== "Playing" && !prelude) || covered || snapshot.pendingReaction !== null;
+  const pending = treasureVisitor !== null && turn === snapshot.turnNumber;
+  const action =
+    hidden || pending || selecting || liveTurn === null
+      ? null
+      : groups
+          .find((group) => group.kind === "turn" && group.turn === liveTurn)
+          ?.actions.find((row) => row.source.kind === "trade");
+  const result =
+    action && (!progress || action.id <= progress.actionId)
+      ? tradeResult(visibleStrikeAction(action, playback, progress?.seq))
+      : null;
+  // 同一笔货款可同时触发多席渔利。只有最后一枚归账才开始读秒，不等轮末守城收益。
+  const receiving =
+    action &&
+    result?.kind === "paid" &&
+    playback.pending.some(
+      (row) => row.kind === "sellerChange" && tradeIncomePayment(row, action.trade),
+    );
+  const duration =
+    !result || receiving ? null : result.kind === "refused" ? UI.tradeRefusedMs : UI.tradeResultMs;
+  useLayoutEffect(() => {
+    if (liveTurn === null) return;
+    if (selecting) return setLiveTurn(null);
+    if (duration === null) return;
+    const timer = setTimeout(
+      () => setLiveTurn((turn) => (turn === liveTurn ? null : turn)),
+      duration,
+    );
+    return () => clearTimeout(timer);
+  }, [liveTurn, duration, selecting, setLiveTurn]);
+  if (hidden) return null;
+  if (pending) {
     return pendingTrade(
       snapshot,
       tileIndexOfProperty(board, treasureVisitor.propertyId),
@@ -131,17 +230,7 @@ export function useBoardTrade(
       playback,
     );
   }
-  for (const group of groups) {
-    if (group.turn < turn - (prelude ? 0 : 1)) break;
-    if (group.kind !== "turn") continue;
-    for (const action of group.actions) {
-      if (progress && action.id > progress.actionId) continue;
-      if (action.source.kind === "settlement") continue;
-      if (action.source.kind !== "trade") return null;
-      return tradeResult(visibleStrikeAction(action, playback, progress?.seq));
-    }
-  }
-  return null;
+  return result;
 }
 
 function tradeReading(transfer: BoardTrade, seller: string, buyer: string) {

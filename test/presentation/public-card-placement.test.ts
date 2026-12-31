@@ -26,6 +26,34 @@ const table: JinnangPublicCards = {
   },
 };
 
+it("交涉卡按交易城定边，宝匣换成收付明细仍贴边居中，小沙盘内等比收窄", () => {
+  const trade = { kind: "trade", tileIndex: 0 } as const;
+  const board = { bounds, cities, occupied: [...cities.values()] };
+  const receipt = { width: 210, height: 96 };
+  const waiting = publicCardPlacement(trade, { width: 120, height: 48 }, board);
+  const paid = publicCardPlacement(trade, receipt, board);
+  expect(waiting).toEqual({ edge: "bottom", left: 150.5, top: 271, scale: 1 });
+  expect(paid).toEqual({ edge: "bottom", left: 105.5, top: 223, scale: 1 });
+  expect(publicCardPlacement({ ...trade, tileIndex: 4 }, receipt, board)).toEqual({
+    edge: "top",
+    left: 105.5,
+    top: 4,
+    scale: 1,
+  });
+
+  const small = {
+    bounds: { left: 74, top: 20, width: 126, height: 171 },
+    cities: new Map([[0, { left: 100, top: 85, width: 40, height: 41 }]]),
+    occupied: [],
+  };
+  expect(publicCardPlacement(trade, receipt, small)).toEqual({
+    edge: "top",
+    left: 0,
+    top: 4,
+    scale: 0.6,
+  });
+});
+
 it("洛阳出手、宛城为无主火源时，首张即为全链让出魏棋和火源，避开右侧触区", () => {
   const occupied = [
     { left: 320, top: 63, width: 40, height: 40 },

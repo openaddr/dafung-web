@@ -69,12 +69,29 @@ function coveredArea(rect: BoardRect, boxes: readonly BoardRect[]) {
   return area;
 }
 
-/** 按整链找空位，先两沿再盘内。原尺寸与缩小后都放不下时，优先让出出手、目标和操作。 */
+/** 交涉卡固定在交易城对沿，其他亮牌按整链找空位，先两沿再盘内。 */
 export function publicCardPlacement(
-  table: PublicCardTable | Pick<PublicExploration, "kind" | "tileIndex">,
+  table:
+    | PublicCardTable
+    | Pick<PublicExploration, "kind" | "tileIndex">
+    | { kind: "trade"; tileIndex: number },
   size: Pick<BoardRect, "width" | "height">,
   board: BoardOccupancy,
 ): CardPlacement {
+  const { bounds } = board;
+  const fit = Math.min(
+    size.width > bounds.width ? bounds.width / size.width : 1,
+    size.height > bounds.height ? bounds.height / size.height : 1,
+  );
+  if (table.kind === "trade") {
+    const city = board.cities.get(table.tileIndex)!;
+    const edge = city.top + city.height / 2 < bounds.top + bounds.height / 2 ? "bottom" : "top";
+    const left = Math.max(0, bounds.width - size.width * fit) / 2;
+    const room = Math.max(0, bounds.height - size.height * fit);
+    const gap = Math.min(4, room / 2);
+    return { edge, left, top: edge === "top" ? gap : room - gap, scale: fit };
+  }
+
   const targets = new Set<number>();
   let destinations: readonly number[] = [];
   if (table.kind !== "treasure") targets.add(table.sourceTileIndex);
@@ -92,13 +109,8 @@ export function publicCardPlacement(
     destinations = table.targets.tileIndices;
   }
 
-  const { bounds } = board;
   const important = boardObstacles(board, targets);
   const obstacles = [...important, ...boardReadouts(board)];
-  const fit = Math.min(
-    size.width > bounds.width ? bounds.width / size.width : 1,
-    size.height > bounds.height ? bounds.height / size.height : 1,
-  );
   let crowded: CardPlacement | null = null;
   let covered = Infinity;
   let total = Infinity;
