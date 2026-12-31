@@ -734,7 +734,7 @@ for (const motion of ["no-preference", "reduce"]) {
     expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
     expect(sounds).toEqual(motion === "reduce" ? ["stamp"] : []);
     expect(turn()).toContain("已预约额外回合");
-    expect(button(TESTIDS.pileBroadcast).getAttribute("aria-selected")).toBe("true");
+    expect(button(TESTIDS.jinnangToggle).getAttribute("aria-selected")).toBe("true");
     await time.advance(AUTO_ROLL_DELAY_MS + 1);
     expect(sounds.filter((sound) => sound === "stamp" || sound === "diceLand")).toEqual(
       motion === "reduce" ? ["stamp"] : ["stamp", "diceLand"],
@@ -874,6 +874,7 @@ it("回都补给和摸牌分列，岁俸由席位读屏合计，接出急行令�
 
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {
   const { controller, rail, viewport, time, landing, roll } = await startSixStepTurn();
+  click(TESTIDS.pileBroadcast);
   // 本席落地后让下一席依次途经己城、被拦检，放行后到达本席另一座城。
   const [start, own, checkpoint, tradeCity] = [1, 2, 3, 4].map((step) =>
     map.board.at(landing.index + step),

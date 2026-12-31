@@ -73,7 +73,7 @@ import { MAP } from "../../scripts/engine-helpers";
 import { click, docQ, matchScreenHost, q, SEATS, seedPlayingEngine } from "./match-screen";
 import { setController } from "@app/controllers/registry";
 import rawZhongyuanData from "../../packages/core/maps/zhongyuan.json";
-import { unownedRoute } from "../city-route";
+import { landActiveAt, unownedRoute } from "../city-route";
 import { finishTurn } from "../turn-end";
 import { installControlledClock } from "./controlled-clock";
 import { cardPaints, changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
@@ -470,7 +470,7 @@ it("电脑首选在棋盘首画后翻签和落印，第二签不能覆盖首签�
   expect(active()).toBe(second.guohao);
 });
 
-it("两席同批建都按次落印扣款，本席首动自动开架后手动切页不被抢回", async () => {
+it("两席同批建都按次落印扣款，本席首动可直接选牌且手动切页不被抢回", async () => {
   const controller = new LocalController(
     MAP,
     { seats: SEATS.slice(0, 2), seed: 1, mapId: "guanzhong", botStepMs: BOT_STEP_MS },
@@ -814,20 +814,15 @@ it("首按滑出、失焦、遮挡、取消或换代不提交，尾击不穿透�
   await settle();
 });
 
-it("首按锦囊和连切四签只认当前触点，迟到的兼容点击不切回旧签", async () => {
+it("首按珍宝和连切四签只认当前触点，迟到的兼容点击不切回旧签", async () => {
   const { el } = startGame([{ kind: "armPhase", activeIndex: 0, turnPhase: "Roll" }]);
   using hit = spyOn(document, "elementFromPoint");
   const hand = docQ(TESTIDS.jinnangToggle)!;
   const broadcast = docQ(TESTIDS.pileBroadcast)!;
-  expect(broadcast.getAttribute("aria-selected")).toBe("true");
-  let previous = broadcast;
-  for (const tab of [
-    hand,
-    hand,
-    docQ(TESTIDS.pileTreasures)!,
-    docQ(TESTIDS.pileSkills)!,
-    broadcast,
-  ]) {
+  const treasures = docQ(TESTIDS.pileTreasures)!;
+  expect(hand.getAttribute("aria-selected")).toBe("true");
+  let previous = hand;
+  for (const tab of [treasures, treasures, docQ(TESTIDS.pileSkills)!, hand, broadcast]) {
     const target = tab === broadcast ? tab : tab.querySelector("span")!;
     hit.mockReturnValue(target);
     point(target, "pointerdown");
@@ -1047,6 +1042,7 @@ it.each([
     );
     expect(q(el, TESTIDS.landDecision)).toBeNull();
     if (action === "upgrade") {
+      click(q(el, TESTIDS.pileBroadcast)!);
       const receipt = el.querySelector('[aria-label="事件播报"]');
       expect(receipt?.textContent).toContain(`${city.name} 2→3 级`);
       expect(receipt?.textContent).toContain(`${defense}/30→${preview}/20`);
@@ -1195,6 +1191,7 @@ it.each([
   for (const seat of [1, 0]) expect(game.submitCommand({ ...counter, seat })).toBeUndefined();
 
   const { el } = mountScrolls(game);
+  click(q(el, TESTIDS.pileBroadcast)!);
   const row = broadcastTrigger(el, "「过河拆桥」恢复生效");
   expect(row.textContent).toContain(game.players[1].guohao + outcome);
 });
@@ -1334,6 +1331,7 @@ it("净化当冲车同时触发空城计和草船借箭，归账才从受击城�
   const resumed = mountScrolls(game);
   expect(q(resumed.el, TESTIDS.noticeBanner)!.querySelector('[aria-label*="草船借箭"]')).toBeNull();
   expect(q(resumed.el, TESTIDS.seatAttr(1, "hand"))!.textContent).toBe("1");
+  click(q(resumed.el, TESTIDS.pileBroadcast)!);
   const row = broadcastTrigger(resumed.el, "「冲车」生效");
   expect(row.textContent).toContain(`${owner} · 空城计`);
   expect(row.textContent).toContain(`${city.name}保留 1 点防御值`);
@@ -1887,6 +1885,7 @@ it("单城燃烧到期，播报区分施火和保城，战报可查火势和再�
   }
 
   const { el } = mountScrolls(game);
+  click(q(el, TESTIDS.pileBroadcast)!);
   const row = broadcastTrigger(el, "触发「空城计」");
   expect(row.querySelector(".broadcast-seat")?.textContent).toBe("蜀");
   expect(row.textContent).toContain(city.name);
@@ -1944,6 +1943,7 @@ it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完�
     ),
   );
 
+  click(q(el, TESTIDS.pileBroadcast)!);
   const loss = broadcastTrigger(el, "失去银子");
   expect(loss.querySelector(".broadcast-seat")?.textContent).toBe(engine.players[0].guohao);
   expect(loss.querySelector(".broadcast-edge .text-danger")?.textContent).toBe("−35 两");
@@ -1975,6 +1975,7 @@ it("展开上一回合的驻跸只交还该笔补给，同席额外回合仍逐�
   ] satisfies PlantOp[])
     applyPlant(engine, op);
   const { controller, el } = mountScrolls(engine);
+  click(q(el, TESTIDS.pileBroadcast)!);
   const play = (command: GameCommand) =>
     act(async () => {
       engine.submitCommand(command);
@@ -2090,7 +2091,7 @@ describe("右栏珍宝交易", () => {
       });
       await clock.advance(BOT_STEP_MS);
 
-      // 新回合有可用锦囊时自动打开手牌架，点回播报查阅上轮交割。
+      // 交易与选技结束后仍在锦囊页，点播报查阅上轮交割。
       expect(q(el, TESTIDS.jinnangToggle)?.getAttribute("aria-selected")).toBe("true");
       click(q(el, TESTIDS.pileBroadcast)!);
       const broadcast = el.querySelector('[aria-label="最近回合播报"]')!;
@@ -2218,6 +2219,7 @@ describe("右栏珍宝交易", () => {
       if (roll) applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
       prepareTwoExplorations(engine);
       const { controller, el } = mountScrolls(engine);
+      click(q(el, TESTIDS.pileBroadcast)!);
       const sounds = recordAudio();
       const play = () => {
         engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
@@ -2312,6 +2314,7 @@ describe("右栏珍宝交易", () => {
       applyPlant(engine, op);
     engine.dice.setRngState(45);
     const { controller, el } = mountScrolls(engine);
+    click(q(el, TESTIDS.pileBroadcast)!);
     await act(async () => {
       engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
       const first = seatEventBatch(engine, 0);
@@ -2412,6 +2415,7 @@ describe("右栏珍宝交易", () => {
     ] satisfies PlantOp[])
       applyPlant(engine, op);
     const { controller, el } = mountScrolls(engine);
+    click(q(el, TESTIDS.pileBroadcast)!);
     act(() => {
       engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
       controller.receiveEvents();
@@ -2629,7 +2633,10 @@ describe("右栏珍宝交易", () => {
     const handles = startGame();
     const { roundAnchor, players } = handles.engine;
     const last = (roundAnchor + players.length - 1) % players.length;
-    handles.plant({ kind: "armPhase", round: 7, activeIndex: last, turnPhase: "AwaitingDecision" });
+    handles.writeEngine((game) => {
+      armPhase(game, { round: 7, activeIndex: last });
+      landActiveAt(game, unownedRoute(game, 1)[0].index);
+    });
     handles.plant({ kind: "armFirstTrend", name: "富甲天下" });
     handles.writeEngine((e) => e.submitCommand({ type: "endDecision" }));
     const propertyId = plantTrade(handles, 2);
@@ -2821,6 +2828,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(T.bankruptcyScroll)).toBeNull();
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     act(() => controller.resync());
+    click(q(el, TESTIDS.pileBroadcast)!);
     const waiting = docQ(TESTIDS.treasureTradeWaiting)!;
     const transfer = () => docQ(TESTIDS.treasureTransfer)?.getAttribute("aria-label");
     expect(waiting.textContent).toContain(`${visitor.guohao}待付${seller.guohao} 100 两`);
@@ -3057,6 +3065,7 @@ describe("破产清算卷轴", () => {
       { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
     ]);
+    click(docQ(TESTIDS.pileBroadcast)!);
     const creditorCash = snap().players[1].cash;
     writeEngine((engine) =>
       engine.submitCommand({
@@ -3323,6 +3332,7 @@ describe("破产清算卷轴", () => {
     );
     expect(snap().players[0].treasures.map(({ id }) => id)).toEqual([secondWine.id, secondHu.id]);
 
+    click(q(el, TESTIDS.pileBroadcast)!);
     const clearance = broadcastTrigger(el, "清偿完成");
     click(clearance);
     const detail = document.getElementById(clearance.getAttribute("aria-controls")!);

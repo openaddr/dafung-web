@@ -1,6 +1,5 @@
 import {
   boardClearance,
-  boardObstacles,
   boardReadouts,
   type BoardOccupancy,
   type BoardRect,
@@ -97,20 +96,12 @@ function beside(
   return available(bounds, size, obstacles, spots);
 }
 
-/** 按回执顺序排各城提示。保留放不下整行的城，以 null 指向原城匾，整笔对照转到右栏。 */
-export function cityPlacement(
-  board: BoardOccupancy,
-  marks: readonly CityMark[],
-  receipt: Size,
-  fireSource?: number,
-) {
+/** 当前城先占位，余下的城逐个避让。放不下的实扣交回本城确数行。 */
+export function cityPlacement(board: BoardOccupancy, marks: readonly CityMark[]) {
   const { bounds } = board;
-  const targets = new Set(marks.map(({ tile }) => tile));
-  if (fireSource !== undefined) targets.add(fireSource);
-  const obstacles = [...boardObstacles(board, targets), ...boardReadouts(board)];
+  const obstacles = [...board.occupied, ...boardReadouts(board)];
   const buildings = [...board.cities.values()];
   const deltas = new Map<number, BoardRect | null>();
-  let panel = false;
   for (const { tile, delta, anchor } of marks) {
     const city = board.cities.get(tile)!;
     if (!delta) continue;
@@ -123,26 +114,6 @@ export function cityPlacement(
     );
     deltas.set(tile, spot);
     if (spot) obstacles.push(spot);
-    else panel = true;
   }
-  const left = bounds.left + 6;
-  const right = bounds.left + bounds.width - 6 - receipt.width;
-  const top = bounds.top + 4;
-  const bottom = bounds.top + bounds.height - 4 - receipt.height;
-  return {
-    deltas,
-    receipt: panel
-      ? null
-      : available(
-          bounds,
-          receipt,
-          [...obstacles, ...buildings],
-          [
-            [left, bottom],
-            [left, top],
-            [right, bottom],
-            [right, top],
-          ],
-        ),
-  };
+  return deltas;
 }

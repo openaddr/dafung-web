@@ -2,7 +2,6 @@ import { expect, it } from "bun:test";
 import { boardClearance } from "@app/components/board/board-occupancy";
 import { cityPlacement } from "@app/fx/city-placement";
 
-const receipt = { width: 172, height: 40 };
 const delta = { width: 36, height: 16 };
 
 it("晋阳退印与交接共用一整行，中心仍对准实扣，不能移到幽州屋面", () => {
@@ -16,9 +15,9 @@ it("晋阳退印与交接共用一整行，中心仍对准实扣，不能移到�
     ]),
     occupied: [],
   };
-  const hit = cityPlacement(board, [{ tile: 2, delta }], receipt).deltas.get(2)!;
+  const hit = cityPlacement(board, [{ tile: 2, delta }]).get(2)!;
   const mark = { tile: 2, delta: { width: 59, height: 20 }, anchor: hit };
-  const row = cityPlacement(board, [mark], receipt).deltas.get(2)!;
+  const row = cityPlacement(board, [mark]).get(2)!;
   expect(row.left + row.width / 2).toBe(hit.left + hit.width / 2);
   expect(row.top + row.height / 2).toBe(hit.top + hit.height / 2);
   expect(boardClearance(row, [youzhou])).toBeGreaterThan(0);
@@ -38,18 +37,17 @@ it("成都保旗的长金额先在旗顶居中，拥挤时改用原城匾，空�
     ]),
     occupied: [flag],
   };
-  const hit = cityPlacement(board, [{ tile: 21, delta: { width: 24, height: 15.7 } }], receipt);
-  const mark = { tile: 21, delta: { width: 76, height: 15.55 }, anchor: hit.deltas.get(21)! };
-  const row = cityPlacement(board, [mark], receipt).deltas.get(21)!;
+  const hit = cityPlacement(board, [{ tile: 21, delta: { width: 24, height: 15.7 } }]);
+  const mark = { tile: 21, delta: { width: 76, height: 15.55 }, anchor: hit.get(21)! };
+  const row = cityPlacement(board, [mark]).get(21)!;
   expect(row.left + row.width / 2).toBe(51);
   expect(row.top + row.height).toBeLessThan(flag.top);
   expect(boardClearance(row, [flag, jiange, jiangzhou])).toBeGreaterThanOrEqual(1);
   board.occupied.push({ left: 0, top: 284, width: 95, height: 50 });
-  const crowded = cityPlacement(board, [mark], receipt);
-  expect(crowded.deltas.get(21)).toBeNull();
-  expect(crowded.receipt).toBeNull();
+  const crowded = cityPlacement(board, [mark]);
+  expect(crowded.get(21)).toBeNull();
   board.occupied.pop();
-  expect(cityPlacement(board, [mark], receipt).deltas).toEqual(new Map([[21, row]]));
+  expect(cityPlacement(board, [mark])).toEqual(new Map([[21, row]]));
 });
 
 it("成都保旗扣款与旗顶相撞时，整行可向左让开旗，仍对着成都", () => {
@@ -66,9 +64,9 @@ it("成都保旗扣款与旗顶相撞时，整行可向左让开旗，仍对着�
     ]),
     occupied: [flag],
   };
-  const hit = cityPlacement(board, [{ tile: 21, delta: { width: 22, height: 15 } }], receipt);
-  const mark = { tile: 21, delta: { width: 57, height: 15 }, anchor: hit.deltas.get(21)! };
-  const row = cityPlacement(board, [mark], receipt).deltas.get(21)!;
+  const hit = cityPlacement(board, [{ tile: 21, delta: { width: 22, height: 15 } }]);
+  const mark = { tile: 21, delta: { width: 57, height: 15 }, anchor: hit.get(21)! };
+  const row = cityPlacement(board, [mark]).get(21)!;
   expect(row).toBeDefined();
   expect(row.left + row.width).toBeGreaterThanOrEqual(49);
   expect(row.left + row.width).toBeLessThan(flag.left);
@@ -84,7 +82,7 @@ it("火烧转过街角时，实扣有空间就放在对应城楼上方，让出�
     [16, { left: 208, top: 190, width: 60, height: 60 }],
   ]);
   const marks = [...cities.keys()].map((tile) => ({ tile, delta }));
-  const { deltas } = cityPlacement({ bounds, cities, occupied: [] }, marks, receipt, 14);
+  const deltas = cityPlacement({ bounds, cities, occupied: [] }, marks);
   for (const [tile, city] of cities) {
     const spot = deltas.get(tile)!;
     expect(spot.top + spot.height).toBeLessThan(city.top);
@@ -92,7 +90,7 @@ it("火烧转过街角时，实扣有空间就放在对应城楼上方，让出�
   }
 });
 
-it("洛阳有棋时布防增量让开函谷关城楼，四角都有城时回执移到右栏", () => {
+it("洛阳有棋时布防增量让开函谷关城楼", () => {
   const tile = (left: number, top: number) => ({ left, top, width: 66, height: 68 });
   const neighbors = [
     tile(84, 80),
@@ -108,7 +106,6 @@ it("洛阳有棋时布防增量让开函谷关城楼，四角都有城时回执�
     cities: new Map([tile(154, 80), ...neighbors].map((city, i) => [i, city])),
     occupied: [pawn],
   };
-  const placement = cityPlacement(board, [{ tile: 0, delta }], receipt);
-  expect(boardClearance(placement.deltas.get(0)!, [...neighbors, pawn])).toBeGreaterThan(0);
-  expect(placement.receipt).toBeNull();
+  const placement = cityPlacement(board, [{ tile: 0, delta }]);
+  expect(boardClearance(placement.get(0)!, [...neighbors, pawn])).toBeGreaterThan(0);
 });

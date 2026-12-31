@@ -1,8 +1,9 @@
+import { useMemo } from "react";
 import type { SeatView } from "@app/store/gameStore";
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
-import { visibleDraw } from "@app/fx/hand-draw";
+import { seatDraw, visibleDraw } from "@app/fx/hand-draw";
 import { strikeFrames, type StrikeFrame } from "@app/fx/city-strike";
 import { contestSettling } from "@app/fx/contest-standings";
 import { visibleActions } from "@app/fx/action-visibility";
@@ -108,7 +109,7 @@ export function useSeatDecisions(
     view.reaction?.answered && !response.waitForReaction
       ? "已答"
       : turnPhase === "AwaitingRoundSkillDraft" && roundSkillDraft?.confirmedSkillId
-        ? "已确认选技"
+        ? "已确认技能选择"
         : null;
   const settlingTrade = turnPhase === "AwaitingBankruptcySettle" && treasureVisitor !== null;
   if (turnPhase === "AwaitingTreasureOwner" && treasureVisitor === null)
@@ -133,13 +134,15 @@ export function useSeatDecisions(
           landing: { seat: activeIndex, turn: turnNumber, tileIndex: visitTile },
         }
       : null;
+  const waitingForLanding =
+    turnPhase === "AwaitingDecision" &&
+    land === null &&
+    (progress?.marching || approaching?.turn === turnNumber);
   const decisionSeat =
-    visitTile !== null && trade === null
+    (visitTile !== null && trade === null) || waitingForLanding
       ? null
       : publicDecisionSeat(view, response, prizePending, roundSkill !== null);
   return {
-    contestVerdictPending,
-    settlingContest,
     scrollDecision,
     priority,
     land,
@@ -196,7 +199,6 @@ function visibleTurnOf(
           seat: owner,
           number,
           extra: group?.extra === true,
-          draw: draw?.origin === "turn" && draw.seat === owner ? draw.count : undefined,
           // 公开自用的挟天子以令诸侯只预约下一回合，实际开始才切换回合号。
           reserved:
             group?.actions.some(
@@ -212,6 +214,7 @@ function visibleTurnOf(
     visibleTurn: outsideTurn ? null : number,
     choosingSkills,
     turn,
+    draw: draw?.origin === "turn" && draw.seat === turn?.seat ? draw : undefined,
     presenting,
     marchOrder: turn === null ? null : pendingMarchOrder(group, snapshot),
   };
@@ -226,13 +229,18 @@ export function useSeatRoles(
   opening: CapitalPickPresentation | null,
 ) {
   const { snapshot, seat: self } = view;
-  const { turn, presenting, marchOrder, ...timeline } = visibleTurnOf(
+  const { turn, draw, presenting, marchOrder, ...timeline } = visibleTurnOf(
     view,
     decisions,
     seats,
     groups,
   );
   const { sources, mover } = useSeatSources(seats.playback.frame);
+  const { handChanges } = seats;
+  const draws = useMemo(
+    () => handChanges.map((next, seat) => seatDraw(snapshot, groups, seat, next, draw)),
+    [snapshot, groups, handChanges, draw],
+  );
   // 旁观席先看完上回合，不把旧演出的出手者或下一回合的决定标在这一拍。
   const activeSeat =
     opening !== null ||
@@ -241,12 +249,14 @@ export function useSeatRoles(
       ? null
       : decisions.decisionSeat;
   const actingSeat = opening === null ? activeSeat : opening.activeSeat;
+  const current = opening === null ? turn : null;
   const asking = snapshot.pendingReaction !== null;
   const rows = snapshot.players.map((_, seat) => ({
     self: seat === self,
     active: seat === actingSeat ? (asking ? "待答" : "当前行动") : null,
     confirmed: seat === self ? decisions.confirmed : null,
-    turn: opening === null && turn?.seat === seat ? turn : null,
+    turn: current?.seat === seat ? current : null,
+    draw: opening === null ? draws[seat] : undefined,
     moving: mover === seat,
     source: sources.get(seat),
     marchOrder: seat === turn?.seat && marchOrder && marchOrder.orderSteps > 0 ? marchOrder : null,
@@ -257,7 +267,12 @@ export function useSeatRoles(
     rows,
     actingSeat,
     actor: activeSeat === null ? null : seats.tokenBoard.seats[activeSeat],
-    turnSeat: turn?.seat ?? null,
+    turnSeat: current === null ? null : current.seat,
+    rolling: current !== null && seats.progress === null && snapshot.turnPhase === "Roll",
+    turnLabel:
+      current === null
+        ? null
+        : `第${timeline.visibleRound}轮，第${current.number}回合，回合方${snapshot.players[current.seat].guohao}${current.extra ? "，额外回合" : ""}`,
   };
 }
 

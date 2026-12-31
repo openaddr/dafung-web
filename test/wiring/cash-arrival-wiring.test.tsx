@@ -808,7 +808,12 @@ it.each([
     await view.present(seatEventBatch(engine, 0).events);
     await view.advance(CITY_STRIKE.source(true));
     if (stage !== "亮牌") {
-      for (const ms of [CITY_STRIKE.card(true), CITY_STRIKE.line(true), CITY_STRIKE.breachMs])
+      for (const ms of [
+        CITY_STRIKE.card(true),
+        CITY_STRIKE.line(true),
+        CITY_STRIKE.breachMs / 2,
+        CITY_STRIKE.breachMs / 2,
+      ])
         await view.advance(ms);
       if (stage === "易主") await view.advance(CITY_STRIKE.vacateMs);
     }
@@ -940,7 +945,10 @@ async function reachFireWallHit(view: ReturnType<typeof mountPresentation>) {
   expect(view.played).toEqual([]);
   await view.advance(CITY_STRIKE.line(false));
   expect(view.played).toEqual(["fireSweep"]);
-  await view.advance(fireTravelMs(CITY_STRIKE.fireSweepMs) / 2);
+  // 两城平分扣防时间，先让首城在命中声前交还，余下时间计入次城。
+  const first = CITY_STRIKE.breachMs / 2;
+  await view.advance(first);
+  await view.advance(fireTravelMs(CITY_STRIKE.fireSweepMs) / 2 - first);
   expect(view.played).toEqual(["fireSweep", "cityHit"]);
 }
 

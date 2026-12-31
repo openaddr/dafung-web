@@ -117,14 +117,13 @@ export function readCashVisibility(
   const heldBalances = new Map<number, number>();
   const deferred = new Set<CitySettlementRow["cash"][number]>();
   const pendingCashRounds = new Set<number>();
-  let prizeCashPending = false;
   if (
     !state.progress &&
     !state.playback.pending.length &&
     !state.changes.length &&
     !state.supplies.length
   )
-    return { groups, heldBalances, deferred, pendingCashRounds, prizeCashPending };
+    return { groups, heldBalances, deferred, pendingCashRounds };
   const visible = groups.map((group) => {
     const hold: HoldCash = (seat, amount, receipt) => {
       if (amount === 0) return;
@@ -132,8 +131,6 @@ export function readCashVisibility(
       heldBalances.set(seat, (current === undefined ? players[seat].cash : current) - amount);
       // 实际回合内的收付与守城收益在锁榜前结算。领奖和其触发的技能只改变余额。
       if (group.kind === "turn" || receipt?.kind === "round") pendingCashRounds.add(group.round);
-      if (receipt?.kind === "notice" && receipt.cashReason === "contest-prize")
-        prizeCashPending = true;
     };
     const actions: PublicAction[] = [];
     for (const action of group.actions) {
@@ -143,5 +140,5 @@ export function readCashVisibility(
     }
     return { ...group, actions };
   });
-  return { groups: visible, heldBalances, deferred, pendingCashRounds, prizeCashPending };
+  return { groups: visible, heldBalances, deferred, pendingCashRounds };
 }

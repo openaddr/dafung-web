@@ -1,18 +1,48 @@
 import { afterEach, expect, it } from "bun:test";
 import { useFxStore } from "@app/fx/fxStore";
 import { extractBatchEvents } from "@app/fx/event-extract";
+import { seatDraw } from "@app/fx/hand-draw";
+import { PublicActions } from "@app/fx/public-actions";
 import { present, resetFxOrchestration } from "@app/fx/orchestrator";
 import { createMemorySink } from "@app/fx/sinks";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
 import { useNetStore } from "@app/store/netStore";
 import { armPhase, giveJinnang, setJinnangPiles } from "@dafung/core/engine/planter";
 import { redactEvents } from "@dafung/core/room/seat-projection";
-import { seatReplicaForTest } from "../online/seat-replica-fixture";
+import { applySeatEventsForTest, seatReplicaForTest } from "../online/seat-replica-fixture";
 import { finishSetup, makeEngine } from "../guanzhong-opening";
+import { finishTurn } from "../turn-end";
 
 afterEach(() => {
   useNetStore.getState().reset();
   resetFxOrchestration();
+});
+
+it("公开日志晚于连续六次换手的事件，仍可定位兵粮寸断的施计席", () => {
+  const game = makeEngine(
+    1,
+    Array.from({ length: 8 }, (_, i) => ({ name: String(i), isBot: false })),
+  );
+  finishSetup(game);
+  const caster = game.activeIndex;
+  const target = (caster + 7) % 8;
+  const card = { type: "useJinnang", cardId: "兵粮寸断" } as const;
+  game.players.forEach((_, seat) => giveJinnang(game, seat, seat === caster ? [card.cardId] : []));
+  const replica = seatReplicaForTest(game, target);
+  const actions = new PublicActions();
+  actions.calibrate(replica.snapshot, game.board);
+  expect(game.submitCommand(card)).toBeUndefined();
+  expect(game.submitCommand({ ...card, targets: [target] })).toBeUndefined();
+  const events = [...game.gameEvents];
+  for (let i = 0; i < 6; i++) events.push(...finishTurn(game));
+  applySeatEventsForTest(replica, game, target, events);
+  actions.accept(game, replica.snapshot.events);
+  expect(
+    seatDraw(replica.snapshot, actions.store.getState(), target, undefined, undefined),
+  ).toMatchObject({
+    kind: "waiting",
+    guohao: game.players[caster].guohao,
+  });
 });
 
 it("同批摸牌后立即打出寻宝，旁观席先收到一次张数提示，再揭晓探宝结果", async () => {

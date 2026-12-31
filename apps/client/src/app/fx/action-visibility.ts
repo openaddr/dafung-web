@@ -235,7 +235,6 @@ function strikeAtFrame(action: PublicAction, { pending, frame }: StrikePlayback)
       .filter((row) => {
         if (row.kind !== "city") return true;
         const city = cities.find(({ strike }) => strike.tileIndex === row.tileIndex);
-        if (!city || !city.loss) return true;
         return cityStage(city, true) === "revealed";
       })
       .map((row) =>

@@ -6,6 +6,7 @@ import { HandDraws } from "./hand-draw";
 import { CASH_FEEDBACK_MS, CashReveals, type CashShift } from "./cash-lead";
 import { PlaybackProgress, type PlaybackState } from "./playback-progress";
 import { AttackMotion, siegeFocus, type AttackBeat } from "./attack-motion";
+import { expireStrike, revealStrike, strikeReading, type SiegeResult } from "./strike-readout";
 import { create, type StoreApi } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -14,6 +15,7 @@ import {
   cardMotionMs,
   CEREMONY,
   CITY_STRIKE,
+  fireTravelMs,
   FX,
   getCatchupScale,
   nextFrame,
@@ -84,13 +86,12 @@ function burstCoinScatter(count: number): CoinScatter {
 /** 同类可并存，入队时定格落点，到期只撤下本次演出。 */
 interface TimedFx {
   releasedCities: { event: BankruptcyExitEvent };
+  roofFlames: { tile: number; turn: number; duration: number };
   pulses: { at: BoardAnchor };
   inkBlots: { at: BoardAnchor };
   coinRains: { at: BoardAnchor; coinScatter: CoinScatter };
   coinBursts: { at: BoardAnchor; scatter: CoinScatter };
   jinnangLines: CardLine;
-  /** 只保留原城的实扣和交接，不占用下一次亮牌、指向和归账。 */
-  siegeResults: StrikeFrame & { loss: StrikeLoss };
   /** 当前牌叠让位后，旧判词在原席短留到同一个截止。 */
   dismantleResults: NonNullable<ReturnType<typeof dismantleResult>>;
   /** 易主流光，回到无主时用金色。 */
@@ -302,15 +303,22 @@ function retireSiegeResults(
   });
 }
 
-/** 同一座城只留最新一击。交给下一张牌时沿用原截止，不重播声音和收支。 */
+/** 只有已交接的回执能留下读数。交给下一张牌时沿用原截止，不重播声音和收支。 */
 function keepSiegeResults(set: StoreApi<FxState>["setState"], frame: StrikeFrame) {
-  for (const { strike, loss, stage } of strikeFrames(frame)) {
-    if (!loss || (!siegeWeapon(strike.cardId) && !loss.takeover && loss.origin !== "fireWall")) {
-      retireSiegeResults(set, (tile) => tile === strike.tileIndex);
+  for (const city of strikeFrames(frame)) {
+    const reading = strikeReading(nextId++, city);
+    if (!reading) {
+      retireSiegeResults(set, (tile) => tile === city.strike.tileIndex);
       continue;
     }
-    spawnTimed(set, "siegeResults", { strike, loss, stage }, CITY_STRIKE.readoutMs, (s) =>
-      s.siegeResults.filter((prior) => prior.strike.tileIndex !== strike.tileIndex),
+    set(({ siegeResults }) => ({ siegeResults: revealStrike(siegeResults, reading) }));
+    expireAfter(
+      () =>
+        set((s) => {
+          const siegeResults = expireStrike(s.siegeResults, reading.id);
+          return siegeResults === s.siegeResults ? s : { siegeResults };
+        }),
+      CITY_STRIKE.readoutMs,
     );
   }
 }
@@ -329,7 +337,7 @@ interface FxState extends TimedQueues, PlaybackState {
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
   cashShifts: Map<number, CashShift[]>;
-  resetCashBaseline(): void;
+  resetCashBaseline(alignedTurn?: number): void;
   /** 最近一次交接的横征分项。由各席的原位浮标按回执身份消费一次。 */
   levyReceipts: LevyPayment["receipts"];
   showLevy(payment: LevyPayment): void;
@@ -340,6 +348,7 @@ interface FxState extends TimedQueues, PlaybackState {
   ): void;
   cancelCardSounds(): void;
   strike: StrikePlayback;
+  siegeResults: SiegeResult[];
   attack: AttackBeat | null;
   attacks: AttackMotion;
   strikeAbort: AbortController;
@@ -350,7 +359,13 @@ interface FxState extends TimedQueues, PlaybackState {
   cueRestore(sound: "mend" | "reinforce", play: () => void): void;
   inspectPayments(payments: StrikePlayback["pending"]): AlignedPayment[];
   alignStrikes(
-    mode?: "clear" | "align" | "input" | "reduce" | "roundSkillDraft" | { keepStrike: boolean },
+    mode?:
+      | "clear"
+      | "align"
+      | "input"
+      | "reduce"
+      | "roundSkillDraft"
+      | { keepStrike: boolean; turn: number },
   ): AlignedPayment[];
   seals: SealFx[];
   incomingReactionSeq: number | null;
@@ -359,6 +374,7 @@ interface FxState extends TimedQueues, PlaybackState {
   pendingPublicCards: readonly PublicCardsCue[];
   queuePublicCards(cues: readonly PublicCardsCue[]): void;
   settlePublicCards(cues: readonly PublicCardsCue[]): void;
+  keepDismantle(cue: PublicCardsCue): ReturnType<typeof dismantleResult>;
   showPublicCards(cue: PublicCardsCue, snap?: boolean): void;
   freezeBoardMotion(): void;
   dismissPublicCards(): void;
@@ -568,6 +584,7 @@ function emptyFx() {
     pulses: [],
     seatSkills: new Map(),
     releasedCities: [],
+    roofFlames: [],
     inkBlots: [],
     coinBursts: [],
     cashFlies: [],
@@ -582,7 +599,14 @@ export const useFxStore = create<FxState>()(
     playback: new PlaybackProgress(get, set, (changed) =>
       retireSiegeResults(set, (tile) => tile === changed),
     ),
-    attacks: new AttackMotion((attack) => set({ attack })),
+    attacks: new AttackMotion(
+      (attack) => set({ attack }),
+      ({ tileIndex: tile, turn }) => {
+        const sweep = CITY_STRIKE.fireSweepMs;
+        const duration = sweep - fireTravelMs(sweep);
+        spawnTimed(set, "roofFlames", { tile, turn, duration }, duration);
+      },
+    ),
     capitals: null,
     alignCapitals() {
       const { capitals, seals } = get();
@@ -591,9 +615,13 @@ export const useFxStore = create<FxState>()(
       capitals.stop.abort();
       set({ capitals: null, seals: seals.filter((seal) => seal.char !== "筑") });
     },
-    resetCashBaseline() {
-      cashReveals = new CashReveals();
-      set({ cashBaselineId: nextId++, levyReceipts: new Map(), cashShifts: new Map() });
+    resetCashBaseline(alignedTurn) {
+      // 摘要恢复没有新到账。吸附则沿用本回合已经按进度揭晓的转折，未收齐的守城收益仍待末城。
+      if (alignedTurn === undefined) cashReveals = new CashReveals();
+      const cashShifts = new Map(
+        [...get().cashShifts].filter(([, entries]) => entries[0].turn === alignedTurn),
+      );
+      set({ cashBaselineId: nextId++, levyReceipts: new Map(), cashShifts });
     },
     showLevy({ receipts, bonuses }) {
       set({ levyReceipts: receipts });
@@ -678,7 +706,16 @@ export const useFxStore = create<FxState>()(
       }));
     },
 
-    yieldSiegeResults: (occupied) => retireSiegeResults(set, occupied),
+    yieldSiegeResults(occupied) {
+      const results = get().siegeResults;
+      const taken = results.filter((item) => !item.yielded && occupied(item.strike.tileIndex));
+      if (taken.length)
+        set({
+          siegeResults: results.map((item) =>
+            taken.includes(item) ? { ...item, yielded: true } : item,
+          ),
+        });
+    },
 
     showStrike(frame) {
       pendingRestore.finish();
@@ -758,11 +795,14 @@ export const useFxStore = create<FxState>()(
               : "查阅或应答";
       if (reason !== "接续操作" && reason !== "查阅或应答") get().attacks.stop(reason);
       if (clear || snap || mode === "reduce") {
+        if (get().roofFlames.length) set({ roofFlames: [] });
         get().cancelCardSounds();
         get().handDraws.clear();
       }
       // 下一席出牌或选技不打断上席仍在行军的补给。主动查阅会先对齐行军。
-      const results = strike.pending.filter((row) => row.kind === "strikeResult");
+      const results = strike.pending
+        .filter((row) => row.kind === "strikeResult")
+        .filter((row) => !snap || row.turn === mode.turn);
       const latest = results.at(-1);
       const levy = strike.pending.filter((row) => row.kind === "levy").at(-1);
       const trading =
@@ -797,11 +837,15 @@ export const useFxStore = create<FxState>()(
         }
       }
       get().attacks.handoff(strike.pending, reason);
-      // 丢弃的旧批不补显。吸附只静留仍有效的末击，接选和应答交还每座城。
-      if (clear || snap) {
+      // 吸附只交还本回合已确认的实扣，继续沿用先前已揭晓的截止。归座清空旧局。
+      if (clear) {
         set({ siegeResults: [], dismantleResults: [] });
-        if (snap && mode.keepStrike && latest) keepSiegeResults(set, finalStrikeFrame(latest));
       } else {
+        if (snap)
+          set((s) => ({
+            siegeResults: s.siegeResults.filter((row) => row.strike.turn === mode.turn),
+            dismantleResults: s.dismantleResults.filter((row) => row.turn === mode.turn),
+          }));
         for (const result of results) keepSiegeResults(set, finalStrikeFrame(result));
       }
       if (mode === "input" || mode === "reduce") pendingRestore.finish();
@@ -900,16 +944,21 @@ export const useFxStore = create<FxState>()(
       }
     },
 
-    showPublicCards(cue, snap = false) {
-      // 续牌或掷骰会提前收掉返程末段，在原牌交棒时结清这一次，不延长读牌。
-      pendingPawn.finish();
-      const { gameId, table, enter, retire } = cue;
+    keepDismantle(cue) {
       const result = dismantleResult(cue);
       if (result) {
         spawnTimed(set, "dismantleResults", result, CITY_STRIKE.readoutMs, (s) =>
           s.dismantleResults.filter((prior) => prior.seat !== result.seat),
         );
       }
+      return result;
+    },
+
+    showPublicCards(cue, snap = false) {
+      // 续牌或掷骰会提前收掉返程末段，在原牌交棒时结清这一次，不延长读牌。
+      pendingPawn.finish();
+      const { gameId, table, enter, retire } = cue;
+      const result = get().keepDismantle(cue);
       const aligned = snap || prefersReducedMotion() || cue.reading?.signal.aborted === true;
       const enterMs =
         cue.aim && enter === "root"
@@ -983,6 +1032,8 @@ export const useFxStore = create<FxState>()(
       const update: Partial<FxState> = {};
       if (fx.siegeResults.some((result) => result.strike.turn < turn))
         update.siegeResults = fx.siegeResults.filter((result) => result.strike.turn >= turn);
+      if (fx.roofFlames.some((fire) => fire.turn < turn))
+        update.roofFlames = fx.roofFlames.filter((fire) => fire.turn >= turn);
       if (fx.dismantleResults.some((result) => result.turn < turn))
         update.dismantleResults = fx.dismantleResults.filter((result) => result.turn >= turn);
       if (publicCards && publicCards.turn < turn) {
@@ -1303,12 +1354,18 @@ function revealCash(state: FxState) {
   if (next === cashShifts) return;
   useFxStore.setState({ cashShifts: next });
   for (const [seat, entry] of next) {
-    if (entry === cashShifts.get(seat)) continue;
+    const prior = cashShifts.get(seat);
+    if (entry === prior) continue;
+    const arrivals = new Set(entry.filter((item) => !prior?.includes(item)));
     expireAfter(() => {
       const { cashShifts } = useFxStore.getState();
-      if (cashShifts.get(seat) !== entry) return;
+      const active = cashShifts.get(seat);
+      if (!active) return;
+      const visible = active.filter((item) => !arrivals.has(item));
+      if (visible.length === active.length) return;
       const rest = new Map(cashShifts);
-      rest.delete(seat);
+      if (visible.length) rest.set(seat, visible);
+      else rest.delete(seat);
       useFxStore.setState({ cashShifts: rest });
     }, CASH_FEEDBACK_MS);
   }

@@ -170,6 +170,24 @@
   background: var(--color-money);
 }
 
+/* 途中回都用原补给印标明驻跸，保留同一处虚实变化。 */
+.march-stop:has(.march-halt)::before {
+  display: none;
+}
+.march-halt {
+  padding-inline: 1px;
+  border: 1px dashed currentColor;
+  border-radius: 2px;
+  color: var(--color-gold-bright);
+  font: 11px / 1.15 var(--font-wenkai);
+}
+.march-stop[data-supply="paid"] .march-halt {
+  border-style: solid;
+  border-color: var(--color-money);
+  color: var(--color-lacquer);
+  background: var(--color-money);
+}
+
 @container match-panel (width < 210px) {
   .resource-march {
     padding-inline: 4px;

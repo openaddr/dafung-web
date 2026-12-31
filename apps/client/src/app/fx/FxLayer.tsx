@@ -1,5 +1,5 @@
 // 组件收口:器物豁免(永久)——器物件,交互收口规则不适用(细则 docs/design/组件收口.md)
-// 瞬时表现层负责铜钱、印章和指示线，文字结果由右栏展示。
+// 瞬时表现层负责铜钱、印章、指示线和逐城受击读数。
 // BoardView 挂载 HTML 特效层，各特效按当前沙盘布局独立投影。
 // 拼点签面和历史共用沙盘上的一面玄墨幕，经 duelSignsApi 按拍播放(ADR-0030)。
 // 进账铜钱经 body portal 从来源棋子格飞向席位格，避开沙盘裁切。
@@ -32,6 +32,7 @@ import {
   type CardLine,
   type StrikeFrame,
 } from "./city-strike";
+import { useCityPlacement } from "./use-city-placement";
 import { CityStrikeMark } from "./CityStrikeMark";
 import { CityStrikePlaque } from "./CityStrikePlaque";
 import { CityStrikeMotion } from "./CityStrikeMotion";
@@ -585,6 +586,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   const target = siege === "approach" || siege === "waiting" ? strike : null;
   const pending = table?.stage === "waiting" || table?.stage === "settling";
   const focus = frame && strikeFocus(frame);
+  const marks = useCityPlacement(frame);
   const hits =
     frame && strike && frame.stage !== "voided" && (!siege || siege === "result")
       ? strikeFrames(frame)
@@ -787,35 +789,32 @@ export const BoardFxLayer = memo(function BoardFxLayer({
       ))}
       <AmbushMotion centers={centers} />
       <CityStrikeMotion board={board} centers={centers} target={target} />
-      {results.map(({ id, strike, loss, stage }) => {
+      {results.map(({ id, strike, loss, stage, yielded }) => {
         const { tileIndex } = strike;
         const { state } = cities[tileIndex];
         if (
+          yielded ||
           !layout.projection ||
           state.defenseReadout !== "result" ||
+          (loss === null && state.voidedStrike !== strike) ||
           hits.some((hit) => hit.strike.tileIndex === tileIndex)
         )
           return null;
-        const result = {
-          stage,
-          damage: loss.shieldLoss + loss.defenseLoss,
-          closeup: loss.takeover !== null || loss.impact === "capitalBreached",
-          loss,
-        };
         return (
           <div key={id} data-siege-result={tileIndex}>
             <CityStrikePlaque
               center={centers[tileIndex]}
               plaque={layout.projection.plaque}
               state={state}
-              {...result}
+              stage={stage}
+              loss={loss}
             />
           </div>
         );
       })}
       {current && <PawnCardMotion key={`motion-${current.id}`} card={current} layout={layout} />}
-      {frame &&
-        hits.map((city) => {
+      <div ref={marks} className="contents">
+        {hits.map((city) => {
           const { tileIndex } = city.strike;
           return (
             <Fragment key={tileIndex}>
@@ -838,6 +837,7 @@ export const BoardFxLayer = memo(function BoardFxLayer({
             </Fragment>
           );
         })}
+      </div>
       {rangeRejection && layout.projection && (
         <CityRangeRejection
           key={rangeRejection.id}

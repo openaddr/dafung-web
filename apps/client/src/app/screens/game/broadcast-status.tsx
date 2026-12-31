@@ -18,7 +18,6 @@ import { previousCounterReceipt } from "./ReactionBanner";
 import { pindianAnnouncement } from "./reaction-play";
 import { TESTIDS } from "./testids";
 import { tradeReceipt, TreasureTradeWaiting } from "./TreasureTradePanel";
-import { WaitingBar } from "./WaitingBar";
 
 /** 只在播报页呈现当前进展，回合和行军准备与席位条共用同一次判断。 */
 export function BroadcastHeader({
@@ -28,7 +27,6 @@ export function BroadcastHeader({
   groups,
   presentation,
   roles,
-  online,
   peeking,
   hasDraft,
   victoryPrelude,
@@ -40,7 +38,6 @@ export function BroadcastHeader({
   groups: readonly PublicActionGroup[];
   presentation: ReturnType<typeof useMatchPresentation>;
   roles: SeatRoles;
-  online: boolean;
   peeking: boolean;
   hasDraft: boolean;
   victoryPrelude: boolean;
@@ -49,7 +46,7 @@ export function BroadcastHeader({
   const { progress, playback, players, seatBoard, inspectionMarch, capitalBoard } = seats;
   const { publicTable, publicFrame, verdict, showingTargets } = presentation;
   const { snapshot } = seatView;
-  const { visibleTurn, choosingSkills, marchOrder } = roles;
+  const { visibleTurn, choosingSkills, marchOrder, rolling } = roles;
   const liveWindow = snapshot.pendingReaction?.view;
   const marchStage = useFxStore((s) => s.marchReadout?.stage);
   const marchTurn = useFxStore(({ marchReadout, marchArrival }) =>
@@ -96,7 +93,13 @@ export function BroadcastHeader({
       : null;
   return (
     <>
-      <div className="match-panel-broadcast-status" role="status" aria-label="事件播报">
+      {/* 沙盘和席位按揭晓进度主动读出。翻到本页只供主动查阅。 */}
+      <div
+        className="match-panel-broadcast-status"
+        role="status"
+        aria-live="off"
+        aria-label="事件播报"
+      >
         {paidTrade}
         {exitReceipt ? (
           <BroadcastStatus
@@ -142,7 +145,6 @@ export function BroadcastHeader({
         marchStage === "moving" ||
         marchStage === "inspection" ||
         showingStop);
-    const rolling = !progress && snapshot.phase === "Playing" && snapshot.turnPhase === "Roll";
     const marchPanel = (
       <MarchPanel snapshot={snapshot} board={board} receipt={marchReceipt} refusedBy={refusedBy} />
     );
@@ -235,11 +237,10 @@ export function BroadcastHeader({
       );
     }
     if (liveMarch) return marchPanel;
-    if (progress !== null && !choosingSkills) return null;
     if (rolling)
       return (
         <BroadcastStatus seat={snapshot.players[snapshot.activeIndex]} title="自动掷骰行军…" />
       );
-    return <WaitingBar seatView={seatView} roles={roles} online={online} />;
+    return null;
   }
 }

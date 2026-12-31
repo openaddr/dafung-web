@@ -689,18 +689,20 @@ export class SnapshotEffects {
 
   /** 副本已经折叠至队尾。收回全部旧批，静留最后一次公开行动与收支。 */
   private snapQueue(): void {
+    const pending = useFxStore.getState().pendingPublicCards;
     const backlog = this.detachQueue();
+    const turn = backlog.at(-1)!.turn;
     setCatchupScale(1);
     this.fxSink.discardCashFlights();
     getAudio().stop("presentation", "fade");
     abandonAllMarches("snap");
     const fx = useFxStore.getState();
-    fx.resetCashBaseline();
     let march: MarchReadout | null = null;
     // 没有新行动时沿用已落定的识破链；掷骰和寻宝显式收牌。
     let cards: PublicCardsCue | null | undefined;
     let keepStrike = false;
-    let fireTurn = fx.strike.frame?.strike.fireSource?.turn;
+    let fireTurn =
+      fx.strike.frame?.strike.turn === turn ? fx.strike.frame.strike.fireSource?.turn : undefined;
     let upgrade = false;
     for (const chunk of backlog) {
       for (let index = chunk.boardPlayback.start; index < chunk.events.length; index++) {
@@ -709,7 +711,7 @@ export class SnapshotEffects {
         if (event.kind === "bankruptCeremony" && index >= chunk.nextEvent)
           fx.showReleasedCities(event);
         march = marchAfter(march, event);
-        if (event.kind === "publicCards") {
+        if (event.kind === "publicCards" && event.turn === turn && pending.includes(event)) {
           cards = event;
           if (event.enter === "root") {
             keepStrike = false;
@@ -722,7 +724,7 @@ export class SnapshotEffects {
             event.kind === "diceRolled" && fireTurn !== undefined && event.march?.turn === fireTurn;
           fireTurn = undefined;
         }
-        if (event.kind === "strikeResult") {
+        if (event.kind === "strikeResult" && event.turn === turn) {
           keepStrike = true;
           fireTurn = event.strike.fireSource?.turn;
           upgrade = event.loss?.origin === "upgrade";
@@ -734,12 +736,17 @@ export class SnapshotEffects {
     const prior = fx.publicCards?.table;
     const keepVerdict =
       cards === undefined &&
+      fx.publicCards?.turn === turn &&
       prior?.kind === "jinnang" &&
       (prior.stage === "voided" || prior.stage === "failed" || prior.stage === "restored");
     if (keepVerdict && fx.publicCards?.strike) keepStrike = true;
-    dismissInFlightPresentation({ keepStrike, keepVerdict });
+    dismissInFlightPresentation({ turn, keepStrike, keepVerdict });
+    // 先按真实进度交清在途回执，再截断余额补间。追平不能抹掉本次才揭晓的关键收付。
+    fx.resetCashBaseline(turn);
     if (march !== null)
       fx.setMarchReadout(march.stage === "arrived" ? { ...march, aligned: true } : march);
+    // 拆桥后立即开新窗，已确认的弃牌只在原席揭晓。已读过的牌不重算截止。
+    for (const cue of pending) if (cue.turn === turn && cue !== cards) fx.keepDismantle(cue);
     // 只静留已经判定的末组牌。仍在等答的牌序由 visiblePublicCards 直接读取活窗。
     if (cards?.retire) fx.showPublicCards({ ...cards, enter: null }, true);
   }

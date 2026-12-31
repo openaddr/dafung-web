@@ -19,6 +19,7 @@ import { duelTitle, sameMarchArrival, type MarchRoll } from "@app/fx/presentatio
 import { useLayoutEffect, useState } from "react";
 import { marchBonusText } from "./MarchPanel";
 import { explorationGap } from "./TreasureExploration";
+import type { DecisionReceipt } from "./decision-status";
 
 export type ReactionButton = "confirm" | "pass" | "muteReactions";
 const REPEAT_PRESS_MS = 250;
@@ -92,7 +93,11 @@ function entryTarget(targets: JinnangReactionView["targets"], board: SeatBoard) 
   return board.cities[index].tile.name;
 }
 
-function reactionAnnouncement(view: ReactionView, board: SeatBoard, bonuses: MarchRoll["bonuses"]) {
+export function reactionAnnouncement(
+  view: ReactionView,
+  board: SeatBoard,
+  bonuses: MarchRoll["bonuses"],
+) {
   const seatLabel = (seat: number) => board.seats[seat].guohao;
   if (view.kind === "pindian") return pindianAnnouncement(view, seatLabel);
   const user = seatLabel(view.userSeat);
@@ -140,7 +145,7 @@ export function useReactionPlay(
   board: SeatBoard,
   act: SeatAction,
   controller: GameController,
-  pending: boolean,
+  submission: DecisionReceipt,
 ) {
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [answer, setAnswer] = useState<ManualAnswer | null>(null);
@@ -186,7 +191,7 @@ export function useReactionPlay(
 
   const notice = reactionAnnouncement(reaction, board, bonuses);
   const series = reactionSeries(reaction, turnNumber);
-  const locked = !canRespond || pending;
+  const locked = !canRespond || submission !== null;
   // 防连点只看手动提交时刻。拒绝会打断提示音连续性，但只在原窗允许立即重试。
   const isRepeat = (button: ReactionButton, at: number) =>
     answer !== null &&
@@ -238,7 +243,7 @@ export function useReactionPlay(
         isRepeat,
         confirmEnabled: canConfirm,
         locked,
-        pending,
+        submission,
         onConfirm: () => submit("confirm"),
         onDecline: () => submit("pass"),
         onMute: () => submit("muteReactions"),

@@ -194,7 +194,7 @@
 }
 
 @container decision-copy (width < 94px) {
-  .match-decision-copy :is(h2, .march-progress, .round-skill-draft-count) {
+  .match-decision-copy :is(h2, .march-progress) {
     inline-size: 100%;
     justify-content: center;
     justify-items: center;
@@ -289,7 +289,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* 国号印跟随定位对象或移至缺口时，专用抉择仍标明作决定的席位。 */
+/* 金框副印跟随公开决策席。回合印和定位印不因交易或拦检换人。 */
 .match-decision-seat {
   display: none;
 }
@@ -297,7 +297,7 @@
 html[data-left-tools] .match-decision-seat {
   display: block;
 }
-.match-decision-seat[data-separate] + .match-decision-copy h2 {
+.match-decision-seat[data-separate] + .match-decision-copy h2:not([data-submitting]) {
   padding-inline-start: 0;
   font-size: 16px;
 }
@@ -320,6 +320,25 @@ html[data-left-tools] .match-decision-seat {
   white-space: nowrap;
   color: var(--color-paper);
   font: 14px/1 var(--font-deco);
+}
+.match-waiting {
+  display: grid;
+  align-content: center;
+  min-inline-size: 0;
+  min-block-size: var(--touch-primary);
+  margin-inline-start: auto;
+  padding-inline: 2px;
+  color: var(--color-paper);
+  font: 13px / 1.25 var(--font-wenkai);
+  text-align: end;
+  text-wrap: balance;
+}
+.match-waiting > :nth-child(2) {
+  color: var(--color-paper-dim);
+  font-size: 12px;
+}
+.match-heading:has(.match-panel-latest) .match-waiting {
+  display: none;
 }
 .match-heading:has(.reaction-entry, .match-card-action-buttons > :nth-child(2), .match-panel-latest)
   .match-location {
@@ -561,6 +580,16 @@ html:not([data-left-tools]) .match-wing {
 
   .match-location {
     display: none;
+  }
+
+  .match-heading:has(.match-minimize, .match-panel-latest) .match-decision-seat {
+    display: none;
+  }
+
+  .match-heading h2[data-submitting] {
+    padding-inline: 0;
+    font-size: 12px;
+    line-height: 1.1;
   }
 
   .match-panel-latest,

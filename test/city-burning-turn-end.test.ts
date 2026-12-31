@@ -148,7 +148,7 @@ it("三城燃烧先播火焰，合组战果跟随首座己城扣防的播报进�
   expect(results[0].progress).toMatchObject({ seq: 1, seat: null });
 });
 
-it("火烧连营同拍标出各城实扣，降级、接城后按席归账", async () => {
+it("火烧连营逐城揭晓实扣与奖励，首城降级、次城交接、末城扣防后按席归账一次", async () => {
   const g = makeEngine();
   armPhase(g, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   grantProperty(g, 1, CITY, 2);
@@ -226,21 +226,32 @@ it("火烧连营同拍标出各城实扣，降级、接城后按席归账", asyn
       op: "siege",
       frame: {
         stage: "defense",
-        group: {
-          cities: [
-            { strike: { tileIndex: TILE }, loss: { defenseLoss: 1, burning: null } },
-            { strike: { tileIndex: later.index }, loss: { defenseLoss: 3, burning: null } },
-            { strike: { tileIndex: last.index }, loss: { defenseLoss: 3, burning: { marks: 3 } } },
-          ],
-        },
+        strike: { tileIndex: TILE },
+        loss: { defenseLoss: 1, burning: null, rewards: [{ seat: 0, amount: 5 }] },
       },
     },
     { op: "siege", frame: { stage: "lowered", strike: { tileIndex: TILE } } },
     { op: "siege", frame: { stage: "rebuilt", strike: { tileIndex: TILE } } },
+    {
+      op: "siege",
+      frame: {
+        stage: "defense",
+        strike: { tileIndex: later.index },
+        loss: { defenseLoss: 3, burning: null, rewards: [{ seat: 0, amount: 240 }] },
+      },
+    },
     { op: "siege", frame: { stage: "vacated", strike: { tileIndex: later.index } } },
     { op: "sound", event: "cityConquest" },
     { op: "announceTile", tileIndex: later.index, ownerColorIndex: 0, ownerChanged: true },
     { op: "siege", frame: { stage: "taken", strike: { tileIndex: later.index } } },
+    {
+      op: "siege",
+      frame: {
+        stage: "defense",
+        strike: { tileIndex: last.index },
+        loss: { defenseLoss: 3, burning: { marks: 3 }, rewards: [{ seat: 0, amount: 15 }] },
+      },
+    },
     {
       op: "siege",
       frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 260, cashAfter: 10260 }] } },

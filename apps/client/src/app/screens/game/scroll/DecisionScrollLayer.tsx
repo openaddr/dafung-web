@@ -6,13 +6,13 @@ import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import type { GameSnapshot, SeatAction, SeatView } from "@app/store/gameStore";
 import { getController } from "@app/controllers/registry";
 import { useFxStore } from "@app/fx/fxStore";
-import type { PrizeIncome } from "@app/fx/contest-standings";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import { checkpointGameDiagnostics } from "@app/game-diagnostics";
 import { captureFailureMessage, gameArchiveFailureText } from "@app/game-diagnostic-record";
 import { DialogPeekDecision } from "@app/hooks/dialog-stack";
 import { waitForGameArchive } from "@app/gameLogArchive";
 import { returnHome } from "@app/screens/shared/return-home";
+import type { DecisionReceipt } from "../decision-status";
 import { BankruptcyScroll } from "./BankruptcyScroll";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ContestPrizeScroll } from "./ContestPrizeScroll";
@@ -25,9 +25,9 @@ interface DecisionScrollLayerProps {
   scrollDecision: ScrollDecision | null;
   seatBoard: SeatBoard;
   turnGroup?: PublicActionGroup;
-  prizeIncome?: PrizeIncome;
   players: GameSnapshot["players"];
   interactive: boolean;
+  receipt: DecisionReceipt;
   act: SeatAction;
   onDecisionVisibilityChange?: (visible: boolean) => void;
 }
@@ -37,9 +37,9 @@ export function DecisionScrollLayer({
   scrollDecision,
   seatBoard,
   turnGroup,
-  prizeIncome,
   players,
   interactive,
+  receipt,
   act,
   onDecisionVisibilityChange,
 }: DecisionScrollLayerProps) {
@@ -107,9 +107,6 @@ export function DecisionScrollLayer({
           winner={winner}
           players={players}
           statistics={snapshot.statistics}
-          trendContest={snapshot.trendContest}
-          contestPrize={snapshot.contestPrize}
-          prizeIncome={prizeIncome}
           exitAction={turnGroup?.actions.find((action) => action.bankruptcy)}
           selfSeat={seat}
           round={snapshot.round}
@@ -124,6 +121,7 @@ export function DecisionScrollLayer({
     if (scrollDecision === null) return null;
     const controls = {
       interactive,
+      receipt,
       onIntent: (intent: SeatIntent) => (interactive ? act(intent) : undefined),
     };
     switch (scrollDecision.kind) {
@@ -152,6 +150,7 @@ export function DecisionScrollLayer({
         return (
           <SkillSwapScroll
             interactive={interactive}
+            receipt={receipt}
             onIntent={act}
             round={snapshot.round}
             heldSkills={players[seat].heldSkills}

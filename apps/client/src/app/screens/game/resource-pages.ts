@@ -1,9 +1,7 @@
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { Board } from "@dafung/core/engine/board";
-import { hasOpenGameDialog } from "@app/hooks/dialog-stack";
 import type { SeatView } from "@app/store/gameStore";
 import { useBroadcastReading } from "./broadcast-reading";
-import type { useGameDialogPeek } from "./dialog-peek";
 import type { HandPlayWindow } from "./HandRack";
 import type { useJinnangPlay } from "./jinnang-play";
 import type { ResourceTab } from "./PileButtons";
@@ -14,7 +12,6 @@ export function useResourcePages(
   board: Board,
   jinnang: ReturnType<typeof useJinnangPlay>,
   panelContent: RefObject<HTMLDivElement | null>,
-  { peeking, readingSuspended }: ReturnType<typeof useGameDialogPeek>,
   {
     connDown,
     gameDialogOpen,
@@ -22,18 +19,8 @@ export function useResourcePages(
   }: { connDown: boolean; gameDialogOpen: boolean; canBroadcast: boolean },
 ) {
   const { snapshot } = seatView;
-  // 手动切页保持到下次选择。仅自动打开的锦囊页随本次掷骰退回播报。
-  const [resource, setResource] = useState<ResourceTab | { turn: number }>("broadcast");
-  const resourceTab =
-    typeof resource === "string"
-      ? resource
-      : resource.turn === snapshot.turnNumber &&
-          (snapshot.turnPhase === "AwaitingJinnang" ||
-            snapshot.turnPhase === "AwaitingSkillSwap" ||
-            (snapshot.turnPhase === "AwaitingReaction" &&
-              snapshot.pendingReaction?.view.kind !== "march"))
-        ? "jinnang"
-        : "broadcast";
+  // 同局同席只在首次进入时选定默认页，临时抉择和回合交接保留查阅位置。
+  const [resourceTab, setResourceTab] = useState<ResourceTab>("jinnang");
   const resourceOffsets = useRef(new Map<ResourceTab | "jinnang-target" | "skill-draft", number>());
   const draftTab = jinnang?.action.skillCard === undefined ? "jinnang" : "skills";
   const resourceView =
@@ -55,7 +42,7 @@ export function useResourcePages(
   function changeResourceTab(tab: ResourceTab) {
     if (resourceView === "broadcast") broadcastReading.rememberScroll();
     else resourceOffsets.current.set(resourceView, scrollTop("资源入口"));
-    setResource(tab);
+    setResourceTab(tab);
   }
   const restoreScroll = useCallback(() => {
     if (resourceView === "broadcast") return;
@@ -97,37 +84,11 @@ export function useResourcePages(
     jinnang?.hand.canSelect === true &&
     (jinnang.hand.stratagem?.available === true ||
       jinnang.hand.options.some((option) => option.handIndex !== undefined && option.available));
-  // 首次挂载已在出牌阶段时沿用恢复的视图，不重放本回合开场。
-  const evaluatedTurn = useRef(snapshot.phase === "Playing" ? snapshot.turnNumber : null);
-  const wasDisconnected = useRef(connDown);
-  function openHandOnTurnStart() {
-    // 校准摘要可能在撤下遮罩的同一拍交付断线期间开始的新回合。
-    if (connDown || wasDisconnected.current) {
-      wasDisconnected.current = connDown;
-      if (snapshot.phase === "Playing") evaluatedTurn.current = snapshot.turnNumber;
-      return;
-    }
-    if (evaluatedTurn.current === snapshot.turnNumber || !jinnang?.hand.canSelect) return;
-    // 出牌授权可与前一抉择卸载同拍到达。先恢复原查阅，按提交后的弹层栈判断一次。
-    if (readingSuspended || gameDialogOpen !== hasOpenGameDialog()) return;
-    evaluatedTurn.current = snapshot.turnNumber;
-    if (
-      !broadcastActive ||
-      broadcastReading.reading ||
-      peeking ||
-      !handReady ||
-      jinnang.hand.selected !== null
-    )
-      return;
-    broadcastReading.rememberScroll();
-    setResource({ turn: snapshot.turnNumber });
-  }
 
   return {
     resourceTab,
     changeResourceTab,
     restoreScroll,
-    openHandOnTurnStart,
     broadcastVisible,
     broadcastActive,
     broadcastReading,

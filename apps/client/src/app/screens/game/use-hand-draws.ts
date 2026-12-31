@@ -148,7 +148,7 @@ export function useHandDraws(
       detach();
     };
   }, [panelRef, selfSeat, reduced, draws]);
-  // 选都收尾与自动开架都在布局提交时决定，只在下一帧读一次最终位置。
+  // 选都结束后资源页才挂载，只在下一帧读一次最终位置。
   useLayoutEffect(refreshHandDraws, [showResources]);
   return entry;
 }

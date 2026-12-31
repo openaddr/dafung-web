@@ -245,12 +245,10 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
           />
           <NoticeBanner
             groups={[]}
-            broadcastVisible
             snapshot={snapshot}
             table={table}
             frame={null}
             board={map.board}
-            verdict={null}
           />
         </>,
       ),
@@ -360,12 +358,10 @@ it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面"
           {board}
           <NoticeBanner
             groups={[]}
-            broadcastVisible
             snapshot={snapshot}
             table={null}
             frame={null}
             board={map.board}
-            verdict={null}
           />
         </>,
       ),

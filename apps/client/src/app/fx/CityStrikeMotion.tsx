@@ -12,16 +12,26 @@ import { SiegeImpact, SiegeTarget } from "./SiegeImpact";
 import { BatteringRam } from "./BatteringRam";
 import { StoneFlight } from "./StoneShot";
 
-/** 器物只跟随原牌定格的目标。草选撤掉读数和指向后，落点仍留在同一座城。 */
-export function CityStrikeMotion({
-  board,
-  centers,
-  target,
-}: {
+type MotionProps = {
   board: Board;
   centers: CityCenters;
   target: CityStrike | null;
-}) {
+};
+
+export function CityStrikeMotion(props: MotionProps) {
+  const fires = useFxStore((s) => s.roofFlames);
+  return (
+    <>
+      <WeaponMotion {...props} />
+      {fires.map(({ id, tile, duration }) => (
+        <RoofFlames key={id} at={props.centers[tile]} delay={0} duration={duration} />
+      ))}
+    </>
+  );
+}
+
+/** 器物只跟随原牌定格的目标。草选撤掉读数和指向后，落点仍留在同一座城。 */
+function WeaponMotion({ board, centers, target }: MotionProps) {
   const beat = useFxStore((s) => s.attack);
   const reduced = usePrefersReducedMotion();
   if (!beat || reduced)

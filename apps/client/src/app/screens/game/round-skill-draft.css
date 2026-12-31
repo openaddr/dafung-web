@@ -10,13 +10,6 @@
   display: none;
 }
 
-.round-skill-draft-count {
-  margin-inline-start: auto;
-  white-space: nowrap;
-  color: var(--color-paper-dim);
-  font: 12px / 1.2 var(--font-wenkai);
-}
-
 .round-skill-draft-body {
   min-block-size: 0;
   container-type: inline-size;

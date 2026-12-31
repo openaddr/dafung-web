@@ -1,0 +1,49 @@
+/* 抢占只交接描边和动势。命中、归属、数字和达标标记仍按原进度可读。 */
+.game-layout[data-match-focus="reaction"] :is(.reaction-action-bar, .reaction-entry),
+.game-layout[data-match-focus="decision"] .match-decision-copy,
+.game-layout[data-match-focus="draft"] .match-card-actions {
+  box-shadow: inset 0 -2px var(--color-gold-bright);
+}
+
+.game-layout
+  .seat:is(
+    [data-emphasis="takeover"],
+    [data-emphasis="capital"],
+    [data-emphasis="bankruptcy"],
+    [data-emphasis="trade"]
+  )
+  .pseal {
+  outline: 2px solid var(--color-gold-bright);
+  outline-offset: 1px;
+}
+
+.game-layout[data-match-focus="trade"] .treasure-transfer {
+  border-color: var(--color-gold-bright);
+}
+
+.game-layout .seat:is([data-emphasis="lead"], [data-emphasis="payment"]) .cash,
+.game-layout .seat[data-emphasis="skill"] .seat-skill {
+  color: var(--color-gold-bright);
+  box-shadow: inset 0 -1px var(--color-gold);
+}
+
+.game-layout .seat:not([data-emphasis="skill"]) .seat-skill[data-changed] {
+  box-shadow: none;
+  color: var(--color-paper);
+}
+.game-layout
+  .seat[data-cash-shift]:not([data-emphasis="lead"])
+  .seat-feedback
+  :is(.game-cash-float, .seat-income, .seat-skill .text-money),
+.game-layout .seat-edge-receipts [data-cash-shift]:not([data-emphasis="lead"]) .seat-edge-amount {
+  background: none;
+  box-shadow: none;
+}
+
+/* 引导线与出牌源让给当前操作。保留草选线，结算动效的结束事件继续交账。 */
+.game-layout:not([data-guiding]) :is(.fx-strike-ring, .fx-jline:not(.fx-jline-preview)) {
+  visibility: hidden;
+}
+.game-layout:not([data-guiding]) .bv-token[data-card-source] .bv-pawn {
+  transform: none;
+}

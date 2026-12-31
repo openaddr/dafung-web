@@ -2,8 +2,30 @@
   stroke: var(--color-paper);
 }
 
-/* 火烧与到期燃烧的实扣随整笔回执收起，行军末格仍能逐城对照。 */
-.fx-city-delta[data-fire] {
+.city-damage-total:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12em;
+}
+
+.city-strike-rewards > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1em;
+  color: var(--color-money);
+}
+
+.city-strike-rewards > span + span {
+  margin-inline-start: 0.24em;
+}
+
+.city-strike-rewards .font-brush {
+  padding: 0.08em;
+  border-radius: 0.12em;
+}
+
+/* 实扣跟随这一击的读数收起，倍速下不先行淡出。 */
+.fx-city-delta[data-hit] {
   animation: none;
 }
 

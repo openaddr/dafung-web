@@ -9,6 +9,8 @@ import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { RoundSettlement } from "@app/fx/city-settlement";
+import type { StrikeReading } from "@app/fx/strike-readout";
+import type { CityStrike } from "@app/fx/city-strike";
 import { riskDescription, type BurningRisk } from "./burning-risk";
 import type { CityAttackPreview } from "./city-attack-preview";
 
@@ -27,6 +29,8 @@ export interface TileVisualState {
   isCityTarget: boolean;
   defenseReadout: "preview" | "result" | null;
   income?: RoundSettlement["cash"][number];
+  previousStrike?: StrikeReading;
+  voidedStrike?: CityStrike;
   /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
   shieldLoss?: number;
   defenseLoss?: number;
@@ -55,6 +59,28 @@ export interface TileVisualState {
   fireSourceColorIndex?: number;
   burningDue?: boolean;
   fireRisk?: BurningRisk;
+}
+
+/** 退盾时还不知道实际扣防。实扣为零的命中仍留一次 0，作废牌没有减数。 */
+type Deductions = Pick<TileVisualState, "shieldLoss" | "defenseLoss">;
+export function strikeDeductions({ shieldLoss, defenseLoss }: Deductions) {
+  const parts: { shield: boolean; value: string }[] = [];
+  if (shieldLoss !== undefined && shieldLoss > 0)
+    parts.push({ shield: true, value: `−${shieldLoss}` });
+  if (defenseLoss !== undefined && (defenseLoss > 0 || !parts.length))
+    parts.push({ shield: false, value: defenseLoss === 0 ? "0" : `−${defenseLoss}` });
+  return parts;
+}
+
+/** 前一击以浅色接在本击图标左侧。交接、保旗占用图标位时，把本击实扣也留在箭头后。 */
+export function strikeComparison(state: TileVisualState, includeCurrent: boolean) {
+  if (!state.previousStrike) return "";
+  const amount = (hit: Deductions) =>
+    strikeDeductions(hit)
+      .map(({ shield, value }, index) => (shield ? "盾" : index ? "防" : "") + value)
+      .join("");
+  const { loss } = state.previousStrike;
+  return (loss ? amount(loss) : "免损") + "→" + (includeCurrent ? amount(state) : "");
 }
 
 export type CityHighlight = TileVisualState["firePreview"] | "focus";
@@ -131,6 +157,25 @@ export function cityBurnTurnsRemaining(progress: number): number {
   return CITY_BURN_TURNS - progress;
 }
 
+function voidedDescription(strike: CityStrike) {
+  return `${strike.guohao}的${strike.cardId}被识破，本城免损`;
+}
+
+const damageAction = {
+  normal: "受击",
+  burning: "燃烧",
+  fireWall: "火烧连营",
+  fireBlast: "火攻",
+};
+
+function previousStrikeDescription({ strike, loss }: StrikeReading) {
+  if (loss === null) return voidedDescription(strike);
+  const source = loss.sourceSeat === null ? "" : strike.guohao;
+  const action = loss.origin === "jinnang" ? strike.cardId : damageAction[loss.origin];
+  const saved = loss.protected ? `，${loss.ownerGuohao}发动空城计` : "";
+  return `${source}${action}，${formatCityDamageLoss(loss)}${saved}`;
+}
+
 export function cityAccessibleDescription({ tier, state }: CityScene): string {
   const {
     isSeatLocation,
@@ -159,6 +204,9 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
   if (reactionTarget === "city") parts.push("锦囊目标城，待结算");
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("暂停行军，等待城主决定是否拦停");
+  if (state.previousStrike)
+    parts.push("前一击" + previousStrikeDescription(state.previousStrike), "本击");
+  if (state.voidedStrike) parts.push(voidedDescription(state.voidedStrike));
   const { fireSourceGuohao, burningDue } = state;
   if (burningDue)
     parts.push(fireSourceGuohao === undefined ? "燃烧到期" : fireSourceGuohao + "施加的燃烧到期");

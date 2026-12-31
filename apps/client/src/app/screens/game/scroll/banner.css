@@ -1,9 +1,15 @@
-/* 换技和破产清算共用的弹层。遮罩颜色取自 use-dialog-drag。
+/* 替换技能、破产清算和领奖共用的弹层。遮罩颜色取自 use-dialog-drag。
    边框与内阴影的 rgba(217,185,92,·) 使用主题 gold 的 RGB 通道。 */
 
 /* 遮罩需要显式接收指针事件，避免点击穿透到棋盘。 */
 .banner-overlay {
   pointer-events: auto;
+}
+
+.banner-shell .banner-heading h2[data-submitting] {
+  font: 15px / 1.25 var(--font-wenkai);
+  letter-spacing: normal;
+  white-space: nowrap;
 }
 
 /* ── 横幅带材质:深墨底(漆木系渐变)+漆金双描边(外 1.5px 实线+内 1px 发丝)+

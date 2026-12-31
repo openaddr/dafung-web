@@ -72,6 +72,8 @@ export interface PublicActionGroup {
   readonly turn: number;
   readonly seat?: number;
   readonly extra?: true;
+  /** 入组时仍待跳摸的公开施计。原行动可能已离开近期回合，公开日志尚未到达。 */
+  readonly waitingDraws?: readonly { seq: number; sourceSeat: number; targetSeat: number }[];
   readonly actions: readonly PublicAction[];
 }
 
@@ -233,6 +235,7 @@ class PublicActionCursor {
   private marchBonuses: MarchBonus[] = [];
   private city = createCitySettlementCursor();
   private previousEvent: BroadcastEvent | undefined;
+  private waitingDraws: NonNullable<PublicActionGroup["waitingDraws"]> = [];
 
   read(snapshot: SeatSnapshot, board: Board, through: number, first = firstLiveTurn(through)) {
     const { log, gameId, players } = snapshot;
@@ -596,6 +599,17 @@ class PublicActionCursor {
           reveal(cue);
         }
       }
+      if (event.kind === "jinnangInflicted")
+        this.waitingDraws = [
+          ...this.waitingDraws,
+          {
+            seq: this.seq,
+            sourceSeat: eventSeat(state.players, event),
+            targetSeat: event.targetSeat,
+          },
+        ];
+      if (event.kind === "turnDrawSkipped" || event.kind === "playerBankrupt")
+        this.waitingDraws = this.waitingDraws.filter(({ targetSeat }) => targetSeat !== event.seat);
       if (event.kind === "duelResolved") this.closeAction();
     }
     if (exchangeCard) throw new Error("制衡缺少本席换牌回执");
@@ -839,9 +853,11 @@ class PublicActionCursor {
     const group = this.groups.find((item) => item.id === id);
     const owner = kind === "turn" && this.lastTurn?.turn === turn ? this.lastTurn : null;
     if (group === undefined) {
-      this.groups = [...this.groups, { id, round, turn, kind, ...owner, actions: [action] }].sort(
-        (a, b) => b.turn - a.turn || GROUP_ORDER[b.kind] - GROUP_ORDER[a.kind],
-      );
+      const waiting = this.waitingDraws.length ? { waitingDraws: this.waitingDraws } : {};
+      this.groups = [
+        ...this.groups,
+        { id, round, turn, kind, ...owner, ...waiting, actions: [action] },
+      ].sort((a, b) => b.turn - a.turn || GROUP_ORDER[b.kind] - GROUP_ORDER[a.kind]);
       return;
     }
     const actions = group.actions.some((item) => item.id === action.id)

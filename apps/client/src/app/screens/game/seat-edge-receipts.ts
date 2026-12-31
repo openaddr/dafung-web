@@ -33,7 +33,7 @@ export function useSeatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) 
 }
 
 const GAP = 2;
-const strikeMarks = ".fx-city-delta, .fx-city-compact, .strike-receipt";
+const strikeMarks = ".fx-city-delta, .fx-city-compact";
 
 /** 已画出的路迹由沙盘占位记录。另给棋子到本格落位前经过上下沿的那一截留位。 */
 function reserveMarch(board: Element, lines: number[], height: number, obstacles: BoardRect[]) {

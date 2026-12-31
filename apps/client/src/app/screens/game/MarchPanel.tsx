@@ -98,9 +98,15 @@ export function ResourceMarch({
   order: ReturnType<typeof pendingMarchOrder>;
 }) {
   const { pendingLand, treasureVisitor, lastMove, activeIndex, turnNumber } = snapshot;
-  const readout = useFxStore(({ marchReadout, marchArrival }) => {
+  const readout = useFxStore(({ marchReadout, marchArrival, pendingSupplies }) => {
     // 旁观席收到下一次落地时，上一席仍可能在走。先跟棋子，到达后再留读数。
     if (marchReadout) return marchReadout;
+    if (
+      marchArrival?.stage === "arrived" &&
+      marchArrival.supply &&
+      pendingSupplies.includes(marchArrival.supply)
+    )
+      return marchArrival;
     if ((!pendingLand && !treasureVisitor) || !lastMove) return null;
     return arrivalAt(marchArrival, {
       seat: activeIndex,
@@ -142,7 +148,7 @@ export function ResourceMarch({
                 data-paused={stage === "inspection" || undefined}
                 data-supply={supply && (flying ? "pending" : "paid")}
               >
-                <span className="sr-only">
+                <span className={ended && readout.capitalHalt ? "march-halt" : "sr-only"}>
                   {stage === "inspection" ? "暂驻" : marchArrivalVerb(readout)}
                 </span>
                 {readout.cityName}

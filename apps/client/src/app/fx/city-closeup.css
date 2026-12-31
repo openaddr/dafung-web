@@ -83,6 +83,11 @@
   width: max-content;
 }
 
+/* 分行时两击的对照随分池移入城匾，原位只留实扣。 */
+.fx-city-capital[data-split] .city-prior-hit {
+  display: none;
+}
+
 .fx-city-capital[data-split] + .fx-city-compact {
   visibility: visible;
 }
@@ -125,6 +130,10 @@
   display: flex;
   align-items: center;
   background: var(--color-panel);
+}
+
+.fx-city-closeup > .city-prior-hit {
+  padding-inline: 0.2em;
 }
 
 .city-former {

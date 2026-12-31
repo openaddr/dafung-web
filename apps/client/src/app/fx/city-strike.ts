@@ -70,8 +70,8 @@ export interface CityStrike {
   cityName: string;
   tileIndex: number;
   aim?: CardAim;
-  /** 亮棋、飞牌期间沿用声明中的读数范围，落线时才展开目标环和火路。 */
-  readoutTiles?: readonly number[];
+  /** 按公布的受击范围定格各城。亮棋和整张识破都要用，火源可能不在其中。 */
+  readoutTiles?: readonly CityStrike[];
   /** 实际命中城与原牌公布的火源可以不同。 */
   fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim"> & { turn: number };
   from: BoardAnchor;
@@ -213,7 +213,8 @@ export function strikeOf(
   const { seat } = table.root;
   const cardId = table.kind === "skill" ? table.root.skillId : table.root.cardId;
   const tileIndex = fireWall === undefined ? ids[0] : fireWall.sourceTileIndex;
-  return { ...cityAction(state, turn, seat, tileIndex, cardId, aim), readoutTiles: ids };
+  const target = (index: number) => cityAction(state, turn, seat, index, cardId, aim);
+  return { ...target(tileIndex), readoutTiles: ids.map(target) };
 }
 
 function cityAction(
@@ -711,25 +712,33 @@ export interface StrikePlayback {
   frame: StrikeFrame | null;
 }
 
-/** 同拍扣盾、扣防或归账时不单独突出某城。逐城揭晓时，城况与占位共用播放器当前这一击。 */
-export function strikeFocus({ strike, group, stage }: StrikeFrame) {
-  return group &&
-    (stage === "shield" || stage === "defense" || stage === "expired" || stage === "paid")
-    ? null
-    : strike;
+/** 只有连营逐城退盾、扣防。轮末同拍与整组归账时不单独突出某城。 */
+export function strikeFocus({ strike, group, stage, loss }: StrikeFrame) {
+  if (!group) return strike;
+  if (stage === "expired" || stage === "paid") return null;
+  if ((stage === "shield" || stage === "defense") && loss?.origin !== "fireWall") return null;
+  return strike;
 }
 
-/** 轮到一座城破防时，前面的城已落定，后面的仍停在见底拍。 */
+/** 连营只交出已轮到的城。前城已显示本城收益，左翼和播报仍等整组归账。 */
 export function strikeFrames(frame: StrikeFrame): StrikeFrame[] {
   const { group, stage } = frame;
+  if (stage === "voided" && frame.strike.readoutTiles)
+    return frame.strike.readoutTiles.map((strike) => ({ ...frame, strike }));
   if (!group) return [frame];
   const focus = strikeFocus(frame);
   const current = group.cities.findIndex(({ strike }) => strike === focus);
-  return group.cities.map(({ strike, loss }, index) => {
+  const sweep = focus !== null && frame.loss?.origin === "fireWall";
+  const cities = sweep ? group.cities.slice(0, current + 1) : group.cities;
+  return cities.map(({ strike, loss }, index) => {
     if (focus === null || strike === focus) return { strike, loss, stage, aligned: frame.aligned };
-    // 先交接的城已经落定，实收仍等整组归账。
     if (index < current)
-      return { strike, loss: { ...loss, rewards: [] }, stage: "paid", aligned: true };
+      return {
+        strike,
+        loss: sweep ? loss : { ...loss, rewards: [] },
+        stage: "paid",
+        aligned: true,
+      };
     return { strike, loss, stage: "defense", aligned: true };
   });
 }

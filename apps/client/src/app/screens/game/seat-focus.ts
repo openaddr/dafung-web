@@ -36,6 +36,7 @@ export function useSeatFocus(
     gameDialogOpen,
     connDown,
     showDecision,
+    dragging,
     pickTarget,
   }: {
     capital: ReturnType<typeof useCapitalPick>;
@@ -45,6 +46,7 @@ export function useSeatFocus(
     gameDialogOpen: boolean;
     connDown: boolean;
     showDecision: boolean;
+    dragging: boolean;
     pickTarget: (id: number) => void;
   },
 ) {
@@ -60,12 +62,13 @@ export function useSeatFocus(
   const targets = response.waitForReaction ? null : pages.draftTargets;
   const seatTargeting = targets?.domain === "seat";
   const visibleLocatedSeat = !seatTargeting || peeking ? locatedSeat : undefined;
-  const guidedSeat = actingSeat ?? turnSeat;
+  // 回合印随实际回合。只有选都、同时选技等无回合的步骤才以决策席为主印。
+  const guidedSeat = turnSeat ?? actingSeat;
   const headingSeat = visibleLocatedSeat ?? (guidedSeat === null ? view.seat : guidedSeat);
   const headingDecision =
     !response.waitForReaction &&
     response.entry === null &&
-    (showDecision || visibleLocatedSeat !== undefined)
+    (showDecision || visibleLocatedSeat !== undefined || actingSeat !== turnSeat)
       ? actor
       : null;
 
@@ -74,7 +77,15 @@ export function useSeatFocus(
     visibleTurn === view.snapshot.turnNumber && turnSeat === view.snapshot.activeIndex;
   const rail = useSeatGuide(
     opening !== null ? opening.activeSeat : currentTurn ? turnSeat : null,
-    gameDialogOpen || connDown || quickLook !== null || minimized || dialogsSuspended,
+    gameDialogOpen ||
+      connDown ||
+      quickLook !== null ||
+      minimized ||
+      dialogsSuspended ||
+      showDecision ||
+      dragging ||
+      view.snapshot.pendingReaction !== null ||
+      pages.action?.primaryAction != null,
   );
   // 快查还焦后按提交后的弹窗栈决定是否进入应答，查阅弹窗保留题头入口。
   useLayoutEffect(() => {
@@ -82,7 +93,6 @@ export function useSeatFocus(
       response.openReaction();
   });
   useLayoutEffect(pages.restoreScroll, [pages.restoreScroll]);
-  useLayoutEffect(pages.openHandOnTurnStart);
 
   return {
     rail,

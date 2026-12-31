@@ -192,8 +192,7 @@ export const TESTIDS = {
 
   // ── 覆盖提示 ──
   hint: "hint", // App.tsx 的提示也共用此挂点
-  thinking: "thinking",
-  waitingBar: "waiting-bar", // 右栏播报顶部的等待状态
+  decisionProgress: "decision-progress", // 右栏题头在操作空位显示提交与等待进度
   /** 沙盘知会槽，承载公开亮牌、探宝结果和城损回执。 */
   noticeBanner: "notice-banner",
 

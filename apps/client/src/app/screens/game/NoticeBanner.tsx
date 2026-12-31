@@ -1,9 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { formatMoney } from "@dafung/core/engine/money";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { Board } from "@dafung/core/engine/board";
-import { JINNANG_VERDICT, type BroadcastNotice } from "@app/fx/broadcast-notice";
+import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { counterLinks, counterLinkText } from "@app/fx/counter-chain";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { activeSkillById } from "@dafung/core/engine/skills";
@@ -20,20 +19,7 @@ import { useFxStore, type PublicCardsFx } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import { seatRail, visibleSeatAnchor } from "@app/fx/seat-cash";
-import {
-  ownFire,
-  strikeReceiptFrames,
-  type StrikeFrame,
-  type StrikeLoss,
-  type StrikeReward,
-} from "@app/fx/city-strike";
-import { CapitalLoss, CityLevelChange } from "@app/fx/CityCloseup";
-import {
-  cityDamageComparison,
-  cityDecisionReading,
-  cityLevelReading,
-} from "@app/fx/city-settlement";
-import { CityStrikeReceipt } from "./CityStrikeReceipt";
+import type { StrikeFrame } from "@app/fx/city-strike";
 import { CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import {
   confirmedFireWall,
@@ -422,9 +408,7 @@ function PublicCardsNotice({
   table,
   frame,
   snapshot,
-  broadcastVisible,
 }: {
-  broadcastVisible: boolean;
   table: PublicCardTable;
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
@@ -486,7 +470,7 @@ function PublicCardsNotice({
   const reached = useFxStore(
     ({ strike }) => strike.frame?.strike === frame?.strike && strike.frame?.stage === "target",
   );
-  const emptyFire = !broadcastVisible && reached && confirmedFireWall(table)?.ids.length === 0;
+  const emptyFire = reached && confirmedFireWall(table)?.ids.length === 0;
   const result =
     table.stage === "voided" || table.stage === "failed" || table.stage === "restored"
       ? "，" + JINNANG_VERDICT[table.stage]
@@ -593,258 +577,6 @@ function PublicCardsNotice({
   );
 }
 
-const CITY_ACTION = {
-  upgrade: "升级",
-  restore: "恢复",
-  fortify: "布防",
-  expired: "护盾到期",
-  purify: "净化",
-  normal: "受击",
-  burning: "燃烧",
-  fireWall: "火烧连营",
-  fireBlast: "火攻",
-  jinnang: "攻城",
-};
-
-function StrikeRewards({ rewards }: { rewards: readonly StrikeReward[] }) {
-  return (
-    <div className="text-money tabular-nums flex max-w-40 flex-wrap gap-x-2">
-      {rewards.map(({ seat, guohao, amount }) => (
-        <span key={seat} className="whitespace-nowrap">
-          {guohao} +{formatMoney(amount)}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function StrikeValues({
-  stage,
-  loss,
-  grouped,
-}: {
-  stage: StrikeFrame["stage"];
-  loss: StrikeLoss;
-  grouped: boolean;
-}) {
-  if (loss.origin === "purify") return <span>清除燃烧 {loss.beforeBurning.marks} 枚</span>;
-  if (loss.beforeLevel === undefined)
-    return (
-      <span>
-        盾 {loss.beforeShield}→{loss.shield} · 防 {loss.defense}
-        {loss.origin === "fortify" &&
-          ` · 新盾第${loss.shieldBatches.at(-1)!.expiresRound}轮${loss.ownerGuohao}席到期`}
-      </span>
-    );
-  if (loss.origin === "restore")
-    return (
-      <span className="text-money">
-        防 {loss.beforeDefense}→{loss.defense}
-        {loss.shield > 0 && ` · 盾 ${loss.shield}`}
-        {loss.rankingCleared && " · 伤害榜已清空"}
-      </span>
-    );
-  const fire = loss.origin === "fireWall" || (grouped && loss.origin === "burning");
-  if (fire && loss.impact === "hit" && loss.shieldLoss === 0)
-    return (
-      <span className="text-danger">
-        防 −{loss.defenseLoss}（{loss.beforeDefense}→{loss.defense}）
-      </span>
-    );
-  // 退盾和扣防分拍。全被护盾吸收时保留当时的防御值。
-  const singleAttack = loss.origin === "jinnang" || loss.origin === "fireBlast";
-  const defense = stage !== "shield" && (loss.defenseLoss > 0 || loss.origin === "upgrade");
-  return (
-    <>
-      {loss.shieldLoss > 0 && (
-        <span className="text-danger">
-          盾 {loss.beforeShield}→{loss.shield}{" "}
-        </span>
-      )}
-      {singleAttack && loss.shieldLoss === 0 && <span>盾 {loss.shield} · </span>}
-      {!defense && (fire || singleAttack || loss.origin === "burning") && (
-        <span>
-          防 {loss.beforeDefense}
-          {loss.defenseLoss === 0 && " 不变"}
-        </span>
-      )}
-      {defense &&
-        (loss.origin === "upgrade" || loss.impact === "demolished" ? (
-          <CityLevelChange loss={loss} stage={stage} />
-        ) : (
-          <span className="text-danger">
-            {grouped &&
-            loss.impact === "conquest" &&
-            !((stage === "taken" || stage === "paid") && loss.takeover?.decision === null)
-              ? `防 −${loss.defenseLoss}`
-              : `防 ${loss.beforeDefense}→${loss.beforeDefense - loss.defenseLoss}`}
-          </span>
-        ))}
-    </>
-  );
-}
-
-/** 多城在同一次实际命中后分别揭晓。到期燃烧也保留每座城自己的施火者。 */
-function StrikeFacts({
-  frame,
-  groupStage,
-}: {
-  frame: StrikeFrame;
-  groupStage?: StrikeFrame["stage"];
-}) {
-  const { strike, loss, stage } = frame;
-  if (!loss || (stage === "shield" && loss.shieldLoss === 0)) return null;
-  const takeover = stage === "taken" || stage === "paid" ? loss.takeover : null;
-  const grouped = groupStage !== undefined;
-  const capital = loss.impact === "capitalBreached";
-  // 逐城揭晓时让当前城排在右栏最前。整组归账后，手牌架上沿优先显示都城实扣。
-  const focus =
-    grouped &&
-    (groupStage === "paid"
-      ? capital
-      : stage !== "shield" && stage !== "defense" && stage !== "paid");
-  return (
-    <div className="tabular-nums" data-strike-focus={focus || undefined}>
-      {ownFire(frame) && <span className="text-gold-bright">己方城池</span>}
-      {(grouped || strike.fireSource) && (
-        <>
-          {strike.cityName}
-          {loss.origin === "burning" && loss.sourceSeat !== null && ` · ${strike.guohao}`}{" "}
-        </>
-      )}
-      {loss.takeover && !takeover && <span>{loss.ownerGuohao} </span>}
-      {capital && stage !== "shield" && (
-        <span className="text-gold-bright">
-          {loss.ownerGuohao}都城 {loss.level}级{" "}
-        </span>
-      )}
-      <StrikeValues loss={loss} stage={stage} grouped={grouped} />
-      {loss.origin === "fireBlast" &&
-        loss.burning &&
-        (stage !== "shield" || loss.defenseLoss === 0) && <span> · 燃烧</span>}
-      {groupStage === "paid" &&
-        loss.impact === "hit" &&
-        loss.rewards.map(({ seat, amount }) => (
-          <span className="text-money float-right" key={seat}>
-            +{formatMoney(amount)}
-          </span>
-        ))}
-      {capital && (
-        <>
-          {" "}
-          <CapitalLoss stage={stage} loss={loss} />
-        </>
-      )}
-      {takeover && (
-        <>
-          <span className="strike-takeover text-gold-bright">
-            {" · "}
-            {grouped && takeover.decision
-              ? `${takeover.ownerGuohao}接管`
-              : `${loss.ownerGuohao}→${takeover.toSeat === null ? "无主" : takeover.ownerGuohao}`}
-          </span>
-          {grouped && takeover.decision && ` · ${takeover.decision.reason}`}
-          {grouped &&
-            takeover.decision &&
-            loss.beforeLevel !== undefined &&
-            ` · ${loss.ownerGuohao}防 ${loss.beforeDefense}→0`}
-          {takeover.level !== null && ` · ${cityLevelReading(takeover.level, takeover.defense)}`}
-          {takeover.decision && (
-            <div className="text-paper-dim">
-              {grouped && loss.sourceSeat !== null && `${strike.guohao}最后一击 · `}
-              {(grouped ? cityDamageComparison : cityDecisionReading)(
-                takeover.decision,
-                takeover.ownerGuohao,
-                loss.sourceSeat === null ? null : strike.guohao,
-              )}
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-/** 城旁实扣跟随沙盘演出。需要占用右翼的文字回执只交给播报页。 */
-function StrikeReceipt({
-  table,
-  board,
-  verdict,
-  broadcastVisible,
-}: {
-  broadcastVisible: boolean;
-  table: PublicCardTable | null;
-  board: Board;
-  verdict: BroadcastNotice | null;
-}) {
-  const frame = useFxStore((s) => s.strike.frame);
-  if (frame === null) return null;
-  const { strike, loss, stage, group } = frame;
-  if (stage === "voided") {
-    if (!verdict || table?.kind !== "jinnang" || table.stage !== "voided") return null;
-    return (
-      <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
-        <div>{verdict.text}</div>
-        <div>
-          目标{strike.cityName}
-          {table.targets.kind === "city" &&
-            table.targets.fireWall &&
-            ` · ${table.targets.ids.map((index) => board.at(index).name).join("、")}`}
-          {" · "}
-          {verdict.prevented}
-        </div>
-      </CityStrikeReceipt>
-    );
-  }
-  if (loss === null) {
-    if (stage !== "target" || confirmedFireWall(table)?.ids.length !== 0) return null;
-    return (
-      <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
-        {strike.guohao} · {strike.cardId} · 目标{strike.cityName} · 没有城池受击
-      </CityStrikeReceipt>
-    );
-  }
-  const { fireSource } = strike;
-  const cities = strikeReceiptFrames(frame);
-  const label =
-    strike.cardId === null
-      ? CITY_ACTION[loss.origin]
-      : loss.origin === "fireBlast"
-        ? activeSkillById(strike.cardId).name
-        : strike.cardId;
-  const lastHit = !group && loss.takeover !== null && (stage === "taken" || stage === "paid");
-  return (
-    <CityStrikeReceipt frame={frame} broadcastVisible={broadcastVisible}>
-      <div className="strike-summary">
-        <span>
-          {loss.sourceSeat !== null &&
-            (!group || loss.origin !== "burning") &&
-            `${strike.guohao}${lastHit ? "最后一击" : ""} · `}
-          {label}
-          {table?.stage === "restored" && "恢复生效"}
-          {fireSource ? (
-            <>
-              {` · 目标${fireSource.cityName}`}
-              {!cities.some((city) => city.strike.tileIndex === fireSource.tileIndex) && "免伤"}
-            </>
-          ) : group ? (
-            ` · ${group.cities.length} 城`
-          ) : (
-            ` · ${strike.cityName}`
-          )}
-        </span>
-        {loss.origin === "fireBlast" && loss.rewards.length === 0 && (
-          <span>实收 {formatMoney(0)}</span>
-        )}
-        {stage === "paid" && <StrikeRewards rewards={group ? group.rewards : loss.rewards} />}
-      </div>
-      {cities.map((city) => (
-        <StrikeFacts key={city.strike.tileIndex} frame={city} groupStage={group && stage} />
-      ))}
-    </CityStrikeReceipt>
-  );
-}
-
 /** 放到桌面的公开牌，独立于播报页的文字记录。 */
 export function NoticeBanner({
   groups,
@@ -852,16 +584,12 @@ export function NoticeBanner({
   frame,
   snapshot,
   board,
-  verdict,
-  broadcastVisible,
 }: {
   groups: readonly PublicActionGroup[];
-  broadcastVisible: boolean;
   table: PublicCardTable | null;
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
   board: Board;
-  verdict: BroadcastNotice | null;
 }) {
   const cue = useFxStore((state) => state.treasureExploration);
   const trade = useBoardTrade(snapshot, board, groups);
@@ -906,17 +634,8 @@ export function NoticeBanner({
           player={snapshot.players[borrowed.seat]}
         />
       )}
-      {snapshot.pendingReaction === null && (
-        <StrikeReceipt
-          table={table}
-          board={board}
-          verdict={verdict}
-          broadcastVisible={broadcastVisible}
-        />
-      )}
       {table !== null && (table.kind !== "inspection" || table.response !== null) && (
         <PublicCardsNotice
-          broadcastVisible={broadcastVisible}
           key={
             table.kind === "jinnang" && table.rootSeq !== null
               ? `${snapshot.gameId}:${table.rootSeq}`

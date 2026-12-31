@@ -16,6 +16,61 @@ export function exchangeDiscard({ source, receipts }: Pick<PublicAction, "source
   return undefined;
 }
 
+/** 只找实际中计的那一笔。后续回合可再次中计，不能越过本次跳摸的公开序号。 */
+function skipDrawSource(
+  { log, players }: SeatSnapshot,
+  groups: readonly PublicActionGroup[],
+  seat: number,
+  before: number | undefined,
+) {
+  for (const { actions, waitingDraws } of groups) {
+    for (const { receipts } of actions) {
+      for (const row of receipts) {
+        if (row.kind !== "notice" || row.seat !== seat || row.outcome?.kind !== "skipDraw")
+          continue;
+        if (row.seq === undefined) throw new Error("兵粮寸断缺少生效序号");
+        if (before === undefined || row.seq < before) return row.outcome.sourceSeat;
+      }
+    }
+    const carried = waitingDraws?.find(
+      (entry) => entry.targetSeat === seat && (before === undefined || entry.seq < before),
+    );
+    if (carried) return carried.sourceSeat;
+  }
+  // 八席或连续额外回合可让原计离开近期行动。只查中计席，从末行逆读到这一计。
+  for (let i = log.length - 1; i >= 0; i--) {
+    const { broadcast } = log[i];
+    if (!broadcast) continue;
+    for (let j = broadcast.length - 1; j >= 0; j--) {
+      const fact = broadcast[j];
+      if (before !== undefined && fact.seq >= before) continue;
+      if (fact.kind === "jinnangInflicted" && fact.targetSeat === seat)
+        return eventSeat(players, fact);
+      if ((fact.kind === "turnDrawSkipped" || fact.kind === "playerBankrupt") && fact.seat === seat)
+        throw new Error("不能沿用已清除的兵粮寸断");
+    }
+  }
+  throw new Error("跳过摸牌缺少施计者");
+}
+
+/** 待生效斜杠与持牌数共用下一次手牌变化前的读数。跳摸时原位换成本回合的结果。 */
+export function seatDraw(
+  snapshot: SeatSnapshot,
+  groups: readonly PublicActionGroup[],
+  seat: number,
+  next: SeatChange | undefined,
+  opening: Extract<ReturnType<typeof publicDraw>, { origin: "turn" }> | undefined,
+) {
+  const waiting = next?.hand ? next.hand.skipNextDraw : snapshot.players[seat].skipNextDraw;
+  if (!waiting) {
+    if (opening?.seat !== seat) return;
+    if (opening.count !== null) return { kind: "draw", count: opening.count } as const;
+  }
+  const source = skipDrawSource(snapshot, groups, seat, waiting ? next?.seq : opening?.seq);
+  const { guohao, colorIndex } = snapshot.players[source];
+  return { kind: waiting ? "waiting" : "skipped", guohao, colorIndex } as const;
+}
+
 /** 起手另随开局。实际入手按事件来源归组，摸空时从本次行动识别来源。 */
 export function publicDraw(
   event: BroadcastEvent,
@@ -81,22 +136,20 @@ export function visibleDraw(
   return draw;
 }
 
-/** 结算与下次摸牌可能同批到达。原大势区保留到新一轮首个实际回合结束。 */
+/** 只把当场已揭晓的补牌与追击交给活动栏。轮末补给随受益席入手和战报交付。 */
 export function trendDraws(
   groups: readonly PublicActionGroup[],
   { trend, round, turnNumber: turn }: Pick<SeatSnapshot, "trend" | "round" | "turnNumber">,
   through: number | undefined,
   { pending }: StrikePlayback,
 ) {
-  const visible = (group: PublicActionGroup) =>
-    group.actions.flatMap((action) => {
-      const draw = visibleDraw(action, through, pending);
-      return draw ? [draw] : [];
-    });
+  if (trend?.phase !== "active") return null;
   const current = groups.find((group) => group.kind === "turn" && group.turn === turn);
-  const pursuit = trend === null ? undefined : pursuitTargetOf(trend);
+  const pursuit = pursuitTargetOf(trend);
   if (pursuit !== undefined) {
-    const actions = groups.flatMap((group) => group.actions);
+    const actions = groups
+      .filter((group) => group.round >= trend.startRound)
+      .flatMap((group) => group.actions);
     let target: number | null = pursuit;
     // 副本可能已跨回合。按公开行动从新到旧退回尚未结清的交接，火烧只等整组一次。
     for (const action of actions) {
@@ -115,37 +168,24 @@ export function trendDraws(
         : null;
     return { origin: "trend-pursuit", target, transfer } as const;
   }
-  const opening =
-    current &&
-    visible(current)
-      .reverse()
-      .find((draw) => draw.origin === "turn");
-  if (trend?.name === "五谷丰登" && trend.phase === "active" && current?.round === round && opening)
-    return {
-      origin: "harvest",
-      round,
-      seats: [opening.seat],
-      count: opening.count,
-      opening: undefined,
-    } as const;
+  if (trend.name !== "五谷丰登" && trend.name !== "百业兴旺") return null;
+  const opening = current?.actions
+    .map((action) => visibleDraw(action, through, pending))
+    .reverse()
+    .find((draw) => draw?.origin === "turn");
+  if (trend.name === "五谷丰登")
+    return opening && current?.round === round
+      ? {
+          origin: "harvest" as const,
+          round,
+          seats: [opening.seat],
+          count: opening.count,
+          opening: undefined,
+        }
+      : null;
   for (const group of groups) {
-    if (group.turn < turn - 1) break;
+    if (group.round < trend.startRound || group.turn < turn - 1) break;
     if (group.turn > turn) continue;
-    const next = group.turn < turn ? opening : undefined;
-    if (group.kind === "roundEnd") {
-      if (pending.some((row) => row.kind === "cityIncome" && row.round === group.round)) continue;
-      const rest = visible(group)
-        .flatMap((draw) => (draw.origin === "trend-rest" ? [draw] : []))
-        .reverse();
-      if (rest.length)
-        return {
-          origin: "trend-rest" as const,
-          count: rest[0].count,
-          round: group.round,
-          seats: rest.flatMap(({ seats }) => seats),
-          opening: next,
-        };
-    }
     if (group.kind === "turn") {
       for (const action of group.actions) {
         const { id, trade, march } = action;
@@ -154,7 +194,13 @@ export function trendDraws(
         if (!trade) continue;
         const draw = visibleDraw(action, through, pending);
         if (draw?.origin !== "trend-trade") return null;
-        return { ...draw, round: group.round, opening: next };
+        return {
+          origin: draw.origin,
+          seats: draw.seats,
+          count: draw.count,
+          round: group.round,
+          opening: group.turn < turn ? opening : undefined,
+        };
       }
     }
   }

@@ -41,12 +41,14 @@ import { useReactionResponse } from "./reaction-response";
 import { HandZone } from "./HandZone";
 import { SkillReading, SkillResourcePanel } from "./SkillResourcePanel";
 import { TreasurePanel } from "./TreasurePanel";
-import { MatchHeading } from "./MatchHeading";
+import { DecisionProgress, MatchHeading } from "./MatchHeading";
+import { landingTitle, nextStep, submissionText } from "./decision-status";
 import { MatchPanel } from "./MatchPanel";
 import { LandingProgress, ResourceMarch } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
 import { cashStandings } from "./cash-standings";
 import { useSeatFocus } from "./seat-focus";
+import { useMatchDrag, useMatchFocus } from "./match-focus";
 import { CityQuickLook, CityQuickLookBack } from "./CityQuickLook";
 import { PileButtons } from "./PileButtons";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
@@ -62,6 +64,7 @@ import { pendingTrade } from "./TreasureTransfer";
 import { useJinnangPlay } from "./jinnang-play";
 import { useCityRange } from "./use-city-range";
 import { NoticeBanner } from "./NoticeBanner";
+import { MatchAnnouncements } from "./MatchAnnouncements";
 import { PeekModal } from "./PeekModal";
 import { DecisionScrollLayer } from "./scroll/DecisionScrollLayer";
 import { ConfirmDialog } from "./scroll/ConfirmDialog";
@@ -182,14 +185,15 @@ function GameScreenLive({
     jinnang?.hand,
     act,
   );
-  const { pending } = controller.diagnosticInteraction;
+  const receipt = decisionPoint === null ? null : controller.decisionReceiptAt(decisionPoint);
+  const pending = receipt !== null;
   const panelContent = useRef<HTMLDivElement>(null);
   const gameDialogOpen = useGameDialogOpen();
   const [roundInHeading, setRoundInHeading] = useState(false);
   const response = useReactionResponse(controller, seatView, seats, answer, panelContent, {
     connDown,
     preparing,
-    pending,
+    receipt,
     gameDialogOpen,
     roundInHeading,
     suspendReading,
@@ -218,9 +222,7 @@ function GameScreenLive({
     : showRoundSkill
       ? "选择技能"
       : showLand
-        ? landDecision.decision.landing.kind === "PropertyAvailable"
-          ? "购置城池"
-          : "城防升级"
+        ? landingTitle(landDecision.decision.landing.kind)
         : null;
   const showPanelDecision = decisionTitle !== null;
   const panelOccupied = waitForReaction || showPanelDecision;
@@ -251,7 +253,7 @@ function GameScreenLive({
     quickLook,
   } = capital;
   const resourcePanelsHidden = panelOccupied || quickLook !== null;
-  const pages = useResourcePages(seatView, board, jinnang, panelContent, dialogPeek, {
+  const pages = useResourcePages(seatView, board, jinnang, panelContent, {
     connDown,
     gameDialogOpen,
     canBroadcast: !resourcePanelsHidden && opening === null && !preparing,
@@ -291,6 +293,7 @@ function GameScreenLive({
     [tokenBoard.cities, snapshot, seats.playback, visibleRound, visibleTurn],
   );
   const pickTarget = useCallback((id: number) => act({ type: "toggleTarget", id }), [act]);
+  const { dragging, touch } = useMatchDrag();
   const focus = useSeatFocus(seatView, seats, roles, {
     capital,
     dialogPeek,
@@ -299,6 +302,7 @@ function GameScreenLive({
     connDown,
     gameDialogOpen,
     showDecision: showPanelDecision || (scrollDecision !== null && !peeking),
+    dragging,
     pickTarget,
   });
   const { targets, seatTargets, headingSeat, headingPlayer } = focus;
@@ -371,26 +375,45 @@ function GameScreenLive({
     cityTargeting,
     skillSwapPoint: scrollDecision?.kind === "skillSwap" ? scrollDecision.decisionPoint : null,
   });
-  const { cardDialogMotion, announcedTargets, marching, exploration } = publicCards;
+  const { marching, exploration } = publicCards;
+  const cardDialogMotion =
+    response.reactionVisible || waitForReaction || scrollDecision?.kind === "bankruptcy"
+      ? null
+      : publicCards.cardDialogMotion;
+  const activeScroll = cardDialogMotion === "skillSwap" ? null : scrollDecision;
+  const step =
+    decisionReady && activeScroll !== null && !peeking
+      ? null
+      : nextStep(seatView, roles, {
+          receipt,
+          parked: parkedDecision,
+          handReady: pages.handReady,
+          skillReady: jinnang?.skillReady === true,
+        });
   const strikeFrame = seats.playback.frame;
   const showResources = opening === null && !gameOver;
+  // 终局前奏仍可查资源，活动在进入决胜时就让位。间隔期的成绩和奖励只供结算。
+  const { trend } = snapshot;
   const showTrend =
-    showRoundSkill ||
-    (showResources &&
-      !resourcePanelsHidden &&
-      (!peeking || (parkedDecision && snapshot.trendContest !== null)));
-  // 榜单可照常查阅。判词前只暂缓显示领奖者，归座没有待播签面，直接显示已确认的结果。
-  const trendView = {
-    seat: selfSeat,
-    snapshot,
-    jinnang: seatView.jinnang,
-    standings: contestStandings(
-      snapshot,
-      seats,
-      decisions.contestVerdictPending,
-      decisions.settlingContest,
-    ),
-  };
+    snapshot.phase === "Playing" &&
+    trend !== null &&
+    !(liveWindow?.kind === "pindian" && liveWindow.preview.kind === "victory") &&
+    (showRoundSkill ||
+      (showResources &&
+        !resourcePanelsHidden &&
+        (!peeking || (parkedDecision && snapshot.trendContest?.phase === "active"))));
+  const trendView = showTrend
+    ? {
+        seat: selfSeat,
+        trend,
+        players: snapshot.players,
+        round: snapshot.round,
+        jinnang: seatView.jinnang,
+        standings: contestStandings(snapshot, seats),
+        expansion: expansionReceipt(groups, seatView, seats),
+        draws: trendDraws(groups, snapshot, seats.progress?.seq, seats.playback),
+      }
+    : null;
   const handEntry = useHandDraws(selfSeat, panelContent, showResources);
   const showHandRack = showResources && resourceTab === "jinnang";
   const handSuspended = resourcePanelsHidden || peeking || gameDialogOpen || connDown;
@@ -402,6 +425,22 @@ function GameScreenLive({
     jinnang,
     showHandRack && !handSuspended,
   );
+  const previewing = useStore(rack.preview, (s) => s.card !== null);
+  const { emphasis, guiding } = useMatchFocus(
+    seats,
+    roles,
+    publicCards.publicFrame,
+    decisions.trade,
+    {
+      selfSeat,
+      responding: response.reactionVisible || waitForReaction,
+      window: liveWindow !== undefined,
+      deciding: !peeking && (priority !== null || opening?.decision != null),
+      reading: peeking || dragging || minimized || quickLook !== null,
+      drafting: previewing || turnAction?.primaryAction != null,
+    },
+  );
+  const announcedTargets = guiding ? publicCards.announcedTargets : null;
   useScreenBack(() => {
     if (preparing || gameOver || pending) return;
     if (response.reactionVisible) {
@@ -412,6 +451,8 @@ function GameScreenLive({
       broadcastReading.changeExpandedAction(broadcastReading.expandedAction, false);
     } else if (opening?.decision?.view.selectedOption != null) {
       opening.decision.onCancel();
+    } else if (awayFromDraft) {
+      pages.changeResourceTab(draftTab);
     } else if (jinnang?.action.canCancel) {
       cancelJinnang();
     } else if (focus.locatedSeat !== undefined) {
@@ -499,11 +540,15 @@ function GameScreenLive({
       <div
         ref={dialogPeek.gameLayout}
         className="game-layout"
+        {...touch}
+        data-match-focus={emphasis?.kind}
+        data-guiding={guiding || undefined}
         data-card-draft={turnAction?.primaryAction != null || undefined}
         inert={connectionBlocked || cardDialogMotion !== null}
       >
         <SeatRail
           ref={focus.rail}
+          emphasis={emphasis}
           round={roundInHeading ? null : visibleRound}
           onRoundInHeadingChange={setRoundInHeading}
           warlords={warlords}
@@ -550,6 +595,7 @@ function GameScreenLive({
             fireWallResult={
               !cityTargeting &&
               !focus.seatTargeting &&
+              guiding &&
               liveWindow === undefined &&
               strikeFrame?.strike.fireSource
                 ? strikeFrame
@@ -572,15 +618,30 @@ function GameScreenLive({
             isSetupPhase={opening !== null || capitalBoard.receipt !== null}
             skipTokenIds={marching}
           />
+          <MatchAnnouncements
+            active={
+              showResources &&
+              !preparing &&
+              !resourcePanelsHidden &&
+              !peeking &&
+              !gameDialogOpen &&
+              !connDown
+            }
+            visit={decisions.trade}
+            board={seatBoard}
+            settlements={seats.cashGroups}
+            observerWindow={seatView.reaction?.asked ? null : snapshot.pendingReaction}
+            turnLabel={roles.turnLabel}
+            next={waitForReaction || step === null ? null : step.announcement}
+            preparation={marchOrder}
+          />
           {opening === null && (
             <NoticeBanner
-              broadcastVisible={broadcastVisible}
               groups={groups}
               snapshot={snapshot}
               table={publicCards.publicTable}
               frame={publicCards.publicFrame}
               board={board}
-              verdict={publicCards.verdict}
             />
           )}
           {response.hint}
@@ -605,15 +666,12 @@ function GameScreenLive({
           )
         )}
         <MatchPanel
-          trendView={showTrend ? trendView : null}
-          expansion={showTrend ? expansionReceipt(groups, seatView, seats) : null}
-          draws={
-            showTrend ? trendDraws(groups, snapshot, seats.progress?.seq, seats.playback) : null
-          }
-          handVisible={showHandRack && !resourcePanelsHidden}
+          trendView={trendView}
+          handVisible={showHandRack && !resourcePanelsHidden && (!peeking || showTrend)}
           heading={
             <MatchHeading
               round={roundInHeading ? visibleRound : null}
+              turnLabel={roles.turnLabel}
               player={headingPlayer}
               decisionPlayer={focus.headingDecision}
               location={headingLocation}
@@ -637,12 +695,14 @@ function GameScreenLive({
                 <h2>城池快查</h2>
               ) : opening !== null ? (
                 <>
-                  <h2>
-                    {opening.drawing
-                      ? "抽签"
-                      : opening.founding && !opening.decision
-                        ? "建都"
-                        : "选择都城"}
+                  <h2 aria-live="polite" data-submitting={pending || undefined}>
+                    {receipt !== null
+                      ? submissionText(receipt)
+                      : opening.drawing
+                        ? "抽签"
+                        : opening.founding && !opening.decision
+                          ? "建都"
+                          : "选择都城"}
                   </h2>
                   <span className="capital-pick-progress" role="status">
                     {selectedCapitalTile !== null ? (
@@ -658,18 +718,17 @@ function GameScreenLive({
               ) : decisionTitle !== null ? (
                 <>
                   <div className="match-decision-copy">
-                    <h2>{decisionTitle}</h2>
-                    {showRoundSkill && (
-                      <span
-                        className={pending ? "round-skill-draft-count" : "sr-only"}
-                        role="status"
-                      >
-                        {pending
-                          ? "提交中"
-                          : `从 ${roundSkill.view.candidates.length} 项技能中选择 1 项`}
+                    <h2 aria-live="polite" data-submitting={pending || undefined}>
+                      {receipt !== null ? submissionText(receipt) : decisionTitle}
+                    </h2>
+                    {showRoundSkill && !pending && (
+                      <span className="sr-only" role="status">
+                        从 {roundSkill.view.candidates.length} 项技能中选择 1 项
                       </span>
                     )}
-                    {showLand && landing !== null && <LandingProgress landing={landing} />}
+                    {showLand && !pending && landing !== null && (
+                      <LandingProgress landing={landing} />
+                    )}
                   </div>
                   <Button
                     type="button"
@@ -682,6 +741,8 @@ function GameScreenLive({
                     <DialogControlIcon name="minus" />
                   </Button>
                 </>
+              ) : (turnAction === null || pending) && !waitForReaction ? (
+                <DecisionProgress step={broadcastVisible && roles.rolling ? null : step} />
               ) : (
                 playActions
               )}
@@ -689,7 +750,6 @@ function GameScreenLive({
           }
           context={
             <>
-              <div className="match-panel-receipts" />
               {showLand && landing !== null && <LandingProgress landing={landing} breakdown />}
               {showResources &&
                 !resourcePanelsHidden &&
@@ -705,7 +765,6 @@ function GameScreenLive({
                   groups={groups}
                   presentation={publicCards}
                   roles={roles}
-                  online={online}
                   peeking={peeking}
                   hasDraft={Boolean(turnAction?.primaryAction)}
                   victoryPrelude={victoryPrelude !== null}
@@ -906,11 +965,11 @@ function GameScreenLive({
           {decisionReady && (
             <DecisionScrollLayer
               seatView={seatView}
-              prizeIncome={trendView.standings?.income}
               turnGroup={groups.find(
                 ({ kind, turn }) => kind === "turn" && turn === snapshot.turnNumber,
               )}
-              scrollDecision={cardDialogMotion === "skillSwap" ? null : scrollDecision}
+              scrollDecision={activeScroll}
+              receipt={receipt}
               seatBoard={seatBoard}
               players={seats.players}
               interactive={decisionScrollInteractive}

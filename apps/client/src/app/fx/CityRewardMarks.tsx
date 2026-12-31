@@ -40,7 +40,7 @@ export function CityRewardIcon({ kind }: { kind: CityRewardKind }) {
   );
 }
 
-/** 每类只标一次。城上把攻陷奖励和实际领到它的末击席放在一起，与接城印分开。 */
+/** 城上按收款国号列本城奖励，与接城印分开。席位只保留种类，金额按席合计。 */
 export function CityRewardMarks({
   rewards,
   onSeat = false,
@@ -71,12 +71,24 @@ export function CityRewardMarks({
         })}
       </span>
     );
+  if (!onSeat)
+    return (
+      <span className="city-reward-marks city-strike-rewards" aria-hidden>
+        {rewards.map(({ seat, guohao, colorIndex, parts }) => (
+          <span key={seat}>
+            <CitySeal guohao={guohao} color={colorIndex} />
+            {parts.map(({ kind, amount }) => (
+              <span key={kind}>
+                <CityRewardIcon kind={kind} />+{amount}
+              </span>
+            ))}
+          </span>
+        ))}
+      </span>
+    );
   const kinds = new Set(rewards.flatMap(({ parts }) => parts.map(({ kind }) => kind)));
-  const last =
-    !onSeat && rewards.find(({ parts }) => parts.some(({ kind }) => kind === "conquest"));
   return (
     <span className="city-reward-marks" aria-hidden>
-      {last && <CitySeal guohao={last.guohao} color={last.colorIndex} />}
       {ORDER.map((kind) => kinds.has(kind) && <CityRewardIcon kind={kind} key={kind} />)}
     </span>
   );
