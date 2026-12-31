@@ -1,4 +1,5 @@
 import type { GameControllerDiagnosticEvent } from "./controllers/controller";
+import { GameDiagnosticHistory, type DiagnosticHistory } from "./game-diagnostic-history";
 import type { AudioPlaybackEnd, AudioPlaybackEvent, AudioPlaybackFailure } from "./fx/audio";
 import type { GameDiagnosticCapture, GameDiagnosticDecisions } from "./game-diagnostic-record";
 import type { GameSnapshot } from "./store/gameStore";
@@ -44,7 +45,7 @@ type AudioObservation = {
   instanceId: AudioPlaybackEvent["instanceId"];
   sound: AudioPlaybackEvent["sound"];
 } & (
-  | { stage: "start" }
+  | { stage: "start"; clip?: string }
   | { stage: "end"; reason: AudioPlaybackEnd["reason"]; failure?: AudioPlaybackFailure }
 );
 
@@ -86,6 +87,8 @@ export interface GameDiagnosticTimelineDump {
   /** 较早的收包证据没有对应的对局屏观测。 */
   authorityAnchorBeforeStart: AuthorityObservation | null;
   events: GameDiagnosticTimelineEvent[];
+  /** 整个采集段的音效统计与已离开近期窗口的异常。旧归档没有这项。 */
+  history?: DiagnosticHistory;
   omitted: number;
 }
 
@@ -96,6 +99,7 @@ export class GameDiagnosticTimeline {
   readonly startedAt = performance.now();
   private readonly timeOrigin = performance.timeOrigin;
   private readonly events: GameDiagnosticTimelineEvent[] = [];
+  private readonly history = new GameDiagnosticHistory();
   private head = 0;
   private omitted = 0;
   private baseline: GameDiagnosticTimelineDump["baseline"];
@@ -123,6 +127,7 @@ export class GameDiagnosticTimeline {
   }
 
   record(event: Observation, initialAuthorityAnchor = false): void {
+    if (event.kind === "audio") this.history.audio(event);
     if (event.kind === "authorityLog" && (initialAuthorityAnchor || event.at < this.startedAt)) {
       if (event.source === "snapshot") this.authorityAnchorBeforeStart = event;
       else this.omitted++;
@@ -144,6 +149,7 @@ export class GameDiagnosticTimeline {
         this.baseline = { ...this.baseline, at: event.at };
         return;
       }
+      this.history.earlier.add(oldest, this.baseline.state.turn);
       this.baseline = {
         at: oldest.at,
         state:
@@ -171,6 +177,7 @@ export class GameDiagnosticTimeline {
       baseline: this.baseline,
       authorityAnchorBeforeStart: this.authorityAnchorBeforeStart,
       events: [...this.events.slice(this.head), ...this.events.slice(0, this.head)],
+      history: this.history.collect(),
       omitted: this.omitted,
     };
   }
