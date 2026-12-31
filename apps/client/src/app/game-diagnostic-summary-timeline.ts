@@ -133,6 +133,12 @@ function describeScene(fields: SceneField[]): string {
   return fields.map(([key, value]) => `${key} ${sceneValue(value, 400)}`).join(" · ");
 }
 
+function sceneChanges(previous: SceneField[], next: SceneField[]) {
+  return next
+    .flatMap(([key, value], i) => (value === previous[i][1] ? [] : [`${key}=${value}`]))
+    .join(" · ");
+}
+
 export function formatCapturedScene({ client, connection }: GameDiagnosticCapture): string {
   const pending = decisionFields(client);
   return `末次现场 ${describeScene([
@@ -243,11 +249,9 @@ export function prepareDiagnosticTimeline(
     if (event.kind !== "state") return `${at} ${formatEvent(event)}`;
     state = { ...state, ...event.changes };
     const next = sceneFields(state, time);
-    const changed = next.flatMap(([key, value], index) =>
-      value === fields[index][1] ? [] : [`${key}=${value}`],
-    );
+    const changed = sceneChanges(fields, next);
     fields = next;
-    return `${at} 变化 ${changed.length ? changed.join(" · ") : "其他现场字段见保存文件"}`;
+    return `${at} 变化 ${changed || "其他现场字段见完整日志"}`;
   });
 
   const indices = events.map((_, index) => index);
@@ -265,7 +269,10 @@ export function prepareDiagnosticTimeline(
     .slice(-5)
     .reverse();
 
-  function render(included: ReadonlySet<number>) {
+  function render(
+    included: ReadonlySet<number>,
+    sceneMode: "independent" | "delta" = "independent",
+  ) {
     const selected = [...included].sort((a, b) => a - b);
     const lines: string[] = [];
     if (authorityAnchorBeforeStart !== null) {
@@ -281,7 +288,12 @@ export function prepareDiagnosticTimeline(
     for (const index of selected) {
       if (index !== prior + 1) {
         excerpts++;
-        lines.push(`现场 ${time(events[index].at)} ${describeScene(before[index])}`);
+        // 首段给完整现场。跨段比较上一条之后和下一条之前的状态，跳过的变化不推断发生时刻。
+        const scene =
+          sceneMode === "independent" || prior < 0
+            ? describeScene(before[index])
+            : `间隔 ${index - prior - 1} 事件，${sceneChanges(before[prior + 1], before[index]) || "所列状态同上"}`;
+        lines.push(`现场 ${time(events[index].at)} ${scene}`);
       }
       lines.push(eventLines[index]);
       prior = index;

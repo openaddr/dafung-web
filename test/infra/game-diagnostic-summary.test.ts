@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { LogEvent } from "@dafung/core/engine/model";
 import { formatGameDiagnosticFile } from "@app/diagExport";
 import type { ArchivedGame, GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { formatGameDiagnosticSummary } from "@app/game-diagnostic-summary";
@@ -434,6 +435,78 @@ test.each([[false], [true]])("最近的完整操作链保留回执后的权威�
   expect(summary).not.toContain("目标=城池");
 });
 
+test("精简文件按回执行号查原文、按同一时钟查卡顿，跨段只写现场变化", () => {
+  const capture = captureOf({
+    perf: {
+      startedAt: 1000,
+      stoppedAt: 10000,
+      timeOrigin,
+      loafSupported: false,
+      windows: [],
+      slowFrames: [],
+      jank: [{ t: 2050, deltaMs: 85, ctx }],
+    },
+    timeline: {
+      timeOrigin,
+      startedAt: 1000,
+      capturedAt: 10000,
+      omitted: 0,
+      baseline: { at: 1000, state: scene },
+      authorityAnchorBeforeStart: null,
+      events: [
+        { kind: "state", at: 2000, changes: { turn: { ...scene.turn, round: 3, turnNumber: 12 } } },
+        { kind: "state", at: 3600, changes: { turn: scene.turn } },
+        { kind: "command", stage: "sent", id: 71, command: "useJinnang", at: 4000 },
+        {
+          kind: "command",
+          stage: "result",
+          id: 71,
+          command: "useJinnang",
+          outcome: "accepted",
+          at: 4100,
+          logOffset: 106,
+        },
+        { kind: "authorityLog", source: "tail", at: 4150, offset: 106, count: 3 },
+        { kind: "command", stage: "sent", id: 72, command: "endDecision", at: 4200 },
+        { kind: "state", at: 5000, changes: { controls: { ...scene.controls, peeking: true } } },
+        { kind: "audio", stage: "start", at: 6000, sound: "cityHit", instanceId: 88 },
+        { kind: "error", at: 6100, message: "声音中断" },
+        ...Array.from({ length: 30 }, (_, i) => ({
+          kind: "authorityLog" as const,
+          source: "tail" as const,
+          at: 7000 + i,
+          offset: 109 + i,
+          count: 1,
+        })),
+      ],
+    },
+  });
+  const game = archivedGame(capture);
+  const rows = Array.from({ length: 139 }, (_, i): LogEvent => ({
+    ts: timeOrigin + i,
+    round: i === 60 ? 3 : 2,
+    turn: i === 60 ? 12 : 7,
+    player: null,
+    category: "system",
+    brief: "公开记录" + i,
+    detail: "",
+  }));
+  game.log = { capturedAt: capture.capturedAt, lines: rows };
+  game.logCount = rows.length;
+  const focus = () => formatGameDiagnosticFile(game, undefined, "focus");
+  const report = focus();
+  expect(report).toContain("命令 #71 用锦囊 已受理 日志 #106");
+  expect(report).toContain("#106 公开记录106");
+  expect(report).toContain("6000 音效 #88 cityHit 开始");
+  expect(report.match(/声音中断/gu)).toHaveLength(1);
+  expect(report.match(/选择都城入口/gu)).toHaveLength(1);
+  expect(report).toContain("查阅中=是");
+  expect(report).toContain("#60 公开记录60");
+  capture.perf!.timeOrigin = timeOrigin + 1;
+  expect(focus()).not.toContain("#60 公开记录60");
+  expect(focus()).toContain("卡顿无法对齐");
+});
+
 test("连续收到权威日志后仍优先保留播放失败和命令拒绝", () => {
   const summary = summarizeTimeline([
     { kind: "audio", stage: "end", reason: "failed", sound: "cityHit", instanceId: 8, at: 1100 },
@@ -563,6 +636,46 @@ test("摘要注明整段音效统计，并在一长串近期事件之前交代�
   expect(summary.match(/首播解码中断/gu)).toHaveLength(1);
   expect(summary).toContain("另有 7 次异常未留明细");
   expect(summary.length).toBeLessThanOrEqual(8000);
+
+  const game = archivedGame(capture);
+  const rows = Array.from({ length: 1200 }, (_, index): LogEvent => {
+    const base = {
+      ts: timeOrigin + index,
+      round: index < 10 ? 1 : 2,
+      turn: index < 10 ? 2 : index < 20 ? 5 : 7,
+    };
+    if (index >= 26 && index < 32)
+      return {
+        ...base,
+        brief: "蜀 因【岁俸】获得 2 两",
+        player: "蜀",
+        category: "skill",
+        amount: 2,
+        detail: "skillFire owner=p1 skill=suifeng",
+      };
+    return {
+      ...base,
+      player: "吴",
+      category: "system",
+      brief: index === 4 ? "吴升级长安" : index === 15 ? "吴升级街亭" : "吴得守城收入",
+      detail: "cityIncome player=p2 property=prop-test amount=1",
+    };
+  });
+  game.log = { capturedAt: capture.capturedAt, lines: rows };
+  game.logCount = rows.length;
+  const full = formatGameDiagnosticFile(game);
+  const focus = formatGameDiagnosticFile(game, undefined, "focus");
+  expect(focus).toContain("#4 吴升级长安");
+  expect(focus).toContain("#15 吴升级街亭");
+  expect(focus).toContain("#0–9");
+  expect(focus).toContain("#10–19");
+  expect(focus).toMatch(/蜀 因【岁俸】获得 2 两[^\n]*×6[^\n]*合计\+12[^\n]*#26[^\n]*#31/u);
+  expect(focus).toContain("#1184–1199 ×16 吴得守城收入");
+  expect(focus.match(/首播解码中断/gu)).toHaveLength(1);
+  expect(focus).toContain("另有 7 次异常未留明细");
+  expect(focus).toMatch(/1200 条[^\n]*省略/u);
+  expect(focus).not.toContain("cityIncome player=");
+  expect(focus.length).toBeLessThan(full.length / 5);
 });
 
 test("极长现场明细和日志整项省略，仍交代待操作及连接状态", () => {

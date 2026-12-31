@@ -5,4 +5,5 @@ export const GAME_DIAG_TID = {
   copy: "game-diagnostic-copy",
   turns: "game-diagnostic-turns",
   save: "game-diagnostic-save",
+  focus: "game-diagnostic-focus",
 } as const;

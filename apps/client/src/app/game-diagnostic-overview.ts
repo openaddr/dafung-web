@@ -3,7 +3,7 @@ import { DiagnosticIncidents, type DiagnosticHistory } from "./game-diagnostic-h
 import { gameArchiveFailureText, type ArchivedGame } from "./game-diagnostic-record";
 import { heaviestDiagnosticJank, roundDiagnosticMs } from "./game-diagnostic-summary-frames";
 import { AUDIO_END, formatEvent } from "./game-diagnostic-summary-timeline";
-import { audioFailureText } from "./game-diagnostic-timeline";
+import { audioFailureText, type GameDiagnosticTimelineDump } from "./game-diagnostic-timeline";
 import { soundLabel } from "./screens/sound/sound-catalog";
 
 export function soundOverview(history: DiagnosticHistory) {
@@ -16,19 +16,38 @@ export function soundOverview(history: DiagnosticHistory) {
   return `本次采集确认音效开播 ${started} 次，失败 ${failed} 次，最多同时播放 ${history.peak} 声。`;
 }
 
-function soundRows(history: DiagnosticHistory) {
+function soundRows(history: DiagnosticHistory, compact: boolean) {
   const rows = [soundOverview(history)];
+  if (compact && Object.keys(history.sounds).length)
+    rows.push("音效 实例 开播 播完 最短间隔ms(-为无记录) 录音数/连续同录音次数 其他结束次数");
   for (const sound of Object.keys(history.sounds) as SoundEvent[]) {
     const { instances, started, ends, shortestGapMs, clips, repeated } = history.sounds[sound]!;
-    const parts = [
-      `${soundLabel(sound)}（${sound}）记录 ${instances} 个实例`,
-      `开播 ${started} 次`,
-    ];
-    for (const reason of Object.keys(ends) as (keyof typeof ends)[]) {
+    const label = `${soundLabel(sound)}（${sound}）`;
+    const reasons = Object.keys(ends) as (keyof typeof ends)[];
+    const recordings = Object.keys(clips).length;
+    if (compact) {
+      const gap = shortestGapMs === null ? "-" : roundDiagnosticMs(shortestGapMs);
+      const others = reasons
+        .filter((reason) => reason !== "natural")
+        .map((reason) => AUDIO_END[reason] + ends[reason]);
+      rows.push(
+        [
+          label,
+          instances,
+          started,
+          ends.natural ?? 0,
+          gap,
+          `${recordings}/${repeated}`,
+          ...others,
+        ].join(" "),
+      );
+      continue;
+    }
+    const parts = [`${label}记录 ${instances} 个实例`, `开播 ${started} 次`];
+    for (const reason of reasons) {
       parts.push(`${AUDIO_END[reason]} ${ends[reason]} 次`);
     }
     if (shortestGapMs !== null) parts.push(`最短开播间隔 ${roundDiagnosticMs(shortestGapMs)} 毫秒`);
-    const recordings = Object.keys(clips).length;
     if (recordings > 0) parts.push(`用过 ${recordings} 条录音，连续同录音 ${repeated} 次`);
     rows.push(parts.join("，") + "。");
   }
@@ -76,7 +95,22 @@ export function additionalErrors(capture: ArchivedGame["capture"]) {
   });
 }
 
-export function diagnosticOverview({ capture, archiveFailures }: ArchivedGame): string[] {
+export function diagnosticIncidents(timeline: GameDiagnosticTimelineDump | undefined) {
+  if (timeline === undefined) return [];
+  const incidents = new DiagnosticIncidents(Infinity, timeline.history?.earlier);
+  let turn = timeline.baseline.state.turn;
+  for (const event of timeline.events) {
+    if (event.kind === "state" && event.changes.turn !== undefined) turn = event.changes.turn;
+    incidents.add(event, turn);
+  }
+  return incidents.list();
+}
+
+export function diagnosticOverview(
+  { capture, archiveFailures }: ArchivedGame,
+  incidents: DiagnosticHistory["earlier"],
+  compact: boolean,
+): string[] {
   const lines = archiveFailures.map(gameArchiveFailureText);
   if (capture === null) return lines;
   const { client, device, perf, timeline } = capture;
@@ -91,24 +125,19 @@ export function diagnosticOverview({ capture, archiveFailures }: ArchivedGame): 
       );
   }
   if (timeline !== undefined) {
-    const { history, events, baseline, omitted } = timeline;
-    lines.push(
-      `客户端时间线保留最近 ${events.length} 条，省略 ${omitted} 条。下列时刻与时间线 at 一致，单位为毫秒。`,
-    );
+    const { history, events, omitted } = timeline;
+    if (!compact)
+      lines.push(
+        `客户端时间线保留最近 ${events.length} 条，省略 ${omitted} 条。下列时刻与时间线 at 一致，单位为毫秒。`,
+      );
     if (history === undefined) lines.push("此归档没有整段统计，只能核对留存事件。");
     else if (history.omitted > 0)
       lines.push(`早期异常分组已满，另有 ${history.omitted} 次异常未留明细。`);
-    const incidents = new DiagnosticIncidents(Infinity, history?.earlier);
-    let turn = baseline.state.turn;
-    for (const event of events) {
-      if (event.kind === "state" && event.changes.turn !== undefined) turn = event.changes.turn;
-      incidents.add(event, turn);
-    }
-    for (const group of incidents.list()) lines.push(incidentText(group, 0));
+    for (const group of incidents) lines.push(incidentText(group, 0));
   }
   for (const { at, message } of additionalErrors(capture)) {
     lines.push(`近期错误 ${new Date(at).toISOString()} ${message}`);
   }
-  if (timeline?.history !== undefined) lines.push(...soundRows(timeline.history));
+  if (timeline?.history !== undefined) lines.push(...soundRows(timeline.history, compact));
   return lines;
 }

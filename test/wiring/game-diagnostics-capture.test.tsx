@@ -474,11 +474,15 @@ function diagnosticData(text: string): unknown {
   return JSON.parse(text.split("\n【采集明细】\n")[1]);
 }
 
-async function saveDiagnosticFile(target: string): Promise<string> {
+async function saveDiagnosticFile(
+  target: string,
+  action: "save" | "focus" = "save",
+): Promise<string> {
   const saved = Promise.withResolvers<string>();
   mockIPC((command, payload) => {
     if (command === "plugin:diagnostic-save|save") {
-      const { content } = payload as { content: string };
+      const { content, fileName } = payload as { content: string; fileName: string };
+      expect(fileName.startsWith("dafung-focus-")).toBe(action === "focus");
       saved.resolve(content);
       return { path: target, bytes: Buffer.byteLength(content) };
     }
@@ -486,7 +490,7 @@ async function saveDiagnosticFile(target: string): Promise<string> {
   });
   try {
     return await act(async () => {
-      clickTestId(GAME_DIAG_TID.save);
+      clickTestId(GAME_DIAG_TID[action]);
       return saved.promise;
     });
   } finally {
@@ -674,7 +678,13 @@ it("升级播放被拒和载入失败各进一次摘要和近期错误，静音�
   const overview = text.split("【逐回合经过】")[0];
   expect(overview).toMatch(/城防升级[^\n]*开播 1 次[^\n]*失败 2 次/u);
   expect(overview).toContain("NotAllowedError");
-  for (const output of [text, summary]) {
+  const focused = await saveDiagnosticFile("content://diagnostics/focus.txt", "focus");
+  expect(focused.match(/NotAllowedError/gu)).toHaveLength(1);
+  expect(focused).toContain("读取失败");
+  expect(focused).toMatch(/城防升级.*upgrade.*4 1 1.*播放失败.*2.*静音.*1/u);
+  expect(focused).toContain(authority.gameId);
+  expect(focused).not.toContain("【采集明细】");
+  for (const output of [text, summary, focused]) {
     expect(output).not.toContain(sockets[0].connectionToken);
     expect(output).not.toContain("private-");
   }

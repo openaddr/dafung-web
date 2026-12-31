@@ -2,8 +2,9 @@ import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { loadArchivedGame } from "./gameLogArchive";
 import type { ArchivedGame } from "./game-diagnostic-record";
-import { diagnosticLog, diagnosticField } from "./game-diagnostic-log";
-import { diagnosticOverview } from "./game-diagnostic-overview";
+import { diagnosticResult, diagnosticLogSections, diagnosticField } from "./game-diagnostic-log";
+import { diagnosticFocus } from "./game-diagnostic-focus";
+import { diagnosticIncidents, diagnosticOverview } from "./game-diagnostic-overview";
 import { formatGameDiagnosticSummary } from "./game-diagnostic-summary";
 import { checkpointGameDiagnostics } from "./game-diagnostics";
 import type {
@@ -68,7 +69,7 @@ function jsonSection(data: object): string {
   return "{" + fields.join(",\n") + "}";
 }
 
-function buildDiagBundle(
+function diagnosticMetadata(
   { gameId, mode, mapId, appVersion, log, capture, archiveFailures }: ArchivedGame,
   statistics: MatchStatistics | null,
   captureRefreshFailure: string | undefined,
@@ -98,7 +99,7 @@ function buildDiagBundle(
   if (statistics === null) missing.statistics = "该局未归档对局统计。";
   return {
     kind: "dafung-diag",
-    schemaVersion: 3,
+    schemaVersion: 4,
     gameId,
     mode,
     mapId,
@@ -117,31 +118,55 @@ function buildDiagBundle(
     logCount: log === null ? null : log.lines.length,
     logStartAt: log?.lines[0]?.ts ?? null,
     statistics,
-    perf: capture?.perf == null ? null : frameDetails(capture.perf),
-    timeline: timeline === null ? null : timelineDetails(timeline),
   };
 }
 
-export function formatGameDiagnosticFile(game: ArchivedGame, refreshFailure?: string): string {
-  const { log } = game;
+export type DiagnosticFileKind = "full" | "focus";
+
+export function formatGameDiagnosticFile(
+  game: ArchivedGame,
+  refreshFailure?: string,
+  kind: DiagnosticFileKind = "full",
+): string {
+  const { log, capture } = game;
   const report =
-    log === null ? { statistics: null, overview: [], sections: [] } : diagnosticLog(log.lines);
-  const data = buildDiagBundle(game, report.statistics, refreshFailure);
-  return [
+    log === null ? { statistics: null, overview: [], audit: null } : diagnosticResult(log.lines);
+  const data = diagnosticMetadata(game, report.statistics, refreshFailure);
+  const incidents = diagnosticIncidents(game.capture?.timeline);
+  const heading = [
     `对局诊断 · ${game.mode === "solo" ? "单机" : "联机"} · 局 ID ${diagnosticField(game.gameId)} · 地图 ${game.mapId === null ? "未知" : diagnosticField(game.mapId)} · 版本 ${game.appVersion === null ? "未知" : diagnosticField(game.appVersion)}`,
     ...Object.values(data.missing),
     ...(refreshFailure === undefined ? [] : [diagnosticField(refreshFailure)]),
     ...report.overview.map(diagnosticField),
-    ...diagnosticOverview(game).map(diagnosticField),
+    ...diagnosticOverview(game, incidents, kind === "focus").map(diagnosticField),
+  ];
+  if (kind === "focus")
+    return [
+      "精简日志 · 仅节选排查所需现场，逐笔核对请用同局「保存完整」。",
+      ...heading,
+      [
+        "时间戳(ms)",
+        ...(data.logCapturedAt === null ? [] : [`日志 ${data.logCapturedAt}`]),
+        ...(data.capturedAt === null ? [] : [`现场 ${data.capturedAt}`]),
+        `导出 ${data.exportedAt}`,
+      ].join(" "),
+      ...diagnosticFocus(game, incidents),
+    ].join("\n");
+  return [
+    ...heading,
     ...(log === null || !log.lines.length
       ? []
       : [
           `本局保留 ${log.lines.length} 条公开日志。每回合从标出的行号开始，经过与对账逐行对应，从 #0 起。明细按制表符分列，简报和明细内的特殊字符按 JSON 字符串转义。`,
-          "现金只累计附加字段 amount。播报按表头读，按 seq 还原顺序，不能重复入账。终局统计只存于采集明细 statistics。",
-          ...report.sections,
+          "对账开头的 @行声明列号、分类、事件名和键名。引用列号的明细按空格分值，依序对应各键。播报表头的点表示嵌套，按 seq 还原顺序。现金只累计附加字段 amount。终局统计见采集明细 statistics。",
+          ...diagnosticLogSections(log.lines, report.audit),
         ]),
     "【采集明细】",
-    jsonSection(data),
+    jsonSection({
+      ...data,
+      perf: capture?.perf == null ? null : frameDetails(capture.perf),
+      timeline: capture?.timeline === undefined ? null : timelineDetails(capture.timeline),
+    }),
   ].join("\n");
 }
 
@@ -178,7 +203,7 @@ export async function copyDiagnosticSummary(gameId: string): Promise<void> {
 }
 
 /** 仅系统选择器取消返回 null。原生端关闭输出流并校验文件后才回传位置和字节数。 */
-export async function exportDiagnostics(gameId: string) {
+export async function exportDiagnostics(gameId: string, kind: DiagnosticFileKind = "full") {
   let captureWarning: string | undefined;
   try {
     await checkpointGameDiagnostics(gameId);
@@ -187,8 +212,8 @@ export async function exportDiagnostics(gameId: string) {
   }
   const record = await requireArchivedGame(gameId, captureWarning);
   const version = record.appVersion === null ? "" : `-v${record.appVersion}`;
-  const fileName = `dafung-diag-${gameId}${version}.txt`;
-  const content = formatGameDiagnosticFile(record, captureWarning);
+  const fileName = `dafung-${kind === "focus" ? "focus" : "diag"}-${gameId}${version}.txt`;
+  const content = formatGameDiagnosticFile(record, captureWarning, kind);
   const saved = await invoke<{ path: string; bytes: number } | null>(
     "plugin:diagnostic-save|save",
     {

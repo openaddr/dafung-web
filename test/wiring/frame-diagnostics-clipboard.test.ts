@@ -152,28 +152,49 @@ test("保存诊断时直接交付终局行统计", async () => {
       continue;
     }
     const [index, ...row] = JSON.parse(line);
-    const body = Object.fromEntries(columns.map((key, i) => [key, row[i]]));
+    const body: Record<string, unknown> = {};
+    columns.forEach((key, i) => {
+      const keys = key.split(".");
+      let dest = body;
+      for (const parent of keys.slice(0, -1)) {
+        dest[parent] ??= {};
+        dest = dest[parent] as Record<string, unknown>;
+      }
+      dest[keys.at(-1)!] = row[i];
+    });
     const group = facts.get(index) ?? [];
-    group.push({ kind, ...body, seq: body.seq });
+    group.push({ kind, ...body, seq: body.seq as number });
     facts.set(index, group);
   }
-  const restored = section("逐笔对账")
-    .slice(1)
-    .map((line, i) => {
-      const [ms, player, category, field, extra] = line.split("\t");
-      const detail = JSON.parse('"' + field + '"');
-      const broadcast = facts.get(i);
-      return {
-        ...briefs[i],
-        ts: data.logStartAt + Number(ms),
-        player: player === "" ? null : JSON.parse(player),
-        category,
-        detail:
-          category === "final" ? { ...JSON.parse(detail), statistics: data.statistics } : detail,
-        ...(extra === undefined ? {} : JSON.parse(extra)),
-        ...(broadcast === undefined ? {} : { broadcast: broadcast.sort((a, b) => a.seq - b.seq) }),
-      };
-    });
+  const codes = new Map<string, string[]>();
+  const ledger = section("逐笔对账").slice(1);
+  while (ledger[0].startsWith("@")) {
+    const [id, ...keys] = ledger.shift()!.split("\t");
+    codes.set(id, keys);
+  }
+  const restored = ledger.map((line, i) => {
+    const [ms, player, code, field, extra] = line.split("\t");
+    let detail = JSON.parse('"' + field + '"');
+    let category = code;
+    if (code.startsWith("@")) {
+      const [original, name, ...keys] = codes.get(code)!;
+      category = original;
+      const values = detail.split(" ");
+      expect(values.length).toBe(keys.length);
+      detail = [name, ...keys.map((key, i) => key + "=" + values[i])].join(" ");
+    }
+    const broadcast = facts.get(i);
+    return {
+      ...briefs[i],
+      ts: data.logStartAt + Number(ms),
+      player: player === "" ? null : JSON.parse(player),
+      category,
+      detail:
+        category === "final" ? { ...JSON.parse(detail), statistics: data.statistics } : detail,
+      ...(extra === undefined ? {} : JSON.parse(extra)),
+      ...(broadcast === undefined ? {} : { broadcast: broadcast.sort((a, b) => a.seq - b.seq) }),
+    };
+  });
   expect(restored).toEqual(
     JSON.parse(
       JSON.stringify(
@@ -183,4 +204,32 @@ test("保存诊断时直接交付终局行统计", async () => {
       ),
     ),
   );
+  await exportDiagnostics(gameId, "focus");
+  const { content: focus } = writeNative.mock.calls.at(-1)![1] as { content: string };
+  const hit = log.findIndex((row) =>
+    row.broadcast?.some((fact) => fact.kind === "propertyDamaged"),
+  );
+  expect(hit).toBeGreaterThanOrEqual(0);
+  expect(focus).toContain("jinnang/仅扣盾×1#" + hit);
+  expect(focus).toMatch(/亮牌.*布防×1#\d+.*投石×1#\d+/u);
+  expect(focus).not.toContain("damageRanking");
+});
+
+test("完整日志让重复的审计字段共用列名，明细保留等号、引号和空白", async () => {
+  const ts = Date.now();
+  const log = Array.from({ length: 6 }, (_, i) => ({
+    ts: ts + i,
+    round: 2,
+    turn: 4,
+    player: "蜀",
+    category: "skill" as const,
+    brief: "蜀触发岁俸",
+    detail: `skillFire owner=p1 skill=suifeng params={"k":"a=${i}"}`,
+  }));
+  log.push({ ...log[0], detail: "skillFire owner=p1  note=两段 空白\t换行\n" });
+  await archiveGameLog({ gameId: "templates", mode: "solo", mapId: "guanzhong" }, log, ts);
+  const { content } = await saveBundle("templates");
+  expect(content).toContain("@1\tskill\tskillFire\towner\tskill\tparams");
+  expect(content).toContain('5\t"蜀"\t@1\tp1 suifeng {\\"k\\":\\"a=5\\"}');
+  expect(content).toContain("skillFire owner=p1  note=两段 空白\\t换行\\n");
 });
