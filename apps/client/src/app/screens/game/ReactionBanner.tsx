@@ -17,6 +17,7 @@ import type { ManualAnswer, ReactionButton } from "./reaction-play";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
+import { submissionText, type DecisionReceipt } from "./decision-status";
 
 interface ReactionBannerProps {
   preview: RackPreviewStore;
@@ -25,7 +26,7 @@ interface ReactionBannerProps {
   expired: boolean;
   confirmEnabled: boolean;
   locked: boolean;
-  pending: boolean;
+  submission: DecisionReceipt;
   error: string | null;
   onConfirm: () => void;
   onDecline: () => void;
@@ -151,7 +152,7 @@ export function previousCounterReceipt(
       : [],
   );
   return (
-    <div className="counter-receipt" role="status" aria-label="上次识破结果">
+    <div className="counter-receipt" role="group" aria-label="上次识破结果">
       <div>{result.text}</div>
       {damage.length ? damage.join("、") : [targets, result.prevented].filter(Boolean).join(" · ")}
       {order.length > 1 && <div>识破顺序 {order.join("→")}</div>}
@@ -243,7 +244,7 @@ export function ReactionBanner({
   expired,
   confirmEnabled,
   locked,
-  pending,
+  submission,
   error,
   onConfirm,
   onDecline,
@@ -263,15 +264,19 @@ export function ReactionBanner({
 
   return (
     <div className="reaction-action-bar" data-testid={TESTIDS.reactionBanner}>
-      {pending ? (
-        <span role="status">正在提交…</span>
+      {submission !== null ? (
+        <span role="status">{submissionText(submission)}</span>
       ) : error !== null ? (
         <span role="alert">{error}</span>
       ) : expired ? (
         <span role="status">应答已截止，等待房间结算…</span>
       ) : null}
       <div className="reaction-timing-row">
-        <ReactionCountdown deadlineAt={deadlineAt} durationMs={durationMs} />
+        {submission === "accepted" ? (
+          <span />
+        ) : (
+          <ReactionCountdown deadlineAt={deadlineAt} durationMs={durationMs} />
+        )}
         <TargetActionButton
           {...press("muteReactions")}
           className="reaction-mute"

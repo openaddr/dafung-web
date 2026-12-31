@@ -232,19 +232,16 @@ export class CashReveals {
         isBankrupt: isBankrupt && !state.changes.some((row) => row.seat === seat && row.departure),
       };
     });
-    const next = shifts(players, this.target, fresh);
-    // 补给、到期燃烧和守城收益可连续提交到同一帧，保留这一实际回合仍在显示的转折。
+    // 合批追平时只提示最后一个实际回合，早先的收支已经反映在本回合的起始余额里。
+    const turn = fresh.at(-1)!.group.turn;
+    const next = shifts(
+      players,
+      this.target,
+      fresh.filter((row) => row.group.turn === turn),
+    );
+    // 接着出牌、补给和守城收益都不重置上一笔转折款的可读时间。
     for (const [seat, prior] of current) {
-      if (prior[0].turn !== fresh.at(-1)!.group.turn) continue;
-      if (
-        fresh.some(
-          ({ actionId, amounts, group }) =>
-            actionId !== prior[0].actionId &&
-            group.kind !== "roundEnd" &&
-            amounts.some((p) => p.seat === seat),
-        )
-      )
-        continue;
+      if (prior[0].turn !== turn) continue;
       const added = next.get(seat);
       next.set(seat, added ? prior.concat(added) : prior);
     }

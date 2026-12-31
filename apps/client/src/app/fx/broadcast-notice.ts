@@ -73,6 +73,7 @@ export interface BroadcastNotice {
   };
   /** 同一行动中随弃置、受击或收牌揭晓的简短结果。 */
   readonly outcome?:
+    | { kind: "skipDraw"; sourceSeat: number; text: string }
     | { kind: "dismantle"; cardId: string | null; text: string }
     | { kind: "exchange"; discarded: readonly string[]; text: string }
     | { kind: "borrow"; label: string; text: string; cardId: string }
@@ -308,8 +309,10 @@ export function formatBroadcastNotice(
       const title = `「${event.cardId}」恢复生效`;
       return notice(title, seat, `${name(seat)}的${title}`);
     }
-    case "jinnangInflicted":
-      return notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
+    case "jinnangInflicted": {
+      const result = notice(`中「${event.cardId}」，下回合跳过摸牌`, event.targetSeat);
+      return { ...result, outcome: { kind: "skipDraw", sourceSeat: actor(), text: result.text } };
+    }
     case "dismantleResolved": {
       const title =
         event.discardedCardId === null ? "无牌可弃" : `弃置「${event.discardedCardId}」`;

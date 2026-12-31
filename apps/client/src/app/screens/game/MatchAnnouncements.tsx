@@ -1,0 +1,151 @@
+import { ownFire, strikeFrames, type StrikeFrame } from "@app/fx/city-strike";
+import { cityStage } from "@app/fx/city-visibility";
+import { useFxStore } from "@app/fx/fxStore";
+import type { MarchReadout } from "@app/fx/presentation";
+import type { PublicActionGroup } from "@app/fx/public-actions";
+import type { GameSnapshot } from "@app/store/gameStore";
+import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
+import { marchArrivalVerb, marchBonusText, marchReceiptText } from "./MarchPanel";
+import { reactionAnnouncement } from "./reaction-play";
+import type { SeatRoles, useSeatDecisions } from "./seat-roles";
+
+/** 只说这一拍的城况。亮牌报告牌序和判词，席位报告实际到账。 */
+function cityChange(frame: StrikeFrame, grouped: boolean) {
+  const { strike, loss } = frame;
+  const stage = cityStage(frame, grouped);
+  if (!loss || stage === "waiting") return null;
+  const city = strike.cityName;
+  switch (loss.origin) {
+    case "purify":
+      return `${city}清除燃烧 ${loss.beforeBurning.marks} 枚`;
+    case "fortify":
+    case "expired":
+      return `${city}${loss.origin === "expired" ? "护盾到期" : "布防"}，护盾 ${loss.beforeShield} 到 ${loss.shield}`;
+    case "restore":
+      return `${city}恢复防御 ${loss.restored} 点，现有 ${loss.defense} 点`;
+    case "upgrade":
+      return `${city}升至 ${loss.level} 级，防御 ${loss.defense} 点`;
+  }
+  const source =
+    loss.origin === "burning"
+      ? (loss.sourceSeat === null ? "" : `${strike.guohao}施加的`) + "燃烧到期，"
+      : "";
+  const changes = [];
+  if (ownFire(frame)) changes.push("己方城池");
+  if (loss.shieldLoss) changes.push(`扣盾 ${loss.shieldLoss} 点，余盾 ${loss.shield} 点`);
+  if (stage !== "shield" || !loss.defenseLoss) {
+    const defense =
+      stage === "revealed" && loss.takeover
+        ? loss.takeover.defense
+        : loss.beforeDefense - loss.defenseLoss;
+    if (defense !== null) changes.push(`防御 ${defense} 点`);
+    if (loss.protected) changes.push(`${loss.ownerGuohao}空城计保城`);
+    if (loss.origin === "fireBlast" && loss.burning) changes.push("燃烧");
+  }
+  if (stage === "lowered") changes.push(`降至 ${loss.level} 级`);
+  if (stage === "revealed") {
+    if (loss.impact === "demolished")
+      changes.push(`降至 ${loss.level} 级，回满 ${loss.defense} 点`);
+    if (loss.takeover)
+      changes.push(loss.takeover.toSeat === null ? "回到无主" : `${loss.takeover.ownerGuohao}接城`);
+    if (loss.impact === "capitalBreached" && (frame.stage === "retained" || frame.stage === "paid"))
+      changes.push(`${loss.ownerGuohao}保旗`);
+  }
+  return `${source}${city}${changes.join("，")}`;
+}
+
+type Visit = ReturnType<typeof useSeatDecisions>["trade"];
+
+/** 途中不预报城名或报价。逐格读数留给主动查阅，只在启程、暂驻和落点通知。 */
+function marchChange(march: MarchReadout | null, visit: Visit) {
+  if (visit !== null && (!march || march.stage === "arrived")) {
+    const { city, visitor, settlingTrade } = visit;
+    return settlingTrade
+      ? `${city.tile.name}珍宝托管，等待${visitor.guohao}清偿`
+      : `${visitor.guohao}到达${city.tile.name}，等待城主${city.owner!.guohao}决定是否交易`;
+  }
+  if (!march) return null;
+  const { guohao, walked, totalSteps, bonuses } = march;
+  if (march.stage === "moving") {
+    if (march.approach.length > 0) return `${guohao}获放行，继续行军`;
+    const gain = bonuses ? `，${marchBonusText(bonuses)}` : "";
+    return `${guohao}掷出 ${march.die} 点${gain}，行军 ${totalSteps} 格`;
+  }
+  if (march.stage === "inspection") return `${guohao}暂驻${march.cityName}，等待拦检`;
+  return [
+    `${guohao}${marchArrivalVerb(march)}${march.cityName}，已行 ${walked} 格`,
+    // 拦停的牌面和打出者由亮牌区读出。
+    marchReceiptText({ walked, totalSteps, capitalHalt: march.capitalHalt }),
+  ]
+    .filter(Boolean)
+    .join("，");
+}
+
+/** 城主可能在落点退场后才答复。沿用棋盘上的本次行军和已经揭晓的回执。 */
+function LandingResult({ settlements }: { settlements: readonly PublicActionGroup[] }) {
+  const arrival = useFxStore((s) => s.marchArrival);
+  if (arrival?.stage !== "arrived") return null;
+  const group = settlements.find(({ turn, kind }) => kind === "turn" && turn === arrival.turn);
+  if (!group) return null;
+  for (const { purchase, refusedBy } of group.actions) {
+    if (refusedBy !== undefined) return `${arrival.cityName}城主${refusedBy}不交易`;
+    if (purchase) return `${arrival.guohao}购得${arrival.cityName}`;
+  }
+  return null;
+}
+
+/** 本席应答、拦检暂驻和探宝各有实时读数。旁观只读公开的原计与本环关系。 */
+function waitingForResponse(reaction: GameSnapshot["pendingReaction"], board: SeatBoard) {
+  if (!reaction) return null;
+  const { view } = reaction;
+  if (view.kind === "march" || (view.kind === "pindian" && view.preview.kind === "treasure"))
+    return null;
+  const { text, range } = reactionAnnouncement(view, board, undefined);
+  return <span key={reaction.seq}>{`${text}，${range}，等待响应`}</span>;
+}
+
+/** 随对局常驻。切页、查账和滚动不会重挂实时区，也不从历史行动补读。 */
+export function MatchAnnouncements({
+  active,
+  visit,
+  board,
+  settlements,
+  observerWindow,
+  turnLabel,
+  next,
+  preparation,
+}: {
+  active: boolean;
+  visit: Visit;
+  board: SeatBoard;
+  settlements: readonly PublicActionGroup[];
+  observerWindow: GameSnapshot["pendingReaction"];
+  turnLabel: string | null;
+  next: string | null;
+  preparation: SeatRoles["marchOrder"];
+}) {
+  const frame = useFxStore((s) => s.strike.frame);
+  const march = useFxStore((s) => s.marchReadout);
+  const moving = useFxStore((s) => visit !== null && s.marching.has(visit.visitor.id));
+  return (
+    <div
+      className="sr-only"
+      role="status"
+      aria-live={active ? "polite" : "off"}
+      aria-atomic="false"
+    >
+      <span>{turnLabel}</span>
+      <span>{next}</span>
+      <span>{!march && preparation && `行军准备，${preparation.text}`}</span>
+      {waitingForResponse(observerWindow, board)}
+      <span>{marchChange(march, moving ? null : visit)}</span>
+      <span>
+        <LandingResult settlements={settlements} />
+      </span>
+      {frame &&
+        strikeFrames(frame).map((city) => (
+          <span key={city.strike.tileIndex}>{cityChange(city, frame.group !== undefined)}</span>
+        ))}
+    </div>
+  );
+}

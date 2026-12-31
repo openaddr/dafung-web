@@ -10,6 +10,7 @@ import { ReactionAnnouncement, ReactionBanner, useReactionReminder } from "./Rea
 import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
 import { useReactionPlay } from "./reaction-play";
 import { useReactionRack } from "./reaction-rack";
+import type { DecisionReceipt } from "./decision-status";
 
 /** 应答牌架与暂收入口共用同一窗号。提交后继续占用右栏直到回执与局面相符。 */
 export function useReactionResponse(
@@ -21,14 +22,14 @@ export function useReactionResponse(
   {
     connDown,
     preparing,
-    pending,
+    receipt,
     gameDialogOpen,
     roundInHeading,
     suspendReading,
   }: {
     connDown: boolean;
     preparing?: boolean;
-    pending: boolean;
+    receipt: DecisionReceipt;
     gameDialogOpen: boolean;
     roundInHeading: boolean;
     suspendReading: (origin?: Element | null) => void;
@@ -40,7 +41,7 @@ export function useReactionResponse(
     window: reaction,
     awaitingReceipt,
     lastAnswer,
-  } = useReactionPlay(seatView, seatBoard, answer, controller, pending);
+  } = useReactionPlay(seatView, seatBoard, answer, controller, receipt);
   const { snapshot, decisionPoint, interactive } = seatView;
   const liveWindow = snapshot.pendingReaction?.view;
   const hint = useGameStore((s) =>

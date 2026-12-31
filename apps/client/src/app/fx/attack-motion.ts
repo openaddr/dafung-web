@@ -7,6 +7,7 @@ import type {
   StrikeGroup,
   StrikeLoss,
   StrikePlayback,
+  StrikeResult,
 } from "./city-strike";
 import type { PublicCardTable } from "./public-cards";
 import {
@@ -67,9 +68,13 @@ function attackName({ strike, loss }: Contact) {
   return siegeWeapon(strike.cardId) ? strike.cardId : null;
 }
 
+function tookDamage({ shieldLoss, defenseLoss }: StrikeLoss) {
+  return shieldLoss > 0 || defenseLoss > 0;
+}
+
 function damaged({ strike, loss, group }: Contact) {
   const cities = group ? group.cities : loss === null ? [] : [{ strike, loss }];
-  return cities.filter(({ loss }) => loss.shieldLoss > 0 || loss.defenseLoss > 0);
+  return cities.filter(({ loss }) => tookDamage(loss));
 }
 
 /** 器物不持有城况写权。正常由落线和首帧实扣驱动，接续输入只交接尚未播完的器物。 */
@@ -80,13 +85,24 @@ export class AttackMotion {
   private fireTimer: ReturnType<typeof setTimeout> | null = null;
   private hitAt = 0;
   private readonly resolved = new WeakSet<CityStrike>();
+  private readonly ignited = new WeakSet<CityStrike>();
   private readonly sounds = new WeakMap<StrikeLoss, HitSound>();
   private readonly rewards = new Map<HitSound, PendingReward>();
   private continued: { strike: CityStrike; start: () => void }[] = [];
   private ready: (() => void) | null = null;
   private serial = 0;
 
-  constructor(private readonly render: (beat: AttackBeat | null) => void) {}
+  constructor(
+    private readonly render: (beat: AttackBeat | null) => void,
+    private readonly lightRoof: (strike: CityStrike) => void,
+  ) {}
+
+  /** 火头过后仍可能在交接。每城只点一次，余焰退尽后接选也不重燃。 */
+  private ignite(strike: CityStrike) {
+    if (this.ignited.has(strike) || prefersReducedMotion()) return;
+    this.ignited.add(strike);
+    this.lightRoof(strike);
+  }
 
   private show(beat: AttackBeat | null) {
     if (this.timer !== null) clearTimeout(this.timer);
@@ -133,9 +149,14 @@ export class AttackMotion {
     if (frame.stage === "voided" && card) recordAttack(card, "识破作废");
   }
 
-  impact(contact: Contact) {
+  impact(contact: StrikeFrame | StrikeResult) {
+    const { loss } = contact;
+    const stagedFire =
+      "stage" in contact && contact.group !== undefined && loss?.origin === "fireWall";
+    if (stagedFire && tookDamage(loss)) this.ignite(contact.strike);
     const card = attackName(contact);
-    const { strike } = contact;
+    // 连营焦点随实扣前进，火头与接选始终绑定整张牌的首城。
+    const strike = contact.group ? contact.group.cities[0].strike : contact.strike;
     if (!card || this.resolved.has(strike)) return;
     const cities = damaged(contact);
     if (cities.length === 0) return;
@@ -155,7 +176,8 @@ export class AttackMotion {
       : null;
     const duration = siege ? CITY_STRIKE.breachMs : CITY_STRIKE.fireSweepMs;
     const life = siege ? duration + siege.gateDelay : duration;
-    const tiles = cities.map(({ strike }) => strike.tileIndex);
+    // 正常逐城结算只点起一次火头，城楼火焰随各自首次实扣亮起。提前接选则整张牌已揭晓。
+    const tiles = stagedFire ? [] : cities.map(({ strike }) => strike.tileIndex);
     this.hitAt = performance.now();
     this.show({ stage: "hit", strike, tiles, duration, id: ++this.serial, siege });
     // 末城留过命中拍就可接下一击。空闲时让余焰或破盾后的尘屑自然收尽。
@@ -236,6 +258,8 @@ export class AttackMotion {
       const result = hits.find(({ loss }) => loss.sound !== null)?.loss;
       const play = reason === "接续操作" && result ? this.deferHit(result) : undefined;
       if (this.resolved.has(payment.strike)) {
+        if (reason === "接续操作" && payment.group && payment.loss?.origin === "fireWall")
+          for (const hit of hits) this.ignite(hit.strike);
         if (play && (result?.sound === "cityConquest" || result?.sound === "cityBreach")) {
           if (payment.strike.fireSource && this.current?.strike === payment.strike)
             this.afterFire(

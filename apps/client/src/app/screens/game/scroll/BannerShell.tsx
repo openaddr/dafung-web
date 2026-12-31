@@ -1,4 +1,4 @@
-// 组件收口:换技和破产清算共用 DialogFocusScope、ScrollArea 和 Base UI 按钮。
+// 组件收口:替换技能、破产清算和领奖共用 DialogFocusScope、ScrollArea 和 Base UI 按钮。
 // 题行与操作区固定，正文独立滚动。见 docs/design/组件收口.md。
 import type { ReactNode } from "react";
 import type { useButtonTouch } from "@app/hooks/use-button-touch";
@@ -9,11 +9,13 @@ import { OVERLAY_TINT, OVERLAY_TINT_STACKED } from "@app/hooks/use-dialog-drag";
 // 叠层开栈(#767):同帧多弹层时上层遮罩减淡,计数器单源在 hook 文件
 import { useDialogPeekSurface, useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { DialogMinimize } from "@app/components/ui/dialog-controls";
+import { submissionText, type DecisionReceipt } from "../decision-status";
 import { SCROLL_TESTIDS as T } from "./testids";
 import { TESTIDS } from "../testids";
 
 interface BannerShellProps {
   title: string;
+  receipt: DecisionReceipt;
   children: ReactNode;
   /** 固定操作区，不随正文滚动。 */
   footer: ReactNode;
@@ -66,6 +68,7 @@ export function BannerButton({
 
 export function BannerShell({
   title,
+  receipt,
   children,
   footer,
   summary,
@@ -84,6 +87,8 @@ export function BannerShell({
     onBack ?? peek.minimize,
     peek.inGame,
   );
+  const live = !peek.hidden && frontmost;
+  const submitting = live && receipt !== null;
 
   const shellBody = (
     <div
@@ -107,9 +112,12 @@ export function BannerShell({
         </span>
         <h2
           data-testid={T.scrollTitle}
+          data-submitting={submitting || undefined}
+          aria-live={live ? "polite" : "off"}
+          aria-atomic="true"
           className="m-0 font-title text-[26px] tracking-[4px] text-gold-bright"
         >
-          {title}
+          {submitting ? submissionText(receipt) : title}
         </h2>
         {headingAside}
         {peek.accessory && !peek.hidden && (

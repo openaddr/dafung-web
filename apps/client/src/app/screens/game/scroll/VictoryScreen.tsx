@@ -13,13 +13,10 @@ import type { VictoryReason } from "@dafung/core/engine/authority";
 import { skillById } from "@dafung/core/engine/skills";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { LogEvent } from "@dafung/core/engine/model";
-import type { TrendContest } from "@dafung/core/engine/trend-contest";
-import type { ContestPrizeReceipt } from "@dafung/core/engine/contest-prize";
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerColor, playerSealText, rgba } from "@dafung/core/engine/theme";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
-import type { PrizeIncome } from "@app/fx/contest-standings";
 import { bankruptcySummary } from "@app/fx/settlement-reading";
 import type { PublicAction } from "@app/fx/public-actions";
 import { victoryCause } from "@app/fx/victory-turns";
@@ -31,7 +28,6 @@ import type { SnapshotPlayer } from "@app/store/gameStore";
 import { signedMoney } from "../CitySettlementPanel";
 import { DuelReceipts } from "../DuelReceipts";
 import { TileThumb } from "../TileThumb";
-import { TrendStandings } from "../TrendStandings";
 import { BannerButton } from "./BannerShell";
 import { MatchStatisticsDialog, StatisticsBar, type StatisticsView } from "./MatchStatisticsDialog";
 import { SCROLL_TESTIDS as T } from "./testids";
@@ -43,9 +39,6 @@ type VictoryResult = {
   winner: SnapshotPlayer;
   players: SnapshotPlayer[];
   statistics: MatchStatistics;
-  trendContest: TrendContest | null;
-  contestPrize: ContestPrizeReceipt | null;
-  prizeIncome?: PrizeIncome;
   exitAction?: PublicAction;
   selfSeat: number;
   round: number;
@@ -374,17 +367,14 @@ function VictoryScroll({
 /** players 由路由层值等稳定，终局封场后无关交互拍不会重建画卷。 */
 export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenProps) {
   const aborted = props.winReason === "aborted";
-  const contest = aborted ? null : props.trendContest;
-  const showContest = !aborted && contest !== null && contest.phase === "finished";
   const reducedMotion = usePrefersReducedMotion();
   const [statisticsView, setStatisticsView] = useState<StatisticsView>(null);
-  const [contestOpen, setContestOpen] = useState(false);
   const [fireworks, setFireworks] = useState(true);
   const openStatistics = (seat: number | null) => {
     setFireworks(false);
     setStatisticsView({ seat });
   };
-  const inspecting = statisticsView !== null || contestOpen;
+  const inspecting = statisticsView !== null;
   const available = !inspecting && !props.restarting;
   const touch = useButtonTouch(available);
   const gameId = aborted ? null : props.gameId;
@@ -453,24 +443,7 @@ export const VictoryScreen = memo(function VictoryScreen(props: VictoryScreenPro
                 />
               </div>
             )}
-            <footer className="victory-restart" data-contest={showContest || undefined}>
-              {showContest && (
-                <TrendStandings
-                  contest={contest}
-                  prize={props.contestPrize}
-                  income={props.prizeIncome}
-                  players={props.players}
-                  selfSeat={props.selfSeat}
-                  round={props.round}
-                  review={{
-                    open: contestOpen,
-                    onOpenChange(open) {
-                      if (open) setFireworks(false);
-                      setContestOpen(open);
-                    },
-                  }}
-                />
-              )}
+            <footer className="victory-restart">
               {!aborted && (
                 <BannerButton
                   touch={touch}

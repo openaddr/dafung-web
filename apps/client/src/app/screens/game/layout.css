@@ -668,13 +668,6 @@
   touch-action: pan-y;
 }
 
-/* 播报中的等待提示。 */
-.waiting-dots::after {
-  content: "···";
-  margin-left: 2px;
-  animation: fx-breathe 1.2s ease-in-out infinite; /* 呼吸档缺省 0.35/1(motion.css) */
-}
-
 /* 收支在副行原位淡出。 */
 :where(html:not([data-reduced-motion])) {
   .game-layout .game-cash-float:not([data-still]) {

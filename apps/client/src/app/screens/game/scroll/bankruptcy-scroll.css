@@ -233,7 +233,8 @@
 }
 
 @container bankruptcy (max-width: 510px) {
-  .bankruptcy-shell .banner-heading h2 {
+  .bankruptcy-shell .banner-heading h2:not([data-submitting]),
+  .bankruptcy-shell [data-submitting] + .bankruptcy-summary > span {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;

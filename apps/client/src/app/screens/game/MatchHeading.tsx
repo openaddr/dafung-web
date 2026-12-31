@@ -7,11 +7,13 @@ import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
 import { useDialogAccessoryHost, useGameDialogOpen } from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
+import type { NextStep } from "./decision-status";
 import { TESTIDS } from "./testids";
 
 interface MatchHeadingProps {
   children?: ReactNode;
   round: number | null;
+  turnLabel: string | null;
   player: BoardSeat;
   decisionPlayer: BoardSeat | null;
   location: string | null;
@@ -42,6 +44,7 @@ export function MatchSeal({ player }: { player: Pick<BoardSeat, "guohao" | "colo
 export function MatchHeading({
   children,
   round,
+  turnLabel,
   player,
   decisionPlayer,
   location,
@@ -61,10 +64,11 @@ export function MatchHeading({
   const menuTouch = useButtonTouch(settingsDisabled || responding || dialogOpen);
   const overviewLabel = [
     onCancelLocation ? "取消定位" : "玩家详情",
-    player.guohao,
+    (onCancelLocation || !turnLabel) && player.guohao,
+    turnLabel,
     location,
-    round !== null && `第${round}轮`,
-    onCancelLocation && decisionPlayer && `当前行动，${decisionPlayer.guohao}`,
+    !turnLabel && round !== null && `第${round}轮`,
+    decisionPlayer && `当前行动，${decisionPlayer.guohao}`,
   ]
     .filter(Boolean)
     .join("，");
@@ -115,9 +119,8 @@ export function MatchHeading({
         <span
           className="match-decision-seat"
           data-separate={decisionPlayer.id !== player.id || undefined}
-          aria-hidden={onCancelLocation !== undefined || undefined}
+          aria-hidden
         >
-          <span className="sr-only">当前行动</span>
           <MatchSeal player={decisionPlayer} />
         </span>
       )}
@@ -134,5 +137,16 @@ export function MatchHeading({
       {inlineReaction ?? children}
       {accessory !== null && reactionEntry !== null && createPortal(reactionEntry, accessory)}
     </header>
+  );
+}
+
+/** 复用题头尚未被操作占用的空间，读屏由常驻沙盘实时区统一负责。 */
+export function DecisionProgress({ step }: { step: NextStep | null }) {
+  if (step === null || step.label === null) return null;
+  return (
+    <span className="match-waiting" data-testid={TESTIDS.decisionProgress}>
+      <span>{step.label}</span>
+      {step.detail && <span>{step.detail}</span>}
+    </span>
   );
 }

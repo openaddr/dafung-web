@@ -3,40 +3,7 @@ import type { StrikePlayback } from "./city-strike";
 import type { ActionProgress } from "./presentation";
 import type { PublicActionGroup } from "./public-actions";
 
-export interface PrizeIncome {
-  readonly byTreasure: ReadonlyMap<string, { skill: string; amount: number }>;
-  readonly totals: ReadonlyMap<string, number>;
-}
-
-/** 当次实际领到的珍宝逐件归账，排名和明细都只取已经揭晓的金额行。 */
-function prizeIncome(
-  groups: readonly PublicActionGroup[],
-  round: number,
-  seat: number,
-): PrizeIncome | undefined {
-  const end = groups.find((group) => group.kind === "roundEnd" && group.round === round);
-  if (!end) return;
-  const byTreasure = new Map<string, { skill: string; amount: number }>();
-  const totals = new Map<string, number>();
-  for (const { receipts } of end.actions) {
-    for (const row of receipts) {
-      if (
-        row.kind !== "notice" ||
-        row.seat !== seat ||
-        row.trigger?.gain?.prizeNumber === undefined ||
-        row.figure?.kind !== "money"
-      )
-        continue;
-      const { name, gain } = row.trigger;
-      const { amount } = row.figure;
-      byTreasure.set(gain.treasure.id, { skill: name, amount });
-      totals.set(name, (totals.get(name) ?? 0) + amount);
-    }
-  }
-  return { byTreasure, totals };
-}
-
-/** 领奖可同批推进到下一轮。应答窗立即开放，榜单仍按燃烧与守城回执所属轮次等到实收。 */
+/** 领奖等本轮燃烧和守城收益揭晓，拼点应答仍立即开放。 */
 export function contestSettling(
   { trendContest: contest }: SeatSnapshot,
   { pending }: StrikePlayback,
@@ -57,33 +24,29 @@ export function contestSettling(
 
 /** 变分和原行动共用揭晓时点。已收的后续行动按公开事件倒回，不重算伤害或出牌资格。 */
 export function contestStandings(
-  { trendContest: contest, contestPrize }: SeatSnapshot,
+  { trendContest: contest }: SeatSnapshot,
   {
     groups,
     progress,
     warlords,
     cashGroups,
-    prizePending,
   }: {
     groups: readonly PublicActionGroup[];
     progress: ActionProgress | null;
     warlords: readonly { cash: number }[];
     cashGroups: readonly PublicActionGroup[];
-    prizePending: boolean;
   },
-  verdictPending: boolean,
-  settling: boolean,
 ) {
-  if (contest === null) return null;
-  // 只在赛中使用与席位格同拍揭晓的余额。锁榜后保留公开成绩，不让领奖反过来改榜。
+  if (contest?.phase !== "active") return null;
+  // 富甲天下与席位格同拍揭晓余额。
   const scores =
-    contest.name === "富甲天下" && (contest.phase === "active" || settling)
+    contest.name === "富甲天下"
       ? warlords.map(({ cash }, seat) => cash - contest.openingCash[seat])
       : [...contest.scores];
   const current = progress?.actionId ?? groups[0]?.actions[0]?.id;
   let before: readonly number[] | undefined;
   for (const [index, group] of groups.entries()) {
-    if (group.round < contest.startRound || (contest.phase === "finished" && !settling)) break;
+    if (group.round < contest.startRound) break;
     for (const action of group.actions) {
       if (!action.scoring) continue;
       // 席位收支已经按城过滤回执。连营先结清的城未必排在首位，整手变分从出手前算。
@@ -106,20 +69,5 @@ export function contestStandings(
       }
     }
   }
-  const prize =
-    verdictPending || settling
-      ? null
-      : prizePending
-        ? { kind: "pendingPrize" as const }
-        : contestPrize;
-  return {
-    contest: { ...contest, scores, ...(verdictPending && { winnerSeat: null }) },
-    prize,
-    income:
-      prize?.kind === "treasure"
-        ? prizeIncome(cashGroups, contest.endRound, prize.seat)
-        : undefined,
-    settling,
-    before,
-  };
+  return { contest: { ...contest, scores }, before };
 }

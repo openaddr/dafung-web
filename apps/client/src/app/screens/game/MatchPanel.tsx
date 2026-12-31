@@ -7,24 +7,25 @@ import type { contestStandings } from "@app/fx/contest-standings";
 import { BroadcastSeat } from "./BroadcastLine";
 import { Sym } from "../shared/Sym";
 import { restSeatsOf } from "@dafung/core/engine/trend-rest";
-import { BONUS_DRAW_NAME } from "@dafung/core/engine/game-events";
 import { JINNANG_TURN_DRAW } from "@dafung/core/engine/jinnang";
-import { WORLD_TRENDS } from "@dafung/core/engine/world-trend";
+import { WORLD_TRENDS, type PublicTrend } from "@dafung/core/engine/world-trend";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { expansionReceipt } from "./match-seats";
 import type { ResourceTab } from "./PileButtons";
 import { TESTIDS } from "./testids";
 import { TrendStandings } from "./TrendStandings";
 
-type TrendView = Pick<SeatView, "snapshot" | "seat" | "jinnang"> & {
-  standings: ReturnType<typeof contestStandings>;
-};
+type TrendView = Pick<SeatView, "seat" | "jinnang"> &
+  Pick<SeatView["snapshot"], "players" | "round"> & {
+    trend: PublicTrend;
+    standings: ReturnType<typeof contestStandings>;
+    expansion: ReturnType<typeof expansionReceipt>;
+    draws: ReturnType<typeof trendDraws>;
+  };
 
 interface MatchPanelProps {
   heading: ReactNode;
   trendView: TrendView | null;
-  expansion: ReturnType<typeof expansionReceipt>;
-  draws: ReturnType<typeof trendDraws>;
   handVisible: boolean;
   children: ReactNode;
   /** 播报、资源和快查在同一正文视口保存各自的滚动位置。 */
@@ -39,12 +40,8 @@ interface MatchPanelProps {
 }
 
 /** 与当前轮次相关的公开规则排在候选、资源和播报之前，不占用操作按钮。 */
-function TrendNotice({
-  view,
-  draws,
-  expansion,
-}: { view: TrendView } & Pick<MatchPanelProps, "draws" | "expansion">) {
-  const { trend, round, players } = view.snapshot;
+function TrendNotice({ view }: { view: TrendView }) {
+  const { trend, round, players, expansion, draws } = view;
   if (view.standings !== null)
     return (
       <TrendStandings
@@ -58,77 +55,6 @@ function TrendNotice({
   const seals = (seats: readonly number[]) =>
     seats.map((seat) => <BroadcastSeat key={seat} seat={players[seat]} />);
   const names = (seats: readonly number[]) => seats.map((seat) => players[seat].guohao).join("、");
-  if (draws && draws.origin !== "trend-pursuit") {
-    const { seats, count, round: earnedRound, opening, origin } = draws;
-    const name = origin === "harvest" ? "五谷丰登" : BONUS_DRAW_NAME[origin];
-    const skip = "因兵粮寸断跳过摸牌";
-    const verb = {
-      harvest: "摸牌",
-      "trend-trade": "成交补牌",
-      "trend-rest": seats.length > 1 ? "各得" : "得",
-    }[origin];
-    let gain = count === null ? skip : `${verb} ${count} 张`;
-    if (origin === "harvest" && count !== null && count > JINNANG_TURN_DRAW)
-      gain += `，含加摸 ${count - JINNANG_TURN_DRAW} 张`;
-    if (count === 0) gain += origin === "trend-rest" ? "，不足均分" : "，锦囊已空";
-    const state = trend === null ? "已结束" : `剩 ${trend.endRound - round + 1} 轮`;
-    const when = `第 ${earnedRound} 轮${origin === "trend-rest" ? "末" : ""}`;
-    const next = opening
-      ? players[opening.seat].guohao + (opening.count === null ? skip : `摸牌 ${opening.count} 张`)
-      : "";
-    return (
-      <div
-        className="match-trend"
-        data-testid={TESTIDS.worldTrend}
-        role="status"
-        aria-atomic="true"
-        aria-label={`天下大势，${name}，${state}，${when}，${names(seats)}${gain}。${next}`}
-      >
-        <span aria-hidden>
-          {name} · {state}
-        </span>
-        <span aria-hidden>{opening ? next : when}</span>
-        <span aria-hidden>
-          {origin === "trend-rest" && "轮末 "}
-          {seals(seats)}
-          <span className="text-gold-bright">{gain}</span>
-        </span>
-      </div>
-    );
-  }
-  const paid = `本席已领 ${formatMoney(WORLD_TRENDS.开疆拓土.cash)}`;
-  if (expansion && expansion.rewards.length) {
-    const { rewards, received } = expansion;
-    const state = trend === null ? "已结束" : `剩 ${trend.endRound - round + 1} 轮`;
-    const when = `第 ${rewards[0].turn} 回合`;
-    const detail = rewards
-      .map(
-        ({ city, seat, amount }) =>
-          `${players[seat].guohao}取得${city}，${seat === view.seat ? "本席已领" : "获奖"} ${formatMoney(amount)}`,
-      )
-      .join("。");
-    return (
-      <div
-        className="match-trend"
-        data-testid={TESTIDS.worldTrend}
-        role="status"
-        aria-atomic="true"
-        aria-label={`天下大势，开疆拓土，${state}，${when}，${detail}。${WORLD_TRENDS.开疆拓土.description}`}
-      >
-        <span aria-hidden>开疆拓土 · {state}</span>
-        <span aria-hidden>{received ? "本席已领" : when}</span>
-        <span aria-hidden>
-          {rewards.map(({ city, seat, amount }) => (
-            <span key={seat} className="whitespace-nowrap">
-              <BroadcastSeat seat={players[seat]} />
-              {city} <span className="text-money">+{formatMoney(amount)}</span>
-            </span>
-          ))}
-        </span>
-      </div>
-    );
-  }
-  if (trend === null) return null;
   const { name, phase, startRound, endRound } = trend;
   const period =
     startRound === endRound ? `第 ${startRound} 轮` : `第 ${startRound} 至 ${endRound} 轮`;
@@ -150,12 +76,47 @@ function TrendNotice({
         )}
       </>
     );
-  }
-  if (expansion?.received) {
-    effect = paid;
+  } else if (expansion && expansion.rewards.length) {
+    const { rewards, received } = expansion;
+    const when = `第 ${rewards[0].turn} 回合`;
+    aside = received ? "本席已领" : when;
+    const detail = rewards
+      .map(
+        ({ city, seat, amount }) =>
+          `${players[seat].guohao}取得${city}，${seat === view.seat ? "本席已领" : "获奖"} ${formatMoney(amount)}`,
+      )
+      .join("。");
+    description = `${when}，${detail}。${definition.description}`;
+    effect = rewards.map(({ city, seat, amount }) => (
+      <span key={seat} className="whitespace-nowrap">
+        <BroadcastSeat seat={players[seat]} />
+        {city} <span className="text-money">+{formatMoney(amount)}</span>
+      </span>
+    ));
+  } else if (expansion?.received) {
+    effect = `本席已领 ${formatMoney(WORLD_TRENDS.开疆拓土.cash)}`;
     description = `${effect}。${definition.description}`;
-  }
-  if (draws) {
+  } else if (draws && draws.origin !== "trend-pursuit") {
+    const { seats, count, round: earnedRound, opening, origin } = draws;
+    const skip = "因兵粮寸断跳过摸牌";
+    const verb = origin === "harvest" ? "摸牌" : "成交补牌";
+    let gain = count === null ? skip : `${verb} ${count} 张`;
+    if (origin === "harvest" && count !== null && count > JINNANG_TURN_DRAW)
+      gain += `，含加摸 ${count - JINNANG_TURN_DRAW} 张`;
+    if (count === 0) gain += "，锦囊已空";
+    const when = `第 ${earnedRound} 轮`;
+    const next = opening
+      ? players[opening.seat].guohao + (opening.count === null ? skip : `摸牌 ${opening.count} 张`)
+      : "";
+    aside = opening ? next : when;
+    description = `${when}，${names(seats)}${gain}。${next && next + "。"}${definition.description}`;
+    effect = (
+      <>
+        {seals(seats)}
+        <span className="text-gold-bright">{gain}</span>
+      </>
+    );
+  } else if (draws) {
     const { target, transfer } = draws;
     const limit = WORLD_TRENDS.文和乱武.drawCount;
     const status = target === null ? "无人被追击" : `追击目标 ${players[target].guohao}`;
@@ -201,8 +162,7 @@ function TrendNotice({
       .filter(Boolean)
       .join("，");
     description = `${result}。${definition.description}`;
-  }
-  if (trend.stratagem !== undefined) {
+  } else if (trend.stratagem !== undefined) {
     const { cardId, usedSeats } = trend.stratagem;
     const play = view.jinnang?.pendingJinnang ?? view.jinnang?.selectedOption;
     const used = usedSeats.includes(view.seat);
@@ -215,7 +175,7 @@ function TrendNotice({
     description = `${effect}，${definition.description}`;
   }
   const state = phase === "announced" ? "预告" : `剩 ${endRound - round + 1} 轮`;
-  const spokenState = phase === "active" ? `生效中，含本轮${state}` : state;
+  const spokenState = phase === "active" ? `生效中，含本轮${state}` : "预告，尚未生效";
   return (
     <div
       className="match-trend"
@@ -237,8 +197,6 @@ function TrendNotice({
 export function MatchPanel({
   heading,
   trendView,
-  expansion,
-  draws,
   handVisible,
   children,
   contentRef,
@@ -251,12 +209,7 @@ export function MatchPanel({
   resources,
 }: MatchPanelProps) {
   const panel = useRef<HTMLDivElement>(null);
-  const hasTrend =
-    trendView !== null &&
-    (trendView.snapshot.trend !== null ||
-      expansion !== null ||
-      trendView.snapshot.trendContest !== null ||
-      draws !== null);
+  const hasTrend = trendView !== null;
   const [short, setShort] = useState(false);
   useLayoutEffect(() => {
     const root = panel.current!;
@@ -271,7 +224,7 @@ export function MatchPanel({
     return () => resize.disconnect();
   }, [hasTrend]);
   // 矮屏上活动、手牌和牌文一起滚动。位置记忆、入手提示和暂收都只读这个视口。
-  const together = short && handVisible && trendView !== null;
+  const together = short && handVisible;
   const viewport = { ref: contentRef, "data-peek-scroll": "" };
   return (
     <aside className="match-wing" aria-label="对局操作">
@@ -283,9 +236,7 @@ export function MatchPanel({
         onValueChange={onResourceTabChange}
       >
         <div className="match-panel-body" {...(together && viewport)}>
-          {trendView !== null && (
-            <TrendNotice view={trendView} draws={draws} expansion={expansion} />
-          )}
+          {hasTrend && <TrendNotice view={trendView} />}
           {context}
           <div
             className="match-panel-content"

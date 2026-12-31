@@ -36,8 +36,10 @@ import { observeSeatEdgeReceipts, useSeatEdgeDelta } from "./seat-edge-receipts"
 import { cashChangeClass, useDeltaFloat, DeltaFloats } from "./useDeltaFloat";
 import { TESTIDS } from "./testids";
 import type { SeatRoles } from "./seat-roles";
+import type { MatchFocus } from "./match-focus";
 import type { SeatTrade } from "./match-seats";
 import { TradeSourceMark } from "./TreasureTransfer";
+import { BroadcastSeat } from "./BroadcastLine";
 
 /** 目标状态与回合、身份可叠加。已定首选可同时是已选和当前步骤不可选。 */
 interface SeatTargetState {
@@ -52,10 +54,11 @@ type RailPlayer = WarlordDetails & {
   cashHeld: boolean;
   skillIncome: ReadonlyMap<number, number>;
   trade?: SeatTrade;
-  skipNextDraw: boolean;
 };
 
 type SeatCellProps = SeatRoles["rows"][number] & {
+  emphasis?: MatchFocus["kind"];
+  quiet: boolean;
   p: RailPlayer;
   seat: number;
   receiptEdge?: HTMLDivElement;
@@ -82,10 +85,11 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.trade?.seq === b.p.trade?.seq &&
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
-    a.p.skipNextDraw === b.p.skipNextDraw &&
     a.p.treasures.length === b.p.treasures.length &&
     a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
+    a.emphasis === b.emphasis &&
+    a.quiet === b.quiet &&
     a.receiptEdge === b.receiptEdge &&
     a.self === b.self &&
     a.moving === b.moving &&
@@ -93,7 +97,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.active === b.active &&
     a.turn?.number === b.turn?.number &&
     a.turn?.extra === b.turn?.extra &&
-    a.turn?.draw === b.turn?.draw &&
+    shallow(a.draw, b.draw) &&
     a.turn?.reserved === b.turn?.reserved &&
     a.confirmed === b.confirmed &&
     a.marchOrder?.text === b.marchOrder?.text &&
@@ -156,6 +160,8 @@ function SeatFeedback({ children }: { children: ReactNode }) {
 
 /** 单张席位格。目标段点选目标，其余时间在沙盘定位。 */
 const SeatCell = memo(function SeatCell({
+  emphasis: seatEmphasis,
+  quiet,
   p,
   seat,
   receiptEdge,
@@ -164,6 +170,7 @@ const SeatCell = memo(function SeatCell({
   source,
   active,
   turn,
+  draw,
   confirmed,
   marchOrder,
   winner,
@@ -219,7 +226,7 @@ const SeatCell = memo(function SeatCell({
     .join("。");
   if (target?.available === false && target.reason == null)
     throw new Error(`席位 ${seatLabel} 不可选，但缺少原因`);
-  const { skipNextDraw } = p;
+  const skipNextDraw = draw?.kind === "waiting";
   const handCount = p.jinnangHandCount;
   const treasureCount = p.treasures.length;
   const cityCount = p.properties.length;
@@ -233,16 +240,14 @@ const SeatCell = memo(function SeatCell({
     bankruptcyExit?.event.playerId === p.id ? bankruptcyExit : null,
   );
   const cash = p.cash;
-  const draw = turn?.draw;
-  const drawStatus = skipNextDraw
-    ? "，兵粮寸断，跳过下次摸牌"
-    : draw === undefined
-      ? ""
-      : draw === null
-        ? "，已跳过摸牌"
-        : draw === 0
-          ? "，锦囊已空，摸牌 0 张"
-          : `，摸牌 ${draw} 张`;
+  const skipped = handCount > 0 ? "已跳过摸牌阶段，保留原有锦囊" : "已跳过摸牌阶段";
+  const drawStatus = !draw
+    ? ""
+    : draw.kind === "draw"
+      ? draw.count === 0
+        ? "，锦囊已空，摸牌 0 张"
+        : `，摸牌 ${draw.count} 张`
+      : `，兵粮寸断，${draw.guohao}施计，${skipNextDraw ? "跳过下次摸牌阶段" : skipped}`;
   const assets = `现金 ${cash} 两，城池 ${cityCount} 座，锦囊 ${handCount} 张${drawStatus}，珍宝 ${treasureCount} 件`;
   const reading = [
     assets,
@@ -286,7 +291,7 @@ const SeatCell = memo(function SeatCell({
     seat,
     cash,
     rewardMotion === "roll" ? "reward" : p.cashHeld || receipt !== null ? "held" : "live",
-    reduced,
+    reduced || quiet,
   );
   const staticReceipt = receipt !== null && (reduced || receipt === 0 || rewardMotion === "static");
   const receiptLabel = useFxStore(({ strike: { frame } }) => {
@@ -298,7 +303,7 @@ const SeatCell = memo(function SeatCell({
   const cashFloats = useDeltaFloat(
     staticReceipt ? null : cash,
     change,
-    reduced,
+    reduced || quiet,
     seat,
     p.skillIncome,
     p.trade,
@@ -386,8 +391,9 @@ const SeatCell = memo(function SeatCell({
   return (
     <li
       data-testid={self ? TESTIDS.seatSelf : TESTIDS.seat(seat)}
-      data-strike-source={source}
-      data-march-source={moving || undefined}
+      data-emphasis={seatEmphasis}
+      data-strike-source={seatEmphasis === "strike" || seatEmphasis === "card" ? source : undefined}
+      data-march-source={(seatEmphasis === "march" && moving) || undefined}
       data-exiting={exit !== null || undefined}
       aria-label={winner ? `${p.guohao} · 胜者` : undefined}
       data-seat-reaction-target={reactionTarget || undefined}
@@ -531,7 +537,7 @@ const SeatCell = memo(function SeatCell({
           <span style={{ width: `${100 * standing.ratio}%` }} />
         </span>
       )}
-      {draw === undefined && !seatSkill && !marchOrder && !confirmed && !payment && standingMark}
+      {!draw && !seatSkill && !marchOrder && !confirmed && !payment && standingMark}
       {receiptEdge &&
         standing?.lead &&
         createPortal(
@@ -548,6 +554,7 @@ const SeatCell = memo(function SeatCell({
             data-testid={delta === undefined ? undefined : TESTIDS.seatEdgeReceipt(seat)}
             data-seat={seat}
             data-decision={active}
+            data-emphasis={seatEmphasis}
             data-cash-shift={delta !== undefined ? lastShift?.signal : undefined}
             data-related={related || undefined}
             data-amount={delta}
@@ -565,14 +572,20 @@ const SeatCell = memo(function SeatCell({
           receiptEdge,
         )}
       <SeatFeedback>
-        {standing?.lead &&
-          (draw !== undefined || seatSkill || marchOrder || confirmed || payment) && (
-            <span className="cash-gap" data-lead={standing.lead} aria-hidden />
-          )}
-        {draw !== undefined && (
+        {standing?.lead && (draw || seatSkill || marchOrder || confirmed || payment) && (
+          <span className="cash-gap" data-lead={standing.lead} aria-hidden />
+        )}
+        {draw && (
           <span className="seat-draw" aria-hidden>
-            <HandIcon crossed={draw === null} />
-            {draw !== null && (draw === 0 ? "0" : `+${draw}`)}
+            {draw.kind !== "draw" && <BroadcastSeat seat={draw} />}
+            {!skipNextDraw && <HandIcon crossed={draw.kind === "skipped"} />}
+            {draw.kind === "draw"
+              ? draw.count === 0
+                ? "0"
+                : `+${draw.count}`
+              : skipNextDraw
+                ? "兵粮寸断"
+                : "跳过摸牌"}
           </span>
         )}
         {marchOrder && (
@@ -683,6 +696,7 @@ export interface SeatRailHandle {
 
 /** 全员按原座序显示。回合旗、决策签与答复状态来自同一席位视图。 */
 interface SeatRailProps {
+  emphasis: MatchFocus | null;
   ref: RefObject<SeatRailHandle | null>;
   pressScope: string;
   round: number | null;
@@ -699,6 +713,7 @@ interface SeatRailProps {
 }
 
 export function SeatRail({
+  emphasis,
   ref,
   pressScope,
   round,
@@ -719,6 +734,8 @@ export function SeatRail({
   const netSeats = useNetStore((s) => (s.roomId !== "" ? s.seats : null));
   const hosted = (seat: number): boolean =>
     rows[seat].self ? selfHosted : netSeats != null ? netSeats[seat].autoPilot : false;
+  const cashFocus =
+    emphasis?.kind === "lead" || emphasis?.kind === "payment" || emphasis?.kind === "bankruptcy";
 
   if (targets && targets.length !== warlords.length) throw new Error("选席状态与席位数不符");
 
@@ -814,6 +831,8 @@ export function SeatRail({
         {warlords.map((p, seat) => (
           <SeatCell
             key={p.id}
+            emphasis={emphasis?.seats.includes(seat) ? emphasis.kind : undefined}
+            quiet={emphasis !== null && (!cashFocus || !emphasis.seats.includes(seat))}
             pressScope={pressScope}
             p={p}
             seat={seat}

@@ -1,20 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef } from "react";
 import { readBoardOccupancy, type BoardRect } from "@app/components/board/board-occupancy";
 import { observeBoardViewport } from "@app/components/board/board-viewport";
-import { cityPlacement } from "@app/fx/city-placement";
-import { strikeReceiptFrames, type CityStrike, type StrikeFrame } from "@app/fx/city-strike";
-import { markCapitalLossShown } from "./seat-edge-receipts";
+import { cityPlacement } from "./city-placement";
+import { strikeReceiptFrames, type CityStrike, type StrikeFrame } from "./city-strike";
+import { markCapitalLossShown } from "@app/screens/game/seat-edge-receipts";
 
 type HitPositions = WeakMap<CityStrike, { city: BoardRect; hit: BoardRect }>;
-
-function fireReceipt({ loss, group }: StrikeFrame) {
-  return (
-    loss?.origin === "fireBlast" ||
-    loss?.origin === "fireWall" ||
-    (group !== undefined && loss?.origin === "burning")
-  );
-}
 
 /** 沙盘宿主负责缩放。这里把同拍量到的屏幕位置还原为宿主内的位移。 */
 function moveMark(node: HTMLElement, host: BoardRect, spot: BoardRect | null) {
@@ -46,19 +37,14 @@ function pointToCity(mark: HTMLElement, spot: BoardRect, city: BoardRect) {
   }
 }
 
-/** 城格实扣、特写、整笔回执一次排完，避免逐城测量时互遮。 */
-function positionReceipt(
-  board: Element,
-  receipt: HTMLElement,
-  frame: StrikeFrame,
-  hits: HitPositions,
-) {
-  const geometry = readBoardOccupancy(board, receipt);
+/** 同拍排完各城实扣与特写，避免分别选位时互遮。 */
+function positionMarks(board: Element, layer: HTMLElement, frame: StrikeFrame, hits: HitPositions) {
+  const geometry = readBoardOccupancy(board, layer);
   const flags = Array.from(board.querySelectorAll(".bv-capital-flag"), (flag) =>
     flag.getBoundingClientRect(),
   );
   const deltas = new Map<number, HTMLElement>();
-  for (const node of board.querySelectorAll<HTMLElement>(".fx-city-delta"))
+  for (const node of layer.querySelectorAll<HTMLElement>(".fx-city-delta"))
     if (node.childElementCount > 0) deltas.set(Number(node.dataset.strikeTile), node);
   // 只有火烧连营按回执顺序给己城留位。到期燃烧与护盾到期仍按原顺序排。
   const cities = frame.strike.fireSource
@@ -97,23 +83,21 @@ function positionReceipt(
     return { tile, city, strike, loss, node, anchor, debit, delta };
   });
   const bounds = { ...geometry, occupied: [...geometry.occupied, ...flags] };
-  const size = receipt.getBoundingClientRect();
-  const place = () => cityPlacement(bounds, marks, size, frame.strike.fireSource?.tileIndex);
-  let placement = place();
+  let placement = cityPlacement(bounds, marks);
   // 分池比实扣宽。仍能保留原位时只把收款印移进城匾，给每席留出可读的宽度。
   let split = false;
   for (const mark of marks) {
-    if (mark.debit && placement.deltas.get(mark.tile) === null) {
+    if (mark.debit && placement.get(mark.tile) === null) {
       mark.delta = mark.debit;
       split = true;
     }
   }
-  if (split) placement = place();
+  if (split) placement = cityPlacement(bounds, marks);
   if (deltas.size > 0) {
     const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
     for (const { strike, tile, city, node, loss, debit, delta } of marks) {
       if (!node) continue;
-      const spot = placement.deltas.get(tile);
+      const spot = placement.get(tile);
       if (spot === undefined) throw new Error(`城况提示缺少占位：${tile}`);
       node.toggleAttribute("data-split", spot !== null && debit !== null && delta === debit);
       moveMark(node, host, spot);
@@ -131,50 +115,20 @@ function positionReceipt(
       }
     }
   }
-  // 单城锦囊的完整防盾对照始终在右栏，城边只留指回这座城的实扣。
-  const singleCard =
-    !frame.group &&
-    frame.strike.cardId !== null &&
-    frame.loss !== null &&
-    (frame.loss.origin === "fortify" ||
-      frame.loss.origin === "restore" ||
-      frame.loss.origin === "jinnang");
-  if (placement.receipt && !singleCard && !fireReceipt(frame)) {
-    const { top, left } = placement.receipt;
-    receipt.style.inset = `${top - geometry.bounds.top}px auto auto ${left - geometry.bounds.left}px`;
-    return null;
-  }
-  const panel = board.closest(".game-layout")?.querySelector(".match-panel-receipts");
-  if (!panel) throw new Error("城况回执缺少右栏状态区");
-  return panel;
 }
 
-export function CityStrikeReceipt({
-  frame,
-  broadcastVisible,
-  children,
-}: {
-  broadcastVisible: boolean;
-  frame: StrikeFrame;
-  children: ReactNode;
-}) {
-  const slot = useRef<HTMLDivElement>(null);
+/** 实扣与特写在特效宿主就地排布。亮牌、应答和手牌页都不持有受击读数。 */
+export function useCityPlacement(frame: StrikeFrame | null) {
+  const layer = useRef<HTMLDivElement>(null);
   const hits = useRef<HitPositions>(new WeakMap());
-  const panelReceipt = useRef<HTMLDivElement>(null);
-  const [panel, setPanel] = useState<Element | null>(null);
-  // 切页只撤下右翼的副本。沙盘仍要量取城格实扣和特写的位置。
-  const destination = broadcastVisible ? panel : null;
   useLayoutEffect(() => {
-    if (destination !== null && frame.stage === "paid") panelReceipt.current!.scrollTop = 0;
-  }, [destination, frame.stage, frame.strike]);
-  useLayoutEffect(() => {
-    const receipt = slot.current!;
-    const board = receipt.closest(".board-area");
+    if (!frame?.loss) return;
+    const marks = layer.current!;
+    const board = marks.closest(".board-area");
     if (!board) throw new Error("城况回执缺少沙盘");
-    const position = () => setPanel(positionReceipt(board, receipt, frame, hits.current));
+    const position = () => positionMarks(board, marks, frame, hits.current);
     position();
     const resize = new ResizeObserver(position);
-    resize.observe(receipt);
     const map = board.querySelector("#board");
     if (!map) throw new Error("城况回执缺少城格投影");
     const stop = observeBoardViewport(map, position);
@@ -201,33 +155,5 @@ export function CityStrikeReceipt({
       changes.disconnect();
     };
   }, [frame]);
-  // 火烧回执固定进右翼。沙盘副本只参与量取，初次选位前也不能亮出第二份。
-  const measuring = panel !== null || fireReceipt(frame);
-  return (
-    <>
-      <div
-        ref={slot}
-        className="strike-receipt"
-        role="status"
-        data-stage={frame.stage}
-        aria-hidden={measuring}
-        style={{ visibility: measuring ? "hidden" : "visible" }}
-      >
-        {children}
-      </div>
-      {destination &&
-        createPortal(
-          <div
-            ref={panelReceipt}
-            className="strike-receipt"
-            role="status"
-            data-stage={frame.stage}
-            data-fire={fireReceipt(frame) || undefined}
-          >
-            {children}
-          </div>,
-          destination,
-        )}
-    </>
-  );
+  return layer;
 }

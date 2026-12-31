@@ -16,6 +16,7 @@ import { treasureCatalogEntryOf } from "@app/components/card/treasure-catalog";
 import type { PublicAction } from "@app/fx/public-actions";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { CityName } from "../CityLevelsDialog";
+import type { DecisionReceipt } from "../decision-status";
 import { CityPortrait } from "../TileThumb";
 import { TargetActionButton } from "../TargetActionButton";
 import { BannerShell } from "./BannerShell";
@@ -29,6 +30,7 @@ interface BankruptcyScrollProps {
   seatBoard: SeatBoard;
   view: BankruptcyInteractionView;
   interactive: boolean;
+  receipt: DecisionReceipt;
   onIntent: (intent: SeatIntent) => SeatIntentResult | undefined;
 }
 
@@ -173,6 +175,7 @@ export function BankruptcyScroll({
   seatBoard,
   view,
   interactive,
+  receipt,
   onIntent,
 }: BankruptcyScrollProps) {
   const { decision, selected, selectedValue, canConfirm } = view;
@@ -209,6 +212,7 @@ export function BankruptcyScroll({
         }}
       >
         <BannerShell
+          receipt={receipt}
           title="破产清算"
           testid={T.bankruptcyScroll}
           bodyKey={category}

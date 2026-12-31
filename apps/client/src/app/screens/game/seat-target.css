@@ -128,6 +128,15 @@
   outline-offset: 2px;
 }
 
+.seat-draw .broadcast-seat {
+  inline-size: auto;
+  min-inline-size: 12px;
+  block-size: 11px;
+  border: 0;
+  margin-inline-end: 2px;
+  font: 11px/1 var(--font-brush);
+}
+
 .game-layout .seat-target:focus-visible {
   outline: 2px dashed var(--color-gold);
   outline-offset: -2px;

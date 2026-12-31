@@ -96,6 +96,17 @@ export function useMatchSeats(
             ({ draw }) => draw?.origin === "turn" && draw.seat === selfSeat && draw.count !== null,
           )?.draw
       : undefined;
+  const handChanges = useMemo(
+    () =>
+      players.map((_, seat) =>
+        capitalBoard.capitals
+          ? undefined
+          : pendingSeatChanges.find(
+              (row) => row.seat === seat && row.hand && row.seq !== openingDraw?.seq,
+            ),
+      ),
+    [capitalBoard.capitals, players, pendingSeatChanges, openingDraw],
+  );
   const warlords = useMemo(() => {
     const visible = visibleTreasurePlayers(publicSeats, playback, pendingCards, pendingSeatChanges);
     // 只取已经揭晓的回执。变卖和得宝收益可能和交割同拍，不能用余额反推货款。
@@ -129,36 +140,21 @@ export function useMatchSeats(
       }
     }
     return visible.map((player, seat) => {
-      const prior = capitalBoard.capitals
-        ? undefined
-        : pendingSeatChanges.find(
-            (row) => row.seat === seat && row.hand && row.seq !== openingDraw?.seq,
-          )?.hand;
+      const prior = handChanges[seat]?.hand;
       return {
         ...player,
         cashHeld: cash.heldBalances.has(seat),
         skillIncome: skillIncome[seat],
         trade: latestTrade.get(seat),
         jinnangHandCount: prior ? prior.count : player.jinnangHandCount,
-        skipNextDraw: prior ? prior.skipNextDraw : players[seat].skipNextDraw,
       };
     });
-  }, [
-    capitalBoard.capitals,
-    pendingSeatChanges,
-    openingDraw,
-    publicSeats,
-    playback,
-    pendingCards,
-    players,
-    cash,
-  ]);
+  }, [handChanges, pendingSeatChanges, publicSeats, playback, pendingCards, players, cash]);
   return {
     capitalBoard,
     groups,
     cashGroups: cash.groups,
     pendingCashRounds: cash.pendingCashRounds,
-    prizePending: cash.prizeCashPending || pendingSeatChanges.some((row) => row.prize),
     players,
     seatBoard,
     decisionBoard,
@@ -168,6 +164,7 @@ export function useMatchSeats(
     piles: approaching === undefined ? snapshot : approaching,
     selfPlayer,
     hand: approaching && stop.seat === selfSeat ? approaching.hand : hand,
+    handChanges,
     warlords,
     pendingSeatChanges,
     playback,
@@ -175,19 +172,20 @@ export function useMatchSeats(
   };
 }
 
-/** 副本可在接城前就记下领奖资格。原大势栏跟着实际归账，换席后仍可核对上回合。 */
+/** 副本可在接城前就记下领奖资格。活动期间跟着实际归账，换席后仍可核对上回合。 */
 export function expansionReceipt(
   groups: readonly PublicActionGroup[],
   { snapshot: { trend, turnNumber }, seat }: SeatView,
   { playback, progress, seatBoard, pendingSeatChanges }: ReturnType<typeof useMatchSeats>,
 ) {
-  const active = trend && expansionOf(trend);
-  if (trend && !active) return null;
-  let received = active !== null && active[seat].rewardedCity !== null;
+  if (trend === null) return null;
+  const active = expansionOf(trend);
+  if (active === null) return null;
+  let received = active[seat].rewardedCity !== null;
   const turn = progress === null ? turnNumber : progress.turn;
   const rewards: { city: string; seat: number; amount: number; turn: number }[] = [];
   for (const group of groups) {
-    if (group.turn < turn - 1) break;
+    if (group.turn < turn - 1 || group.round < trend.startRound) break;
     for (const action of group.actions) {
       for (const row of action.receipts) {
         if (row.kind !== "city") continue;

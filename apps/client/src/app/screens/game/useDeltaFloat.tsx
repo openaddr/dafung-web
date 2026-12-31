@@ -86,13 +86,15 @@ export function useDeltaFloat(
       skillOnly && current.length && current[0].seatAmount !== null ? current : [next],
     );
   }, [value, receipt, baseline, reduced, levy, seat, skillIncome, trade]);
+  // 拖动、应答或减动只把同一笔转成静态，不能重新计算它的截止时间。
+  const receiptId = floats[0]?.id;
   useEffect(() => {
-    if (floats.length === 0) return;
+    if (receiptId === undefined) return;
     const timer = setTimeout(() => {
-      setFloats([]);
+      setFloats((current) => (current[0]?.id === receiptId ? [] : current));
     }, CASH_FEEDBACK_MS);
     return () => clearTimeout(timer);
-  }, [floats]);
+  }, [receiptId]);
   return floats;
 }
 

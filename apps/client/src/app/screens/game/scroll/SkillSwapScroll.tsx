@@ -5,6 +5,7 @@ import type { HeldSkill } from "@dafung/core/engine/held-skills";
 import { skillById } from "@dafung/core/engine/skills";
 import type { SkillSwapInteractionView } from "@dafung/core/protocol/seat-interaction";
 import type { SeatAction } from "@app/store/gameStore";
+import type { DecisionReceipt } from "../decision-status";
 import { TargetActionButton } from "../TargetActionButton";
 import { BannerShell } from "./BannerShell";
 import { SkillCandidateCards } from "./SkillCandidateCards";
@@ -14,12 +15,14 @@ export function SkillSwapScroll({
   round,
   heldSkills,
   interactive,
+  receipt,
   onIntent,
 }: {
   view: SkillSwapInteractionView;
   round: number;
   heldSkills: readonly HeldSkill[];
   interactive: boolean;
+  receipt: DecisionReceipt;
   onIntent: SeatAction;
 }) {
   // 座位协议先选新技能，再选要换下的一项。左栏先点时只在本次抉择内比较。
@@ -54,6 +57,7 @@ export function SkillSwapScroll({
   const pair = oldSkillId !== null && newSkillId !== null ? `${oldSkillId}:${newSkillId}` : null;
   return (
     <BannerShell
+      receipt={receipt}
       title="随机应变"
       onBack={interactive && (heldId !== null || newSkillId !== null) ? back : undefined}
       className="skill-swap-scroll"

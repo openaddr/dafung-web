@@ -82,7 +82,13 @@ export function* strikeCardBeats(
   }
 }
 
-/** 单城或同一击波及的多城先一起退盾、扣防，再逐城揭晓，最后按席归账。 */
+/** 同一段退盾或扣防由实际受击城共用。取整余量留给末城，追帧也不增加整组时长。 */
+function splitBeat<T>(cities: T[], ms: number) {
+  const step = cities.length ? Math.round(ms / cities.length) : 0;
+  return new Map(cities.map((city, i) => [city, i === cities.length - 1 ? ms - step * i : step]));
+}
+
+/** 连营逐城退盾、扣防并交接。轮末燃烧仍同时见底。最后只按席归账一次。 */
 export function* strikeResultBeats(
   ev: StrikeResult,
   {
@@ -134,15 +140,6 @@ export function* strikeResultBeats(
   // 器械贴首次实扣。火头先展开，退盾结束时响格挡或石击，无盾的石击贴首段末。
   if (fire) sink.playSound("fireSweep");
   else hit?.();
-  if (shield) {
-    const hold = sink.showStrike(
-      { strike, loss, group, stage: "shield" },
-      CITY_STRIKE.barMs,
-      strikeSignal,
-    );
-    if (fire && hit) sink.playFireHit(hit, true);
-    yield hold;
-  }
   // 同拍已响恢复回音或回都补给时，碎石随降级或都城见底揭晓。退盾已隔开两声。
   const card = useFxStore.getState().publicCards;
   const restored =
@@ -151,25 +148,43 @@ export function* strikeResultBeats(
       (strike.fireSource !== undefined && card.strike?.tileIndex === strike.fireSource.tileIndex));
   const supplied = loss.origin === "burning" && sink.supplyPlayedThisBeat(ev.turn);
   const breachAtResult = group !== undefined || (!shield && (restored || supplied));
-  if (defense) {
-    const breach = cities.some(({ loss }) => loss.impact !== null && loss.impact !== "hit");
-    const shatter = !breachAtResult && loss.sound === "cityBreach" ? cities[0].play : undefined;
-    if (!fire || shield) shatter?.();
-    const hold = sink.showStrike(
-      { strike, loss, group, stage: "defense" },
-      breach || group ? CITY_STRIKE.breachMs : 0,
-      strikeSignal,
-    );
-    if (fire && !shield) {
-      const impact = shatter ?? hit;
-      if (impact) sink.playFireHit(impact, false);
-    }
-    if (hold !== undefined) yield hold;
-    else if (!strikeCurrent()) return;
-  }
-  for (const { strike, loss, play } of cities) {
+  const breach = cities.some(({ loss }) => loss.impact !== null && loss.impact !== "hit");
+  const shatter = !breachAtResult && loss.sound === "cityBreach" ? cities[0].play : undefined;
+  const sweep = group && loss.origin === "fireWall";
+  const shields = splitBeat(
+    sweep ? cities.filter(({ loss }) => loss.shieldLoss > 0) : shield ? [cities[0]] : [],
+    CITY_STRIKE.barMs,
+  );
+  // 空城计保住最后一点时也须按原次序揭晓零实扣。
+  const defenses = splitBeat(
+    sweep
+      ? cities.filter(({ loss }) => loss.defenseLoss > 0 || loss.shieldLoss === 0)
+      : defense
+        ? [cities[0]]
+        : [],
+    defense && (breach || group) ? CITY_STRIKE.breachMs : 0,
+  );
+  for (const city of cities) {
+    const { strike, loss, play } = city;
     const show = (stage: StrikeFrame["stage"], ms: number) =>
       sink.showStrike({ strike, loss, group, stage }, ms, strikeSignal);
+    const retreat = shields.get(city);
+    if (retreat !== undefined) {
+      const hold = show("shield", retreat);
+      if (city === cities[0] && fire && hit) sink.playFireHit(hit, true);
+      yield hold;
+    }
+    const damage = defenses.get(city);
+    if (damage !== undefined) {
+      if (!fire || shield) shatter?.();
+      const hold = show("defense", damage);
+      if (city === cities[0] && fire && retreat === undefined) {
+        const impact = shatter ?? hit;
+        if (impact) sink.playFireHit(impact, shield);
+      }
+      if (hold !== undefined) yield hold;
+      else if (!strikeCurrent()) return;
+    }
     const breachHere = breachAtResult && loss.sound === "cityBreach" ? play : undefined;
     breachHere?.();
     if (loss.impact === "demolished") {

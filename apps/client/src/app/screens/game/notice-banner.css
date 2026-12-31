@@ -23,12 +23,6 @@
   container-type: inline-size;
 }
 
-.match-panel-receipts {
-  flex: none;
-  container-type: inline-size;
-  pointer-events: none;
-}
-
 .public-card-slot {
   position: absolute;
   transform-origin: top left;
@@ -449,70 +443,4 @@
   .public-card-table[data-stage="failed"]:not([data-aligned])
   [data-root]::after {
   animation: fx-seal-slam calc(var(--verdict-ms) * 1ms) var(--ease-out) both;
-}
-
-.strike-receipt {
-  padding: 3px 6px;
-  border-inline-start: 2px solid var(--color-danger);
-  border-radius: 2px;
-  background: var(--color-panel);
-  color: var(--color-paper);
-  font: 12px/1.35 var(--font-wenkai);
-  box-shadow: var(--ink-shadow-sm);
-}
-
-.notice-slot .strike-receipt {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: max-content;
-  max-width: calc(100% - 12px);
-}
-
-/* 右翼两整行。单笔实收随出牌席与目标一同行，第二行给城况。多席合计换行，逐城明细可滚动。 */
-.match-panel-receipts .strike-receipt {
-  display: flex;
-  flex-direction: column;
-  margin: 4px var(--match-panel-control-inset) 0 6px;
-  max-block-size: var(--touch-target);
-  padding-block: 0;
-  line-height: calc(var(--touch-target) / 2);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
-  pointer-events: auto;
-  --scroll-thumb: var(--color-gold-wash);
-}
-
-.match-panel-receipts .strike-summary {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  column-gap: 4px;
-}
-
-.match-panel-receipts .strike-receipt > * {
-  flex: none;
-}
-
-.match-panel-receipts .strike-receipt [data-strike-focus] {
-  order: -1;
-}
-
-/* 三城各占一行。题头和按席实收窄时可分两行，单城降级和易主也留足判词位置。 */
-.match-panel-receipts .strike-receipt:is([data-fire], :has(.strike-takeover, .city-lowered)) {
-  max-block-size: 5lh;
-  line-height: 14px;
-  padding-inline: 3px;
-}
-
-/* 多城同批易主时，末击与接城不同的城还要列出累计伤害和判据。 */
-.match-panel .match-panel-receipts .strike-receipt[data-fire]:has(.strike-takeover ~ div) {
-  max-block-size: 9lh;
-}
-
-.strike-receipt[data-stage="upgrade"] {
-  border-color: var(--color-gold-bright);
-}
-.strike-receipt[data-stage="restore"] {
-  border-color: var(--color-money);
 }

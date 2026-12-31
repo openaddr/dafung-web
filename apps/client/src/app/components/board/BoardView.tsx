@@ -34,7 +34,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import type { CityRangeRejection } from "@app/fx/city-range-rejection";
 import { cityDamageReadouts } from "@app/fx/city-visibility";
 import type { RoundSettlement } from "@app/fx/city-settlement";
-import { CITY_STRIKE, siegeWeapon } from "@app/fx/timings";
+import { CITY_STRIKE } from "@app/fx/timings";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { marchPos, useMarchSteps, visibleTokenTile } from "@app/fx/useMarch";
 import { BoardFxLayer, FxLayer } from "@app/fx/FxLayer";
@@ -135,23 +135,6 @@ function tileStateEqual(a: TileVisualState, b: TileVisualState): boolean {
     }
   }
   return true;
-}
-
-/** 只决定哪几座城需要显数。已揭晓的读数、城主和等级与查城共用 seatBoard。 */
-function useDamageReadout(frame: StrikeFrame | null) {
-  const reduced = usePrefersReducedMotion();
-  const [expired, setExpired] = useState<StrikeFrame | null>(null);
-  // 投石和冲车的末拍由播放器保留，操作、插窗都不重新计算它的停留时长。
-  const retained =
-    frame && siegeWeapon(frame.strike.cardId) && frame.stage === finalStrikeFrame(frame).stage;
-  const result = frame?.loss && !retained && (!frame.aligned || reduced) ? frame : null;
-  useEffect(() => {
-    // 保旗、接城后还可能有飞钱。只从最终一拍计时，途中不能先消失再闪回。
-    if (!result || result.stage !== finalStrikeFrame(result).stage) return;
-    const id = window.setTimeout(() => setExpired(result), CITY_STRIKE.readoutMs);
-    return () => window.clearTimeout(id);
-  }, [result]);
-  return result === expired ? null : result;
 }
 
 /** 本轮各城与左翼合计同拍静显，共用一次退场。减动时随归账回执留到下一次行动。 */
@@ -313,14 +296,16 @@ export const BoardView = memo(function BoardView({
 
   // 城池的绘制输入值等时复用原对象，银两等变化不会触发棋盘重新绘制。
   const frame = useFxStore((s) => s.strike.frame);
-  const damage = useDamageReadout(frame);
+  // 在途只读当前拍，末拍完全交给播放器计时。重挂、切减动或续选不重开读数。
+  const damage = frame?.loss && frame.stage !== finalStrikeFrame(frame).stage ? frame : null;
   const payments = useIncomeReadouts(income);
   const siegeResults = useFxStore((s) => s.siegeResults);
   const releasedCities = useFxStore((s) => s.releasedCities);
   const previousCities = useRef<CityScene[]>([]);
   const cities = useMemo(() => {
     const previous = previousCities.current;
-    const hits = fireWallResult && strikeFrames(fireWallResult);
+    // 公开范围沿用全牌目标，城况与实扣只取已揭晓的城。
+    const hits = fireWallResult && (fireWallResult.group?.cities ?? strikeFrames(fireWallResult));
     const opening =
       frame?.stage === "source" || frame?.stage === "card" ? frame.strike.readoutTiles : undefined;
     const damaged = damage ? cityDamageReadouts(damage) : [];
@@ -331,7 +316,8 @@ export const BoardView = memo(function BoardView({
         for (const tile of event.releasedCities) formerSeats.set(tile, event);
     }
     for (const result of siegeResults) {
-      if (result.strike !== damage?.strike) damaged.push(...cityDamageReadouts(result));
+      if (!result.yielded && result.strike !== damage?.strike)
+        damaged.push(...cityDamageReadouts(result));
     }
     const next = seatBoard.cities.map((seatCity, index) => {
       const { tile, tier, state: holding } = citySceneOf(seatCity);
@@ -366,7 +352,9 @@ export const BoardView = memo(function BoardView({
       if (tile.index === inspectionTile) reactionTarget = "march";
       else if (targeted) reactionTarget = announcedFire === undefined ? "city" : "fire";
       const preview =
-        targeted || cityReadoutTiles?.has(tile.index) || opening?.includes(tile.index);
+        targeted ||
+        cityReadoutTiles?.has(tile.index) ||
+        opening?.some((hit) => hit.tileIndex === tile.index);
       const result = preview ? undefined : damaged.find((hit) => hit.tile === tile.index);
       const isCityTarget = cityTargetTiles?.has(tile.index) ?? false;
       const payment =
@@ -375,12 +363,21 @@ export const BoardView = memo(function BoardView({
           : payments?.get(tile.index);
       const paid = payment && payment.seat === owner?.seat ? payment : undefined;
       // 交接动画交还原城后，只认同一击短留的接城回执。旧战报和无主交割都不落印。
+      const reading = siegeResults.find(({ strike }) => strike.tileIndex === tile.index);
+      const current = reading?.strike === result?.strike ? reading : undefined;
+      const priorHit =
+        result && reading?.strike.turn === result.strike.turn
+          ? current
+            ? current.previous
+            : reading
+          : undefined;
       const former =
-        result && owner && owner.burning === null
-          ? siegeResults.find(
-              ({ strike, loss }) =>
-                strike === result.strike && loss.takeover?.toSeat === owner.seat,
-            )?.loss
+        owner && owner.burning === null && current?.loss?.takeover?.toSeat === owner.seat
+          ? current.loss
+          : undefined;
+      const voided =
+        !preview && !result && reading?.stage === "voided" && !reading.yielded
+          ? reading
           : undefined;
       const visible = {
         ...holding,
@@ -404,8 +401,10 @@ export const BoardView = memo(function BoardView({
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget,
         // 旧火收尾后，守城实收接过同一行，交接与降级痕迹保留在等级印上。
-        defenseReadout: preview ? "preview" : result && !paid ? "result" : null,
+        defenseReadout: preview ? "preview" : (result || voided) && !paid ? "result" : null,
         income: paid,
+        voidedStrike: voided?.strike,
+        previousStrike: voided ? voided.previous : priorHit,
         shieldLoss: result?.shieldLoss,
         defenseLoss: result?.defenseLoss,
         trendBonus: result?.trendBonus,

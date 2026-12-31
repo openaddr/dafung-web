@@ -3,6 +3,8 @@ import { CapitalFlag, capitalFlagBox } from "@app/components/board/CapitalFlag";
 import type { BoardLayout } from "@app/components/board/board-viewport";
 import {
   CITY_PLAQUE,
+  SHIELD_PATH,
+  WALL_PATH,
   plaqueBottom,
   plaqueTransform,
 } from "@app/components/board/city-plaque-geometry";
@@ -11,6 +13,8 @@ import {
   CITY_ART_BOX,
   TILE_SCALE,
   cityTransform,
+  strikeComparison,
+  strikeDeductions,
   type CityScene,
 } from "@app/components/board/city-scene";
 import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/CityNamePlaque";
@@ -114,6 +118,7 @@ export function CityStrikeMark({
       ? strike.guohao
       : undefined;
   const closeup = takeover ? "fx-city-takeover" : retained ? "fx-city-capital" : null;
+  const comparison = strikeComparison(city.state, closeup !== null);
   const scale = TILE_SCALE;
   const width =
     Math.max(HALF_WIDTH, (plaque.width / 2 + (strike.cardId === "修缮" ? 9 : 3)) * plaque.scale) *
@@ -213,10 +218,11 @@ export function CityStrikeMark({
         className={closeup ? `fx-city-delta fx-city-closeup ${closeup}` : "fx-city-delta"}
         data-stage={closeup ? stage : undefined}
         data-aligned={still || undefined}
-        data-fire={loss.origin === "fireWall" || loss.origin === "burning" || undefined}
+        data-hit={hit || undefined}
         data-strike-tile={strike.tileIndex}
         style={style}
       >
+        {comparison && <span className="city-prior-hit text-paper-dim">{comparison}</span>}
         {closeup ? (
           <CityCloseup stage={stage} loss={loss} />
         ) : (
@@ -238,19 +244,29 @@ export function CityStrikeMark({
               <span className="text-paper">盾到期 −{loss.beforeShield - loss.shield}</span>
             )}
             {loss.origin === "purify" && <span className="text-paper">熄火</span>}
-            {siegeWeapon(strike.cardId) && loss.shieldLoss > 0 && (
-              <svg width="1.1em" height="1.1em" viewBox="-90 -90 180 180" aria-hidden="true">
-                <ImpactShield broken={loss.shield === 0} />
-              </svg>
-            )}
             {/* 末击随实扣，接城随新印。旧火已经带有施火者的印。 */}
             {lastHit && <span className="text-paper">{lastHit}→</span>}
             {loss.origin === "burning" ? (
               <BurningLoss state={city.state} />
-            ) : hit && damage === 0 ? (
-              <span className="text-paper">0</span>
             ) : (
-              damage > 0 && <span className="city-damage-total">−{damage}</span>
+              hit &&
+              strikeDeductions(city.state).map(({ shield, value }) => (
+                <span
+                  key={shield ? "shield" : "wall"}
+                  className={shield ? "city-fire-shield" : "city-damage-total"}
+                >
+                  {shield && siegeWeapon(strike.cardId) ? (
+                    <svg width="1.1em" height="1.1em" viewBox="-90 -90 180 180" aria-hidden="true">
+                      <ImpactShield broken={loss.shield === 0} />
+                    </svg>
+                  ) : (
+                    <svg width="0.85em" height="1em" viewBox="0 0 16 18" aria-hidden="true">
+                      <path d={shield ? SHIELD_PATH : WALL_PATH} fill="currentColor" />
+                    </svg>
+                  )}
+                  {value}
+                </span>
+              ))
             )}
             {city.state.trendBonus !== undefined && <EastWind bonus={city.state.trendBonus} />}
             {loss.restored > 0 &&
@@ -271,8 +287,6 @@ export function CityStrikeMark({
           center={center}
           plaque={plaque}
           state={city.state}
-          damage={damage}
-          closeup={closeup !== null}
           lastHit={lastHit}
           loss={loss}
           stage={stage}

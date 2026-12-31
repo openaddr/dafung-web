@@ -54,6 +54,7 @@ export function finishPresentation(): void {
 
 /** 收回旧演出。吸附时可保留已结算的城况，离开对局时一并清空。 */
 export function dismissInFlightPresentation(snap?: {
+  turn: number;
   keepStrike: boolean;
   keepVerdict: boolean;
 }): void {

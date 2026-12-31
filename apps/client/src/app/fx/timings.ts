@@ -3,7 +3,7 @@
 // 与 --dur-* 同值的字段直接引用 Motion;其余编排窗口保留独立调参。
 // 下方时长表按取数时的倍率求值,分两条缩放通道:
 //   演出编排(MARCH/FX/DUEL/CEREMONY)经 scStage:先做 sc 缩放,再除追帧速度倍率;
-//   界面/节拍(UI、反应窗倒计时弧、判据时距)只吃 sc(e2e 键),保持与权威节拍对齐。
+//   静态结果、界面和节拍只吃 sc(e2e 键)，不随追帧压缩。
 // 追帧积压越深播得越快(ADR-0029);倍率变化即时作用于播放期取数。
 // 无倍率键且无追帧时逐位恒等,不落地板。
 import { Motion } from "@dafung/core/engine/theme";
@@ -117,10 +117,8 @@ export const CITY_STRIKE = {
   },
   improve: (cardId: string | null) =>
     scStage(cardId === "增援" ? Motion.dur.fast : Motion.dur.slow),
-  // 结算读数独立短留，不占用演出队列。
-  get readoutMs() {
-    return scStage(1050);
-  },
+  /** 城旁实扣与席位拆桥判词从揭晓起静留，下一次出牌、应答和归账无需等待读完。 */
+  readoutMs: sc(1050),
   get feedbackMs() {
     return scStage(Motion.dur.fx);
   },

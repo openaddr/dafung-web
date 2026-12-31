@@ -55,15 +55,6 @@
   font: 12px/1 var(--font-brush);
 }
 
-.trend-standings [data-leading] .match-statistics-seal {
-  outline: 1px solid var(--color-gold-bright);
-  outline-offset: 2px;
-}
-
-.trend-standings [data-winner] .match-statistics-seal {
-  outline: 3px double var(--color-gold-bright);
-}
-
 .trend-standings li small {
   display: block;
   color: var(--color-paper-dim);
@@ -80,13 +71,6 @@
 .trend-standings p {
   margin: 6px 0;
   color: var(--color-paper-dim);
-}
-
-.trend-standings .contest-prize-treasures {
-  max-inline-size: 260px;
-  margin: 6px auto;
-  padding: 4px 12px;
-  background: var(--color-panel-hi);
 }
 
 .trend-scored-cards > span {
@@ -160,10 +144,4 @@
 
 :is(.trend-standings, .trend-standings-trigger) [data-delta="-1"] {
   color: var(--color-danger);
-}
-
-.victory-restart[data-contest] > button {
-  min-inline-size: 0;
-  inline-size: min(136px, 31%);
-  padding-inline: 4px;
 }

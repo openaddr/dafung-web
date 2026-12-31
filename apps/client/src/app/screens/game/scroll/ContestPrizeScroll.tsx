@@ -1,9 +1,8 @@
 // 组件收口：BannerShell 管暂收和系统返回，Base UI Toggle 只修改本席草选。
 import { Toggle } from "@base-ui/react/toggle";
-import type { PrizeIncome } from "@app/fx/contest-standings";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import type { ContestPrizes } from "@dafung/core/engine/contest-prize";
-import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
+import { formatMoney } from "@dafung/core/engine/money";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import { guidePriceOf } from "@dafung/core/engine/treasures";
 import type {
@@ -12,37 +11,23 @@ import type {
 } from "@dafung/core/protocol/seat-interaction";
 import { TargetActionButton } from "../TargetActionButton";
 import { BannerShell } from "./BannerShell";
+import type { DecisionReceipt } from "../decision-status";
 import { SCROLL_TESTIDS as T } from "./testids";
 
-/** 候选和已领明细都按件列价，同名珍宝也各占一行。 */
-export function PrizeTreasures({
-  treasures,
-  income,
-}: {
-  treasures: readonly TreasureRecord[];
-  income?: PrizeIncome["byTreasure"];
-}) {
+/** 领奖候选按件列价，同名珍宝也各占一行。 */
+function PrizeTreasures({ treasures }: { treasures: readonly TreasureRecord[] }) {
   const total = treasures.reduce((sum, item) => sum + guidePriceOf(item.level), 0);
   return (
     <span className="contest-prize-treasures">
-      {treasures.map(({ id, name, level }) => {
-        const receipt = income?.get(id);
-        return (
-          <span key={id}>
-            {name}
-            <span>
-              <span className="sr-only">指导价</span>
-              {formatMoney(guidePriceOf(level))}
-            </span>
-            {receipt && (
-              <span className="text-attr-cash">
-                <span className="sr-only">{receipt.skill} </span>
-                {formatCashChange(receipt.amount)}
-              </span>
-            )}
+      {treasures.map(({ id, name, level }) => (
+        <span key={id}>
+          {name}
+          <span>
+            <span className="sr-only">指导价</span>
+            {formatMoney(guidePriceOf(level))}
           </span>
-        );
-      })}
+        </span>
+      ))}
       <span>
         指导价合计 <span>{formatMoney(total)}</span>
       </span>
@@ -90,6 +75,7 @@ export function ContestPrizeScroll({
   target,
   view: { candidates, selectedIndex, canConfirm },
   interactive,
+  receipt,
   onIntent,
 }: {
   name: string;
@@ -97,6 +83,7 @@ export function ContestPrizeScroll({
   target: number;
   view: ContestPrizeInteractionView;
   interactive: boolean;
+  receipt: DecisionReceipt;
   onIntent: (intent: SeatIntent) => void;
 }) {
   const touch = useButtonTouch(interactive);
@@ -105,6 +92,7 @@ export function ContestPrizeScroll({
   const allAvailable = candidates.every((prize) => prize.unavailableReason === null);
   return (
     <BannerShell
+      receipt={receipt}
       title={name}
       className="contest-prize-scroll"
       headingAside={<span>{allAvailable ? "奖励三选一" : "奖励二选一"}</span>}
