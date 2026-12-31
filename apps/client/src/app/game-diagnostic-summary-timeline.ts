@@ -1,5 +1,6 @@
 import { CMD_BRIEF } from "@dafung/core/engine/game-events";
 import type { GameDiagnosticCapture } from "./game-diagnostic-record";
+import { isDiagnosticIncident } from "./game-diagnostic-history";
 import {
   audioFailureText,
   type GameDiagnosticTimelineDump,
@@ -21,7 +22,7 @@ const CONNECTION = {
   failed: "连接失败",
 };
 const CONTROL = { hidden: "隐藏", locked: "锁定", available: "可用" };
-const AUDIO_END = {
+export const AUDIO_END = {
   natural: "播完",
   beatFade: "按节拍渐出",
   replaced: "被替换",
@@ -149,7 +150,7 @@ function authorityRange({
   return count === 0 ? `从 #${offset} 起 0 条` : `#${offset}–${offset + count - 1}`;
 }
 
-function formatEvent(event: Exclude<TimelineEvent, { kind: "state" }>): string {
+export function formatEvent(event: Exclude<TimelineEvent, { kind: "state" }>): string {
   switch (event.kind) {
     case "command": {
       const command = `命令 #${event.id} ${COMMAND[event.command]}`;
@@ -260,15 +261,7 @@ export function prepareDiagnosticTimeline(
           .slice(0, 10);
   const recent = indices.slice(-12).reverse();
   const errors = indices
-    .filter((index) => {
-      const event = events[index];
-      return (
-        event.kind === "error" ||
-        (event.kind === "audio" && event.stage === "end" && event.reason === "failed") ||
-        (event.kind === "command" &&
-          (event.stage === "blocked" || (event.stage === "result" && event.outcome !== "accepted")))
-      );
-    })
+    .filter((index) => isDiagnosticIncident(events[index]))
     .slice(-5)
     .reverse();
 

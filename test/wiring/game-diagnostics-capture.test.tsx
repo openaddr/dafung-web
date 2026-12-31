@@ -470,12 +470,16 @@ async function openDiagnostics(gameId: string) {
   return act(async () => loadArchivedGame(gameId));
 }
 
-async function saveDiagnosticFile(target: string): Promise<unknown> {
-  const saved = Promise.withResolvers<unknown>();
+function diagnosticData(text: string): unknown {
+  return JSON.parse(text.split("\n【采集明细】\n")[1]);
+}
+
+async function saveDiagnosticFile(target: string): Promise<string> {
+  const saved = Promise.withResolvers<string>();
   mockIPC((command, payload) => {
     if (command === "plugin:diagnostic-save|save") {
       const { content } = payload as { content: string };
-      saved.resolve(JSON.parse(content) as unknown);
+      saved.resolve(content);
       return { path: target, bytes: Buffer.byteLength(content) };
     }
     throw new Error(`未预期的原生命令 ${command}`);
@@ -537,8 +541,8 @@ it("终榜归座后保留本局诊断，等待保存确认，区分取消与失�
       clearMocks();
     }
   }
-  const target = "content://diagnostics/final.json";
-  expect(await saveDiagnosticFile(target)).toMatchObject({
+  const target = "content://diagnostics/final.txt";
+  expect(diagnosticData(await saveDiagnosticFile(target))).toMatchObject({
     gameId: game.gameId,
     statistics: snapshotOf(game).statistics,
   });
@@ -565,14 +569,15 @@ it("在诊断面板直接保存和复制时均刷新当前局", async () => {
 
   const lateError = "打开诊断面板后才收到的错误";
   act(() => window.dispatchEvent(new ErrorEvent("error", { message: lateError })));
-  const bundle = await saveDiagnosticFile("content://diagnostics/selected.json");
+  const text = await saveDiagnosticFile("content://diagnostics/selected.txt");
+  const bundle = diagnosticData(text);
   expect(bundle).toMatchObject({
     gameId: authority.gameId,
     client: {
       lastLandOutcomeKind: "PropertyAvailable",
       lastLandOutcomeProperty: landing.propertyId,
     },
-    log: expect.arrayContaining([expect.objectContaining({ category: "header" })]),
+    logCount: expect.any(Number),
     timeline: {
       timeOrigin: performance.timeOrigin,
       events: [expect.objectContaining({ kind: "error", message: lateError })],
@@ -581,6 +586,7 @@ it("在诊断面板直接保存和复制时均刷新当前局", async () => {
     missing: {},
   });
 
+  expect(text).toContain("\theader\t");
   const written = Promise.withResolvers<string>();
   using _clipboard = spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => {
     written.resolve(text);
@@ -632,9 +638,13 @@ it("升级播放被拒和载入失败各进一次摘要和近期错误，静音�
   played[2].dispatchEvent(new Event("ended"));
 
   const game = await openDiagnostics(authority.gameId);
-  const bundle = await saveDiagnosticFile("content://diagnostics/selected.json");
+  const text = await saveDiagnosticFile("content://diagnostics/selected.txt");
+  const bundle = diagnosticData(text);
   const summary = formatGameDiagnosticSummary(game!);
   const events = game!.capture!.timeline!.events.filter((event) => event.kind === "audio");
+  const counts = game!.capture!.timeline!.history!.sounds.upgrade!;
+  expect(counts.instances).toBe(4);
+  expect(counts.clips).toEqual({ [decodeURIComponent(played[2].src.split("/").at(-1)!)]: 1 });
   expect(events.map((event) => (event.stage === "end" ? event.reason : "start"))).toEqual([
     "failed",
     "failed",
@@ -661,9 +671,12 @@ it("升级播放被拒和载入失败各进一次摘要和近期错误，静音�
   expect(summary).toContain("缺少触摸");
   expect(summary).toContain("读取失败");
   expect(summary.match(/播放失败/gu)).toHaveLength(2);
-  for (const text of [JSON.stringify(bundle), summary]) {
-    expect(text).not.toContain(sockets[0].connectionToken);
-    expect(text).not.toContain("private-");
+  const overview = text.split("【逐回合经过】")[0];
+  expect(overview).toMatch(/城防升级[^\n]*开播 1 次[^\n]*失败 2 次/u);
+  expect(overview).toContain("NotAllowedError");
+  for (const output of [text, summary]) {
+    expect(output).not.toContain(sockets[0].connectionToken);
+    expect(output).not.toContain("private-");
   }
 });
 
@@ -695,7 +708,7 @@ it("未决提交遇到连接错误，导出的诊断隐去当前授权及迟到�
     sockets[1]!.receive(snapshotOf(authority));
   });
   await openDiagnostics(authority.gameId);
-  const text = JSON.stringify(await saveDiagnosticFile("content://diagnostics/connection.json"));
+  const text = await saveDiagnosticFile("content://diagnostics/connection.txt");
   expect(text).toContain("连接失败");
   expect(text).toContain("旧连接");
   expect(text.includes(socket.connectionToken)).toBe(false);
@@ -721,8 +734,8 @@ it("保存时刷新归档失败，会注明失败并导出已有记录", async (
     request.addEventListener("success", () => this.transaction.abort());
     return request;
   });
-  const target = "content://diagnostics/retained.json";
-  expect(await saveDiagnosticFile(target)).toMatchObject({
+  const target = "content://diagnostics/retained.txt";
+  expect(diagnosticData(await saveDiagnosticFile(target))).toMatchObject({
     gameId: authority.gameId,
     capturedAt: previous!.capture!.capturedAt,
     captureRefreshFailure: "当前局现场刷新失败：对局归档事务已中止",

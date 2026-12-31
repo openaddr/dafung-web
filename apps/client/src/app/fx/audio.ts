@@ -18,7 +18,9 @@ export type AudioPlaybackEnd =
   | { readonly reason: "failed"; readonly failure: AudioPlaybackFailure };
 
 type PlaybackInstance = { readonly instanceId: number; readonly sound: SoundEvent };
-type PlaybackChange = { readonly kind: "start" } | ({ readonly kind: "end" } & AudioPlaybackEnd);
+type PlaybackChange =
+  | { readonly kind: "start"; readonly clip: string }
+  | ({ readonly kind: "end" } & AudioPlaybackEnd);
 
 export type AudioPlaybackEvent = PlaybackInstance & PlaybackChange & { readonly atMs: number };
 
@@ -242,7 +244,7 @@ export class MediaAudioPlayer implements AudioPlayer {
     void audio.play().then(
       () => {
         if (this.active.get(audio) === playback)
-          reportPlayback(playback.instance, { kind: "start" });
+          reportPlayback(playback.instance, { kind: "start", clip: clip.file });
       },
       (error: unknown) => {
         // play() 的拒绝可能先于 error 事件到达，释放元素前先取媒体给出的具体原因。

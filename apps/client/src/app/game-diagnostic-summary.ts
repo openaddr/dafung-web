@@ -6,7 +6,7 @@ import {
   type FrameRow,
 } from "./game-diagnostic-summary-frames";
 import { formatCapturedScene, prepareDiagnosticTimeline } from "./game-diagnostic-summary-timeline";
-import { audioFailureText } from "./game-diagnostic-timeline";
+import { incidentText, soundOverview, additionalErrors } from "./game-diagnostic-overview";
 
 const MAX_SUMMARY_CHARS = 8_000;
 const MAX_LOG_LINES = 50;
@@ -26,10 +26,14 @@ function excerptLogs(log: ArchivedGame["log"], fits: () => boolean) {
   const total = log.lines.length;
   const coverage = () => {
     if (total === 0) return "对局日志 0 条";
-    const range =
-      excerpt.length === 0
-        ? "节选 0 条"
-        : `#${excerpt[0].offset}–${excerpt[excerpt.length - 1].offset}（从 0 起、轮/回合）`;
+    const ranges: string[] = [];
+    for (let start = 0; start < excerpt.length;) {
+      let end = start;
+      while (end + 1 < excerpt.length && excerpt[end + 1].offset === excerpt[end].offset + 1) end++;
+      ranges.push(`#${excerpt[start].offset}–${excerpt[end].offset}`);
+      start = end + 1;
+    }
+    const range = excerpt.length === 0 ? "节选 0 条" : `${ranges.join("、")}（从 0 起、轮/回合）`;
     return `对局日志 ${range} · 省略 ${total - excerpt.length} 条`;
   };
   const fill = () => {
@@ -97,18 +101,25 @@ export function formatGameDiagnosticSummary(game: ArchivedGame): string {
   const eventRows = new Set<number>();
   const frameRows = new Set<FrameRow>();
   const errorRows = new Set<string>();
-  const timelineErrors = new Set(
-    dump?.events.flatMap((event) => {
-      if (event.kind === "error") return [event.message];
-      if (event.kind === "audio" && event.stage === "end" && event.failure !== undefined)
-        return [audioFailureText(event, event.failure)];
-      return [];
-    }),
-  );
+  const history = dump?.history;
+  const earlyRows = new Set<string>();
+  const categories = new Set<string>();
+  const first: string[] = [];
+  const other: string[] = [];
+  for (const group of history?.earlier ?? []) {
+    const kind = group.event.kind;
+    (categories.has(kind) ? other : first).push(incidentText(group, timelineZero));
+    categories.add(kind);
+  }
+  const early = [...first, ...other];
+  if (history !== undefined) {
+    heading.push(soundOverview(history));
+    if (history.omitted > 0)
+      heading.push(`早期异常分组已满，另有 ${history.omitted} 次异常未留明细。`);
+  } else if (dump !== undefined) heading.push("此归档没有整段统计，只能核对留存事件。");
   const errors = [
     ...game.archiveFailures.map(gameArchiveFailureText),
-    ...(capture?.errors ?? [])
-      .filter(({ message }) => !timelineErrors.has(message))
+    ...additionalErrors(capture)
       .reverse()
       .map(({ at, message }) => `错误 ${new Date(at).toISOString()} ${message}`),
   ];
@@ -123,6 +134,12 @@ export function formatGameDiagnosticSummary(game: ArchivedGame): string {
       events === undefined ? "客户端时间线未采样" : events.coverage,
       sampledFrames === undefined ? "帧诊未采样" : sampledFrames.coverage,
       logs.coverage(),
+      ...(early.length === 0
+        ? []
+        : [
+            `早期异常 · 节选 ${earlyRows.size} 组，省略 ${early.length - earlyRows.size} 组`,
+            ...earlyRows,
+          ]),
       ...(errors.length === 0
         ? []
         : [
@@ -156,10 +173,12 @@ export function formatGameDiagnosticSummary(game: ArchivedGame): string {
     if (!include(eventRows, anchors)) include(eventRows, anchors.slice(0, 2));
   }
   if (frames?.worst != null) include(frameRows, [frames.worst]);
+  includeRows(earlyRows, early.slice(0, 1));
   if (timeline !== null) includeRows(eventRows, timeline.errors);
   includeRows(errorRows, errors.slice(0, 5));
   if (operation != null) includeRows(eventRows, operation.steps.slice(0, PRIORITY_OPERATION_STEPS));
   if (frames !== null) includeRows(frameRows, frames.nearJank);
+  includeRows(earlyRows, early.slice(1, 5));
   if (timeline !== null) {
     if (!include(eventRows, timeline.nearJank)) includeRows(eventRows, timeline.nearJank);
     if (operation != null) {

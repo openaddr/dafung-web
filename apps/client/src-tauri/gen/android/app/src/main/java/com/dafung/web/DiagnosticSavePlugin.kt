@@ -82,7 +82,7 @@ class DiagnosticSavePlugin(activity: Activity) : Plugin(activity) {
     try {
       launcher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
-        type = "application/json"
+        type = "text/plain"
         putExtra(Intent.EXTRA_TITLE, name)
       })
       return result.await()

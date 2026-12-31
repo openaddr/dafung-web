@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { formatGameDiagnosticFile } from "@app/diagExport";
 import type { ArchivedGame, GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { formatGameDiagnosticSummary } from "@app/game-diagnostic-summary";
 import type {
@@ -86,6 +87,62 @@ function captureOf(
     ...details,
   };
 }
+
+test("保存文件逐条保留卡顿与演出计数，状态只写变化，选项清空和断开连接仍可辨", () => {
+  const changed = { ...scene.decision, choices: [], pendingLand: null };
+  const capture = captureOf({
+    timeline: {
+      timeOrigin,
+      startedAt: 1000,
+      capturedAt: 5000,
+      omitted: 0,
+      authorityAnchorBeforeStart: null,
+      baseline: { at: 1000, state: scene },
+      events: [
+        { kind: "state", at: 1010, changes: { decision: changed, connection: null } },
+        {
+          kind: "state",
+          at: 1030,
+          changes: { decision: scene.decision, connection: scene.connection },
+        },
+      ],
+    },
+    perf: {
+      timeOrigin,
+      startedAt: 1000,
+      stoppedAt: 5000,
+      loafSupported: false,
+      windows: [],
+      slowFrames: [],
+      jank: [
+        { t: 1060, deltaMs: 60.25, ctx: { ...ctx, marching: 2, seals: 3, cashFlies: 1 } },
+        { t: 1250, deltaMs: 190, ctx },
+      ],
+    },
+  });
+  const text = formatGameDiagnosticFile(archivedGame(capture));
+  const { timeline, perf } = JSON.parse(text.split("\n【采集明细】\n")[1]);
+  expect(timeline.events.map((event: { changes: unknown }) => event.changes)).toEqual([
+    { decision: { choices: [] }, connection: null },
+    { decision: { choices: scene.decision.choices }, connection: scene.connection },
+  ]);
+  expect(timeline.baseline.state).toEqual(scene);
+  expect(perf.jankColumns).toEqual([
+    "t",
+    "deltaMs",
+    "marching",
+    "coinRains",
+    "seals",
+    "cashFlies",
+    "jinnangLines",
+    "pulses",
+  ]);
+  expect(perf.jank).toEqual([
+    [1060, 60.25, 2, 0, 3, 1, 0, 0],
+    [1250, 190, 0, 0, 0, 0, 0, 0],
+  ]);
+  expect(text).toContain("留存的最大卡顿为 190 毫秒");
+});
 
 test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证据，按重建现场节选", () => {
   const at = 10_000;
@@ -441,6 +498,73 @@ test("旧帧窗标明滚动口径和缺失能力，只称留存的最大卡顿",
   expect(summary).toMatch(/前后台 · 未采样/u);
 });
 
+test("摘要注明整段音效统计，并在一长串近期事件之前交代已经滚出的异常", () => {
+  const capture = captureOf({
+    perf: null,
+    timeline: {
+      timeOrigin,
+      startedAt: 1000,
+      capturedAt: 15000,
+      baseline: { at: 8000, state: scene },
+      authorityAnchorBeforeStart: null,
+      omitted: 1200,
+      events: Array.from({ length: 512 }, (_, i) => ({
+        kind: "authorityLog" as const,
+        at: 8100 + i,
+        source: "tail" as const,
+        offset: i,
+        count: 1,
+      })),
+      history: {
+        peak: 2,
+        omitted: 7,
+        sounds: {
+          upgrade: {
+            instances: 5,
+            started: 3,
+            ends: { natural: 3, failed: 2 },
+            clips: { "a.ogg": 3 },
+            shortestGapMs: 204,
+            repeated: 2,
+          },
+        },
+        earlier: [
+          {
+            round: 1,
+            turn: 2,
+            count: 2,
+            event: {
+              kind: "audio",
+              sound: "upgrade",
+              instanceId: 7,
+              at: 1050,
+              stage: "end",
+              reason: "failed",
+              failure: { source: "media", clip: "a.ogg", code: 3, message: "首播解码中断" },
+            },
+            last: { round: 2, turn: 5, id: 9, at: 3110 },
+          },
+        ],
+      },
+    },
+  });
+  capture.errors.push({
+    at: timeOrigin + 1050,
+    message: "音效 #7 upgrade 结束（播放失败） a.ogg 解码失败 MediaError 3 首播解码中断",
+  });
+  capture.errors.push({
+    at: timeOrigin + 3110,
+    message: "音效 #9 upgrade 结束（播放失败） a.ogg 解码失败 MediaError 3 首播解码中断",
+  });
+  const summary = formatGameDiagnosticSummary(archivedGame(capture));
+  expect(summary).toContain("开播 3 次，失败 2 次");
+  expect(summary).toContain("第1轮第2回合，50 毫秒");
+  expect(summary).toContain("共 2 次，末次在第2轮第5回合");
+  expect(summary.match(/首播解码中断/gu)).toHaveLength(1);
+  expect(summary).toContain("另有 7 次异常未留明细");
+  expect(summary.length).toBeLessThanOrEqual(8000);
+});
+
 test("极长现场明细和日志整项省略，仍交代待操作及连接状态", () => {
   const oversized = "超长内容".repeat(3_000);
   const capture = captureOf({
@@ -491,4 +615,8 @@ test("极长现场明细和日志整项省略，仍交代待操作及连接状�
   expect(summary).toContain("连接 连接失败 DIAG 过长已省略");
   expect(summary).toMatch(/对局日志 #0–0[^\n]*省略 1 条/u);
   expect(summary).toMatch(/^#0 2\/7 保留整行$/mu);
+  game.log.lines.push({ ...row, brief: "最新一笔" });
+  const gap = formatGameDiagnosticSummary(game);
+  expect(gap).toMatch(/对局日志 #0–0、#2–2[^\n]*省略 1 条/u);
+  expect(gap).not.toContain("超长内容");
 });

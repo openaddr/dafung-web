@@ -180,6 +180,10 @@ const rows: Record<SoundEvent, SoundRow> = {
   },
 };
 
+export function soundLabel(sound: SoundEvent): string {
+  return rows[sound].label;
+}
+
 const entries = Object.entries(rows) as [SoundEvent, SoundRow][];
 export const soundGroups = groups.map(([key, label]) => ({
   key,

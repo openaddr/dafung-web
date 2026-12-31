@@ -192,8 +192,20 @@ it("重叠开播和自然结束按实例配对，试听不入诊断", async () =
     ready[0].resolve();
     await clock.settle();
     expect(events).toEqual([
-      { kind: "start", sound: "diceLand", atMs: 23, instanceId: expect.any(Number) },
-      { kind: "start", sound: "diceLand", atMs: 34, instanceId: expect.any(Number) },
+      {
+        kind: "start",
+        sound: "diceLand",
+        atMs: 23,
+        clip: played[1].src.split("/").at(-1)!,
+        instanceId: expect.any(Number),
+      },
+      {
+        kind: "start",
+        sound: "diceLand",
+        atMs: 34,
+        clip: played[0].src.split("/").at(-1)!,
+        instanceId: expect.any(Number),
+      },
     ]);
     const [second, first] = events;
     expect(second.instanceId).not.toBe(first.instanceId);
@@ -203,8 +215,20 @@ it("重叠开播和自然结束按实例配对，试听不入诊断", async () =
     await clock.advance(21);
     played[1].dispatchEvent(new Event("ended"));
     expect(events.slice(2)).toEqual([
-      { ...first, kind: "end", atMs: 51, reason: "natural" },
-      { ...second, kind: "end", atMs: 72, reason: "natural" },
+      {
+        sound: first.sound,
+        instanceId: first.instanceId,
+        kind: "end",
+        atMs: 51,
+        reason: "natural",
+      },
+      {
+        sound: second.sound,
+        instanceId: second.instanceId,
+        kind: "end",
+        atMs: 72,
+        reason: "natural",
+      },
     ]);
 
     player.audition("diceLand", () => {});

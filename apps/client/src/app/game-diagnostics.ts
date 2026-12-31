@@ -340,7 +340,8 @@ export function mountGameDiagnostics(
       if (controller.seatSnapshot?.gameId !== gameId) return;
       const { atMs, instanceId, sound } = playback;
       const event = { kind: "audio", at: atMs, instanceId, sound } as const;
-      if (playback.kind === "start") timeline.record({ ...event, stage: "start" });
+      if (playback.kind === "start")
+        timeline.record({ ...event, stage: "start", clip: playback.clip });
       else if (playback.reason === "failed") {
         const failure = {
           ...playback.failure,
