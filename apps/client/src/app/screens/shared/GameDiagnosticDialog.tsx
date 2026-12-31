@@ -5,7 +5,7 @@ import { RadioGroup } from "@base-ui/react/radio-group";
 import { useEffect, useState, type ReactElement } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { copyDiagnosticSummary, exportDiagnostics } from "@app/diagExport";
+import { copyDiagnosticSummary, exportDiagnostics, type DiagnosticFileKind } from "@app/diagExport";
 import { describeMotion, useMotionReading } from "@app/hooks/use-media-query";
 import {
   gameArchiveFailureText,
@@ -35,7 +35,8 @@ interface GameDiagnosticDialogProps {
 }
 
 type ActionState =
-  | { phase: "idle" | "saving" | "copying" | "reading" }
+  | { phase: "idle" | "copying" | "reading" }
+  | { phase: "saving"; kind: DiagnosticFileKind }
   | { phase: "done" | "error"; message: string };
 
 const playedAtFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -112,10 +113,10 @@ export function GameDiagnosticDialog({
     };
   }, [selectedGameId]);
 
-  const saveFile = async (gameId: string): Promise<void> => {
-    setAction({ phase: "saving" });
+  const saveFile = async (gameId: string, kind: DiagnosticFileKind): Promise<void> => {
+    setAction({ phase: "saving", kind });
     try {
-      const { saved, captureWarning } = await exportDiagnostics(gameId);
+      const { saved, captureWarning } = await exportDiagnostics(gameId, kind);
       if (captureWarning === undefined && gameId === current?.gameId) setCaptureError(null);
       const warning = captureWarning === undefined ? "" : `${captureWarning}。`;
       const message =
@@ -276,25 +277,36 @@ export function GameDiagnosticDialog({
               </Button>
             )}
             <Button
-              data-testid={GAME_DIAG_TID.save}
-              disabled={selected === undefined || busy}
-              className="note-btn min-h-10 rounded px-3 font-brush focus-visible:outline-gold disabled:opacity-50"
-              onClick={() => {
-                if (selected !== undefined) void saveFile(selected.gameId);
-              }}
-            >
-              {action.phase === "saving" ? "保存中…" : "保存文件"}
-            </Button>
-            <Button
               data-testid={GAME_DIAG_TID.copy}
               disabled={selected === undefined || busy}
-              className="ink-btn min-h-11 rounded px-4 font-brush focus-visible:outline-gold "
+              className="note-btn min-h-10 rounded px-3 font-brush focus-visible:outline-gold disabled:opacity-50"
               onClick={() => {
                 if (selected !== undefined) void copySummary(selected.gameId);
               }}
             >
               {action.phase === "copying" ? "复制中…" : "复制摘要"}
             </Button>
+            {(["full", "focus"] as const).map((kind) => (
+              <Button
+                key={kind}
+                data-testid={kind === "full" ? GAME_DIAG_TID.save : GAME_DIAG_TID.focus}
+                disabled={selected === undefined || busy}
+                className={
+                  kind === "full"
+                    ? "note-btn min-h-10 rounded px-3 font-brush focus-visible:outline-gold disabled:opacity-50"
+                    : "ink-btn min-h-11 rounded px-4 font-brush focus-visible:outline-gold disabled:opacity-50"
+                }
+                onClick={() => {
+                  if (selected !== undefined) void saveFile(selected.gameId, kind);
+                }}
+              >
+                {action.phase === "saving" && action.kind === kind
+                  ? "保存中…"
+                  : kind === "full"
+                    ? "保存完整"
+                    : "保存精简"}
+              </Button>
+            ))}
           </div>
           {(action.phase === "done" || action.phase === "error") && (
             <p

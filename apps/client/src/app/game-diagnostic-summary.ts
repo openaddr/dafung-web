@@ -15,7 +15,7 @@ const OPERATION_EXCERPT_STEPS = 12;
 
 function headerValue(value: string | null): string {
   if (value === null) return "未记录";
-  if (value.length > 512) return "过长已省略，见保存文件";
+  if (value.length > 512) return "过长已省略，见完整日志";
   return value;
 }
 
