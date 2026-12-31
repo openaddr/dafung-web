@@ -371,8 +371,12 @@ const mixes: Partial<Record<SoundEvent, () => Float32Array>> = {
     }),
 };
 
-// 锣鼓只突出原录音的中频击头。均衡后按局内最响的 100 ms 分别配回旧版响度。
-const strikeGain: Partial<Record<SoundEvent, number>> = { bankrupt: 0.847, victoryDrum: 0.895 };
+// 只突出原录音的中频击头，保留撞木的低音和各声之间的轻重关系。
+const strikeEq: Partial<Record<SoundEvent, string[]>> = {
+  bankrupt: ["equalizer=f=750:t=q:w=0.75:g=6", "volume=0.847"],
+  victoryDrum: ["equalizer=f=750:t=q:w=0.75:g=6", "volume=0.895"],
+  ramHit: ["equalizer=f=570:t=q:w=0.8:g=6", "volume=0.935"],
+};
 
 function encode(file: string, input: string[], filters: string[], pcm?: Float32Array) {
   if (pcm?.some((sample) => !Number.isFinite(sample) || Math.abs(sample) > 1))
@@ -419,13 +423,18 @@ function buildClip(event: SoundEvent, clip: SoundClip, eq: string[]) {
   const asset = Object.values(sources).find(({ path }) => path === `assets/audio/${sourceFile}`);
   const sourcePath = recordingPath(asset, sourceFile);
   if (!clip.trim) return;
-  const { startAt = 0, stopAt, releaseMs, gain = 1 } = clip.trim;
+  const { startAt = 0, stopAt, attackMs, releaseMs, gain = 1 } = clip.trim;
   const duration = stopAt - startAt;
   const release = releaseMs / 1000;
   encode(
     clip.file,
     ["-ss", String(startAt), "-i", sourcePath, "-ac", "1", "-t", String(duration)],
-    [`volume=${gain}`, `afade=t=out:st=${duration - release}:d=${release}:curve=exp`, ...eq],
+    [
+      `volume=${gain}`,
+      ...(attackMs === undefined ? [] : [`afade=t=in:d=${attackMs / 1000}`]),
+      `afade=t=out:st=${duration - release}:d=${release}:curve=exp`,
+      ...eq,
+    ],
   );
 }
 
@@ -437,8 +446,7 @@ const events = requested.length ? (requested as SoundEvent[]) : SOUND_EVENTS;
 mkdirSync(playbackDir, { recursive: true });
 const originals: Partial<Record<SoundEvent, SoundClip>> = ORIGINAL_CLIPS;
 for (const event of events) {
-  const level = strikeGain[event];
-  const eq = level === undefined ? [] : ["equalizer=f=750:t=q:w=0.75:g=6", `volume=${level}`];
+  const eq = strikeEq[event] ?? [];
   for (const clip of soundClipsFor(event)) buildClip(event, clip, eq);
   const original = originals[event];
   if (original) buildClip(event, original, []);

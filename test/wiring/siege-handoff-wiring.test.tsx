@@ -189,7 +189,7 @@ it.each([1, LAG.scaleMax])(
     expect(read()).toContain("扣防 9 点");
     await clock.advance(1);
     expect(read()).not.toContain("扣防");
-    expect(sounds.filter((s) => s === "ramHit")).toHaveLength(1);
+    expect(sounds.filter((s) => s === "ramRoll" || s === "ramHit")).toEqual(["ramRoll", "ramHit"]);
   },
 );
 
@@ -272,6 +272,7 @@ it("投石被识破，下一张横征可立即应答，原城短留免损且不�
   expect(read()).not.toContain("免损");
   expect(snap().players[2].cash).toBe(before);
   expect(sounds).not.toContain("cityHit");
+  expect(sounds).not.toContain("stoneFlight");
 });
 
 it.each([1, LAG.scaleMax])(
@@ -290,6 +291,7 @@ it.each([1, LAG.scaleMax])(
     await clock.advance(source);
     await clock.advance(CITY_STRIKE.card(true, "投石"));
     await clock.advance(CITY_STRIKE.line(true, "投石") - 1);
+    expect(sounds).toEqual(["stoneFlight"]);
     expect(read()).not.toContain("扣防");
     expect(cash()).toContain(`现金 ${before} 两`);
     await clock.advance(1);
@@ -314,7 +316,11 @@ it.each([1, LAG.scaleMax])(
     expect(control(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("已答");
     expect(read()).not.toContain("扣防");
     await clock.advance(CITY_STRIKE.readoutMs);
-    expect(sounds.filter((s) => s === "cityHit" || s === "coin")).toEqual(["cityHit", "coin"]);
+    expect(sounds.filter((s) => s === "stoneFlight" || s === "cityHit" || s === "coin")).toEqual([
+      "stoneFlight",
+      "cityHit",
+      "coin",
+    ]);
   },
 );
 

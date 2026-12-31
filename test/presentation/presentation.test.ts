@@ -1756,7 +1756,7 @@ describe("SnapshotEffects 事件批消费游标(#385 联机通路)", () => {
       flight.onArrival!();
       await clock.runAllAsync();
       expect(getState()).toMatchObject({ progress: null, cashFlies: [], pendingSeatChanges: [] });
-      expect(sounds).toEqual(["ramHit"]);
+      expect(sounds).toEqual(["ramRoll", "ramHit"]);
     } finally {
       fx.resetEventFace();
       clock.uninstall();

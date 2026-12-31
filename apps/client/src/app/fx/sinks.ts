@@ -154,6 +154,11 @@ export function createEngineSink(): EngineSink {
       refreshHandDraws();
     },
     playSound(event, pawn) {
+      if (event === "fireSweep") {
+        const sweep = useFxStore.getState().attacks.deferSweep();
+        sweep();
+        return;
+      }
       const audio = getAudio();
       if (pawn !== undefined && !prefersReducedMotion())
         return useFxStore.getState().cuePawn(pawn, audio.defer(event));

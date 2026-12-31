@@ -720,7 +720,8 @@ export const useFxStore = create<FxState>()(
     showStrike(frame) {
       pendingRestore.finish();
       const { attacks, publicCards } = get();
-      if (siegeFocus(frame, publicCards?.table.stage) === "approach") attacks.launch(frame.strike);
+      if (siegeFocus(frame, publicCards?.table.stage) === "approach")
+        attacks.launch(frame.strike, get().strike.pending);
       if (frame.stage === "shield" || frame.stage === "defense") attacks.impact(frame);
       if (frame.stage === "voided" || (frame.stage === "target" && frame.loss !== null))
         attacks.finishMiss(frame);

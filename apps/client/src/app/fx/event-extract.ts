@@ -4,7 +4,7 @@
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import type { GameEvent, GameEventBody } from "@dafung/core/engine/game-events";
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
-import type { CityDamageImpact } from "@dafung/core/engine/city-damage";
+import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { eventSeat, eventSeatPlayer, type FxPresentedKind } from "@dafung/core/engine/event-tiers";
 import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
@@ -88,9 +88,14 @@ export function createExtractCursors(): ExtractCursors {
   };
 }
 
-function cityDamageSound(impact: CityDamageImpact, strike: CityStrike): CityDamageSound {
+function cityDamageSound(
+  impact: CityDamageImpact,
+  origin: CityDamageOrigin,
+  strike: CityStrike,
+): CityDamageSound {
   switch (impact) {
     case "hit":
+      if (origin === "fireBlast") return "fireBlast";
       // 「锦囊妙计」沿用公开用法。破防与攻陷各自独占重音。
       return strike.cardId === "冲车" ? "ramHit" : "cityHit";
     case "capitalBreached":
@@ -392,7 +397,7 @@ export function extractBatchEvents(
           ev.origin === "fireWall" ||
           (ev.origin === "burning" && ev.impact === "hit")
             ? null
-            : cityDamageSound(ev.impact, action);
+            : cityDamageSound(ev.impact, ev.origin, action);
         // 攻陷的播报条目由易主回执创建，其余城损即时报出。
         const eventIndex = ev.impact === "conquest" ? nextReceiptIndex(events, i) : i;
         const loss = strikeLoss(state, action, hit, events, eventIndex, sound);
@@ -449,7 +454,7 @@ export function extractBatchEvents(
           : first;
         if (!city || city.strike.tileIndex !== tile || city.loss.impact !== ev.impact)
           throw new Error("火烧连营重音与实际命中不符");
-        city.loss.sound = cityDamageSound(ev.impact, city.strike);
+        city.loss.sound = cityDamageSound(ev.impact, "fireWall", city.strike);
         break;
       }
       case "cashChanged": {

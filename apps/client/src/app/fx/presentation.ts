@@ -249,7 +249,13 @@ export interface CashArrivalCue {
   readonly marchWave?: object;
 }
 
-export type CityDamageSound = "cityHit" | "ramHit" | "shieldHit" | "cityBreach" | "cityConquest";
+export type CityDamageSound =
+  | "cityHit"
+  | "ramHit"
+  | "fireBlast"
+  | "shieldHit"
+  | "cityBreach"
+  | "cityConquest";
 
 export interface CashPresentationEvent {
   kind: "cashDelta" | "supplyRain";

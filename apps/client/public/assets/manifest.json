@@ -569,6 +569,14 @@
     "fetched_at": "2026-11-07",
     "review_required": true
   },
+  "audio:spell-fire-05": {
+    "path": "assets/audio/spell_fire_05.ogg",
+    "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-31",
+    "review_required": false
+  },
   "audio:spell-fire-06": {
     "path": "assets/audio/spell_fire_06.ogg",
     "source": "https://opengameart.org/content/80-cc0-rpg-sfx",
@@ -599,6 +607,14 @@
     "license": "CC0 1.0",
     "author": "rubberduck",
     "fetched_at": "2026-12-29",
+    "review_required": false
+  },
+  "audio:swish-9": {
+    "path": "assets/audio/swish-9.ogg",
+    "source": "https://opengameart.org/content/swishes-sound-pack",
+    "license": "CC0 1.0",
+    "author": "artisticdude",
+    "fetched_at": "2026-12-31",
     "review_required": false
   },
   "audio:swish-11": {
@@ -699,6 +715,14 @@
     "retired": true,
     "retired_at": "2026-12-10",
     "retired_reason": "行军起步留白"
+  },
+  "audio:wood-squeak-01": {
+    "path": "assets/audio/wood_squeak_01.ogg",
+    "source": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+    "license": "CC0 1.0",
+    "author": "rubberduck",
+    "fetched_at": "2026-12-31",
+    "review_required": false
   },
   "audio:wood-misc-01": {
     "path": "assets/audio/wood_misc_01.ogg",

@@ -137,10 +137,28 @@ export class AttackMotion {
     if (ready) ready();
   }
 
-  launch(strike: CityStrike) {
+  launch(strike: CityStrike, receipts: StrikePlayback["pending"]) {
     if (!siegeWeapon(strike.cardId) || prefersReducedMotion()) return;
+    // 等待应答时也能看到目标。只给本次已有实扣的器物配声，空城计免损仍留白。
+    const confirmed = receipts.some(
+      (row) =>
+        row.kind === "strikeResult" &&
+        row.strike === strike &&
+        row.loss !== null &&
+        tookDamage(row.loss),
+    );
+    this.deferLaunch(strike, confirmed)();
+  }
+
+  /** 接选时在入队前登记声音，静音或切后台会让尚未飞出的声音一同失效。 */
+  private deferLaunch(strike: CityStrike, confirmed: boolean) {
     const duration = CITY_STRIKE.line(strike.nearby, strike.cardId);
-    this.show({ stage: "flight", strike, duration, until: performance.now() + duration });
+    const play =
+      confirmed && getAudio().defer(strike.cardId === "冲车" ? "ramRoll" : "stoneFlight", duration);
+    return () => {
+      this.show({ stage: "flight", strike, duration, until: performance.now() + duration });
+      if (play) play();
+    };
   }
 
   finishMiss(frame: StrikeFrame) {
@@ -188,6 +206,11 @@ export class AttackMotion {
       this.fireTimer = setTimeout(() => this.show(null), life - focus);
     }, focus);
     recordAttack(card, "命中");
+  }
+
+  /** 连营在各城分完同一扣防拍时就能归账，火声在这一拍内渐出。 */
+  deferSweep() {
+    return getAudio().defer("fireSweep", CITY_STRIKE.breachMs);
   }
 
   afterFire(play: () => void, shield: boolean) {
@@ -281,7 +304,8 @@ export class AttackMotion {
         continue;
       }
       recordAttack(card, reason);
-      const sweep = payment.strike.fireSource && getAudio().defer("fireSweep");
+      const sweep = payment.strike.fireSource && this.deferSweep();
+      const launch = sweep ? null : this.deferLaunch(payment.strike, true);
       const start = () => {
         const land = () => {
           this.impact(payment);
@@ -295,8 +319,8 @@ export class AttackMotion {
               );
           } else if (play) play();
         };
-        if (payment.strike.fireSource || prefersReducedMotion()) return land();
-        if (this.current?.strike !== payment.strike) this.launch(payment.strike);
+        if (!launch || prefersReducedMotion()) return land();
+        if (this.current?.strike !== payment.strike) launch();
         const flight = this.current;
         if (flight?.stage !== "flight") throw new Error("攻城器物缺少飞行起点");
         this.timer = setTimeout(land, flight.until - performance.now());
