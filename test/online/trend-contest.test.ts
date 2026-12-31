@@ -36,7 +36,7 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
     giveJinnang(g, 1, ["略胜一筹"]);
     giveJinnang(g, 2, []);
     // 蜀用掉一张略胜一筹后，牌库和弃牌合计还差一张。
-    setJinnangPiles(g, Array(8).fill("投石"), []);
+    setJinnangPiles(g, Array(5).fill("投石"), []);
     return last;
   });
   try {
@@ -162,12 +162,13 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
   }
 });
 
-it("竞赛领满十张锦囊，只向获奖席交付牌面，重启归座保留牌序与原余额", async () => {
+it("竞赛领满七张锦囊，只向获奖席交付牌面，重启归座保留牌序、原余额和额外获得统计", async () => {
   const room = await openHeadlessTestRoom([], (g) => {
     prepareContestDuel(g);
     pinDice(g, "duel", [1, 2, 6]);
+    setCash(g, 0, g.targetNetWorth);
     setCash(g, 2, 14000);
-    setJinnangPiles(g, ["冲车", "急行令"], Array(8).fill("布防"));
+    setJinnangPiles(g, ["冲车", "急行令"], Array(5).fill("布防"));
     g.submitCommand({ type: "endDecision" });
   });
   const players = [0, 1, 2].map((seat) => new HeadlessPlayer(room.id, seat));
@@ -176,39 +177,43 @@ it("竞赛领满十张锦囊，只向获奖席交付牌面，重启归座保留�
     const wires = await Promise.all(players.map(room.connect));
     expect(winner.view.contestPrize!.candidates[1]).toEqual({
       kind: "jinnang",
-      count: 10,
+      count: 7,
       unavailableReason: null,
     });
-    expect(JSON.stringify(wires[2].frames)).not.toContain("冲车");
+    for (const wire of wires) expect(JSON.stringify(wire.frames)).not.toMatch(/冲车|急行令/);
     // 洗回弃牌会触发校准，单独核对只折叠同一批事件的结果。
     const replicas = wires.map((wire) => new SeatReplica(wire.snapshot!));
     expect(winner.act({ type: "selectContestPrize", index: 1 }).status).toBe("draft");
     expect(winner.act({ type: "confirm" }).status).toBe("submitted");
-    const hand = ["急行令", "冲车", ...Array(8).fill("布防")];
+    const hand = ["急行令", "冲车", ...Array(5).fill("布防")];
     for (const player of players) {
       const frame = await player.readUntil(eventFrame("contestPrizeGranted"), "公布锦囊奖项");
       replicas[player.seat].apply(frame);
       const draw = frame.events.find((e) => e.kind === "jinnangDrawn")!;
-      expect(draw).toMatchObject({ origin: "contest-prize", seat: 2, count: 10 });
+      expect(draw).toMatchObject({ origin: "contest-prize", seat: 2, count: 7 });
       if (player === winner) expect(draw.cardIds).toEqual(hand);
-      else {
-        expect(draw).not.toHaveProperty("cardIds");
-        expect(JSON.stringify(wires[player.seat].frames)).not.toContain("冲车");
-      }
+      else expect(draw).not.toHaveProperty("cardIds");
     }
     room.restart();
-    await Promise.all(players.map(room.connect));
+    const resumed = await Promise.all(players.map(room.connect));
     for (const player of players) {
+      if (player !== winner) {
+        // 终局统计和战报都列出公开牌库目录，旁席消息中不能出现实收牌列。
+        const frames = [wires[player.seat].frames, resumed[player.seat].frames];
+        expect(JSON.stringify(frames)).not.toContain(JSON.stringify(hand));
+      }
       for (const { snapshot } of [replicas[player.seat], player.view]) {
-        expect(snapshot.contestPrize).toEqual({ kind: "jinnang", seat: 2, count: 10 });
+        expect(snapshot.contestPrize).toEqual({ kind: "jinnang", seat: 2, count: 7 });
         expect(snapshot.players[2]).toMatchObject({
           cash: 14000,
-          jinnangHandCount: 10,
+          jinnangHandCount: 7,
           jinnangHand: player === winner ? hand : [],
         });
+        expect(snapshot.statistics!.seats[2].cards.bonus).toBe(7);
         expect(snapshot.jinnangDeckCount).toBe(0);
         expect(snapshot.jinnangDiscard).toEqual([]);
-        expect(snapshot.round).toBe(10);
+        expect(snapshot.winner).toBe(snapshot.players[0].id);
+        expect(snapshot.round).toBe(9);
       }
     }
   } finally {

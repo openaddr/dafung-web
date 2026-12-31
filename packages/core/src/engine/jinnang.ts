@@ -46,7 +46,7 @@ export type JinnangEffect =
   | { kind: "dismantle" }
   | { kind: "extraTurn" } // 挟天子以令诸侯:结束出牌阶段，本回合收尾后接续额外回合
   | { kind: "marchBonus"; steps: number }
-  | { kind: "peek" }; // 军情密探即时窥探目标手牌，仅窥方可见。
+  | { kind: "peek"; drawCount: number }; // 军情密探即时窥探目标手牌，仅窥方可见。
 
 export interface JinnangCardDef {
   id: string; // 中文,自带因果
@@ -64,12 +64,13 @@ export const FIRE_WALL_FORWARD_STEPS = 2;
 const STONE_SHOT_DAMAGE = 3;
 const RAM_DAMAGE = 9;
 export const CITY_JINNANG_RANGE = 3;
-const MARCH_ORDER_STEPS = 1;
+const MARCH_ORDER_STEPS = 2;
 const SHARPEN_SPEAR_BONUS = 1;
 const CITY_SHIELD_POINTS = 6;
 export const CITY_MEND_DEFENSE = 9;
 export const REINFORCE_DEFENSE = 3;
 const PURIFY_DRAW_COUNT = 1;
+const PEEK_DRAW_COUNT = 1;
 export const PINDIAN_BONUS_CARD = "略胜一筹";
 
 const PINDIAN_BONUS = 2;
@@ -90,8 +91,8 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 2,
     tags: ["谋"],
     targetDomain: "one",
-    text: "窥探一名对手的锦囊手牌。",
-    effect: { kind: "peek" },
+    text: `窥探一名对手的锦囊手牌。每个实际回合首次看到至少一张牌后，你摸 ${PEEK_DRAW_COUNT} 张锦囊。`,
+    effect: { kind: "peek", drawCount: PEEK_DRAW_COUNT },
   },
   {
     id: "兵粮寸断",
@@ -235,7 +236,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
   },
   {
     id: "寻宝",
-    copies: 4,
+    copies: 14,
     tags: ["谋"],
     targetDomain: "self",
     text: "探宝一次。",

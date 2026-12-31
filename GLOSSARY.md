@@ -553,7 +553,7 @@ _Avoid_: 技卡、大招卡(已废)
 同一时机内部的技能结算次序，见[时机框架](./docs/explanation/时机框架.md)。
 
 **得锦囊进手(JinnangGained)**:
-发放起手锦囊、摸牌阶段摸牌、制衡换牌、竞赛领奖、活动补牌或净化成功补牌时，按本次实际入手的总张数派发一次。未拿到牌时不派发。见[摸牌结算](./packages/core/src/engine/jinnang-draw.ts)的 `dealJinnang`。
+发放起手锦囊、摸牌阶段摸牌、制衡换牌、竞赛领奖、活动补牌或锦囊效果补牌时，按本次实际入手的总张数派发一次。未拿到牌时不派发。见[摸牌结算](./packages/core/src/engine/jinnang-draw.ts)的 `dealJinnang`。
 _Avoid_: 抽卡、摸牌(已废)
 
 **窥探生效(PeekApplied)**:

@@ -44,7 +44,7 @@ describe("锦囊目录(数据校验)", () => {
 
   it("牌库按目录 copies 展平", () => {
     expect(JINNANG_CARDS).toHaveLength(20);
-    expect(JINNANG_DECK_LIST).toHaveLength(110);
+    expect(JINNANG_DECK_LIST).toHaveLength(120);
     const counts = new Map(JINNANG_CARDS.map((c) => [c.id, 0]));
     for (const id of JINNANG_DECK_LIST) counts.set(id, (counts.get(id) ?? 0) + 1);
     for (const c of JINNANG_CARDS) {
@@ -200,7 +200,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     );
   }
 
-  it("洗回前后锦囊总数守恒，四张寻宝仍在牌库或各席手中", () => {
+  it("洗回前后锦囊总数守恒，十四张寻宝仍在牌库或各席手中", () => {
     const e = makeEngine(7);
     finishSetup(e);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
@@ -209,7 +209,7 @@ describe("弃牌堆洗回(牌库耗尽)", () => {
     e.drawJinnang(0, 2);
     expect(circulation(e)).toBe(JINNANG_DECK_LIST.length);
     const cards = [...e.jinnangDeck, ...e.players.flatMap((p) => p.jinnangHand)];
-    expect(cards.filter((id) => id === "寻宝")).toHaveLength(4);
+    expect(cards.filter((id) => id === "寻宝")).toHaveLength(14);
   });
 
   it("牌库抽空时洗回弃牌并继续摸牌，战报和事件记录洗回张数", () => {
@@ -902,7 +902,7 @@ describe("锦囊目标与牌位校验", () => {
   });
 });
 
-describe("军情密探·窥探(#575 即时一次性)", () => {
+describe("军情密探", () => {
   it("生效产出 peekApplied(窥方/被窥者+手牌内容随事件走);无任何持续窗口", () => {
     const e = makeEngine(42);
     finishSetup(e);
@@ -941,20 +941,57 @@ describe("军情密探·窥探(#575 即时一次性)", () => {
     expect(e.log.some((l) => l.brief.includes("至下回合"))).toBe(false); // 时窗口径随 #575 删除
   });
 
-  it("军情密探被识破后不产出窥探事件", () => {
-    const e = makeEngine(42);
-    finishSetup(e);
-    e.resolveJinnang(null);
-    armJinnang(e, ["军情密探"]);
-    giveJinnang(e, 1, ["识破诡计"]);
-    e.resolveJinnang("军情密探");
-    e.resolveJinnang("军情密探", [1]);
-    expect(e.turnPhase).toBe("AwaitingReaction"); // 宣布 → 识破窗挂起
-    e.respondReaction(1, true, "识破诡计");
-    expect(e.pendingReaction).toBeNull();
-    expect(e.turnPhase).toBe("Roll"); // 计被拆,照常收卷
-    expect(e.gameEvents.some((x) => x.kind === "peekApplied")).toBe(false);
-    expect(e.jinnangDiscard).toContain("识破诡计"); // 识破牌已耗,军情密探也无处可窥
+  it.each(["看空", "被识破"])("%s不补牌，不占用首次看到手牌的机会", (result) => {
+    const game = makeEngine(
+      42,
+      ["魏", "蜀", "吴"].map((name) => ({ name, isBot: false })),
+    );
+    armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    giveJinnang(game, 0, ["军情密探", "军情密探"]);
+    giveJinnang(game, 1, result === "被识破" ? ["识破诡计", "布防"] : []);
+    giveJinnang(game, 2, ["冲车"]);
+    setJinnangPiles(game, ["寻宝"], []);
+    play(game, "军情密探", 1);
+    if (result === "被识破") {
+      expect(
+        game.submitCommand({ type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" }),
+      ).toBeUndefined();
+      expect(game.gameEvents.some((event) => event.kind === "peekApplied")).toBe(false);
+      expect(game.jinnangDiscard).toContain("识破诡计");
+    } else {
+      expect(game.gameEvents.find((event) => event.kind === "peekApplied")?.hand).toEqual([]);
+    }
+    expect(game.activePlayer.jinnangHand).toEqual(["军情密探"]);
+    play(game, "军情密探", 2);
+    expect(game.activePlayer.jinnangHand).toEqual(["寻宝"]);
+  });
+
+  it("净化和军情密探各补一次，恢复后同回合再次窥探不补，留到额外回合则补", () => {
+    const game = makeEngine();
+    armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    grantProperty(game, 1, game.board.at(2).propertyId, 1);
+    placePlayer(game, 0, 2);
+    giveJinnang(game, 0, ["火烧连营", "净化", "军情密探", "挟天子以令诸侯"]);
+    giveJinnang(game, 1, ["冲车"]);
+    setJinnangPiles(game, ["布防", "急行令", "投石", "军情密探", "寻宝"], []);
+    play(game, "火烧连营", 2);
+    play(game, "净化", 2);
+    play(game, "军情密探", 1);
+    expect(game.activePlayer.jinnangHand).toEqual(["挟天子以令诸侯", "寻宝", "军情密探"]);
+
+    const restored = makeEngine();
+    restored.restoreFromSnapshot(JSON.parse(JSON.stringify(game.snapshot())));
+    play(restored, "军情密探", 1);
+    expect(restored.gameEvents.find((event) => event.kind === "peekApplied")?.hand).toEqual([
+      "冲车",
+    ]);
+    expect(restored.activePlayer.jinnangHand).toEqual(["挟天子以令诸侯", "寻宝"]);
+
+    expect(game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" })).toBeUndefined();
+    game.endTurn();
+    expect(game.activeIndex).toBe(0);
+    play(game, "军情密探", 1);
+    expect(game.activePlayer.jinnangHand).toEqual(["寻宝", "投石", "急行令", "布防"]);
   });
 });
 

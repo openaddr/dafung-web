@@ -394,7 +394,8 @@ export const BONUS_DRAW_NAME = {
   "trend-trade": "百业兴旺",
   "trend-pursuit": "文和乱武",
   purify: "净化",
-} as const satisfies Record<string, TrendName | "净化">;
+  peek: "军情密探",
+} as const satisfies Record<string, TrendName | "净化" | "军情密探">;
 
 /** 摸牌、领奖、补牌或制衡时实际入手的锦囊。座位、来源和张数公开，牌面只交给该座位。起手另随开局交付。 */
 export interface JinnangDrawnBody {

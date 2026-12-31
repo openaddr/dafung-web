@@ -1991,12 +1991,12 @@ describe("技能演出", () => {
     }
   });
 
-  it("两张急行令叠加疾行，疾行只标自身增步，拦停仍读实走两格和原计划四格", async () => {
+  it("两张急行令叠加疾行，疾行只标自身增步，拦停仍读实走两格和原计划六格", async () => {
     const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
     const owner = 1 - mover;
-    const [start, , checkpoint] = unownedRoute(e, 5);
+    const [start, , checkpoint] = unownedRoute(e, 7);
     placePlayer(e, mover, start.index);
     grantProperty(e, owner, checkpoint.propertyId, 1);
     giveJinnang(e, owner, ["半路杀出"]);
@@ -2035,9 +2035,9 @@ describe("技能演出", () => {
       cityName: checkpoint.name,
       walked: 2,
       die: 1,
-      totalSteps: 4,
+      totalSteps: 6,
       bonuses: [
-        { kind: "jinnang", cardId: "急行令", steps: 2 },
+        { kind: "jinnang", cardId: "急行令", steps: 4 },
         { kind: "skill", skillId: "jixing", steps: 1 },
       ],
     });

@@ -70,7 +70,7 @@ export const MOMENTS = [
   /** 交涉成交:escrow 买家付清价款、交割完成(fair/premium 同;买家破产退宝不触发)。
    *  ctx.buyerSeat/ctx.sellerSeat/ctx.amount = 成交价。subject = 城主(= 卖家)。 */
   "TradeSettled",
-  /** 从牌库取得锦囊后按整批派发一次，包括起手、摸牌阶段、制衡、竞赛领奖、活动和净化补牌。
+  /** 从牌库取得锦囊后按整批派发一次，包括起手、摸牌阶段、制衡、竞赛领奖、活动和锦囊效果补牌。
    *  ctx.count = 本次实际入手张数(牌库空落空不派,与 jinnangDrawn 事件「无转移不产」同口径)。
    *  暗牌不带牌 id(ADR-0016 保密口径)。subject = 得牌者。 */
   "JinnangGained",

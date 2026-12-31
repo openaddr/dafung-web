@@ -1,5 +1,6 @@
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
+import { soundEventOf } from "./record-audio";
 // 关键接线:真实组件与控制器验证命令/状态或私密信息通路,不验证几何和演出。
 import {
   afterAll,
@@ -3526,12 +3527,13 @@ describe("军情密探即时窥探弹层", () => {
   it("旁观席只见窥探目标，换席不补弹，真正窥到空手时切回原席也不重开", async () => {
     clock = installControlledClock({ monotonic: true });
     changeMotion("reduce");
-    const { el, controller } = startGame((e) => {
+    const { el, controller, snap } = startGame((e) => {
       armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
       setBot(e, 1, false);
       giveJinnang(e, 1, ["军情密探", "军情密探", "急行令"]);
       giveJinnang(e, 2, ["火烧连营"]);
       giveJinnang(e, 3, []);
+      setJinnangPiles(e, ["寻宝"], []);
     });
     const play = { type: "useJinnang", cardId: "军情密探", handIndex: 0 } as const;
     const peek = (target: number) =>
@@ -3539,12 +3541,14 @@ describe("军情密探即时窥探弹层", () => {
     const changeSeat = (seat: number) => act(async () => controller.viewFrom(seat));
     await peek(2);
     const table = q(el, TESTIDS.noticeBanner)!.querySelector('[role="status"]')!;
-    expect(table.getAttribute("aria-label")).toContain(
-      "窥探" + controller.seatView.snapshot.players[2].guohao,
-    );
+    expect(table.getAttribute("aria-label")).toContain("窥探" + snap().players[2].guohao);
     expect(table.textContent).not.toContain("火烧连营");
+    expect(table.textContent).not.toContain("寻宝");
+    expect(snap().players[1].jinnangHand).toEqual([]);
+    expect(snap().players[1].jinnangHandCount).toBe(3);
     expect(modalQ(TESTIDS.peekModal)).toBeNull();
     await changeSeat(1);
+    expect(snap().players[1].jinnangHand).toEqual(["军情密探", "急行令", "寻宝"]);
     expect(modalQ(TESTIDS.peekModal)).toBeNull();
     await peek(3);
     expect(modalQ(TESTIDS.peekEmpty)).not.toBeNull();
@@ -3557,12 +3561,13 @@ describe("军情密探即时窥探弹层", () => {
   it("军情密探只向窥方打开本次牌列和单张锦囊，返回保留牌列", async () => {
     clock = installControlledClock({ monotonic: true });
     using media = recordMediaPlayback();
-    const { el, engine, writeEngine } = startGame(
+    const { el, engine, writeEngine, snap } = startGame(
       (e) => {
         giveJinnang(e, 0, ["军情密探"]);
         giveJinnang(e, 1, ["军情密探", "火烧连营", "急行令"]);
         giveJinnang(e, 2, []);
         giveJinnang(e, 3, []);
+        setJinnangPiles(e, ["寻宝"], []);
         armPhase(e, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
       },
       false,
@@ -3599,7 +3604,10 @@ describe("军情密探即时窥探弹层", () => {
     if (modal == null) throw new Error("接线测试:窥探弹层未挂载(peekApplied 表现链断)");
     expect(q(modal, TESTIDS.peekCard("火烧连营"))).not.toBeNull();
     expect(q(modal, TESTIDS.peekCard("急行令"))).not.toBeNull();
-    expect(media.sounds).toEqual([]);
+    expect(q(modal, TESTIDS.peekCard("寻宝"))).toBeNull();
+    expect(snap().players[0].jinnangHand).toEqual(["寻宝"]);
+    expect(media.sounds.map(soundEventOf)).toEqual(["jinnangDraw"]);
+    media.sounds.length = 0;
     // 引擎侧:窥探零账本(持续窗口字段随 #575 删除,快照无此键——负向回归锁,
     // 死代码台账立案面;类型面已无此键,按 Record 探针读)
     const rawSnap = useGameStore.getState().snapshot as unknown as Record<string, unknown>;

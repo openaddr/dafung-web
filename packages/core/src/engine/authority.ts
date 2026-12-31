@@ -226,6 +226,8 @@ export class GameEngine {
   jinnangDiscard: string[] = [];
   /** 当前实际回合已打出的「攻」锦囊张数。 */
   attackJinnangPlayed = 0;
+  /** 本实际回合已因军情密探补牌，仅随权威快照保存。 */
+  peekBonusDrawn = false;
   /** 锦囊目标段载荷(#122/T3):选牌后进入选人子状态;null=卡牌段。随快照走。 */
   pendingJinnang: PendingJinnang | null = null;
   pendingSkillSwap: PendingSkillSwap | null = null;

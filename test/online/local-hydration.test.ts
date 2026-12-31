@@ -55,7 +55,7 @@ const stateFrameTypes = (messages: readonly ServerMsg[]) =>
   messages.filter(({ type }) => type !== "gameLog").map(({ type }) => type);
 
 // 电脑先手打出横征暴敛。本席用第一张起手牌识破，下一回合摸到的两张牌均非识破。
-const levyOpening = { seed: 127_590, mapId: "guanzhong", guohao: "魏" };
+const levyOpening = { seed: 1068, mapId: "guanzhong", guohao: "魏" };
 type LevySeat = Pick<HeadlessPlayer, "view" | "act">;
 
 function chooseFirstCapital(player: LevySeat): number {
@@ -398,6 +398,7 @@ it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后�
       armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
       giveJinnang(game, 0, hand);
       giveJinnang(game, 1, ["冲车", "冲车", "急行令"]);
+      setJinnangPiles(game, ["修缮"], []);
       game.dice.setRngState(3_960_108_712); // 首次拆牌随机值约为 0.601，按牌位抽中第二张冲车。
       armBankrupt(game, 2);
       for (const seat of [3, 4, 5]) giveJinnang(game, seat, []);
@@ -435,7 +436,7 @@ it("单机六席连拆两张后仍能出三张攻，额度用尽后再拆最后�
     const { players, choices, jinnangDiscard, turnPhase } = replica().snapshot;
     expect(players[1]).toMatchObject({ jinnangHandCount: 0, skipNextDraw: true });
     expect(jinnangDiscard.slice(-2)).toEqual([card, "急行令"]);
-    expect(players[0].jinnangHand).toEqual([card, "投石", "急行令"]);
+    expect(players[0].jinnangHand).toEqual([card, "投石", "急行令", "修缮"]);
     expect(turnPhase).toBe("AwaitingJinnang");
     expect(choices.find((c) => c.id === card)?.available).toBe(false);
     expect(choices.find((c) => c.id === "投石")?.available).toBe(false);

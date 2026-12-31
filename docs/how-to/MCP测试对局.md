@@ -31,9 +31,9 @@
 
 ## 从开局到终局
 
-1. 房主调用 `create_room`，传入 `{"seats":2,"seed":25058,"target":3100}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
-2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。客席 `p1`（陇）先选长沙（19），房主 `p0`（楚）再选辽东（5）。两席各付 1,500 两，余 3,500 两。
-3. 第 1 回合，客席的锦囊依次是「横征暴敛」「投石」「投石」「过河拆桥」。客席发 `{"type":"selectCard","handIndex":0}`，再发 `{"type":"confirm"}`。房主付 20 两，客席收 20 两。剩下两张「投石」和一张「过河拆桥」都可用，客席发 `{"type":"pass"}` 结束出牌。
+1. 房主调用 `create_room`，传入 `{"seats":2,"seed":29056,"target":3100}`。第二席入座后，房主用自己的凭证调用 `pick_map`，传入 `mapId: "guanzhong"`，再调用 `start_game`。可用地图编号由 `list_maps` 提供。
+2. 每席用 `wait_for_decision` 查看本席选项。轮到选都时，用 `act_as_seat` 发 `selectCapital`，传入第一个可用候选的 `tileIndex`，再发 `{"type":"confirm"}`。客席 `p1`（楚）先选长沙（19），房主 `p0`（吴）再选函谷关（9）。两席各付 1,500 两，余 3,500 两。
+3. 第 1 回合，客席的锦囊依次是「横征暴敛」「投石」「寻宝」「火烧连营」。客席发 `{"type":"selectCard","handIndex":0}`，再发 `{"type":"confirm"}`。房主付 20 两，客席收 20 两。剩下三张牌都可用，客席发 `{"type":"pass"}` 结束出牌。
 4. 协调者用房间码与时钟凭证执行 `advance_room_clock`，传入 `ms: 1000`，触发自动起摇和行军。[自动起摇时长 `AUTO_ROLL_DELAY_MS`](../../packages/core/src/engine/timings.ts)
 5. 客席从长沙走四步到街亭（23），发 `{"type":"chooseLand","command":"buyProperty"}`，付 2,300 两，余 1,220 两。第 1 回合结束时两席均可查到终局，房主 `p0` 以 3,480 两获胜，判胜原因为 `TargetNetWorth`。[双席实测](../../test/online/mcp-player.test.ts)
 

@@ -515,9 +515,9 @@ it("归座终榜可查同轮结束的富甲天下，系统返回后仍是整局�
   expect(find(TESTIDS.worldTrend, find(T.victoryScreen)!)).not.toBeNull();
   press(TESTIDS.worldTrend);
   expect(find(TESTIDS.trendStandings, document)?.querySelector("li")?.textContent).toContain("蜀");
-  expect(find(TESTIDS.trendStandings, document)?.textContent).toContain("蜀 已领锦囊 10 张");
+  expect(find(TESTIDS.trendStandings, document)?.textContent).toContain("蜀 已领锦囊 7 张");
   expect(prizeReceipts(controller)).toMatchObject([
-    { kind: "notice", seat: 1, figure: { kind: "cards", count: 10 } },
+    { kind: "notice", seat: 1, figure: { kind: "cards", count: 7 } },
   ]);
   back.press();
   expect(find(TESTIDS.trendStandings, document)).toBeNull();
@@ -1531,7 +1531,7 @@ it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确�
   using commands = spyOn(engine, "submitCommand");
   expect(find<HTMLButtonElement>(T.contestPrizeConfirm)!.disabled).toBe(true);
   const cards = find(T.contestPrizeOption(1))!;
-  expect(cards.textContent).toContain("10 张");
+  expect(cards.textContent).toContain("7 张");
   expect(cards.textContent).not.toContain("投石");
   const treasures = controller.seatView.contestPrize!.candidates[2].treasures;
   const preview = () => find(T.contestPrizeOption(2))!.textContent;

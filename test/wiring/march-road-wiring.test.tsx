@@ -399,14 +399,14 @@ function prepareMarchBonuses() {
 it("急行令出牌后归座，临淄至汉中仍列三项加成，读数和棋子同时换格", async () => {
   const { map, engine } = prepareMarchBonuses();
   giveJinnang(engine, 0, ["急行令"]);
-  pinDice(engine, "march", [4]);
+  pinDice(engine, "march", [3]);
   expect(
     engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 }),
   ).toBeUndefined();
   using view = mountMarch(map, engine);
   await view.submit({ type: "rollAndMove" });
   await act(nextFrame);
-  expect(view.host.textContent).toMatch(/骰 4\+3.*急行令\+1.*疾行\+1.*急行千里\+1/);
+  expect(view.host.textContent).toMatch(/骰 3\+4.*急行令\+2.*疾行\+1.*急行千里\+1/);
   const pawn = view.host.querySelector<HTMLElement>(".bv-token-marching")!;
   const [travel] = pawn.getAnimations();
   const route = travel.effect as KeyframeEffect;
@@ -447,10 +447,10 @@ it("急行令出牌后归座，临淄至汉中仍列三项加成，读数和棋�
     .flatMap(({ actions }) => actions)
     .find(({ march }) => march !== null);
   expect(action?.march).toMatchObject({
-    die: 4,
+    die: 3,
     totalSteps: 7,
     bonuses: [
-      { kind: "jinnang", cardId: "急行令", steps: 1 },
+      { kind: "jinnang", cardId: "急行令", steps: 2 },
       { kind: "skill", skillId: "jixing", steps: 1 },
       { kind: "trend", steps: 1 },
     ],
@@ -485,8 +485,8 @@ it.each([
     await view.clock.frames(3000);
     await view.submit({ type: "rollAndMove" });
     await act(nextFrame);
-    expect(view.host.textContent).toMatch(/骰 1\+3.*急行令\+1.*疾行\+1.*急行千里\+1/);
-    expect(view.host.querySelector('[aria-label="已走 0 格，计划 4 格"]')).not.toBeNull();
+    expect(view.host.textContent).toMatch(/骰 1\+4.*急行令\+2.*疾行\+1.*急行千里\+1/);
+    expect(view.host.querySelector('[aria-label="已走 0 格，计划 5 格"]')).not.toBeNull();
     expect(view.host.querySelector("#bv-flow svg:first-child .road-flow-order")).not.toBeNull();
   },
 );

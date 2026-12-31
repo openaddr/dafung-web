@@ -9,6 +9,7 @@ import { MAP } from "../../scripts/engine-helpers";
 import { projectMcpSeatDecision } from "../../scripts/mcp/seat-decision";
 import type { McpTestRoom } from "../../scripts/mcp/test-room";
 import { McpTestRooms } from "../../scripts/mcp/test-rooms";
+import { GUEST_LEVY_SEED } from "./guanzhong-opening";
 
 async function pickCapitals(
   room: McpTestRoom,
@@ -68,7 +69,7 @@ it("公开日志断档时读日志明确报错，仍可选都，原座重连后�
     const { credentials: host } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 25_058 },
+      hostConfig: { seed: GUEST_LEVY_SEED },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
@@ -165,13 +166,13 @@ it("两席轮首同时获得选项，先确认的席位等待且另一席可持�
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 82 },
+      hostConfig: { seed: 323 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();
     rooms.pickMap(host, "guanzhong");
     await rooms.start(host);
-    // 首动席四张牌都是冲车。两都相距超过三格时，没有可用目标，直接进入行军。
+    // 首动席有两张冲车、修缮和随机应变。两都相距超过三格，全场满防且无技能可换，直接行军。
     await pickCapitals(
       room,
       [host, guest],
@@ -260,7 +261,7 @@ it("按城格和座位查询，只交付命中的城况和可见诸侯资料", a
     expect(other.warlords).toHaveLength(1);
     expect(other.warlords[0]).not.toHaveProperty("jinnangHand");
     expect(other.hand).toEqual([]);
-    expect(self.hand).toEqual(["窃玉偷香", "投石", "投石", "布防"]);
+    expect(self.hand).toEqual(["窃玉偷香", "投石", "投石", "修缮"]);
     expect(() => room.readSeatDetails(host, -1)).toThrow("座位");
     expect(() => room.readSeatDetails(host, 2)).toThrow("座位");
     expect(() => room.readSeatDetails({ ...host, seatToken: guest.seatToken }, guest.seat)).toThrow(
@@ -278,7 +279,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
       seatCount: 3,
       botIdx: new Set(),
       // 两名对手都有识破，首动席在兵粮寸断和临阵磨枪后只剩反应牌。
-      hostConfig: { seed: 1_881_216 },
+      hostConfig: { seed: 2_378_558 },
     });
     const room = rooms.get(host.roomId);
     const respondent = room.join();
@@ -295,21 +296,21 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
         {
           kind: "card",
           cardId: "兵粮寸断",
-          handIndex: 2,
+          handIndex: 1,
           available: true,
           cardText: expect.any(String),
           cardTags: ["谋"],
         },
       ]),
     });
-    await act(room, host, { type: "selectCard", handIndex: 2 }, "draft");
+    await act(room, host, { type: "selectCard", handIndex: 1 }, "draft");
     await act(room, host, { type: "confirm" });
     const targetPoint = decisionFor(room, host).decisionPoint;
     await act(room, host, { type: "toggleTarget", id: 1 }, "draft");
     expect(decisionFor(room, host).decision).toMatchObject({
       kind: "playJinnang",
       stage: "target",
-      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 2 },
+      selected: { kind: "card", cardId: "兵粮寸断", handIndex: 1 },
       targets: {
         domain: "seat",
         min: 1,
@@ -358,7 +359,7 @@ it("兵粮寸断同一决策点保留草选目标，只有被锦囊指向的持�
     });
     await act(room, respondent, { type: "pass" });
 
-    // 打出临阵磨枪后只剩半路杀出和略胜一筹，直接进入掷骰阶段。
+    // 打出临阵磨枪后只剩识破诡计和半路杀出，直接进入掷骰阶段。
     await act(room, host, { type: "selectCard", handIndex: 1 }, "draft");
     await act(room, host, { type: "confirm" });
     expect(projectMcpSeatDecision(room.observe(respondent))).toMatchObject({
@@ -377,7 +378,7 @@ it("本席仅凭抉择完成无目标出牌与购地，并读取真实终局", a
     const { credentials: host, clockToken } = rooms.create({
       seatCount: 2,
       botIdx: new Set(),
-      hostConfig: { seed: 1997, target: 3_100 },
+      hostConfig: { seed: 783, target: 3_100 },
     });
     const room = rooms.get(host.roomId);
     const guest = room.join();

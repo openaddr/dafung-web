@@ -2290,10 +2290,8 @@ it.each(["合批", "分批"])(
     ]);
     applyPlant(engine, { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" });
     applyPlant(engine, { kind: "giveJinnang", seat: 1, cards: ["寻宝", "寻宝", "急行令"] });
-    setTreasureDeck(engine, [
-      engine.treasureDeck.find(({ name }) => name === "青囊书残卷")!,
-      engine.treasureDeck.find(({ name }) => name === "蓑衣")!,
-    ]);
+    // 起手只发一级珍宝，选两件不会在开局发走的珍宝。
+    setTreasureDeck(engine, takeTreasures(engine, "青囊书残卷", "小斛"));
     engine.dice.setRngState(28);
     const { controller, el } = mountBattle(engine);
     click(q(el, TESTIDS.jinnangToggle)!);
@@ -2332,7 +2330,7 @@ it.each(["合批", "分批"])(
     land();
     expect(sounds.filter((sound) => sound === "stamp")).toHaveLength(1);
     await clock.advanceWithPaint(FX.treasureExplorationMs, 2 * FX.sealSlamMs);
-    expect(result()).toContain("蓑衣");
+    expect(result()).toContain("小斛");
     expect(result()).toContain("共 4 件");
     expect(firstFlight.isConnected).toBe(false);
     expect(q(document, TESTIDS.treasureFlight(1)) !== null).toBe(true);
@@ -2410,7 +2408,8 @@ it("连续识破冲车，预选和同窗重开先读本环指向与判词，保�
 
 it("合批收到额外回合摸牌并连续打出，手牌和牌库立即显示实际余量", async () => {
   const engine = seedPlayingEngine();
-  const [start, first, next, , landing] = unownedRoute(engine, 5);
+  // 首回合走一格，额外回合掷出一点并叠加两张急行令，再走五格。
+  const [start, first, next, , , , landing] = unownedRoute(engine, 7);
   for (const op of [
     { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
     { kind: "placePlayer", seat: 0, position: start.index },
@@ -3156,8 +3155,9 @@ describe("出牌窗交互链", () => {
 
   it("军情密探从席位草选和撤销时同步沙盘，点确定才出牌", async () => {
     const { el, snap } = startGame([
-      { kind: "giveTreasure", seat: 1, treasures: [{ id: "gem-1", name: "夜明珠", level: 5 }] },
       { kind: "giveJinnang", seat: 0, cards: ["军情密探"] },
+      { kind: "giveJinnang", seat: 1, cards: ["火烧连营"] },
+      { kind: "setJinnangPiles", deck: ["急行令"], discard: [] },
       { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang" },
     ]);
     click(q(el, TESTIDS.jinnangToggle)!);
@@ -3181,7 +3181,7 @@ describe("出牌窗交互链", () => {
     await settle(); // 印章的字形测量等字体就绪后才提交。
     expect(q(document, TESTIDS.actionbarTarget)).toBeNull();
     expect(q(el, TESTIDS.jinnangCard("军情密探"))).toBeNull();
-    expect(snap().players[0].jinnangHand).not.toContain("军情密探");
+    expect(snap().players[0].jinnangHand).toEqual(["急行令"]);
   });
 });
 

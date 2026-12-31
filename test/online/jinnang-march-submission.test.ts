@@ -78,7 +78,7 @@ it.each(["单机", "联机"])(
       for (const player of players) {
         const { events } = await player.readUntil(eventFrame("reactionOpened"), "抵达拦检城");
         expect(events.filter((event) => event.kind === "diceRolled")).toMatchObject([
-          { seat: 0, die: 1, trendBonus: 1, totalSteps: 4 },
+          { seat: 0, die: 1, trendBonus: 1, totalSteps: 5 },
         ]);
       }
       disconnect();
@@ -88,7 +88,7 @@ it.each(["单机", "联机"])(
         expect(pendingReaction!.view).toMatchObject({
           kind: "march",
           die: 1,
-          totalSteps: 4,
+          totalSteps: 5,
           tileIndex: checkpoint,
         });
         expect(lastMove!.traversed).toEqual([passed, checkpoint]);
@@ -121,10 +121,10 @@ it.each(["单机", "联机"])(
         expect(marches).toMatchObject([
           {
             die: 1,
-            totalSteps: 4,
+            totalSteps: 5,
             arrival: { tileIndex: capital, walked: 3, capitalHalt: true },
             bonuses: [
-              { kind: "jinnang", steps: 1 },
+              { kind: "jinnang", steps: 2 },
               { kind: "skill", steps: 1 },
               { kind: "trend", steps: 1 },
             ],

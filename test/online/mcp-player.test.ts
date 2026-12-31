@@ -15,6 +15,7 @@ import { createMcpPlayerServer } from "../../scripts/mcp/player-tools";
 import { McpSeatClient, McpToolError, readMcpToolResult } from "../../scripts/mcp-seat-client";
 import type { McpTestRoom } from "../../scripts/mcp/test-room";
 import { McpTestRooms } from "../../scripts/mcp/test-rooms";
+import { GUEST_LEVY_SEED } from "./guanzhong-opening";
 
 type Observation = ReturnType<McpTestRoom["observe"]>;
 const timeout = { timeout: 3_000 };
@@ -113,7 +114,7 @@ it("MCP 经原座鉴权、意图、回执和测试房时钟从建房打到真实
     const { credentials: host, clockToken } = await call<{
       credentials: RoomSeatCredentials;
       clockToken: string;
-    }>("create_room", { seats: 2, seed: 25_058, target: 3100 });
+    }>("create_room", { seats: 2, seed: GUEST_LEVY_SEED, target: 3100 });
     const { roomId } = host;
     const { credentials: guest } = await call<{ credentials: RoomSeatCredentials }>("join_room", {
       roomId,

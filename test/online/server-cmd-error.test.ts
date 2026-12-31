@@ -3,6 +3,7 @@
 // 仅 DAFUNG_SLOW=1 定向执行，describe 级跳过才会同时跳过启停服务的钩子。
 import { version } from "../../package.json";
 import { LOBBY_VERSION_HEADER, LobbyApi } from "@dafung/core/protocol/lobby-api";
+import { GUEST_LEVY_SEED } from "./guanzhong-opening";
 import { startThreeSeatRoom } from "./room-capitals";
 import { describe, it, expect, afterAll, beforeAll, spyOn } from "bun:test";
 import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
@@ -325,7 +326,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
 
   it("兵粮寸断私有步骤不外发，公开出牌在丢回执重启后只结算一次", async () => {
     // 2 号席先手，第一张牌是兵粮寸断，0 号席持识破诡计。
-    const created = await post("/room/new", { seats: 3, seed: 1043 });
+    const created = await post("/room/new", { seats: 3, seed: 22_833 });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const tokens = [created.seatToken as string];
@@ -505,8 +506,7 @@ describeSlow("server WS 命令回报与对局日志", () => {
   });
 
   it("联机日志从校准锚连续下行，重连归座后继续交付至解散", async () => {
-    // 客席首动，持横征暴敛并有后续可用选项，结束出牌后落在无主城。
-    const created = await post("/room/new", { seats: 2, seed: 25_058 });
+    const created = await post("/room/new", { seats: 2, seed: GUEST_LEVY_SEED });
     expect(created.ok).toBe(true);
     const roomId = created.roomId as string;
     const hostToken = created.seatToken as string;
