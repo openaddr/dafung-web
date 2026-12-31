@@ -30,6 +30,7 @@ import type {
   FxSink,
   PresentationEvent,
   TreasureExplorationEvent,
+  TurnOpeningEvent,
 } from "./presentation";
 
 // ─────────────────────── 终局封场(D2 全层化)───────────────────────
@@ -62,6 +63,7 @@ export function dismissInFlightPresentation(snap?: {
   useFxStore.getState().bankruptcyExit?.finish();
   useFxStore.getState().alignCapitals();
   useFxStore.setState({
+    turnOpening: null,
     incomingReactionSeq: null,
     marchReadout: null,
     marchArrival: null,
@@ -133,6 +135,7 @@ export async function present(
     marches = new MarchChoreography(sink),
     alignedSupplies,
     alignedExplorations,
+    alignedOpenings,
     strikeSignal: settlement = useFxStore.getState().strikeAbort.signal,
     queuedAfter,
     publicCardsTiming = { readUntil: 0 },
@@ -150,6 +153,8 @@ export async function present(
     marches?: MarchChoreography;
     alignedSupplies?: WeakSet<CapitalSupply>;
     alignedExplorations?: WeakSet<TreasureExplorationEvent>;
+    /** 已随本席决策先交棒，或交棒时本席处于托管。 */
+    alignedOpenings?: WeakSet<TurnOpeningEvent>;
     strikeSignal?: AbortSignal;
     /** 后续批可能已确认拦检结果，或已有直接对齐的城况。 */
     queuedAfter?: (matches: (event: PresentationEvent) => boolean) => boolean;
@@ -307,6 +312,15 @@ export async function present(
     }
     let beats: StrikeBeats | undefined;
     switch (ev.kind) {
+      case "turnOpening":
+        if (
+          !forVictory &&
+          !alignedOpenings?.has(ev) &&
+          getCatchupScale() === 1 &&
+          !useFxStore.getState().victoryPresentation
+        )
+          sink.showTurnOpening(ev);
+        break;
       case "roundOpened": {
         const { strike } = useFxStore.getState();
         if (strike.frame?.stage === "upgrade")

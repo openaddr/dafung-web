@@ -274,6 +274,12 @@ export abstract class GameController {
 
   /** 事件和授权同拍交付。拦检、交易与清算需要先落位，购地和升级仍逐格行军。 */
   private alignForDecision({ snapshot, decision }: SeatReplica, arrived = false): void {
+    const silent = this.autoPilotOn || snapshot.players[this.mySeat].isBot;
+    if (
+      silent ||
+      (decision.decisionPoint !== null && decision.decisionOptions?.kind === "playJinnang")
+    )
+      this.fx.alignTurnOpening(snapshot.turnNumber, silent);
     if (snapshot.pendingReaction !== null) this.fx.dismissBankruptcyExits();
     if (decision.decisionPoint === null) return;
     if (snapshot.pendingReaction !== null) useFxStore.getState().alignCapitals();

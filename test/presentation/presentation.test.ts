@@ -10,7 +10,7 @@ import {
 import { MAP } from "../../scripts/engine-helpers";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
-import type { GameEvent } from "@dafung/core/engine/game-events";
+import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { placeForUnownedLanding, unownedRoute } from "../city-route";
 import {
@@ -702,7 +702,21 @@ describe("事件→动效映射表(合成批)", () => {
     }
   });
 
-  it("权威回合开始事件清空上次行军游标，不生成演出", () => {
+  it("实际交棒时只为刚接手的本席开场，摸牌和纸声紧随其后", async () => {
+    const game = makeEngine(7, undefined, 99999);
+    finishSetup(game);
+    const previous = game.activeIndex;
+    beginGameEventBatch(game);
+    game.endTurn();
+    const self = createMemorySink();
+    await present(extractBatchEvents(game, game.gameEvents, undefined, game.activeIndex), self);
+    expect(self.calls.map((call) => call.op)).toEqual(["turnOpening", "handDraw", "sound"]);
+    const observer = createMemorySink();
+    await present(extractBatchEvents(game, game.gameEvents, undefined, previous), observer);
+    expect(observer.calls.map((call) => call.op)).toEqual(["handDraw"]);
+  });
+
+  it("未入座时权威回合开始事件只清空上次行军游标", () => {
     const e = E();
     const pre = e.players.map((p) => p.position);
     const cursors = createExtractCursors();

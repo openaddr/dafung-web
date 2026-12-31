@@ -426,6 +426,7 @@ function GameScreenLive({
     showHandRack && !handSuspended,
   );
   const previewing = useStore(rack.preview, (s) => s.card !== null);
+  const drafting = previewing || turnAction?.primaryAction != null;
   const { emphasis, guiding } = useMatchFocus(
     seats,
     roles,
@@ -437,7 +438,7 @@ function GameScreenLive({
       window: liveWindow !== undefined,
       deciding: !peeking && (priority !== null || opening?.decision != null),
       reading: peeking || dragging || minimized || quickLook !== null,
-      drafting: previewing || turnAction?.primaryAction != null,
+      drafting,
     },
   );
   const announcedTargets = guiding ? publicCards.announcedTargets : null;
@@ -622,18 +623,19 @@ function GameScreenLive({
             active={
               showResources &&
               !preparing &&
-              !resourcePanelsHidden &&
+              !panelOccupied &&
               !peeking &&
               !gameDialogOpen &&
               !connDown
             }
+            inspecting={quickLook !== null}
             visit={decisions.trade}
             board={seatBoard}
             settlements={seats.cashGroups}
-            observerWindow={seatView.reaction?.asked ? null : snapshot.pendingReaction}
-            turnLabel={roles.turnLabel}
+            seatView={seatView}
+            roles={roles}
+            interrupted={connDown || liveWindow !== undefined || pending || drafting}
             next={waitForReaction || step === null ? null : step.announcement}
-            preparation={marchOrder}
           />
           {opening === null && (
             <NoticeBanner

@@ -449,6 +449,8 @@ export function holdReadout(ms: number, signal?: PlaybackSignal): Promise<void> 
 
 /** 界面反馈时长只随调试倍率 sc 缩放，独立于棋盘演出的追帧速度。 */
 export const UI = {
+  /** 交棒时独立计时，决策、摸牌和行军不等待提示消退。 */
+  turnOpeningMs: sc(Motion.dur.reveal + Motion.dur.slow),
   /** 沙盘交易在揭晓后留给玩家核对，附带收款等最后一笔到账再计时。 */
   tradeResultMs: sc(1500),
   tradeRefusedMs: sc(1000),

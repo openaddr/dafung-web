@@ -696,10 +696,20 @@ export function extractBatchEvents(
       case "treasureStolen":
         events_.push(pawnSound("stealTreasure"));
         break;
-      case "turnStarted":
+      case "turnStarted": {
+        const seat = eventSeat(state.players, ev);
         cursors.lastTurnStart = firstCue;
         march.startTurn();
+        if (seat === selfSeat)
+          events_.push({
+            kind: "turnOpening",
+            gameId: state.gameId,
+            seat,
+            round: ev.round,
+            turn: ev.turn,
+          });
         break;
+      }
       // 这里的已登记事件属于 silent 档，遗漏 presented 事件会触发类型错误。
       // 联机收到未知事件时沿用 ADR-0020 的忽略约定。
       default: {

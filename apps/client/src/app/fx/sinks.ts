@@ -37,6 +37,7 @@ import type {
   PropertyChangedEvent,
   SealEvent,
   TreasureExplorationEvent,
+  TurnOpeningEvent,
 } from "./presentation";
 
 interface CashFlight {
@@ -149,6 +150,9 @@ export function createEngineSink(): EngineSink {
     return sounds;
   };
   return {
+    showTurnOpening(event) {
+      useFxStore.getState().showTurnOpening(event);
+    },
     showHandDraw(event) {
       useFxStore.getState().handDraws.show(event);
       refreshHandDraws();
@@ -406,6 +410,7 @@ export function createEngineSink(): EngineSink {
 
 /** memorySink 录制的调用记录(op + 参数):测试断言的就是这个序列。 */
 type FxSinkCall =
+  | { op: "turnOpening"; event: TurnOpeningEvent }
   | ({ op: "handDraw" } & Omit<HandDrawEvent, "kind">)
   | { op: "siege"; frame: StrikeFrame }
   | { op: "income"; income: CityIncome }
@@ -437,6 +442,9 @@ export function createMemorySink(): FxSink & { calls: FxSinkCall[] } {
   const calls: FxSinkCall[] = [];
   return {
     calls,
+    showTurnOpening(event) {
+      calls.push({ op: "turnOpening", event });
+    },
     showHandDraw({ seat, count, self }) {
       calls.push({ op: "handDraw", seat, count, self });
     },
