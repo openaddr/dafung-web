@@ -6,6 +6,7 @@ import {
   grantProperty,
   placePlayer,
   setDefense,
+  setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { unownedRoute } from "../city-route";
@@ -236,7 +237,10 @@ it("把投石当作寻宝，探宝应答中恢复，重发应答后两席只见�
 it("军情密探同一步重连保留目标草选，按原牌位提交且窥探牌面只交付本席", async () => {
   const hand = ["军情密探", "兵粮寸断", "军情密探"];
   const hiddenHand = ["随机应变", "窃玉偷香"];
-  const room = await openHeadlessTestRoom(hiddenHand, (engine) => giveJinnang(engine, 0, hand));
+  const room = await openHeadlessTestRoom(hiddenHand, (engine) => {
+    giveJinnang(engine, 0, hand);
+    setJinnangPiles(engine, ["增援"], []);
+  });
   const actor = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 2);
   try {
@@ -323,6 +327,9 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
         targetSeat: 1,
         hand: player === actor ? hiddenHand : [],
       });
+      const drawn = batch.events.find((event) => event.kind === "jinnangDrawn");
+      expect(drawn).toMatchObject({ origin: "peek", seat: 0, count: 1 });
+      expect(drawn?.cardIds).toEqual(player === actor ? ["增援"] : undefined);
     }
     expect(
       peerWire.frames
@@ -330,8 +337,9 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
         .every((message) => message.decisionOptions === undefined),
     ).toBe(true);
     expect(peer.view.snapshot.pendingJinnang).toBeNull();
-    expect(peer.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
-    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["军情密探", "兵粮寸断"]);
+    expect(peer.view.snapshot.players[0]).toMatchObject({ jinnangHand: [], jinnangHandCount: 3 });
+    const after = ["军情密探", "兵粮寸断", "增援"];
+    expect(actor.view.snapshot.players[0].jinnangHand).toEqual(after);
     const rejoined = await room.connect(actor);
     const summary = rejoined.snapshot;
     if (summary === null) throw new Error("原座重连缺少入座摘要");
@@ -339,7 +347,9 @@ it("军情密探同一步重连保留目标草选，按原牌位提交且窥探�
     expect(
       rejoined.batches.some((batch) => batch.events.some((event) => event.kind === "peekApplied")),
     ).toBe(false);
+    expect(summary.players[0].jinnangHand).toEqual(after);
     expect(summary.players[1]).toMatchObject({ jinnangHand: [], jinnangHandCount: 2 });
+    expect(JSON.stringify(summary.log)).not.toMatch(/随机应变|窃玉偷香|增援/);
   } finally {
     actor.close();
     peer.close();

@@ -183,7 +183,7 @@ describe("锦囊 bot 策略(#148)", () => {
 
     armJinnang(e, ["急行令"]);
     botAct(e);
-    expect(e.marchBonus).toBe(1);
+    expect(e.marchBonus).toBe(2);
     expect(e.activePlayer.jinnangHand).toEqual([]);
     expect(e.turnPhase).toBe("Roll");
   });

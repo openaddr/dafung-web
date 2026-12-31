@@ -185,7 +185,7 @@ it.each([
   applySeatEventsForTest(replica, restored, seat);
 
   expect(replica.snapshot.lastRoll).toEqual({ die: 2 });
-  expect(replica.snapshot.lastMove?.traversed).toHaveLength(5);
+  expect(replica.snapshot.lastMove?.traversed).toHaveLength(7);
   expect(replica.snapshot.players[seat].position).toBe(restored.players[seat].position);
 });
 

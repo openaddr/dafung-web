@@ -24,7 +24,7 @@ export function drawJinnangWithEvent(
     });
 }
 
-/** 活动补牌和净化按来源合记一行，其他发牌逐张记。 */
+/** 活动和锦囊效果补牌按来源合记一行，其他发牌逐张记。 */
 function isGroupedDraw(origin: string): origin is keyof typeof BONUS_DRAW_NAME {
   return Object.hasOwn(BONUS_DRAW_NAME, origin);
 }

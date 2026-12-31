@@ -7,7 +7,7 @@ describe("六人标准局开局种子哨兵", () => {
   it("定都长沙，结束出牌后首掷两步，落成都待购", () => {
     const e = createEngine({
       seats: defaultSetupSeats("魏"),
-      seed: 142_878,
+      seed: 143_076,
       targetNetWorth: MAP.targetNetWorth,
       startingCash: MAP.startingCash,
       startingTreasures: MAP.startingTreasures,
@@ -17,7 +17,7 @@ describe("六人标准局开局种子哨兵", () => {
     expect(e.players).toHaveLength(6);
     expect(e.activeIndex).toBe(0);
     expect(e.board.at(e.players[0].capitalIndex).name).toBe("长沙");
-    expect(e.players[0].jinnangHand).toEqual(["布防", "投石", "火烧连营", "投石"]);
+    expect(e.players[0].jinnangHand).toEqual(["半路杀出", "寻宝", "急行令", "冲车"]);
     expect(e.turnPhase).toBe("AwaitingJinnang");
     e.submitCommand({ type: "useJinnang", cardId: null });
     expect(e.turnPhase).toBe("Roll");

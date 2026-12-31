@@ -291,6 +291,7 @@ describe("OnlineController 原座恢复", () => {
     armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
     giveJinnang(engine, 1, ["军情密探", "急行令"]);
     giveJinnang(engine, 0, ["冲车"]);
+    setJinnangPiles(engine, ["布防"], []);
     serveRoom(roomFields(true));
     setController(controller);
     await controller.joinRoom("SAME");
@@ -303,7 +304,7 @@ describe("OnlineController 原座恢复", () => {
     expect(useNetStore.getState().lastEvents).toContainEqual(
       expect.objectContaining({ kind: "peekApplied", hand: ["冲车"] }),
     );
-    expect(useGameStore.getState().snapshot!.players[1].jinnangHand).toEqual(["急行令"]);
+    expect(useGameStore.getState().snapshot!.players[1].jinnangHand).toEqual(["急行令", "布防"]);
     if (exit === "主动离局") returnHome();
     else socket.receive({ type: "dismissed", roomId: "SAME" });
     expect(useGameStore.getState().seatView).toBeNull();

@@ -790,7 +790,7 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
     await withIsolatedPair("automatic", async (pair) => {
       const [host, guest] = pair.clients;
       // 首席人机出横征暴敛时，两名真人的起手均有识破诡计。
-      await startIsolatedPair(pair, 3, 8426, "魏");
+      await startIsolatedPair(pair, 3, 19_056, "魏");
       await finishIsolatedSetup(pair);
       let views = await pair.wait("横征暴敛双人类响应窗", (current) =>
         current.every(({ snapshot }) => {

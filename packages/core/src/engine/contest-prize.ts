@@ -8,7 +8,7 @@ import type { GameSnapshot } from "./snapshot";
 import { guidePriceOf } from "./treasures";
 
 const CONTEST_CASH = 1000;
-const CONTEST_JINNANG_COUNT = 10;
+const CONTEST_JINNANG_COUNT = 7;
 const CONTEST_TREASURE_MIN_PRICE = 1000;
 const NO_CARDS = `牌库和弃牌堆合计不足 ${CONTEST_JINNANG_COUNT} 张`;
 const NO_TREASURES = `没有指导价合计达 ${formatMoney(CONTEST_TREASURE_MIN_PRICE)}的 3 件珍宝`;

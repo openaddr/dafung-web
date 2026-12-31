@@ -84,7 +84,7 @@ function marchParty() {
 
 it.each([
   { die: 1, totalSteps: 1 },
-  { die: 6, totalSteps: 9 },
+  { die: 6, totalSteps: 11 },
 ])("同城行军 $totalSteps 格，掷骰和落位分开，末段沿真实驿道静留", async ({ die, totalSteps }) => {
   const game = marchParty();
   const route = unownedRoute(game, totalSteps + 1);
@@ -265,6 +265,18 @@ describe("反应窗与出牌宣布的联机契约", () => {
     return submitAndFold(authority, replica, 1, command);
   }
 
+  function trackJinnangAtAllSeats(authority: GameEngine) {
+    const replicas = authority.players.map((_, seat) => seatReplicaForTest(authority, seat));
+    function play(card: { cardId: string; handIndex?: number }, target: number) {
+      const use = { type: "useJinnang", ...card } as const;
+      for (const command of [use, { ...use, targets: [target] }] satisfies GameCommand[]) {
+        expect(authority.submitCommand(JSON.parse(JSON.stringify(command)))).toBeUndefined();
+        replicas.forEach((replica, seat) => applySeatEventsForTest(replica, authority, seat));
+      }
+    }
+    return { replicas, play };
+  }
+
   it("净化补牌不计入摸牌阶段，出牌人能继续用新牌，城主在事件和重连中都只见张数", () => {
     const authority = makeEngine(7);
     armPhase(authority, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -273,17 +285,10 @@ describe("反应窗与出牌宣布的联机契约", () => {
     placePlayer(authority, 0, city.index);
     giveJinnang(authority, 0, ["火烧连营", "净化"]);
     setJinnangPiles(authority, ["急行令"], []);
-    const replicas = authority.players.map((_, seat) => seatReplicaForTest(authority, seat));
-    const play = (cardId: string) => {
-      const card = { type: "useJinnang", cardId, handIndex: 0 } as const;
-      for (const cmd of [card, { ...card, targets: [city.index] }]) {
-        expect(authority.submitCommand(JSON.parse(JSON.stringify(cmd)))).toBeUndefined();
-        replicas.forEach((replica, seat) => applySeatEventsForTest(replica, authority, seat));
-      }
-    };
-    play("火烧连营");
+    const { replicas, play } = trackJinnangAtAllSeats(authority);
+    play({ cardId: "火烧连营", handIndex: 0 }, city.index);
     const cash = authority.players.map((player) => player.cash);
-    play("净化");
+    play({ cardId: "净化", handIndex: 0 }, city.index);
 
     expect(authority.matchStatistics.seats[0].cards).toMatchObject({
       played: 2,
@@ -522,29 +527,35 @@ describe("反应窗与出牌宣布的联机契约", () => {
     );
   });
 
-  it("电脑即时让过识破后，座位副本继续出牌", () => {
+  it("电脑即时让过识破后，军情密探补牌计入奖励，出牌席能继续用新牌", () => {
     const authority = makeEngine(7);
     armPhase(authority, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-    giveJinnang(authority, 0, ["军情密探", "兵粮寸断"]);
+    giveJinnang(authority, 0, ["军情密探"]);
     giveJinnang(authority, 1, ["识破诡计"]);
+    setJinnangPiles(authority, ["急行令"], []);
     setBot(authority, 1, true);
-    const replica = seatReplicaForTest(authority, 1);
+    const { replicas, play } = trackJinnangAtAllSeats(authority);
+    const cash = authority.players.map((player) => player.cash);
+    play({ cardId: "军情密探" }, 1);
 
-    apply(authority, replica, { type: "useJinnang", cardId: "军情密探" });
-    const events = apply(authority, replica, {
-      type: "useJinnang",
-      cardId: "军情密探",
-      targets: [1],
-    });
-
-    expect(events).toContainEqual(
+    expect(replicas[1].snapshot.events).toContainEqual(
       expect.objectContaining({ kind: "reactionAnswered", seat: 1, use: false }),
     );
-    expect(events.filter((event) => event.kind === "jinnangPhaseResumed")).toMatchObject([
-      { turnPhase: "AwaitingJinnang" },
-    ]);
-    expect(replica.snapshot.turnPhase).toBe("AwaitingJinnang");
-    expect(replica.snapshot.players[0].jinnangHandCount).toBe(1);
+    expect(authority.matchStatistics.seats[0].cards).toMatchObject({
+      played: 1,
+      drawn: 0,
+      bonus: 1,
+    });
+    for (const { snapshot } of replicas) {
+      expect(snapshot.turnPhase).toBe("AwaitingJinnang");
+      expect(snapshot.jinnangDeckCount).toBe(0);
+      expect(snapshot.players.map((player) => player.cash)).toEqual(cash);
+      expect(snapshot.pendingDebt).toBeNull();
+      expect(snapshot.players[0].jinnangHandCount).toBe(1);
+    }
+    expect(replicas[0].snapshot.players[0].jinnangHand).toEqual(["急行令"]);
+    expect(replicas[1].snapshot.players[0].jinnangHand).toEqual([]);
+    expect(authority.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
   });
 
   it("识破与行军合批时，宣布和结果仍连到出牌时同格的两枚棋子", async () => {

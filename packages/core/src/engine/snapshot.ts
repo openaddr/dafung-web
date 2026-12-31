@@ -118,6 +118,7 @@ export interface GameSnapshot {
   // 不可泄——ADR-0016 count-only 档);弃牌堆内容公开(打出的牌本就明置)。
   jinnangDeck: string[];
   attackJinnangPlayed: number;
+  peekBonusDrawn: boolean;
   /** 选目标时保留的实际牌位。 */
   pendingJinnang: import("./jinnang-execution").PendingJinnang | null;
   pendingSkillSwap: PendingSkillSwap | null;
@@ -176,6 +177,7 @@ type DirectFields = Pick<
   | "winReason"
   | "currentDraftIndex"
   | "attackJinnangPlayed"
+  | "peekBonusDrawn"
   | "marchBonus"
   | "cityDamageBonus"
   | "jinnangSeq"
@@ -322,6 +324,7 @@ export const SNAPSHOT_FIELDS: readonly SnapshotFieldEntry[] = [
     },
   },
   scalar("attackJinnangPlayed"),
+  scalar("peekBonusDrawn"),
   {
     // 目标段中途从快照恢复所选牌位。
     key: "pendingJinnang",
@@ -640,6 +643,7 @@ export function restoreGameSnapshot(e: GameEngine, s: GameSnapshot): void {
   if (escrow !== null && !isTreasureSaleMode(escrow.mode))
     throw new Error("快照托管珍宝的交易方式缺失或无效");
   if (!Number.isFinite(s.marchBonus)) throw new Error("快照 marchBonus 缺失或无效");
+  if (typeof s.peekBonusDrawn !== "boolean") throw new Error("快照 peekBonusDrawn 缺失或无效");
   if (!Number.isSafeInteger(s.cityDamageBonus) || s.cityDamageBonus < 0)
     throw new Error("快照 cityDamageBonus 缺失或无效");
   if (

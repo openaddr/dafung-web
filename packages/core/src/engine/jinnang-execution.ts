@@ -83,6 +83,7 @@ export type JinnangTargetChange =
 /** 实际回合开始先摸锦囊，再按摸牌后的可用选项决定是否进入出牌阶段。 */
 export function beginTurnJinnang(g: GameEngine): void {
   g.attackJinnangPlayed = 0;
+  g.peekBonusDrawn = false;
   const player = g.activePlayer;
   if (player.skipNextDraw) {
     player.skipNextDraw = false;
@@ -729,12 +730,13 @@ export function executeJinnang(
       // 校验,此处不唯一 = 状态机 bug,当场炸出。
       if (targets.length !== 1) throw new Error("军情密探:宣布无唯一目标(状态机 bug)");
       const target = targets[0]!;
+      const hand = [...g.players[target].jinnangHand];
       emitGameEvent(g, userSeat, {
         kind: "peekApplied",
         viewerSeat: userSeat,
         targetSeat: target,
         cardId: def.id, // #1067:题名按目录回查,载荷带牌 id(UI 不硬编码牌名)
-        hand: [...g.players[target].jinnangHand],
+        hand,
       });
       g.dispatchMoment("PeekApplied", { subject: userSeat, targetSeat: target }); // 时机·PeekApplied:军情密探窥探生效(#456)
       // 窥探双方公开，peekApplied 中的牌面仅窥探者可见。
@@ -744,6 +746,10 @@ export function executeJinnang(
         `${user.guohao} 使用锦囊【军情密探】:窥探 ${g.players[target].guohao} 的锦囊`,
         `jinnangUse player=${user.id} card=${def.id} peek viewer=${userSeat} target=${target}`,
       );
+      if (hand.length > 0 && !g.peekBonusDrawn) {
+        g.peekBonusDrawn = true;
+        drawJinnangWithEvent(g, userSeat, def.effect.drawCount, "peek");
+      }
       break;
     }
     case "counter":

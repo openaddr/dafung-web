@@ -64,7 +64,7 @@ it("托管作罢单打投石后，制衡换牌会重算先前放弃的这张牌"
   botAct(game);
 
   expect(game.findOwner(city)).toBe(game.activePlayer);
-  expect(game.marchBonus).toBe(1);
+  expect(game.marchBonus).toBe(2);
   expect(game.turnPhase).toBe("Roll");
 });
 
@@ -79,7 +79,7 @@ it("托管从制衡选牌接手，换走只能援敌的增援，留住磨枪与�
   expect(game.pendingSkill).toBeNull();
   expect(game.findOwner(city)).toBe(game.activePlayer);
   expect(game.activePlayer.jinnangHand).toEqual(["半路杀出"]);
-  expect(game.marchBonus).toBe(1);
+  expect(game.marchBonus).toBe(2);
   expect(game.turnPhase).toBe("Roll");
 });
 

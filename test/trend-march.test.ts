@@ -28,7 +28,7 @@ it("急行千里只在第八、九轮给全桌加步，英姿额外回合重新�
   expect(march()).toMatchObject({ round: 7, seat: last, totalSteps: 1 });
   for (const cardId of ["急行令", "挟天子以令诸侯"])
     expect(game.submitCommand({ type: "useJinnang", cardId })).toBeUndefined();
-  expect(march()).toMatchObject({ round: 8, seat: first, die: 1, totalSteps: 4 });
+  expect(march()).toMatchObject({ round: 8, seat: first, die: 1, totalSteps: 5 });
   expect(march()).toMatchObject({ round: 8, seat: first, die: 7, totalSteps: 9 });
   expect(march()).toMatchObject({ round: 8, seat: last, totalSteps: 2 });
   expect(march()).toMatchObject({ round: 9, seat: first, totalSteps: 3 });

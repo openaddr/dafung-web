@@ -487,9 +487,9 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
   const sounds = recordAudio();
   const boardCard = () =>
     host.querySelector(".board-area .public-card-table")?.getAttribute("aria-label");
-  for (const count of [1, 2]) {
+  for (const [played, steps] of [2, 4].entries()) {
     click(TESTIDS.jinnangCard("急行令"));
-    expect(sounds).toHaveLength(count - 1);
+    expect(sounds).toHaveLength(played);
     click(TESTIDS.actionbarPlay);
     await time.settle();
     expect(liveBroadcast(rail)?.textContent).toBeUndefined();
@@ -497,10 +497,10 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
     await time.frames(cardImpactMs(true) + PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
     click(TESTIDS.pileTreasures);
     expect(boardCard()).toContain("急行令");
-    expect(plan()).toContain(`急行令+${count}`);
+    expect(plan()).toContain(`急行令+${steps}`);
     click(TESTIDS.pileBroadcast);
-    expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${count}`);
-    expect(host.querySelector(".seat-order")?.textContent).toBe(`+${count}`);
+    expect(liveBroadcast(rail)?.textContent).toContain(`急行令+${steps}`);
+    expect(host.querySelector(".seat-order")?.textContent).toBe(`+${steps}`);
     click(TESTIDS.jinnangToggle);
   }
   click(TESTIDS.actionbarPass);
@@ -510,13 +510,13 @@ it("急行千里和疾行掷骰前可查，双箭只累加已出急行令，结�
   await time.advance(AUTO_ROLL_DELAY_MS + 1);
   await act(nextFrame);
   expect(plan()).toBeUndefined();
-  expect(rail.textContent).toMatch(/骰 1\+4.*0\/5/);
+  expect(rail.textContent).toMatch(/骰 1\+6.*0\/7/);
   expect(sounds).toEqual(["marchBonus", "marchBonus", "stamp", "diceLand"]);
-  expect(rail.textContent).toMatch(/急行令\+2.*疾行\+1.*急行千里\+1/);
+  expect(rail.textContent).toMatch(/急行令\+4.*疾行\+1.*急行千里\+1/);
   expect(button(TESTIDS.actionButton("skip")).disabled).toBe(false);
   changeMotion("reduce");
   await time.settle();
-  expect(rail.textContent).toMatch(/骰 1\+4.*5\/5.*急行令\+2.*疾行\+1.*急行千里\+1/);
+  expect(rail.textContent).toMatch(/骰 1\+6.*7\/7.*急行令\+4.*疾行\+1.*急行千里\+1/);
 });
 
 it("旁观洛阳至卧龙岗，走完五格才揭晓购地、城数与扣款", async () => {
@@ -861,15 +861,15 @@ it("回都补给和摸牌分列，岁俸由席位读屏合计，接出急行令�
   const reading = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
   expect(reading()).toContain("岁俸到账 2 两");
   expect(own.textContent).not.toContain("岁俸");
-  expect(own.textContent?.match(/\+2(?!\d)/g)).toHaveLength(1);
-  expect(own.textContent).not.toMatch(/\+1(?!\d)/);
+  expect(own.querySelector(".seat-draw")?.textContent).toBe("+2");
+  expect(own.querySelector(".seat-order")).toBeNull();
   click(TESTIDS.jinnangCard("急行令"));
   click(TESTIDS.actionbarPlay);
   await time.settle();
   expect(own.textContent).toContain("+1000 两");
   expect(reading()).toContain("岁俸到账 2 两");
-  expect(own.textContent).not.toMatch(/\+2(?!\d)/);
-  expect(own.textContent).toMatch(/\+1(?!\d)/);
+  expect(own.querySelector(".seat-draw")).toBeNull();
+  expect(own.querySelector(".seat-order")?.textContent).toBe("+2");
 });
 
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {

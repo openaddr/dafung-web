@@ -12,10 +12,11 @@ import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessLobby } from "../../scripts/headless-lobby";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
+import { GUEST_LEVY_SEED } from "./guanzhong-opening";
 import { startProductionRoomServer } from "./production-server";
 import { eventFrame, isReceipt } from "./seat-frames";
 
-const opening = { seats: 2, seed: 25_058, target: 3100 };
+const opening = { seats: 2, seed: GUEST_LEVY_SEED, target: 3100 };
 const mapId = "guanzhong";
 const timeoutMs = 3_000;
 
