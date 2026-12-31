@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { formatMoney } from "@dafung/core/engine/money";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { Board } from "@dafung/core/engine/board";
@@ -194,21 +194,34 @@ function PublicCardFace({
   );
 }
 
-function useCardPosition(table: Parameters<typeof publicCardPlacement>[0]) {
+/** 重新选位要用牌面原尺寸，不能在上次的缩放结果上继续缩小。 */
+function unscaledCardSize(node: HTMLDivElement) {
+  const { width, height } = node.getBoundingClientRect();
+  const scale = Number(node.style.getPropertyValue("scale"));
+  return scale > 0 ? { width: width / scale, height: height / scale } : { width, height };
+}
+
+function useCardSlot() {
   const slot = useRef<HTMLDivElement>(null);
-  const [announcement] = useState(table);
   const [position, setPosition] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
+  const style = position
+    ? { left: position.left, top: position.top, scale: position.scale }
+    : undefined;
+  return { slot, position, style, setPosition };
+}
+
+function useCardPosition(table: PublicCardTable | Pick<PublicExploration, "kind" | "tileIndex">) {
+  const { slot, position, style, setPosition } = useCardSlot();
+  const [announcement] = useState(table);
   const targets = useRef(new Set<Element>());
   const place = useCallback(
     (board: Element) => {
       const node = slot.current!;
-      // 重新选位要用牌叠的原尺寸，不能在上次的缩放结果上继续缩小。
-      const { width, height } = node.getBoundingClientRect();
-      const scale = Number(node.style.getPropertyValue("scale"));
-      const size = scale > 0 ? { width: width / scale, height: height / scale } : { width, height };
-      setPosition(publicCardPlacement(announcement, size, readBoardOccupancy(board, node)));
+      setPosition(
+        publicCardPlacement(announcement, unscaledCardSize(node), readBoardOccupancy(board, node)),
+      );
     },
-    [announcement],
+    [announcement, slot, setPosition],
   );
   useLayoutEffect(() => {
     const board = slot.current!.closest(".board-area");
@@ -231,7 +244,7 @@ function useCardPosition(table: Parameters<typeof publicCardPlacement>[0]) {
       stop();
       resize.disconnect();
     };
-  }, [place]);
+  }, [slot, place]);
   useLayoutEffect(() => {
     const node = slot.current!;
     const board = node.closest(".board-area")!;
@@ -247,9 +260,6 @@ function useCardPosition(table: Parameters<typeof publicCardPlacement>[0]) {
     const occupied = opened.map((choice) => choice.getBoundingClientRect());
     if (boardClearance(node.getBoundingClientRect(), occupied) < 0) place(board);
   });
-  const style = position
-    ? { left: position.left, top: position.top, scale: position.scale }
-    : undefined;
   return { slot, position, style };
 }
 
@@ -262,10 +272,31 @@ function TradeNotice({
   snapshot: GameSnapshot;
   board: Board;
 }) {
-  const { slot, style, position } = useCardPosition({
-    kind: "treasure",
-    tileIndex: trade.tileIndex,
-  });
+  const { slot, position, style, setPosition } = useCardSlot();
+  const { tileIndex } = trade;
+  useLayoutEffect(() => {
+    const node = slot.current!;
+    const area = node.closest(".board-area");
+    if (!area) throw new Error("交涉卡缺少沙盘");
+    // 首次排版、横屏换向及逐笔收款改变牌面尺寸时，在绘制前贴回同一边。
+    const resize = new ResizeObserver(() => {
+      const bounds = area.getBoundingClientRect();
+      // 沙盘有可见面积时才会投影城格。恢复布局后由同一个观察器重测。
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      // 整城触区以城心对称。城匾、定位与升级读数会改变外层图形的边界。
+      const city = area.querySelector(`#bv-tiles ${TESTIDS.city(tileIndex)} .bv-city-press`)!;
+      const cities = new Map([[tileIndex, city.getBoundingClientRect()]]);
+      const next = publicCardPlacement({ kind: "trade", tileIndex }, unscaledCardSize(node), {
+        bounds,
+        cities,
+        occupied: [],
+      });
+      flushSync(() => setPosition(next));
+    });
+    resize.observe(area);
+    resize.observe(node);
+    return () => resize.disconnect();
+  }, [tileIndex, slot, setPosition]);
   return (
     <div
       ref={slot}
@@ -273,11 +304,7 @@ function TradeNotice({
       style={style}
       data-edge={position?.edge}
     >
-      <TreasureTransfer
-        transfer={trade}
-        snapshot={snapshot}
-        city={board.at(trade.tileIndex).name}
-      />
+      <TreasureTransfer transfer={trade} snapshot={snapshot} city={board.at(tileIndex).name} />
     </div>
   );
 }
@@ -865,7 +892,7 @@ export function NoticeBanner({
     <div className="notice-slot" data-testid={TESTIDS.noticeBanner}>
       {table === null && trade !== null && (
         <TradeNotice
-          key={`${trade.tileIndex}/${trade.kind}`}
+          key={`trade-${trade.tileIndex}`}
           trade={trade}
           snapshot={snapshot}
           board={board}

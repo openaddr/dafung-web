@@ -219,7 +219,11 @@ beforeAll(async () => {
       )
         throw new Error("卷轴未提交原决策点");
       this.e.submitCommand(cmd); // 引擎统一命令口:校验全在,违例当场抛(零兜底)
-      if (cmd.type === "resolveTreasureOwner" || cmd.type === "confirmBankruptcySettle") {
+      if (
+        cmd.type === "resolveTreasureOwner" ||
+        cmd.type === "confirmBankruptcySettle" ||
+        (cmd.type === "useJinnang" && cmd.cardId === null)
+      ) {
         this.receiveEvents();
       } else this.resync();
     }
@@ -2528,6 +2532,10 @@ describe("右栏珍宝交易", () => {
     for (const [seat, { cash, treasures }] of [guest, owner].entries())
       expect(controller.seatView.snapshot.players[seat]).toMatchObject({ cash, treasures });
 
+    await clock.advance(999);
+    expect(docQ(TESTIDS.treasureTransfer)).not.toBeNull();
+    await clock.advance(1);
+    expect(docQ(TESTIDS.treasureTransfer)).toBeNull();
     click(el.querySelector(TESTIDS.city(city.index))!);
     const record = cityTrades()!.textContent;
     expect(record).toContain(`第 ${visitTurn} 回合`);
@@ -2538,6 +2546,41 @@ describe("右栏珍宝交易", () => {
     click(el.querySelector(TESTIDS.city(start.index))!);
     expect(cityTrades() === null).toBe(true);
   });
+
+  it.each(["选牌再取消", "直接结束出牌"])(
+    "城主待答时保留宝匣，换席后%s立即收起拒售",
+    async (action) => {
+      const engine = seedEngine();
+      const [start, city] = unownedRoute(engine, 2);
+      giveJinnang(engine, 0, ["兵粮寸断"]);
+      grantProperty(engine, 1, city.propertyId, 1);
+      armPhase(engine, { activeIndex: 3, turnPhase: "Roll" });
+      placePlayer(engine, 3, start.index);
+      applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
+      expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+      const { controller } = mountScrolls(engine);
+      const transfer = () => docQ(TESTIDS.treasureTransfer)?.getAttribute("data-trade");
+      await clock.advance(10_000);
+      expect(transfer()).toBe("waiting");
+      await act(async () => {
+        engine.submitCommand({ type: "resolveTreasureOwner", action: { type: "skip" } });
+        controller.receiveEvents();
+      });
+      expect(transfer()).toBe("refused");
+      if (action === "直接结束出牌") {
+        click(docQ(TESTIDS.actionbarPass)!);
+        await settle();
+        expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+        expect(transfer()).toBeUndefined();
+        return;
+      }
+      click(docQ(TESTIDS.jinnangCard("兵粮寸断"))!);
+      expect(controller.seatView.jinnang?.selectedOption?.id).toBe("兵粮寸断");
+      expect(transfer()).toBeUndefined();
+      click(docQ(TESTIDS.actionbarCancel)!);
+      expect(transfer()).toBeUndefined();
+    },
+  );
 
   it("比价按原触点时长判定，长帧先派松手、移出和系统取消均不误选珍宝", async () => {
     const handles = startGame();
@@ -2788,6 +2831,7 @@ describe("右栏珍宝交易", () => {
     click(toggle);
     expect(waiting.textContent).toMatch(/现银 40 两.*缺口 60 两/);
     click(q(el, TESTIDS.jinnangToggle)!);
+    await clock.advance(10_000);
     expect(transfer()).toMatch(/汉中已升至三级.*胡饼托管.*魏待付蜀 100 两.*现银 40 两.*差 60 两/);
     const reward = () => q(el, TESTIDS.worldTrend)!.textContent;
     expect(reward()).not.toContain("成交补牌");
@@ -2851,6 +2895,8 @@ describe("右栏珍宝交易", () => {
     expect(snap().players[1].cash).toBe(60);
     expect(snap().players[1].treasures.map(({ id }) => id)).toEqual([HU_BING.id]);
     expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两，魏得陇望蜀 +20 两");
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(transfer()).toBeUndefined();
     expect(cityTrades()?.textContent).toMatch(/第 29 回合.*变卖后付清.*魏得胡饼.*蜀收.*100 两/);
     expect(cityTrades()!.children.length).toBe(1);
     click(docQ(T.scrollClose)!);
@@ -2894,6 +2940,7 @@ describe("右栏珍宝交易", () => {
     await settle();
     screen.cleanup();
     const resumed = mountScrolls(engine);
+    expect(docQ(TESTIDS.treasureTransfer)).toBeNull();
     click(resumed.el.querySelector(TESTIDS.city(tile))!);
     const records = [...cityTrades()!.children].map((entry) => entry.textContent);
     expect(records).toEqual([

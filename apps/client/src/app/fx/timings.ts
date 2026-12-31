@@ -451,6 +451,9 @@ export function holdReadout(ms: number, signal?: PlaybackSignal): Promise<void> 
 
 /** 界面反馈时长只随调试倍率 sc 缩放，独立于棋盘演出的追帧速度。 */
 export const UI = {
+  /** 沙盘交易在揭晓后留给玩家核对，附带收款等最后一笔到账再计时。 */
+  tradeResultMs: sc(1500),
+  tradeRefusedMs: sc(1000),
   /** F4 三屏统一提示 TTL(gameStore.pushHint / netStore.pushHint 单一口径)。 */
   get hintTtlMs() {
     return sc(1800);
