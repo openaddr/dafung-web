@@ -3,11 +3,12 @@ import { cityStage } from "@app/fx/city-visibility";
 import { useFxStore } from "@app/fx/fxStore";
 import type { MarchReadout } from "@app/fx/presentation";
 import type { PublicActionGroup } from "@app/fx/public-actions";
-import type { GameSnapshot } from "@app/store/gameStore";
+import type { GameSnapshot, SeatView } from "@app/store/gameStore";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { marchArrivalVerb, marchBonusText, marchReceiptText } from "./MarchPanel";
 import { reactionAnnouncement } from "./reaction-play";
 import type { SeatRoles, useSeatDecisions } from "./seat-roles";
+import { useTurnOpening } from "./TurnOpening";
 
 /** 只说这一拍的城况。亮牌报告牌序和判词，席位报告实际到账。 */
 function cityChange(frame: StrikeFrame, grouped: boolean) {
@@ -107,45 +108,56 @@ function waitingForResponse(reaction: GameSnapshot["pendingReaction"], board: Se
 /** 随对局常驻。切页、查账和滚动不会重挂实时区，也不从历史行动补读。 */
 export function MatchAnnouncements({
   active,
+  inspecting,
   visit,
   board,
   settlements,
-  observerWindow,
-  turnLabel,
+  seatView,
+  roles,
+  interrupted,
   next,
-  preparation,
 }: {
   active: boolean;
+  inspecting: boolean;
   visit: Visit;
   board: SeatBoard;
   settlements: readonly PublicActionGroup[];
-  observerWindow: GameSnapshot["pendingReaction"];
-  turnLabel: string | null;
+  seatView: SeatView;
+  roles: SeatRoles;
+  interrupted: boolean;
   next: string | null;
-  preparation: SeatRoles["marchOrder"];
 }) {
   const frame = useFxStore((s) => s.strike.frame);
   const march = useFxStore((s) => s.marchReadout);
   const moving = useFxStore((s) => visit !== null && s.marching.has(visit.visitor.id));
+  const observerWindow = seatView.reaction?.asked ? null : seatView.snapshot.pendingReaction;
+  const opening = useTurnOpening(seatView, roles, interrupted);
   return (
-    <div
-      className="sr-only"
-      role="status"
-      aria-live={active ? "polite" : "off"}
-      aria-atomic="false"
-    >
-      <span>{turnLabel}</span>
-      <span>{next}</span>
-      <span>{!march && preparation && `行军准备，${preparation.text}`}</span>
-      {waitingForResponse(observerWindow, board)}
-      <span>{marchChange(march, moving ? null : visit)}</span>
-      <span>
-        <LandingResult settlements={settlements} />
-      </span>
-      {frame &&
-        strikeFrames(frame).map((city) => (
-          <span key={city.strike.tileIndex}>{cityChange(city, frame.group !== undefined)}</span>
-        ))}
-    </div>
+    <>
+      {opening.stamp}
+      {/* 快查不移焦，只有本席交棒仍可读。收印和退出快查都不更新这句话。 */}
+      <div className="sr-only" role="status" aria-live={active ? "polite" : "off"}>
+        {opening.announcement}
+      </div>
+      <div
+        className="sr-only"
+        role="status"
+        aria-live={active && !inspecting ? "polite" : "off"}
+        aria-atomic="false"
+      >
+        <span>{opening.announcement === null && roles.turnLabel}</span>
+        <span>{next}</span>
+        <span>{!march && roles.marchOrder && `行军准备，${roles.marchOrder.text}`}</span>
+        {waitingForResponse(observerWindow, board)}
+        <span>{marchChange(march, moving ? null : visit)}</span>
+        <span>
+          <LandingResult settlements={settlements} />
+        </span>
+        {frame &&
+          strikeFrames(frame).map((city) => (
+            <span key={city.strike.tileIndex}>{cityChange(city, frame.group !== undefined)}</span>
+          ))}
+      </div>
+    </>
   );
 }

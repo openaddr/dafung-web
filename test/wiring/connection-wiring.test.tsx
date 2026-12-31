@@ -20,6 +20,7 @@ import { createDice } from "@dafung/core/engine/dice";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { Motion } from "@dafung/core/engine/theme";
+import { AUTO_ROLL_DELAY_MS } from "@dafung/core/engine/timings";
 import {
   armBankrupt,
   armDebt,
@@ -61,6 +62,7 @@ import {
   nextFrame,
   PUBLIC_CARDS,
   setCatchupScale,
+  UI,
 } from "@app/fx/timings";
 import { BoundarySocket } from "./boundary-socket";
 import { SCROLL_TESTIDS } from "@app/screens/game/scroll/testids";
@@ -982,19 +984,170 @@ it("旁观席收到牌库最后一张的消息，播放摸牌时才更新张数"
   expect(count()).toBe("1");
 });
 
-it("行军后接额外回合，合批摸到寻宝和略胜一筹并打完，旁观席依次读到空手、两张、空手", async () => {
-  // 由第 1 席实际首动。首回合的 turnStarted 也要能从归座日志还原。
+const turnOpening = () => container.querySelector(`[data-testid="${TESTIDS.turnOpening}"]`);
+
+it("最后一席建都后首动交给本席，减动也只提醒一次，切页和校准不重播", async () => {
+  device().prefersReducedMotion = "reduce";
+  const game = startAuthority(2);
+  game.pickCapital(game.currentSetupPlayerIndex, game.offeredCapitals[0]);
+  const { deliver, clock, socket, summary } = await mountSettlement(game);
+  expect(turnOpening()).toBeNull();
+  game.pickCapital(game.currentSetupPlayerIndex, game.offeredCapitals[0]);
+  await deliver(game.gameEvents);
+  expect(turnOpening()?.textContent).toBe("你的回合");
+  expect(liveNotices("你的回合")).toHaveLength(1);
+  await clock.advance(UI.turnOpeningMs / 2);
+  changeMotion("no-preference");
+  expect(turnOpening()?.hasAttribute("data-motion")).toBe(false);
+  await clock.advance(UI.turnOpeningMs / 2);
+  expect(turnOpening()).toBeNull();
+  expect(liveNotices("你的回合")).toHaveLength(1);
+  await click(TESTIDS.pileTreasures);
+  await act(async () => socket.receive(summary()));
+  expect(turnOpening()).toBeNull();
+});
+
+it("托管中开始的本席回合，收回操作权也不补报", async () => {
   const game = playingAuthority(1, ["甲", "乙"]);
-  armPhase(game, { turnPhase: "AwaitingJinnang" });
-  giveJinnang(game, 0, ["挟天子以令诸侯"]);
+  const { socket } = await mountSettlement(game);
+  beginGameEventBatch(game);
+  game.endTurn();
+  await act(async () =>
+    socket.receive({
+      ...seatEventBatch(game, 1),
+      autopilot: { decisionPoint: "代打", on: true },
+    }),
+  );
+  expect(turnOpening()).toBeNull();
+  await act(async () =>
+    socket.receive({
+      ...seatEventBatch(game, 1, []),
+      autopilot: { decisionPoint: "收回", on: false },
+    }),
+  );
+  expect(turnOpening()).toBeNull();
+  expect(liveNotices("你的回合")).toHaveLength(0);
+});
+
+it("快查跨过交棒时只报本席开场，关闭快查沿用同一条读屏", async () => {
+  const game = playingAuthority(1, ["甲", "乙"]);
+  const { deliver } = await mountSettlement(game);
+  act(() =>
+    container
+      .querySelector(TESTIDS.city(0))!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true })),
+  );
+  const title = control(SCROLL_TESTIDS.scrollTitle);
+  expect(document.activeElement === title).toBe(true);
+  beginGameEventBatch(game);
+  game.endTurn();
+  await deliver(game.gameEvents);
+  expect(document.activeElement === title).toBe(true);
+  expect(turnOpening()?.textContent).toBe("你的回合");
+  const notices = liveNotices("你的回合");
+  expect(notices).toHaveLength(1);
+  await click(SCROLL_TESTIDS.scrollClose);
+  expect(liveNotices("你的回合")[0]).toBe(notices[0]);
+});
+
+function reservedExtraTurn(seed: number, deck: string[]) {
+  const game = playingAuthority(seed, ["甲", "乙"]);
+  const actor = game.activeIndex;
+  const owner = 1 - actor;
+  giveJinnang(game, actor, ["挟天子以令诸侯"]);
+  giveJinnang(game, owner, []);
+  giveTreasure(game, owner, []);
+  const [start, landing] = unownedRoute(game, 2);
+  placePlayer(game, actor, start.index);
+  grantProperty(game, owner, landing.propertyId, 1);
+  pinDice(game, "march", [1]);
+  setJinnangPiles(game, deck, []);
+  game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+  return game;
+}
+
+it("同席额外回合随新手牌交棒，首触直接选牌，撤选不重播", async () => {
+  const game = reservedExtraTurn(2, ["急行令", "寻宝"]);
+  const { socket } = await mountSettlement(game);
+  expect(turnOpening()).toBeNull();
+  game.submitCommand({ type: "rollAndMove" });
+  await act(async () =>
+    socket.receive({
+      ...seatEventBatch(game, 1),
+      decisionPoint: "再动出牌",
+      decisionOptions: { kind: "playJinnang" },
+    }),
+  );
+  expect(turnOpening()?.textContent).toBe("你的额外回合");
+  expect(liveNotices("你的额外回合")).toHaveLength(1);
+  const card = TESTIDS.jinnangCard("急行令");
+  await click(card);
+  expect(control(card).getAttribute("aria-pressed")).toBe("true");
+  expect(turnOpening()).toBeNull();
+  await click(card);
+  expect(turnOpening()).toBeNull();
+});
+
+it("上席最后一批追帧后已排空，本席收到出牌授权立即提示交棒", async () => {
+  const game = playingAuthority(1, ["甲", "乙"]);
+  giveJinnang(game, 0, ["急行令"]);
   giveJinnang(game, 1, []);
-  giveTreasure(game, 1, []);
+  const { socket, clock } = await mountSettlement(game);
+  expect(game.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
+  await act(async () => {
+    socket.receive(seatEventBatch(game, 1));
+    await clock.advance(LAG.ageMs, { stalled: true });
+  });
+  expect(controller.fxBusy).toBe(false);
+  beginGameEventBatch(game);
+  game.endTurn();
+  await act(async () =>
+    socket.receive({
+      ...seatEventBatch(game, 1),
+      decisionPoint: "交棒出牌",
+      decisionOptions: { kind: "playJinnang" },
+    }),
+  );
+  expect(turnOpening()?.textContent).toBe("你的回合");
+});
+
+it("上席还在行军，本席直接结束出牌后回合旗和读屏不再退回上席", async () => {
+  const game = playingAuthority(1, ["甲", "乙"]);
   const [start, landing] = unownedRoute(game, 2);
   placePlayer(game, 0, start.index);
   grantProperty(game, 1, landing.propertyId, 1);
+  giveTreasure(game, 1, []);
+  giveJinnang(game, 1, ["急行令"]);
+  armPhase(game, { turnPhase: "Roll" });
   pinDice(game, "march", [1]);
-  setJinnangPiles(game, ["略胜一筹", "寻宝"], []);
-  game.submitCommand({ type: "useJinnang", cardId: "挟天子以令诸侯" });
+  const { socket, clock, deliver } = await mountSettlement(game);
+  expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+  await act(async () =>
+    socket.receive({
+      ...seatEventBatch(game, 1),
+      decisionPoint: "交棒出牌",
+      decisionOptions: { kind: "playJinnang" },
+    }),
+  );
+  const turn = () => control(TESTIDS.seatLocate(1)).getAttribute("aria-label");
+  expect(turn()).toContain("当前回合 2");
+  expect(turnOpening()?.textContent).toBe("你的回合");
+  const notices = liveNotices("你的回合");
+  expect(notices).toHaveLength(1);
+  await click(TESTIDS.actionbarPass);
+  expect(game.submitCommand({ type: "useJinnang", cardId: null })).toBeUndefined();
+  await deliver(game.gameEvents);
+  expect(turn()).toContain("当前回合 2");
+  expect(liveNotices("你的回合")[0]).toBe(notices[0]);
+  await act(nextFrame);
+  await clock.frames(MARCH.maxSegMs);
+  expect(liveNotices("你的回合")[0]).toBe(notices[0]);
+  expect(turnOpening()).toBeNull();
+});
+
+it("行军后接额外回合，合批摸到寻宝和略胜一筹并打完，旁观席依次读到空手、两张、空手", async () => {
+  // 由第 1 席实际首动。首回合的 turnStarted 也要能从归座日志还原。
+  const game = reservedExtraTurn(1, ["略胜一筹", "寻宝"]);
   const { deliver, clock } = await mountSettlement(game);
   const actor = () => control(TESTIDS.seatLocate(0)).getAttribute("aria-label");
   expect(actor()).toContain("已预约额外回合");
@@ -1020,23 +1173,33 @@ it("行军后接额外回合，合批摸到寻宝和略胜一筹并打完，旁�
   await clock.frames(MARCH.maxSegMs);
   expectHand(2);
   expect(actor()).toContain("当前回合 2，额外回合");
+  expect(turnOpening()).toBeNull();
+  expect(liveNotices("你的额外回合")).toHaveLength(0);
   expect(actor()).not.toContain("已预约");
   expect(control(TESTIDS.seatRail).querySelector("[aria-current]")).toBeNull();
   await clock.advance(FX.handDrawMs);
   expectHand(0);
 });
 
-it("兵粮寸断生效和跳过摸牌合批时，行军途中仍可读中计状态，跳过时才撤下", async () => {
-  const game = playingAuthority(2, ["甲", "乙"]);
+it.each([
+  { seed: 2, hand: ["急行令"], viewer: "旁观席" },
+  { seed: 1, hand: [], viewer: "本席" },
+  { seed: 1, hand: [], viewer: "本席已自动掷骰" },
+])("兵粮寸断合批，落位才交棒并显示跳过摸牌（$viewer）", async ({ seed, hand, viewer }) => {
+  const crossBatch = viewer === "本席已自动掷骰";
+  const game = playingAuthority(seed, crossBatch ? ["甲", "乙", "丙"] : ["甲", "乙"]);
   const actor = game.activeIndex;
   const target = 1 - actor;
   giveJinnang(game, actor, ["兵粮寸断"]);
-  giveJinnang(game, target, ["急行令"]);
+  giveJinnang(game, target, [...hand]);
   giveTreasure(game, target, []);
-  const [start, landing] = unownedRoute(game, 2);
+  const [start, landing, , , , next] = unownedRoute(game, 6);
   placePlayer(game, actor, start.index);
   grantProperty(game, target, landing.propertyId, 1);
-  pinDice(game, "march", [1]);
+  placePlayer(game, target, start.index);
+  giveTreasure(game, actor, []);
+  grantProperty(game, actor, next.propertyId, 1);
+  pinDice(game, "march", [1, 5]);
   armPhase(game, { turnPhase: "AwaitingJinnang" });
   const { deliver, clock, sounds } = await mountSettlement(game);
   const card = { type: "useJinnang", cardId: "兵粮寸断" } as const;
@@ -1052,10 +1215,28 @@ it("兵粮寸断生效和跳过摸牌合批时，行军途中仍可读中计状�
   expect(sounds).not.toContain("skipDraw");
   await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
   expect(useFxStore.getState().marchReadout?.stage).toBe("moving");
-  expect(label()).toContain(`锦囊 1 张，兵粮寸断，${source}施计，跳过下次摸牌阶段`);
+  expect(turnOpening()).toBeNull();
+  expect(label()).toContain(`锦囊 ${hand.length} 张，兵粮寸断，${source}施计，跳过下次摸牌阶段`);
+  if (crossBatch) {
+    await clock.advance(AUTO_ROLL_DELAY_MS);
+    expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    expect(game.activeIndex).toBe(2);
+    await deliver(game.gameEvents);
+    expect(turnOpening()).toBeNull();
+    await act(nextFrame);
+    await clock.frames(MARCH.maxSegMs);
+    expect(label()).toContain("当前回合 2");
+    expect(turnOpening()?.textContent).toBe("你的回合");
+    expect(liveNotices("你的回合")).toHaveLength(1);
+    return;
+  }
   await act(nextFrame);
   await clock.frames(MARCH.maxSegMs);
-  expect(label()).toContain(`锦囊 1 张，兵粮寸断，${source}施计，已跳过摸牌阶段`);
+  expect(label()).toContain(`锦囊 ${hand.length} 张，兵粮寸断，${source}施计，已跳过摸牌阶段`);
+  if (viewer === "本席") {
+    expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
+    expect(turnOpening()?.textContent).toBe("你的回合");
+  } else expect(turnOpening()).toBeNull();
   expect(label()).not.toContain("跳过下次摸牌");
   expect(sounds.filter((event) => event === "skipDraw" || event === "jinnangDraw")).toEqual([
     "skipDraw",
@@ -1801,6 +1982,8 @@ it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦�
     });
   });
   expect(control(TESTIDS.actionbarPass).disabled).toBe(false);
+  expect(turnOpening()).toBeNull();
+  expect(liveNotices("你的回合")).toHaveLength(0);
   expect(control(TESTIDS.pileBroadcast).getAttribute("aria-selected")).toBe("true");
   await click(TESTIDS.jinnangToggle);
   await click(TESTIDS.jinnangCard("急行令"));

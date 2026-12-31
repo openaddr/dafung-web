@@ -326,6 +326,15 @@ export interface ActionProgress {
   readonly marching: boolean;
 }
 
+/** 只为本席提取。交棒可先于上一手行军结束，不推进该段行军的公开进度。 */
+export interface TurnOpeningEvent {
+  readonly kind: "turnOpening";
+  readonly gameId: string;
+  readonly seat: number;
+  readonly round: number;
+  readonly turn: number;
+}
+
 /** 本席按实扣牌位跟踪新牌，旁观席只接收实际张数。 */
 export interface HandDrawEvent {
   readonly kind: "handDraw";
@@ -400,6 +409,7 @@ export type PresentationEvent = PresentationCue & {
 };
 type PresentationCue =
   | { kind: "roundOpened" }
+  | TurnOpeningEvent
   | HandDrawEvent
   | { kind: "drawStatus"; seat: number; skipNextDraw: boolean }
   | CapitalFounding
@@ -524,6 +534,7 @@ export interface FxSink {
   playFireHit(play: () => void, shield: boolean): void;
   /** 实扣、易主和接选共用同一次命中。静音或切后台后失效。 */
   deferHit(loss: StrikeLoss): (() => void) | undefined;
+  showTurnOpening(event: TurnOpeningEvent): void;
   showHandDraw(event: HandDrawEvent): void;
   /** 轮末收益与立即对齐的攻城奖励在席位归账。 */
   playCoin(payment: CityIncome | StrikeGroup | StrikeLoss): void;

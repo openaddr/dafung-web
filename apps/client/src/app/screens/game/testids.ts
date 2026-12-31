@@ -14,6 +14,7 @@ export const TESTIDS = {
   settingsUnreadDot: "settings-unread-dot",
   /** 席位格列容器,一人一格。 */
   seatRail: "seat-rail",
+  turnOpening: "turn-opening",
   /** 对手席位格(seat=绝对座位号);自机格单挂 seatSelf。 */
   seat: (seat: number) => `seat-${seat}` as const,
   seatCash: (seat: number) => `seat-cash-${seat}` as const,

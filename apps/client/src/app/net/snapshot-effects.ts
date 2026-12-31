@@ -23,6 +23,7 @@ import type {
   PresentationEvent,
   SeatChange,
   TreasureExplorationEvent,
+  TurnOpeningEvent,
 } from "@app/fx/presentation";
 import { inspectedPayments, type StrikeAlignment } from "@app/fx/settlement-reading";
 import { duelTies, PublicActions } from "@app/fx/public-actions";
@@ -102,6 +103,7 @@ export class SnapshotEffects {
   private readonly queued = new Set<QueuedChunk>();
   private readonly alignedSupplies = new WeakSet<CapitalSupply>();
   private readonly alignedExplorations = new WeakSet<TreasureExplorationEvent>();
+  private readonly alignedOpenings = new WeakSet<TurnOpeningEvent>();
   /** 表现事件已带定格锚点（ADR-0029），sink 不依赖引擎。 */
   private readonly fxSink = createEngineSink();
   private publicCardsTiming = { readUntil: 0 };
@@ -122,6 +124,21 @@ export class SnapshotEffects {
   /** 表现队列是否仍在播放(快照数据已落地,但骰子/行军/横幅未完)。 */
   get playing(): boolean {
     return this.queued.size > 0;
+  }
+
+  /** 出牌决策可以先于上席行军。只提前交接本次开场，托管或已越过的旧回合不补报。 */
+  alignTurnOpening(turn: number, silent: boolean): void {
+    for (const chunk of this.queued) {
+      for (let i = chunk.nextEvent; i < chunk.events.length; i++) {
+        const cue = chunk.events[i];
+        if (cue.kind !== "turnOpening" || this.alignedOpenings.has(cue)) continue;
+        this.alignedOpenings.add(cue);
+        if (silent || cue.turn !== turn || isSnapPinned()) continue;
+        void present([cue], this.fxSink).catch((error: unknown) =>
+          this.playbackFailed(chunk, cue.gameId, cue.kind, error),
+        );
+      }
+    }
   }
 
   /** 限时应答或本席已开始操作。只交还当前和排队的退场，不影响结算与判胜。 */
@@ -579,6 +596,8 @@ export class SnapshotEffects {
       if (finale !== null && fx.victoryPresentation === finale.pending)
         fx.setVictoryPresentation(finale.scroll());
       if (!this.playing) {
+        // 新的出牌授权可先于下一批出队交棒，不能沿用队尾的追帧倍率。
+        setCatchupScale(1);
         useFxStore.getState().playback.drain();
         this.onIdle?.();
       }
@@ -631,17 +650,21 @@ export class SnapshotEffects {
         }
       })
       .then(settle, (error: unknown) => {
-        console.error("[SnapshotEffects] 表现播放异常:", error);
-        // 恢复或换局已交还旧批，迟到的异常不能碰新棋盘。当前批失败时必须一并
-        // 交还提前锚定的棋子和待揭晓的收支，否则队列虽空，棋子却永久停在起点。
-        if (!this.queued.has(chunk)) return;
         const action = chunk.nextEvent === 0 ? "准备" : chunk.events[chunk.nextEvent - 1].kind;
-        this.snapQueue();
-        this.onPlaybackError?.(gameId, `演出中断 · ${action} · ${String(error)}`);
-        this.onIdle?.();
+        this.playbackFailed(chunk, gameId, action, error);
       });
     // 行军锚定可同步触发局面发布，先登记同批探宝。
     anchorMarches(presentation, this.fxSink);
+  }
+
+  private playbackFailed(chunk: QueuedChunk, gameId: string, action: string, error: unknown) {
+    console.error("[SnapshotEffects] 表现播放异常:", error);
+    // 恢复或换局已交还旧批，迟到的异常不能碰新棋盘。当前批失败时必须一并
+    // 交还提前锚定的棋子和待揭晓的收支，否则队列虽空，棋子却永久停在起点。
+    if (!this.queued.has(chunk)) return;
+    this.snapQueue();
+    this.onPlaybackError?.(gameId, `演出中断 · ${action} · ${String(error)}`);
+    this.onIdle?.();
   }
 
   /** 出队点判档(#610 落地挂点,present 前):瞬空钉住(#1254)一律走吸附档;其余按
@@ -674,6 +697,7 @@ export class SnapshotEffects {
       marches: chunk.marches,
       alignedSupplies: this.alignedSupplies,
       alignedExplorations: this.alignedExplorations,
+      alignedOpenings: this.alignedOpenings,
       strikeSignal: chunk.strikeSignal,
       queuedAfter: (matches) => {
         let after = false;

@@ -21,6 +21,7 @@ import {
   nextFrame,
   PUBLIC_CARDS,
   siegeWeapon,
+  UI,
 } from "./timings";
 import type {
   BankruptcyExitEvent,
@@ -38,6 +39,7 @@ import type {
   PresentationEvent,
   SealEvent,
   TreasureExplorationEvent,
+  TurnOpeningEvent,
 } from "./presentation";
 import {
   cityAidSound,
@@ -325,6 +327,10 @@ function keepSiegeResults(set: StoreApi<FxState>["setState"], frame: StrikeFrame
 
 interface FxState extends TimedQueues, PlaybackState {
   playback: PlaybackProgress;
+  /** 收印后仍记住已交棒的回合，避免读屏换回同一手的国号。 */
+  turnOpening: { event: TurnOpeningEvent; display: "motion" | "still" | "dismissed" } | null;
+  showTurnOpening(event: TurnOpeningEvent): void;
+  retireTurnOpening(event: TurnOpeningEvent): void;
   handDraws: HandDraws;
   /** 首批建都等可见棋盘翻签。其余各席沿用同一表现队列。 */
   capitals: {
@@ -554,6 +560,7 @@ export function queuePendingReceipts(events: readonly PresentationEvent[], first
 function emptyFx() {
   return {
     progress: null,
+    turnOpening: null,
     pendingSeatChanges: [],
     handDraws: new HandDraws(),
     cashBaselineId: 0,
@@ -596,6 +603,15 @@ function emptyFx() {
 export const useFxStore = create<FxState>()(
   subscribeWithSelector((set, get) => ({
     ...emptyFx(),
+    showTurnOpening(event) {
+      set({ turnOpening: { event, display: prefersReducedMotion() ? "still" : "motion" } });
+      expireAfter(() => get().retireTurnOpening(event), UI.turnOpeningMs);
+    },
+    retireTurnOpening(event) {
+      const { turnOpening } = get();
+      if (turnOpening?.event === event && turnOpening.display !== "dismissed")
+        set({ turnOpening: { event, display: "dismissed" } });
+    },
     playback: new PlaybackProgress(get, set, (changed) =>
       retireSiegeResults(set, (tile) => tile === changed),
     ),
@@ -924,8 +940,11 @@ export const useFxStore = create<FxState>()(
 
     // 已经静读的牌叠、末段和落点继续留在原位。关掉减动后只允许新事件起动。
     freezeBoardMotion() {
-      const { publicCards, marchArrival, marchReadout, seals } = get();
+      const { publicCards, marchArrival, marchReadout, seals, turnOpening } = get();
       set({
+        ...(turnOpening?.display === "motion" && {
+          turnOpening: { event: turnOpening.event, display: "still" },
+        }),
         publicCards: publicCards && {
           ...publicCards,
           enter: null,

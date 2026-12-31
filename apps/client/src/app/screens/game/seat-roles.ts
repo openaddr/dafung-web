@@ -7,6 +7,7 @@ import { seatDraw, visibleDraw } from "@app/fx/hand-draw";
 import { strikeFrames, type StrikeFrame } from "@app/fx/city-strike";
 import { contestSettling } from "@app/fx/contest-standings";
 import { visibleActions } from "@app/fx/action-visibility";
+import type { TurnOpeningEvent } from "@app/fx/presentation";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import { pendingMarchOrder } from "./MarchPanel";
 import type { useMatchSeats } from "./match-seats";
@@ -162,10 +163,11 @@ export function useSeatDecisions(
 
 /** 实际回合由开场和公开进度确定。轮末借用末席的回合号，决胜拼点和选技没有回合旗。 */
 function visibleTurnOf(
-  { snapshot, decisionPoint, autopilotOn }: SeatView,
+  { snapshot, decisionPoint, autopilotOn, seat }: SeatView,
   { trade, confirmed }: ReturnType<typeof useSeatDecisions>,
   { progress, playback }: Seats,
   groups: readonly PublicActionGroup[],
+  opening: TurnOpeningEvent | null,
 ) {
   const liveWindow = snapshot.pendingReaction?.view;
   const presenting =
@@ -174,20 +176,30 @@ function visibleTurnOf(
     trade === null &&
     confirmed === null &&
     (decisionPoint === null || autopilotOn);
-  const visibleRound = presenting ? progress.round : snapshot.round;
+  // 出牌授权已经交棒。结束出牌进入自动掷骰时不退回上一席，旧路上的账目仍按进度揭晓。
+  const handed =
+    presenting &&
+    opening !== null &&
+    opening.gameId === snapshot.gameId &&
+    opening.seat === seat &&
+    opening.turn > progress.turn;
+  const visible = handed ? opening : presenting ? progress : null;
+  const visibleRound = visible === null ? snapshot.round : visible.round;
   const choosingSkills =
     snapshot.turnPhase === "AwaitingRoundSkillDraft" && visibleRound === snapshot.round;
-  const number = presenting ? progress.turn : snapshot.turnNumber;
+  const number = visible === null ? snapshot.turnNumber : visible.turn;
   const group = visibleActions(groups, presenting ? progress : null).find(
     (entry) => entry.kind === "turn" && entry.turn === number,
   );
   // 回合摸牌只留到下一次行动，跟随公开进度，不读取最终持牌数。
   const draw = group && visibleDraw(group.actions[0], progress?.seq, playback.pending);
-  const owner = presenting
-    ? group?.actions.some(({ id }) => id === progress.actionId)
-      ? group.seat
-      : undefined
-    : snapshot.activeIndex;
+  const owner = handed
+    ? seat
+    : presenting
+      ? group?.actions.some(({ id }) => id === progress.actionId)
+        ? group.seat
+        : undefined
+      : snapshot.activeIndex;
   const outsideTurn =
     choosingSkills ||
     owner === undefined ||
@@ -198,7 +210,9 @@ function visibleTurnOf(
       ? {
           seat: owner,
           number,
-          extra: group?.extra === true,
+          extra: handed
+            ? groups.some((entry) => entry.kind === "turn" && entry.turn === number && entry.extra)
+            : group?.extra === true,
           // 公开自用的挟天子以令诸侯只预约下一回合，实际开始才切换回合号。
           reserved:
             group?.actions.some(
@@ -229,11 +243,13 @@ export function useSeatRoles(
   opening: CapitalPickPresentation | null,
 ) {
   const { snapshot, seat: self } = view;
+  const handed = useFxStore(({ turnOpening }) => turnOpening && turnOpening.event);
   const { turn, draw, presenting, marchOrder, ...timeline } = visibleTurnOf(
     view,
     decisions,
     seats,
     groups,
+    handed,
   );
   const { sources, mover } = useSeatSources(seats.playback.frame);
   const { handChanges } = seats;

@@ -1,0 +1,62 @@
+/* 两翼和安全边距已从沙盘扣除。矮屏按高度收字，窄屏给六字印文留足宽度。 */
+.turn-opening {
+  --board-space: calc(var(--safe-width) - var(--seat-rail-width) - var(--match-wing-width));
+  --gilt: linear-gradient(90deg, transparent, var(--color-gold) 35% 65%, transparent);
+  position: absolute;
+  z-index: 3;
+  top: 31%;
+  left: 50%;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  width: max-content;
+  padding: 0.28em 0.8em;
+  pointer-events: none;
+  user-select: none;
+  font: clamp(13px, min(var(--board-space) / 10, var(--safe-height) * 0.08), 34px) / 1.1
+    var(--font-brush);
+  letter-spacing: 0.065em;
+  color: var(--color-gold-bright);
+  text-shadow: 0 2px 2px var(--color-bg-deep);
+  background:
+    var(--gilt) center top / 90% 1px no-repeat,
+    var(--gilt) center bottom / 90% 1px no-repeat,
+    linear-gradient(
+      90deg,
+      transparent,
+      var(--color-bg-deep) 17%,
+      var(--color-panel) 50%,
+      var(--color-bg-deep) 83%,
+      transparent
+    );
+}
+
+.turn-opening::before,
+.turn-opening::after {
+  content: "";
+  width: 0.2em;
+  height: 0.2em;
+  rotate: 45deg;
+  background: var(--color-gold);
+}
+
+.turn-opening[data-motion] {
+  animation: turn-opening var(--ease-out) both;
+}
+
+@keyframes turn-opening {
+  0% {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+  15%,
+  80% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-0.15em);
+    opacity: 0;
+  }
+}
