@@ -332,7 +332,7 @@ function CityDefensePaint({
       ...(rescale && { "--bar-end-width": `${endWidth}px` }),
       animationDuration: `${transition.duration}ms`,
     } as CSSProperties);
-  // 降级时先在空槽刻出新一级的量程，下一拍才整排落下满防。
+  // 降级时先在空槽刻出新等级的量程，下一拍才显示击穿后的余防。
   const emptyScale = lowered && defense === 0;
   const range = emptyScale
     ? fullDefenseOf(level)
@@ -566,7 +566,7 @@ export function CityDefenseReadout({
   // 「19→20」等操作预览保留墨字纸边。当前值在薄条下共用墨底，收口不超过原有留位。
   const changePreview = typeof value === "string";
   const center = (-reserve / 2) * scale;
-  // 保城数字不挪位，印只占角框以右的空位。回满时数字与原主印按同一比例收窄。
+  // 保城数字不挪位，印只占角框以右的空位。降级后数字与原主印按同一比例收窄。
   const cornerScale = Math.min(1, width / 70);
   const sealScale = protection
     ? Math.min(1, (width / 2 - center - 12 * cornerScale) / (sealWidth + 1))
@@ -574,7 +574,7 @@ export function CityDefenseReadout({
   return (
     <>
       {!changePreview && <ReadoutSurface width={width} />}
-      {/* 只有保住最后一点才收拢金角框。降级回满只留原主席色，与易主换印区分。 */}
+      {/* 只有保住最后一点才收拢金角框。降级只留原主席色，与易主换印区分。 */}
       {seal && (
         <g
           data-city-protection={protection ? "" : undefined}

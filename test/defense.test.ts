@@ -1,6 +1,7 @@
 // 城池持有、升级、受击与快照恢复时的防御值。
 import { describe, it, expect } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
+import { settleCityDamageMoments } from "@dafung/core/engine/city-damage-moments";
 import { applyCityDamage, fullDefenseOf, resetToFull } from "@dafung/core/engine/defense";
 import { buy } from "@dafung/core/engine/economy";
 import { findHolding } from "@dafung/core/engine/player";
@@ -19,6 +20,7 @@ import {
 import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import { freeProperty } from "./city-route";
 import { makeEngine, prepareRoll } from "./guanzhong-opening";
+import { momentSequence, recordMomentCtx } from "./moment-trace";
 import { MAP } from "./../scripts/engine-helpers";
 
 /** seat 的都城 propertyId(入局后恒有)。 */
@@ -129,7 +131,7 @@ describe("城池伤害结算 applyCityDamage", () => {
     });
   });
 
-  it("一击只扣当前等级的防御，降级后回满，保留本持有期的排名", () => {
+  it("一击击穿后接着扣新等级的防御，实扣合计记榜并发一次即时奖励", () => {
     const e = prepareRoll(7);
     const pid = freeProperty(e).def.id;
     grantProperty(e, 0, pid, 4);
@@ -138,10 +140,37 @@ describe("城池伤害结算 applyCityDamage", () => {
     expect(outcome.kind).toBe("demolished");
     expect(e.players[0].properties.find((h) => h.propertyId === pid)).toMatchObject({
       level: 3,
-      defense: 20,
-      damageRanking: [{ seat: 1, damage: 10 }],
+      defense: 10,
+      damageRanking: [{ seat: 1, damage: 20 }],
     });
-    expect(rewards).toMatchObject([{ seat: 1, amount: 50, reason: "city-damage" }]);
+    expect(rewards).toMatchObject([{ seat: 1, amount: 100, reason: "city-damage" }]);
+  });
+
+  it("连续击穿至攻陷时逐级触发受损，只算到原城主失城为止", () => {
+    const e = prepareRoll(7);
+    const pid = freeProperty(e).def.id;
+    grantProperty(e, 0, pid, 3);
+    setDefense(e, 0, pid, 2);
+    const entries = recordMomentCtx(e);
+    const hit = applyCityDamage(e, e.players[0], pid, 80, e.players[1]);
+    settleCityDamageMoments(e, 0, hit);
+
+    expect(findHolding(e.players[1], pid)).toMatchObject({
+      level: 1,
+      defense: 40,
+      damageRanking: [],
+    });
+    expect(hit.rewards.filter((r) => r.reason === "city-damage")).toMatchObject([{ amount: 360 }]);
+    expect(e.matchStatistics.seats[1].city).toMatchObject({
+      dealt: 72,
+      downgraded: 2,
+      breached: 1,
+    });
+    expect(momentSequence(entries).filter((m) => m.startsWith("Property"))).toEqual([
+      "PropertyDemolished",
+      "PropertyDemolished",
+      "PropertyLost",
+    ]);
   });
 
   it("1 级非都城防御打空后攻陷，无合格接城者则回无主", () => {

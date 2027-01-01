@@ -1,5 +1,4 @@
 import type { GameEngine } from "./authority";
-import type { CityDamageImpact } from "./city-damage";
 import type { CityDamageSettlement } from "./defense";
 import type { DuelResolvedBody, GameEvent } from "./game-events";
 import { JINNANG_CARDS } from "./jinnang";
@@ -129,14 +128,13 @@ export function recordMatchCityAttack(
   game: GameEngine,
   ownerSeat: number,
   attackerSeat: number | null,
-  amount: number,
-  impact: CityDamageImpact,
+  { defenseLoss, levelsLost, impact }: CityDamageSettlement,
 ): void {
-  seatStatistics(game, ownerSeat).city.taken += amount;
+  seatStatistics(game, ownerSeat).city.taken += defenseLoss;
   if (attackerSeat === null || attackerSeat === ownerSeat) return;
   const { city } = seatStatistics(game, attackerSeat);
-  city.dealt += amount;
-  if (impact === "demolished") city.downgraded += 1;
+  city.dealt += defenseLoss;
+  city.downgraded += levelsLost;
   if (impact === "conquest" || impact === "capitalBreached") city.breached += 1;
 }
 

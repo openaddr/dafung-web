@@ -432,9 +432,7 @@ function fireBlastOnCity(
   const resultTxt =
     outcome.kind === "lost"
       ? `失守,${cityAfterLoss(g, propId)}`
-      : outcome.kind === "demolished"
-        ? `城防降为 ${h.level} 级`
-        : cityDefenseResult(settlement, h.defense);
+      : cityDefenseResult(settlement, h.level);
   g.logEvent(
     "system",
     user.guohao,
@@ -454,9 +452,13 @@ function hitEnemyCity(
   return owner !== attacker && (shieldLoss > 0 || defenseLoss > 0);
 }
 
-function cityDefenseResult({ impact, defenseLoss }: CityDamageSettlement, defense: number): string {
+function cityDefenseResult(
+  { impact, defenseLoss, remainingDefense }: CityDamageSettlement,
+  level: number,
+): string {
   if (impact === "capitalBreached") return "防御值打空，都城仍由原城主持有";
-  return defenseLoss > 0 ? `防御值降至 ${defense}` : "";
+  if (impact === "demolished") return `降为 ${level} 级，余防 ${remainingDefense} 点`;
+  return defenseLoss > 0 ? `防御值降至 ${remainingDefense}` : "";
 }
 
 function cityDamageLogText(result: string, settlement: CityDamageSettlement): string {
@@ -660,9 +662,7 @@ export function executeJinnang(
       const result =
         outcome.kind === "lost"
           ? `被攻陷，${cityAfterLoss(g, tile.propertyId)}`
-          : outcome.kind === "demolished"
-            ? `降为 ${holding.level} 级，防御值恢复至 ${holding.defense}`
-            : cityDefenseResult(settlement, holding.defense);
+          : cityDefenseResult(settlement, holding.level);
       g.logEvent(
         "system",
         user.guohao,
@@ -821,11 +821,7 @@ function fireWallStrike(
     const resultTxt =
       outcome.kind === "lost"
         ? `${victim.guohao} 失「${name}」,${cityAfterLoss(g, propertyId)}`
-        : `${victim.guohao} 的「${name}」${
-            outcome.kind === "demolished"
-              ? `城防降为 ${h.level} 级`
-              : cityDefenseResult(settlement, h.defense)
-          }`;
+        : `${victim.guohao} 的「${name}」${cityDefenseResult(settlement, h.level)}`;
     g.logEvent(
       "system",
       user.guohao,

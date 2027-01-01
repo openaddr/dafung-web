@@ -971,7 +971,7 @@ it("磨枪后投石被识破，减动时连营按保城、误伤和破防分别�
   await act(async () => controller.play(fire, { ...fire, targets: [saved.index] }));
   expect(read(saved)).toMatch(/扣防 3 点.*临阵磨枪.*实际加伤 0 点.*空城计/);
   expect(read(own)).toMatch(/扣防 5 点.*临阵磨枪.*实际加伤 2 点/);
-  expect(read(breached)).toMatch(/扣防 4 点.*临阵磨枪.*实际加伤 1 点/);
+  expect(read(breached)).toMatch(/扣防 5 点.*临阵磨枪.*实际加伤 2 点.*防御 39／40/);
 });
 
 it("两张冲车后制衡换来两张投石，手牌架和选牌读屏都保留本回合最后一次攻", () => {
@@ -2379,8 +2379,10 @@ it("安卓联机火烧连营改选后更新逐城扣防和分银，系统返回�
   expect(targetPoint).not.toBe(handPoint);
   click(el.querySelector(TESTIDS.cityTarget(12))!);
   const estimate = () => el.querySelector('[aria-label="攻城预估"]')!.textContent;
-  expect(estimate()).toMatch(/襄阳.*降一级.*卧龙岗.*吴保有都城.*失去银子 · 吴 −4953 两/);
-  expect(estimate()).toContain("蜀合计 +4968 两");
+  expect(estimate()).toMatch(
+    /襄阳.*降至 1 级.*余防 39 点.*卧龙岗.*吴保有都城.*失去银子 · 吴 −4953 两/,
+  );
+  expect(estimate()).toContain("蜀合计 +4973 两");
   click(el.querySelector(TESTIDS.cityTarget(13))!);
   expect(estimate()).not.toContain("襄阳");
   expect(estimate()).toContain("蜀合计 +4958 两");
@@ -2528,7 +2530,7 @@ it.each([
       "若本击生效，扣防 2 点，余防 1 点，本席即时奖励 10 两，空城计保城",
     );
     expect(read(own)).toContain("若本击生效，扣防 3 点，余防 37 点，本席即时奖励 0 两");
-    expect(read(enemy)).toContain("若本击生效，扣防 3 点，余防 0 点，本席即时奖励 15 两");
+    expect(read(enemy)).toContain("若本击生效，扣防 3 点，余防 40 点，本席即时奖励 15 两");
     expect(read(enemy)).toContain(`降至 1 级，仍归${engine.players[1].guohao}`);
     const summary = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
     expect(document.getElementById(summary)!.textContent).toContain(

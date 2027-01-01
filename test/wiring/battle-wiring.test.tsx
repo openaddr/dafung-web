@@ -367,7 +367,7 @@ it("坚壁清野下增援他城只补最后一点，减动与归座快查都保�
   expect(strikeReadings(el, index)).toEqual([]);
 });
 
-it("冲车耗尽咸阳的盾再破防，原主降级回满，接着攻击残防晋阳只计实扣", async () => {
+it("冲车耗尽咸阳的盾再击穿，原主降级后仍损失一点防御，接着攻击残防晋阳只计实扣", async () => {
   using _size = measureStrikeBoard();
   const engine = seedPlayingEngine(SEATS, 85);
   const { index, propertyId } = engine.board.at(1);
@@ -375,7 +375,7 @@ it("冲车耗尽咸阳的盾再破防，原主降级回满，接着攻击残防�
   for (const op of [
     { kind: "armPhase", activeIndex: 1, turnPhase: "AwaitingJinnang" },
     { kind: "grantProperty", seat: 1, propertyId, level: 3 },
-    { kind: "setDefense", seat: 1, propertyId, defense: 3 },
+    { kind: "setDefense", seat: 1, propertyId, defense: 2 },
     { kind: "grantProperty", seat: 1, propertyId: jinyang.propertyId, level: 1 },
     { kind: "giveJinnang", seat: 1, cards: ["布防"] },
   ] satisfies PlantOp[])
@@ -398,7 +398,7 @@ it("冲车耗尽咸阳的盾再破防，原主降级回满，接着攻击残防�
       pawn.getAttribute("data-token-player"),
     );
   await act(async () => controller.play(play, { ...play, targets: [index] }));
-  expect(city()).toContain(`${owner}持有，3 级，防御 3／20，护盾 6`);
+  expect(city()).toContain(`${owner}持有，3 级，防御 2／20，护盾 6`);
   expect(city()).not.toContain("扣盾");
   expect(source()).toEqual([engine.players[0].id]);
   await clock.advance(CITY_STRIKE.source(false, "冲车"));
@@ -408,13 +408,13 @@ it("冲车耗尽咸阳的盾再破防，原主降级回满，接着攻击残防�
   await clock.advance(CITY_STRIKE.card(false, "冲车"));
   expect(siegeTargets(el)).toEqual([index]);
   await clock.advance(CITY_STRIKE.line(false, "冲车") - 1);
-  expect(city()).toContain("防御 3／20，护盾 6");
+  expect(city()).toContain("防御 2／20，护盾 6");
   expect(el.querySelector(".fx-city-shield")).toBeNull();
   await clock.advance(1);
   expect(siegeTargets(el)).toEqual([]);
   expect(strikeReadings(el, index)).toEqual(["−6"]);
   expect(compactStrike(el, index)).toContain("−6");
-  expect(city()).toContain("防御 3／20，护盾 0");
+  expect(city()).toContain("防御 2／20，护盾 0");
   expect(city()).toContain("扣盾 6 点");
   expect(city()).not.toContain("扣防");
   const ram = el.querySelector(".fx-city-ram");
@@ -428,7 +428,7 @@ it("冲车耗尽咸阳的盾再破防，原主降级回满，接着攻击残防�
   await clock.advance(CITY_STRIKE.breachMs);
   expect(city()).toContain(`${owner}持有，2 级，防御 0／30`);
   await clock.advance(CITY_STRIKE.levelMs);
-  expect(city()).toContain(`${owner}持有，2 级，防御 30／30`);
+  expect(city()).toContain(`${owner}持有，2 级，防御 29／30`);
   expect(city()).toContain("扣盾 6 点，扣防 3 点");
   expect(strikeReadings(el, index)).toEqual(["−6−3"]);
   await act(async () => click(q(el, TESTIDS.jinnangToggle)!));
@@ -596,7 +596,7 @@ it.each([
   },
 );
 
-it("赵回合末才结算东风，隋续的火多扣辽东的盾，益的旧火打空幽州最后一点后降级回满", async () => {
+it("赵回合末才结算东风，隋续的火多扣辽东的盾，益的旧火击穿幽州后再扣一点防御", async () => {
   using _size = measureStrikeBoard();
   const game = seedPlayingEngine(
     [..."幽隋赵益"].map((guohao) => ({ name: guohao, guohao, isBot: false })),
@@ -650,15 +650,15 @@ it("赵回合末才结算东风，隋续的火多扣辽东的盾，益的旧火�
   expect(label(3)).not.toContain("燃烧来源");
   expect(city(liaodong)).toContain("扣盾 2 点，扣防 0 点，含东风已至加伤 1 点");
   expect(strikeReadings(el, liaodong)).toEqual(["隋−2+1"]);
-  expect(city(liaodong)).toContain("燃烧剩余 2 次，距下次燃烧结算 3 个实际回合");
+  expect(city(liaodong)).toContain("燃烧剩余 5 次，距下次燃烧结算 3 个实际回合");
   expect(city(liaodong)).not.toContain("下次燃烧只耗护盾");
   expect(city(youzhou)).toContain("燃烧剩余 3 次");
   await clock.advance(CITY_STRIKE.barMs);
   expect(city(youzhou)).toContain("益施加的燃烧到期");
-  expect(city(youzhou)).not.toContain("东风");
+  expect(city(youzhou)).toContain("含东风已至加伤 1 点");
   expect(city(youzhou)).toContain("幽持有，3 级，防御 0／20");
-  expect(strikeReadings(el, youzhou)).toEqual(["益−1"]);
-  expect(compactStrike(el, youzhou)).toContain("益−1");
+  expect(strikeReadings(el, youzhou)).toEqual(["益−2+1"]);
+  expect(compactStrike(el, youzhou)).toContain("益−2");
   expect(acting()).toBeUndefined();
   expect(label(2)).toContain(`当前回合 ${zhaoTurn}`);
   expect(label(3)).toContain("燃烧来源");
@@ -666,12 +666,12 @@ it("赵回合末才结算东风，隋续的火多扣辽东的盾，益的旧火�
   expect(city(youzhou)).toContain("幽持有，2 级，防御 0／30");
   expect(compactStrike(el, youzhou)).not.toContain("幽");
   await clock.advance(CITY_STRIKE.levelMs);
-  expect(city(youzhou)).toContain("幽持有，2 级，防御 30／30");
-  expect(compactStrike(el, youzhou)).toContain("30幽");
+  expect(city(youzhou)).toContain("幽持有，2 级，防御 29／30");
+  expect(compactStrike(el, youzhou)).toContain("29幽");
   expect(city(youzhou)).not.toContain("燃烧剩余");
   expect(city(youzhou)).not.toContain("下次燃烧");
   act(() => controller.resync(undefined, true));
-  expect(city(youzhou)).toContain("幽持有，2 级，防御 30／30");
+  expect(city(youzhou)).toContain("幽持有，2 级，防御 29／30");
   // 余盾只剩一点，按当前东风下次还能扣防。归座只读风险，不重报这次实扣。
   expect(city(liaodong)).toContain("下次燃烧可能扣防");
   expect(city(liaodong)).not.toContain("燃烧到期");
@@ -684,8 +684,7 @@ it("赵回合末才结算东风，隋续的火多扣辽东的盾，益的旧火�
   expect(history()).toMatch(/隋 · 燃烧到期.*扣盾 2 点.*扣防 0 点.*含东风 1 点/);
   expect(history().match(/含东风/g)).toHaveLength(1);
   click(el.querySelector(TESTIDS.city(youzhou))!);
-  expect(history()).toMatch(/益 · 燃烧到期.*扣防 1 点/);
-  expect(history()).not.toContain("东风");
+  expect(history()).toMatch(/益 · 燃烧到期.*防 1→0.*扣防 2 点.*含东风 1 点.*降至 2 级.*余防 29/);
 });
 
 it("减动时火攻直指零防敌都，留在资源页能见零实扣，不点火也不报东风", async () => {
@@ -1290,7 +1289,7 @@ it("留在战报时收到投石，原页随接城揭晓新主", async () => {
   expect(report()).toContain("攻陷奖励");
 });
 
-it("三城归账后切回播报，折叠行保留降级满防、末击与两座城各自的接城依据", async () => {
+it("三城归账后切回播报，折叠行保留击穿后的余防、末击与两座城各自的接城依据", async () => {
   using _size = measureStrikeBoard();
   changeMotion("reduce");
   const { engine, controller, el, cast, source, first, second } = fireWallBattle("梁先达到", {
@@ -1308,7 +1307,7 @@ it("三城归账后切回播报，折叠行保留降级满防、末击与两座�
   const row = [
     ...el.querySelectorAll('[aria-label="最近回合播报"] button[aria-expanded="false"]'),
   ].find((button) => button.textContent.includes("火烧连营"))!.textContent;
-  expect(row).toContain(`${source.name} 降至2级 30/30`);
+  expect(row).toContain(`${source.name} 降至2级 28/30`);
   expect(row).toContain("陇最后一击");
   expect(row).toContain(`${first.name} ${engine.players[2].guohao}→梁`);
   expect(row).toContain("梁 39 · 陇 1");
@@ -1507,7 +1506,7 @@ it.each(["首触接选", "命中接选", "逐城交接"])(
       for (const tile of [first.index, second.index]) expect(strikeReadings(el, tile)).toEqual([]);
       await clock.advance(step);
       await clock.advance(CITY_STRIKE.levelMs);
-      expect(compactStrike(el, source.index)).toContain("30蜀");
+      expect(compactStrike(el, source.index)).toContain("28蜀");
       await clock.advance(CITY_STRIKE.levelMs);
       expect(compactStrike(el, first.index)).toContain("陇");
       expect(compactStrike(el, first.index)).not.toContain("梁");
@@ -1525,10 +1524,10 @@ it.each(["首触接选", "命中接选", "逐城交接"])(
         expect(q(el, seat)!.textContent).not.toMatch(/\+\d+ 两/);
       await clock.advance(CITY_STRIKE.takeoverMs);
     }
-    expect(city(source.index)).toContain("降级后按新上限回满");
+    expect(city(source.index)).toContain("2 级，防御 28／30，护盾 0，击穿降级");
     expect(city(first.index)).toContain("梁持有，1 级，防御 40／40");
     expect(city(second.index)).toContain("梁持有，1 级，防御 40／40");
-    expect(q(el, TESTIDS.seatSelf)!.textContent.match(/\+\d+ 两/g)).toEqual(["+249 两"]);
+    expect(q(el, TESTIDS.seatSelf)!.textContent.match(/\+\d+ 两/g)).toEqual(["+259 两"]);
     expect(q(el, TESTIDS.seat(3))!.textContent.match(/\+\d+ 两/g)).toEqual(["+221 两"]);
     expect(turningPoint()).toContain("合计 +221 两，其中结算奖励 +146 两，梁领跑");
     const rail = q(el, TESTIDS.seatRail)!;

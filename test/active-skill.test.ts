@@ -166,7 +166,7 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     e.resolveSkill("huogong", [foeCapTile]); // 指定都城
     const capH = e.players[foeSeat].properties.find((h) => h.propertyId === foeCap)!;
     expect(capH.level).toBe(1); // 都城降 1 级(可降)
-    expect(capH.defense).toBe(fullDefenseOf(1)); // 回满新等级满值(resetToFull 单口)
+    expect(capH.defense).toBe(31); // 火攻余下 9 点击穿至一级都城
     expect(e.findOwner(foeCap)).not.toBe(null); // 都城不可失
   });
 
@@ -298,9 +298,9 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     e.resolveSkill("huogong", [tileIndex]);
     const h = e.players[foeSeat].properties.find((x) => x.propertyId === propertyId)!;
     expect(h.level).toBe(2); // 归零降 1 级
-    expect(h.defense).toBe(fullDefenseOf(2)); // 回满新等级满值
+    expect(h.defense).toBe(21);
     const line = e.log.find((l) => l.detail.includes("skillFireCity"));
-    expect(line?.brief).toContain("城防降为 2 级");
+    expect(line?.brief).toContain("降为 2 级，余防 21 点");
     expect(
       momentSequence(entries).filter((m) => m === "PropertyDemolished" || m === "PropertyLost"),
     ).toEqual(["PropertyDemolished"]);

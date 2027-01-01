@@ -283,8 +283,11 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
     );
     parts.push(hit.forecast.detail);
   }
-  if (state.level === state.loweredLevel)
-    parts.push(state.defense === 0 ? "破防降级" : "降级后按新上限回满");
+  if (state.level === state.loweredLevel) {
+    if (state.defense === 0) parts.push("破防降级");
+    else if (state.defense === fullDefenseOf(state.level)) parts.push("降级后按新上限回满");
+    else parts.push("击穿降级");
+  }
   if (state.fireMarks > 0) {
     if (!burningDue && fireSourceGuohao !== undefined) parts.push(fireSourceGuohao + "施加燃烧");
     parts.push(`燃烧剩余 ${state.fireMarks} 次`);

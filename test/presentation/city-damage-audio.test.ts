@@ -526,7 +526,7 @@ it.each([
     expect(plaques.slice(0, 3)).toMatchObject([
       { level: 3, defense: 0 },
       { level: 2, defense: 0 },
-      { level: 2, defense: 30 },
+      { level: 2, defense: 28 },
     ]);
   }
   expect(calls.filter((call) => call.op === "sound" && citySounds.has(call.event))).toEqual([

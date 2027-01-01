@@ -2,7 +2,6 @@ import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replic
 import { afterEach, expect, it } from "bun:test";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap } from "@dafung/core/engine/board-loader";
-import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { createDice } from "@dafung/core/engine/dice";
 import { EFFECTS } from "@dafung/core/engine/effects";
 import { armPhase, giveJinnang, grantProperty, setDefense } from "@dafung/core/engine/planter";
@@ -120,15 +119,15 @@ it("反识破从存档续结算时，三阶段城损技能结清才烧下一座�
       return [];
     }),
   ).toEqual(["prop-jinyang", cityBefore.id, cityDuring.id, cityAfter.id, "prop-youzhou"]);
-  expect(replica.snapshot.players[0].cash).toBe(10005);
+  expect(replica.snapshot.players[0].cash).toBe(10015);
   expect(replica.snapshot.players[1].cash).toBe(10027);
   expect(replica.snapshot.players[1].properties[0]).toMatchObject({
     level: 2,
-    defense: fullDefenseOf(2),
+    defense: 28,
   });
   expect(replica.snapshot.players[0].properties[0]).toMatchObject({
     level: 2,
-    defense: fullDefenseOf(2),
+    defense: 28,
   });
   expect(restored.turnPhase).toBe("Roll");
   expect(replica.snapshot.turnPhase).toBe("Roll");

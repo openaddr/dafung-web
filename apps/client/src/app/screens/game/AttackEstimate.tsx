@@ -18,7 +18,10 @@ function consequence(hit: Hit, { seats, cities }: Estimate["seatBoard"], brief: 
     const owner = seats[ownerSeat].guohao;
     return `攻陷 · ${owner}保有都城` + (capitalCashLoss === null ? "，失去 0 两" : "");
   }
-  if (outcome.kind === "demolished") return "降一级";
+  if (outcome.kind === "demolished") {
+    const level = `降至 ${hit.level - hit.levelsLost} 级`;
+    return brief ? level : `${level} · 余防 ${hit.remainingDefense} 点`;
+  }
   if (outcome.kind === "lost") {
     const transfer = outcome.toSeat === null ? "回到无主" : `${seats[outcome.toSeat].guohao}接城`;
     return brief ? transfer : `攻陷 · ${transfer}`;

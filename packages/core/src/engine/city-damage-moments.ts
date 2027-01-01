@@ -11,7 +11,7 @@ export function settleCityDamageMoments(
   originalOwnerSeat: number,
   settlement: CityDamageSettlement,
 ): void {
-  const { outcome, rewards, capitalCashLoss } = settlement;
+  const { outcome, rewards, capitalCashLoss, levelsLost } = settlement;
   const { propertyId, tileIndex } = outcome;
   if (capitalCashLoss !== null) {
     settleCapitalCashLoss(g, originalOwnerSeat, outcome, capitalCashLoss);
@@ -23,13 +23,11 @@ export function settleCityDamageMoments(
   }
   if (outcome.kind === "lost" && outcome.toSeat !== null)
     rewardExpansion(g, outcome.toSeat, propertyId);
-  if (outcome.kind !== "absorbed") {
-    g.dispatchMoment(outcome.kind === "demolished" ? "PropertyDemolished" : "PropertyLost", {
-      subject: originalOwnerSeat,
-      propertyId,
-      tileIndex,
-    });
-  }
+  // 同一击只结一次银两，每次降级各派一次受损，最后才派失城。
+  for (let i = 0; i < levelsLost; i++)
+    g.dispatchMoment("PropertyDemolished", { subject: originalOwnerSeat, propertyId, tileIndex });
+  if (outcome.kind === "lost")
+    g.dispatchMoment("PropertyLost", { subject: originalOwnerSeat, propertyId, tileIndex });
 }
 
 function settleCapitalCashLoss(
