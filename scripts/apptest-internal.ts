@@ -28,12 +28,13 @@ type Detail = {
   appInfo: {
     versionId: string;
     releaseState: number;
+    reviewState?: number;
     versionNumber: string;
     versionCode: number;
     buildVersion: string;
   };
   auditInfo?: { auditOpinion: string };
-  openTestInfo?: { testTaskInfo: Task };
+  openTestInfo?: { testDesc: string; testTaskInfo: Task };
 };
 const invitation = { releaseType: 6, testType: 3 };
 const testVersion = "publish/v2/test/app/version";
@@ -110,17 +111,55 @@ async function detail(api: HuaweiConnect, brief: Brief) {
   const approved = Boolean(
     opinion && opinion.includes("审核通过") && !/不通过|未通过|未审核通过|驳回/.test(opinion),
   );
-  return { app: data.appInfo, task, internal, opinion, approved };
+  // 邀请测试即使已在审核，版本列表也可能仍为「准备提交」。
+  const { reviewState } = data.appInfo;
+  if (reviewState !== undefined && reviewState !== 1 && reviewState !== 2)
+    throw new Error("华为审核状态未知，请核对后台");
+  const review = reviewState === 1 ? "等待审核" : reviewState === 2 ? "正在审核" : undefined;
+  return {
+    app: data.appInfo,
+    task,
+    internal,
+    opinion,
+    approved,
+    review,
+    description: data.openTestInfo?.testDesc,
+  };
 }
 
-export async function checkInternal(api: HuaweiConnect, next?: Version) {
+function description(file: Version) {
+  return `${project.productName} ${file.version} 鸿蒙内部测试`;
+}
+
+export async function checkInternal(api: HuaweiConnect, next?: Version, draftId?: string) {
   const group = await internalGroup(api);
   const list = await versions(api);
+  if (draftId && list.filter((item) => item.versionId === draftId).length !== 1)
+    throw new Error("未找到回执对应的唯一草稿");
   const lines = [
     `${project.productName} · ${project.identifier} · ${group.groupName} · ${group.addedTestersNum} 人`,
   ];
   for (const version of list) {
     const { releaseType, state, testType, packageList } = version;
+    if (next && draftId && version.versionId === draftId) {
+      if (
+        releaseType !== invitation.releaseType ||
+        testType !== invitation.testType ||
+        state !== 7 ||
+        packageList?.length
+      )
+        throw new Error("回执对应的测试已不是空草稿");
+      const draft = await detail(api, version);
+      if (
+        draft.description !== description(next) ||
+        draft.opinion ||
+        draft.review ||
+        !draft.task ||
+        draft.task.groupInfos.some((g) => g.bind !== 0)
+      )
+        throw new Error("草稿版本说明、审核或群组有变化，停止续传");
+      continue;
+    }
     if (
       next &&
       packageList?.some(
@@ -144,11 +183,12 @@ export async function checkInternal(api: HuaweiConnect, next?: Version) {
     let message = `${packages || "未绑定软件包"} · ${label}`;
     let resolved = [0, 1, 2, 10, 11, 13].includes(state);
     if (testType === invitation.testType && (state === 7 || state === 0)) {
-      const { internal, approved } = await detail(api, version);
+      const { internal, approved, review } = await detail(api, version);
       message += internal ? " · 仅绑定目标内部组" : " · 未绑定目标组或另有群组";
+      if (review) message += " · " + review;
       if (approved) message += " · 审核意见通过";
       // 已测试的内部版本也会长时间显示 7。仅在明确有通过意见且已绑定时排除这个阻塞项。
-      if (state === 7) resolved = internal && approved && packageList?.length === 1;
+      if (state === 7) resolved = internal && approved && !review && packageList?.length === 1;
     }
     if (next && !resolved) throw new Error("有未解决的测试版本，请先在华为后台核实 " + message);
     lines.push(message);
@@ -157,7 +197,7 @@ export async function checkInternal(api: HuaweiConnect, next?: Version) {
 }
 
 type AppFile = Version & { fileName: string; sha256: string; bytes: Uint8Array<ArrayBuffer> };
-type Progress = { phase: string; versionId?: string; pkgId?: string };
+export type Progress = { phase: string; versionId?: string; pkgId?: string };
 
 function checkPackage(pkg: Package, pkgId: string, file: AppFile) {
   if (
@@ -194,24 +234,34 @@ async function waitForPackage(api: HuaweiConnect, pkgId: string, file: AppFile) 
   throw new Error("华为软件包解析超过五分钟，请在后台核对");
 }
 
-// 先预检，首次网络写入前独占本地回执。任何一步失败都停在现场，不自动重试或撤销。
-export async function publishInternal(
+type RecordProgress = (progress: Progress) => void;
+
+async function createDraft(
   api: HuaweiConnect,
+  list: Brief[],
   file: AppFile,
-  record: (progress: Progress) => void,
+  record: RecordProgress,
 ) {
-  const { list, group } = await checkInternal(api, file);
-  const testDesc = `${project.productName} ${file.version} 鸿蒙内部测试`;
   record({ phase: "创建邀请测试" });
   const { versionId } = await api.request<{ versionId: string }>(testVersion, {
     method: "POST",
     app: "query",
-    body: { ...invitation, testDesc, onshelfSelfDetect: 0 },
+    body: { ...invitation, testDesc: description(file), onshelfSelfDetect: 0 },
   });
   if (typeof versionId !== "string" || !versionId || list.some((v) => v.versionId === versionId))
     throw new Error("华为未返回新的测试版本 ID");
   record({ phase: "上传并解析 APP", versionId });
+  return versionId;
+}
+
+async function uploadPackage(
+  api: HuaweiConnect,
+  file: AppFile,
+  versionId: string,
+  record: RecordProgress,
+) {
   const objectId = await api.upload(file.fileName, file.bytes, file.sha256);
+  record({ phase: "请求解析软件包", versionId });
   const { pkgVersion } = await api.request<{ pkgVersion: string[] }>(
     "publish/v2/test/version/pkg",
     {
@@ -224,8 +274,34 @@ export async function publishInternal(
   const [pkgId] = pkgVersion;
   if (pkgVersion.length !== 1 || typeof pkgId !== "string" || !pkgId)
     throw new Error("缺少唯一的软件包 ID");
+  record({ versionId, pkgId, phase: "核对软件包" });
+  return pkgId;
+}
+
+// 已保存或保存结果不明时只回查。只有明确停在上传前或已拿到包 ID 的空草稿能继续写入。
+export async function publishInternal(
+  api: HuaweiConnect,
+  file: AppFile,
+  record: RecordProgress,
+  previous?: Progress,
+) {
+  if (previous) {
+    const { versionId, pkgId, phase } = previous;
+    if (!versionId) throw new Error("创建测试结果不明，请核对华为后台和回执");
+    if (pkgId && phase !== "核对软件包") {
+      await internalGroup(api);
+      return verifySaved(api, file, { versionId, pkgId }, record, previous);
+    }
+    if (!pkgId && phase !== "上传并解析 APP")
+      throw new Error("软件包解析请求结果不明，请核对华为后台和回执");
+  }
+  const { list, group } = await checkInternal(api, file, previous?.versionId);
+  const versionId = previous ? previous.versionId! : await createDraft(api, list, file, record);
+  const pkgId =
+    previous?.pkgId !== undefined
+      ? previous.pkgId
+      : await uploadPackage(api, file, versionId, record);
   const ids = { versionId, pkgId };
-  record({ ...ids, phase: "核对软件包" });
   await waitForPackage(api, pkgId, file);
   if ((await internalGroup(api)).addedTestersNum !== group.addedTestersNum)
     throw new Error("上传期间内部成员数量已变化");
@@ -239,7 +315,7 @@ export async function publishInternal(
       openTestInfo: {
         startTime,
         endTime: startTime + 30 * 86_400_000,
-        testDesc,
+        testDesc: description(file),
         testTaskInfo: {
           groupInfos: [{ groupId: group.groupId, bind: 1 }],
           displayArea: "1",
@@ -250,7 +326,17 @@ export async function publishInternal(
     },
   });
 
-  // 保存内部测试可能直接触发预审。只检查本次新建的版本，不替历史草稿提交审核。
+  return verifySaved(api, file, ids, record);
+}
+
+async function verifySaved(
+  api: HuaweiConnect,
+  file: AppFile,
+  ids: { versionId: string; pkgId: string },
+  record: RecordProgress,
+  previous?: Progress,
+) {
+  const { versionId, pkgId } = ids;
   const brief = (await versions(api)).find((v) => v.versionId === versionId);
   if (
     !brief ||
@@ -260,7 +346,7 @@ export async function publishInternal(
   )
     throw new Error("未找到匹配的邀请测试和软件包");
   checkPackage(brief.packageList[0]!, pkgId, file);
-  const { app, internal, task, approved, opinion } = await detail(api, brief);
+  const { app, internal, task, approved, opinion, review } = await detail(api, brief);
   if (
     !internal ||
     task?.needNotify !== 0 ||
@@ -272,6 +358,14 @@ export async function publishInternal(
   )
     throw new Error("保存后的测试范围、通知、分享或版本不符，已停止");
   if (brief.state === 7 && !opinion) {
+    if (review) {
+      record({ ...ids, phase: review });
+      return review;
+    }
+    if (previous) {
+      if (previous.phase === "已请求提交审核") return previous.phase;
+      throw new Error("测试已保存，提交结果不明，请核对华为后台");
+    }
     record({ ...ids, phase: "请求提交审核" });
     await api.request(testVersion + "/submit", {
       method: "POST",

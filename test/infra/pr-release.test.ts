@@ -14,7 +14,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dir, "../..");
 
 test.skipIf(!process.env.DAFUNG_SLOW)(
-  "合入后自动定档，续传并部署同版归档，公服核验通过后才公开",
+  "合入后自动定档，公服核验通过后才公开并分发 AppTest，华为失败可续发同版",
   () => {
     const temp = mkdtempSync(join(tmpdir(), "dafung-pr-release-"));
     try {
@@ -139,6 +139,22 @@ writeFileSync(join(out, "release.json"), JSON.stringify({ version: "2026.11.78",
 const result = Bun.spawnSync(["tar", "-czf", archive, "./release.json"], { cwd: out });
 if (result.exitCode !== 0) throw new Error(result.stderr.toString());
 console.log(archive);
+`,
+      );
+      const appTest = join(main, "tmp/fixture-apptest");
+      writeFileSync(
+        join(main, "scripts/apptest.ts"),
+        `
+import { existsSync, writeFileSync } from "node:fs";
+import { publishedHarmonyApp } from "./release";
+if (process.argv.slice(2).join(" ") !== "publish v2026.11.78") throw new Error("AppTest 参数错误");
+const marker = "tmp/fixture-apptest";
+const first = !existsSync(marker);
+writeFileSync(marker, "called");
+const app = await publishedHarmonyApp("2026.11.78");
+if (app.bytes.toString() !== "verified harmony app fixture") throw new Error("必须提交正式回执对应的原包");
+if (first) throw new Error("模拟华为中断");
+console.log("内部组已提交");
 `,
       );
       writeFileSync(join(main, "scripts/deploy-server.ts"), 'import "installer-fixture";');
@@ -311,6 +327,11 @@ if (endpoint === releases && method === "GET") {
       expect(modified.stderr.toString()).toContain(`交付前资产内容发生变化:${installer}`);
       expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(2);
       writeFileSync(installer, original);
+      run(main, process.execPath, "run", "release", "--dry-run");
+      run(main, process.execPath, "run", "release", "--draft");
+      expect(existsSync(appTest)).toBe(false);
+      expect(JSON.parse(readFileSync(receipt, "utf8")).publishedAt).toBeNull();
+      rmSync(receipt);
       writeFileSync(publicVersion, "2026.11.77");
       const stillOld = spawn(delivery, ...flow);
       expect(stillOld.exitCode).not.toBe(0);
@@ -327,7 +348,15 @@ if (endpoint === releases && method === "GET") {
       expect(JSON.parse(readFileSync(remotePath, "utf8"))).toMatchObject({ draft: true });
 
       writeFileSync(publicApkVersion, "2026.11.78");
+      expect(existsSync(appTest)).toBe(false);
+      const blocked = spawn(delivery, ...flow);
+      expect(blocked.exitCode).not.toBe(0);
+      expect(blocked.stderr.toString()).toContain("模拟华为中断");
+      expect(blocked.stderr.toString()).toContain("已公开");
+      expect(JSON.parse(readFileSync(remotePath, "utf8")).draft).toBe(false);
+      expect(JSON.parse(readFileSync(receipt, "utf8")).commit).toBe(release);
       const resumed = run(delivery, ...flow);
+      expect(resumed).toContain("内部组已提交");
       expect(resumed).toContain("发布于 2026-11-06T10:45:00Z");
       expect(resumed).toContain("https://example.invalid/apk");
       expect(resumed).toContain("https://example.invalid/app");
@@ -368,7 +397,9 @@ if (endpoint === releases && method === "GET") {
       rmSync(join(main, "tmp/release", release, "v2026.11.78-harmony.zip"));
       advance("scripts/release.ts");
       const retry = [process.execPath, "run", "release", "--resume", release];
-      expect(run(main, ...retry)).toContain("发布于 2026-11-06T10:45:00Z");
+      const recovery = run(main, ...retry);
+      expect(recovery).toContain("发布于 2026-11-06T10:45:00Z");
+      expect(recovery).toContain("内部组已提交");
       expect(JSON.parse(readFileSync(receipt, "utf8")).commit).toBe(release);
       expect(run(main, "git", "rev-parse", "v2026.11.78")).toBe(release);
       advance("game.ts");

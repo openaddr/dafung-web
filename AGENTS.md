@@ -28,7 +28,7 @@ TypeScript + Bun + React 三国大富翁：公共逻辑在 `packages/core/`，�
 - 文档落点与同步见[文档规约](./docs/how-to/文档规约.md)。
 - 联机架构:[联机架构](./docs/explanation/联机架构.md)
 - [移动端宿主边界](./docs/explanation/移动端.md#客户端与宿主的边界)与[鸿蒙构建](./apps/client/harmony/README.md)。两端共享页面、玩法与协议，只隔离原生能力和工具链。
-- [发版](./docs/how-to/开发与测试.md#发版)时两端并行构建，与服务端同版、同一 GitHub Release 交付。[AppTest](./apps/client/harmony/README.md#通过-api-分发内部测试) 的 `check`、`plan` 只读，`publish` 需要另行授权。
+- [发版](./docs/how-to/开发与测试.md#发版)时两端并行构建，与服务端同版、同一 GitHub Release 交付。**正式发版默认包含[华为 AppTest 内部组分发](./apps/client/harmony/README.md#通过-api-分发内部测试)，无需另行授权。**
 - 部署:[部署服务器](./docs/how-to/部署服务器.md)
 - 对局日志:[对局日志](./docs/reference/对局日志.md)
 - 联机框架工作前查:[参考仓索引](./docs/reference/参考仓索引.md)
