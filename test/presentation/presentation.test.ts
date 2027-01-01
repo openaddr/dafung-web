@@ -2073,7 +2073,7 @@ describe("技能演出", () => {
     expect(moved.keyframes[0].marchOrder).toBeUndefined();
   });
 
-  it("掷金随实际行军骰亮出，原骰和计划步数沿用同一笔结果", async () => {
+  it("六六大顺随实际行军骰亮出，原骰和计划步数沿用同一笔结果", async () => {
     const e = makeEngine(11);
     finishSetup(e);
     const mover = e.activePlayer;
@@ -2091,7 +2091,7 @@ describe("技能演出", () => {
       die: 6,
       totalSteps: 6,
     });
-    const fired = `${mover.guohao} 触发「掷金」`;
+    const fired = `${mover.guohao} 触发「六六大顺」`;
     const publicActions = new PublicActions();
     publicActions.accept(e, e.gameEvents);
     const action = publicActions.store

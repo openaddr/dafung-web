@@ -220,7 +220,7 @@ export type SellerCash =
   | {
       kind: "sellerChange";
       turn: number;
-      /** 卖家后续收支，或交易触发的其他渔利受益席。 */
+      /** 卖家后续收支，或因本次交易触发「渔翁得利」的其他席位。 */
       seat: number;
       /** 技能实收沿用触发它的原付款回执。 */
       payment?: CashLoss["payment"];
@@ -245,7 +245,7 @@ export interface CashArrivalCue {
   readonly levy?: LevyPayment;
   readonly skill?: PassiveSkillCue;
   readonly jinnang?: JinnangSettlement;
-  /** 同一批掷金和离城收入共用一次归账声，拦检续段另算一拨。 */
+  /** 同批「六六大顺」和离城收入共用一次归账声，拦检续段另算一拨。 */
   readonly marchWave?: object;
 }
 

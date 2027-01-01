@@ -40,7 +40,7 @@ export function useDeltaFloat(
       setFloats((current) => (current.length === 0 ? current : []));
       return;
     }
-    // 横征同拍的渔利可能抵消全部支出。按本次交接显示实扣，零款席也有明确结果。
+    // 横征同拍的渔翁得利可能抵消全部支出。按本次交接显示实扣，零款席也有明确结果。
     const collected = levy !== undefined && prev.levy !== levy;
     const delivered =
       trade && (!prev.trade || trade.seq > prev.trade.seq) && !collected && receipt === null;

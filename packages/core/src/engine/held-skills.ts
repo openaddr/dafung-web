@@ -9,13 +9,14 @@ import { isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 export interface HeldSkill {
   skillId: string;
   lastFiredRound: number | null;
-  /** 渔利在上次触发轮已领过的对手，按座位逐位记录。 */
+  /** 渔翁得利在上次触发轮已计入的对手，按座位逐位记录。 */
   yuliPayers?: number;
 }
 
 function yuliPayers(held: HeldSkill, round: number): number {
   if (held.lastFiredRound !== round) return 0;
-  if (held.yuliPayers === undefined) throw new Error("渔利缺少本轮已领过的对手");
+  if (held.yuliPayers === undefined)
+    throw new Error(`${skillById(held.skillId).name}缺少本轮已领过的对手`);
   return held.yuliPayers;
 }
 
@@ -26,7 +27,7 @@ export function canCollectYuli(held: HeldSkill, round: number, payerSeat: number
 /** 权威结算和座位副本都只在实际触发时登记。 */
 export function applySkillFire(held: HeldSkill, round: number, payerSeat?: number): void {
   if (held.skillId === "yuli") {
-    if (payerSeat === undefined) throw new Error("渔利缺少付款席");
+    if (payerSeat === undefined) throw new Error(`${skillById(held.skillId).name}缺少付款席`);
     held.yuliPayers = yuliPayers(held, round) | (1 << payerSeat);
   }
   held.lastFiredRound = round;

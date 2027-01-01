@@ -8,8 +8,7 @@ export const ROUND_SKILL_DRAFT_ROUNDS: readonly number[] = [2, 4, 7, 11, 16];
 /** 轮首选技与换技每次最多提供的候选数。 */
 export const SKILL_CANDIDATE_LIMIT = 3;
 
-// 抽签 1-面数 的汉字签面(签筒主题;骰子机制不变,仅展示;英姿可掷至「八」,
-// 掷骰面数单源 skills.skillDieFaces,签面表长随域扩,呈现面一律按表长消费)
+// 签面仅供展示，持有「八面威风」时可掷至「八」。实际面数由 skills.skillDieFaces 决定。
 export const SIGN_FACES = ["一", "二", "三", "四", "五", "六", "七", "八"];
 // 沙盘上一枚或两枚圆棋在城楼两侧的锚点，使用地图坐标。
 export const TOKEN_SLOT_OFFSETS = [

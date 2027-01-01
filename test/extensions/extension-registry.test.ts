@@ -159,7 +159,7 @@ describe("扩展注册面(#378)", () => {
           skills: [
             {
               id: "zhijin",
-              name: "撞掷金",
+              name: "与六六大顺同编号",
               desc: "技效",
               when: "DieRolled",
               stage: "during",

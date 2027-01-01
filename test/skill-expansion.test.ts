@@ -69,7 +69,7 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
     }
   });
 
-  it("两个扩展效果入注册表;得陇望蜀和岁俸纯参数复用 gainCash 零新 fn", () => {
+  it("两项扩展效果已注册，招财进宝和细水长流共用 gainCash", () => {
     for (const fn of ["cashOnOwnCityPassed", "cashIfTargetedByJinnang"]) {
       expect(typeof EFFECTS[fn]).toBe("function");
     }
@@ -82,7 +82,7 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
 });
 
 describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)", () => {
-  it("得陇望蜀:得宝 +75 两;他人得宝不触发(scope self)", () => {
+  it("招财进宝只在自己获得珍宝时给 75 两", () => {
     const e = prepared();
     const meSeat = e.players.indexOf(e.activePlayer);
     const otherSeat = (meSeat + 1) % e.players.length;
@@ -100,7 +100,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e.players[meSeat].cash).toBe(cash0 + 75);
   });
 
-  it("清偿交割在公开战报逐席记录技能入账，渔利的触发款与实得金额各自可读", () => {
+  it("清偿交割在公开战报逐席记录技能入账，渔翁得利的触发款与实得金额各自可读", () => {
     const e = prepared(11, SEATS3);
     const tradeCity = "prop-xianyang";
     const [offered, liquidation] = takeTreasures(e, "带血的诏书", "断弦琴");
@@ -164,13 +164,13 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(cashBySeat).toEqual([-425, 1100, 15]);
     expect(readWarReport(publicLog).map((entry) => entry.brief)).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/得陇望蜀.*获得 75 两/),
-        expect.stringMatching(/渔利.*获得 15 两/),
+        expect.stringMatching(/招财进宝.*获得 75 两/),
+        expect.stringMatching(/渔翁得利.*获得 15 两/),
       ]),
     );
   });
 
-  it("深沟高垒:他人途经你城不停留 +30 两(受益人=城主);落点即你城不算;途经他人城不触发", () => {
+  it("车水马龙只在对手经过己城时给城主 30 两，停在己城或经过他人城池不计", () => {
     // 掷两步经过技能持有者的城，再停在无主城。
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
@@ -224,7 +224,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e3.players[holder3].cash).toBe(cash3); // 未被指向(scope others+targetSeats 双条件)
   });
 
-  it("岁俸在全场每个实际回合开始时获得 8 两", () => {
+  it("细水长流让持有者在每个实际回合开始时获得 8 两", () => {
     const e = prepared();
     const activeSeat = e.players.indexOf(e.activePlayer);
     const holderSeat = (activeSeat + 1) % e.players.length;

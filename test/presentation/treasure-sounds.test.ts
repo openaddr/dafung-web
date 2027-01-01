@@ -186,7 +186,7 @@ it("窃得珍宝只响玉佩，得印静音，被动得银沿用归账声", asyn
   const entries = (seat: number) =>
     seatCashEntries(seat, board, groups[0], groups[0].actions[0], snapshot.log);
   expect(entries(0)).toMatchObject([
-    { reason: "得陇望蜀", amount: 75, detail: `魏从蜀窃得${treasure.name}` },
+    { reason: "招财进宝", amount: 75, detail: `魏从蜀窃得${treasure.name}` },
   ]);
   expect(entries(1)).toEqual([]);
   expect(calls.filter((call) => call.op === "seal")).toMatchObject([{ char: "得", sound: null }]);

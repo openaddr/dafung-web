@@ -82,7 +82,7 @@ function marchParty() {
   return game;
 }
 
-it("横征时各席渔利按对手分领，读档和归座后再征同一批人不重领", () => {
+it("横征时各席渔翁得利按对手分领，读档和归座后再征同一批人不重领", () => {
   const game = marchParty();
   for (const seat of game.players.keys()) {
     game.gainSkill(seat, "yuli");

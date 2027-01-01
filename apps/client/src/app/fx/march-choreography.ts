@@ -66,7 +66,7 @@ export class MarchChoreography {
     return latest;
   }
 
-  /** 深沟高垒的回执早于路径。到离开这一城的第一帧才给席位入账。 */
+  /** 车水马龙的回执早于路径。到离开这一城的第一帧才给席位入账。 */
   holdIncome({ playerId, from, amount, sound }: CashPresentationEvent, skipped: boolean) {
     if (!sound || sound === "pay" || sound.skill?.source?.kind !== "city") return false;
     const { march, tileIndex } = sound.skill.source;

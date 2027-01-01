@@ -336,7 +336,7 @@ export function createEngineSink(): EngineSink {
       const cue = ev.arrivalCues?.[0];
       // 攻城发奖只等本枚抵达，收齐时才响。所有铜钱共用撤回和释放路径。
       const flight: CashFlight = { cues: new Map() };
-      // 岁俸只在本席原位更新，不能抢走同拨补给或攻城奖励的抵达声。
+      // 细水长流只在本席原位更新，不能抢走同拨补给或攻城奖励的抵达声。
       const salary = cue?.skill?.skillId === "suifeng";
       let onArrival = () => finishFlight(flight);
       if (ev.arrivalCues !== undefined) {
@@ -363,7 +363,7 @@ export function createEngineSink(): EngineSink {
         onArrival();
         return;
       }
-      // 旁席渔利从实际失银者起飞，与汇总款共用撤回信号。只由汇总款揭晓整笔收支。
+      // 旁席的「渔翁得利」从实际付款席起飞，与汇总款共用撤回信号。只由汇总款揭晓整笔收支。
       if (cue?.levy)
         for (const { playerId, from, skill } of cue.levy.bonuses)
           if (playerId !== ev.playerId)
@@ -372,7 +372,7 @@ export function createEngineSink(): EngineSink {
               signal,
             );
       flights.set(onArrival, flight);
-      // 成交渔利从买家实际付款的棋位出发。其他被动技沿用席旁的短弧。
+      // 成交触发的「渔翁得利」从买家实际付款的棋位出发。其他被动技沿用席旁的短弧。
       const source = cue?.skill?.source;
       const tradeLoss = source?.kind === "loss" && source.payment.kind === "treasureTraded";
       const from =

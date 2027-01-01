@@ -2418,7 +2418,7 @@ it("接城者和最后一击不同，开疆拓土随接城者的实收揭晓", a
 });
 
 it.each(["玩家详情", "战报", "收支"])(
-  "行军中已打开的%s随实际离城逐笔揭晓深沟高垒",
+  "行军中已打开的%s随实际离城逐笔揭晓车水马龙",
   async (page) => {
     const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
     armPhase(game, { activeIndex: 3, turnPhase: "Roll" });
@@ -2443,13 +2443,13 @@ it.each(["玩家详情", "战报", "收支"])(
       if (page === "玩家详情") expect(control(TESTIDS.warlordsCash(2)).textContent).toBe(balance);
       else if (page === "收支") {
         const rows = control(TESTIDS.cashLedger).textContent;
-        expect([...rows.matchAll(/深沟高垒/g)]).toHaveLength(count);
+        expect([...rows.matchAll(/车水马龙/g)]).toHaveLength(count);
         expect(rows.includes(first.name)).toBe(count >= 1);
         expect(rows.includes(last.name)).toBe(count === 2);
       } else {
         const report = control(TESTIDS.logDrawer).textContent;
-        expect([...report.matchAll(/因【深沟高垒】获得/g)]).toHaveLength(count);
-        expect([...report.matchAll(/触发【深沟高垒】/g)]).toHaveLength(count);
+        expect([...report.matchAll(/因【车水马龙】获得/g)]).toHaveLength(count);
+        expect([...report.matchAll(/触发【车水马龙】/g)]).toHaveLength(count);
       }
     };
     read("3500", 0);
@@ -2523,7 +2523,7 @@ it("减动清偿时变卖与货款相抵，席位仍分列原额与交易两项�
   expect(transfer().getAttribute("aria-label")).toMatch(/胡饼托管.*待付.*100 两.*40 两.*60 两/);
   expect(transfer().getAttribute("aria-description")).toContain(game.players[0].guohao);
   expect(controller.seatView.bankruptcy).toBeNull();
-  expect(buyer.textContent + seller.textContent).not.toMatch(/得陇望蜀|渔利/);
+  expect(buyer.textContent + seller.textContent).not.toMatch(/招财进宝|渔翁得利/);
   expect(
     game.submitCommand({
       type: "confirmBankruptcySettle",
@@ -2540,14 +2540,14 @@ it("减动清偿时变卖与货款相抵，席位仍分列原额与交易两项�
   expect(buyer.querySelector(".game-cash-float")?.textContent).toBe("−100 两");
   expect(seller.querySelector(".game-cash-float")?.textContent).toBe("+100 两");
   expect(buyer.textContent).toContain("胡饼+75");
-  expect(seller.textContent).toContain("渔利+15");
-  expect(transfer().textContent).toContain(`${game.players[2].guohao}渔利 +15 两`);
+  expect(seller.textContent).toContain("渔翁得利+15");
+  expect(transfer().textContent).toContain(`${game.players[2].guohao}渔翁得利 +15 两`);
   expect(buyer.querySelector(".game-cash-float")?.getAttribute("aria-label")).toBe(
     `${game.players[0].guohao}向${game.players[2].guohao}买入胡饼，实付 100 两`,
   );
 });
 
-it("同笔实付触发多席渔利，各自抵达才显示技能实收，最后一笔后留足核账时间", async () => {
+it("同笔实付触发多席渔翁得利，各自抵达才显示技能实收，最后一笔后留足核账时间", async () => {
   const { game, city, sell, arrive, sounds, clock, socket, summary } = await mountTreasureSale(
     1,
     2,
@@ -2559,8 +2559,8 @@ it("同笔实付触发多席渔利，各自抵达才显示技能实收，最后�
   await click(TESTIDS.pileTreasures);
   await sell();
   await arrive();
-  expect(reading()).not.toContain("渔利");
-  expect(receipt()).not.toContain("渔利");
+  expect(reading()).not.toContain("渔翁得利");
+  expect(receipt()).not.toContain("渔翁得利");
   expect(control(TESTIDS.seatCash(2)).textContent).toBe("3500");
   const origins = useFxStore
     .getState()
@@ -2570,33 +2570,33 @@ it("同笔实付触发多席渔利，各自抵达才显示技能实收，最后�
   setCatchupScale(LAG.scaleMax);
   try {
     await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
-    expect(control(TESTIDS.seat(2)).textContent).toContain("渔利+15");
+    expect(control(TESTIDS.seat(2)).textContent).toContain("渔翁得利+15");
     await clock.advance(CITY_STRIKE.feedbackMs);
     expect(control(TESTIDS.seat(2)).textContent).not.toContain("+15");
   } finally {
     setCatchupScale(1);
   }
-  expect(reading()).toContain(`${bystander}渔利 +15 两`);
-  expect(receipt()).toContain(`${bystander}渔利 +15 两`);
-  expect(reading()).not.toContain(`${seller}渔利`);
+  expect(reading()).toContain(`${bystander}渔翁得利 +15 两`);
+  expect(receipt()).toContain(`${bystander}渔翁得利 +15 两`);
+  expect(reading()).not.toContain(`${seller}渔翁得利`);
   expect(control(TESTIDS.seatCash(2)).textContent).toBe("3515");
   await clock.advance(1500);
-  expect(reading()).toContain(`${bystander}渔利 +15 两`);
+  expect(reading()).toContain(`${bystander}渔翁得利 +15 两`);
   await arrive();
-  expect(reading()).toContain(`${seller}渔利 +15 两`);
-  expect(receipt()).toContain(`${seller}、${bystander}渔利 各+15 两`);
+  expect(reading()).toContain(`${seller}渔翁得利 +15 两`);
+  expect(receipt()).toContain(`${seller}、${bystander}渔翁得利 各+15 两`);
   expect(sounds.filter((sound) => sound === "coin")).toHaveLength(1);
   await clock.advance(1000);
   await click(TESTIDS.pileBroadcast);
   await act(async () => socket.receive(summary()));
   await clock.advance(499);
-  expect(reading()).toContain(`${seller}渔利 +15 两`);
+  expect(reading()).toContain(`${seller}渔翁得利 +15 两`);
   await clock.advance(1);
   expect(container.querySelector(`[data-testid="${TESTIDS.treasureTransfer}"]`)).toBeNull();
   expect(container.textContent).toContain("珍宝成交");
 });
 
-it("旁观席停在战报，卖家货款到账后仍要等渔利的铜钱才见技能收入和触发", async () => {
+it("旁观席停在战报，卖家货款到账后仍要等渔翁得利的铜钱才见技能收入和触发", async () => {
   const { sell, balances, arrive } = await mountTreasureSale(2);
   await click(TESTIDS.settingsButton);
   await click(TESTIDS.settingsWarReport);
@@ -2605,15 +2605,15 @@ it("旁观席停在战报，卖家货款到账后仍要等渔利的铜钱才见�
   await arrive();
   expect(balances()).toEqual(["4200", "2875"]);
   expect(report()).toContain("售价 700");
-  expect(report()).toContain("触发【得陇望蜀】");
-  expect(report()).not.toMatch(/(因|触发)【渔利】/);
+  expect(report()).toContain("触发【招财进宝】");
+  expect(report()).not.toMatch(/(因|触发)【渔翁得利】/);
   await arrive();
   expect(balances()).toEqual(["4215", "2875"]);
-  expect(report()).toContain("因【渔利】获得 15 两");
-  expect(report()).toContain("触发【渔利】");
+  expect(report()).toContain("因【渔翁得利】获得 15 两");
+  expect(report()).toContain("触发【渔翁得利】");
 });
 
-it("旁观席在卖家渔利途中展开成交，本笔技能随余额一起揭晓，旧铜钱不补响", async () => {
+it("旁观席在卖家渔翁得利途中展开成交，本笔技能随余额一起揭晓，旧铜钱不补响", async () => {
   const { sell, balances, arrive, sounds, clock } = await mountTreasureSale(2);
   await click(TESTIDS.pileBroadcast);
   await sell();
@@ -2626,9 +2626,9 @@ it("旁观席在卖家渔利途中展开成交，本笔技能随余额一起揭�
   const stale = useFxStore.getState().cashFlies[0].onArrival!;
   await act(async () => row.click());
   const detail = document.getElementById(row.getAttribute("aria-controls")!)!;
-  expect(detail.textContent).toContain("渔利");
+  expect(detail.textContent).toContain("渔翁得利");
   expect(balances()).toEqual(["4215", "2875"]);
-  expect(control(TESTIDS.seat(2)).textContent).toContain("渔利+15");
+  expect(control(TESTIDS.seat(2)).textContent).toContain("渔翁得利+15");
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
   const before = sounds.slice();
   await act(async () => stale());
@@ -2638,7 +2638,7 @@ it("旁观席在卖家渔利途中展开成交，本笔技能随余额一起揭�
   expect(sounds.filter((s) => s === "cashTransfer")).toHaveLength(1);
 });
 
-it("买宝、得陇望蜀、渔利与守城收益逐笔归账，换席、归座、补页后仍可从成交回查原城", async () => {
+it("买宝、招财进宝、渔翁得利与守城收益逐笔归账，换席、归座、补页后仍可从成交回查原城", async () => {
   using back = androidBack();
   const { game, buyer, seller, city, sell, balances, arrive, socket, summary, clock, sounds } =
     await mountTreasureSale(1);
@@ -2652,25 +2652,25 @@ it("买宝、得陇望蜀、渔利与守城收益逐笔归账，换席、归座�
   await arrive();
   expect(balances()).toEqual(["4200", "2875"]);
   expect(ledger.textContent).toContain("+700 两");
-  expect(trade()).toContain(`${game.players[buyer].guohao}得陇望蜀 +75 两`);
-  expect(trade()).not.toContain("渔利");
-  expect(ledger.textContent).not.toContain("渔利");
+  expect(trade()).toContain(`${game.players[buyer].guohao}招财进宝 +75 两`);
+  expect(trade()).not.toContain("渔翁得利");
+  expect(ledger.textContent).not.toContain("渔翁得利");
   expect(ledger.textContent).not.toContain("+345 两");
   await arrive();
   expect(balances()).toEqual(["4215", "2875"]);
-  expect(ledger.textContent).toContain("渔利");
-  expect(trade()).toContain(`${game.players[seller].guohao}渔利 +15 两`);
+  expect(ledger.textContent).toContain("渔翁得利");
+  expect(trade()).toContain(`${game.players[seller].guohao}渔翁得利 +15 两`);
   // 即使卖家印已在左翼屏外，成交原位仍同时列出货款和实付触发的技能。
   const visible = control(TESTIDS.treasureTransfer).textContent;
   expect(visible.match(/\+700 两/g)).toHaveLength(1);
-  expect(visible).toContain(`${game.players[seller].guohao}渔利 +15 两`);
+  expect(visible).toContain(`${game.players[seller].guohao}渔翁得利 +15 两`);
   expect(control(TESTIDS.seatSelf).querySelector(".game-cash-float")?.textContent).toBe("+700 两");
   expect(ledger.textContent).not.toContain("+345 两");
   await clock.advance(Motion.dur.fast);
   expect(balances()).toEqual(["4560", "2875"]);
-  expect(ledger.textContent).toMatch(/\+700 两.*渔利.*\+15 两.*\+345 两/);
+  expect(ledger.textContent).toMatch(/\+700 两.*渔翁得利.*\+15 两.*\+345 两/);
   const other = await readSeatCash(game, buyer);
-  expect(other.textContent).toMatch(/得陇望蜀.*\+75 两/);
+  expect(other.textContent).toMatch(/招财进宝.*\+75 两/);
   expect(other.textContent).toContain("−700 两");
   expect(other.textContent).not.toContain("+345 两");
   act(() => socket.disconnect());
@@ -2728,7 +2728,7 @@ it("归座后逐笔回看城损奖励，仍可核对当时受击的城主与原�
 });
 
 it.each(["常规", "减动", "减动处变", "接选"])(
-  "横征按席揭晓征款，渔利与实扣相抵仍分列来源和实收（%s）",
+  "横征按席揭晓征款，渔翁得利与实扣相抵仍分列来源和实收（%s）",
   async (mode) => {
     if (mode.startsWith("减动")) device().prefersReducedMotion = "reduce";
     const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
@@ -2761,7 +2761,7 @@ it.each(["常规", "减动", "减动处变", "接选"])(
         ? ["+35 两", "−15 两", "−20 两", "0 两"]
         : ["+22 两", "−15 两", "−7 两", "0 两"],
     );
-    for (const seat of [0, 1]) expect(rail()[seat].textContent).toContain("渔利+15");
+    for (const seat of [0, 1]) expect(rail()[seat].textContent).toContain("渔翁得利+15");
     await clock.advance(CITY_STRIKE.feedbackMs / 2);
     expect(rail()[1].textContent).toContain(
       `${game.players[2].guohao}−${mode === "减动处变" ? 20 : 7}`,
@@ -2792,13 +2792,13 @@ it.each(["常规", "减动", "减动处变", "接选"])(
 
 async function openYuliEntry(ledger: HTMLElement) {
   const gain = Array.from(ledger.querySelectorAll("button")).find((b) =>
-    b.textContent.includes("渔利"),
+    b.textContent.includes("渔翁得利"),
   )!;
   await act(async () => gain.click());
   return control(TESTIDS.cashAction);
 }
 
-it("旁观席归座后，从渔利回查公道买卖的来访城、交易双方和实付", async () => {
+it("旁观席归座后，从渔翁得利回查公道买卖的来访城、交易双方和实付", async () => {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
   const city = grantIncomeCity(game, 2, "郡");
   const [treasure] = takeTreasures(game, "胡饼");
@@ -2822,7 +2822,7 @@ it("旁观席归座后，从渔利回查公道买卖的来访城、交易双方�
   expect(detail.querySelector('[aria-haspopup="dialog"]')?.textContent).toContain(city.name);
 });
 
-it.each(["行情直付", "银行清偿"])("渔利按%s回查实际付款席和金额", async (mode) => {
+it.each(["行情直付", "银行清偿"])("渔翁得利按%s回查实际付款席和金额", async (mode) => {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
   game.gainSkill(1, "yuli");
   armPhase(game, { activeIndex: 0 });
@@ -2848,7 +2848,7 @@ it.each(["行情直付", "银行清偿"])("渔利按%s回查实际付款席和�
   expect(detail.querySelector('[aria-haspopup="dialog"]')).toBeNull();
 });
 
-it("横征与两笔渔利分别回查出牌，购地费用只记给买家一次", async () => {
+it("横征与两笔渔翁得利分别回查出牌，购地费用只记给买家一次", async () => {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
   for (const seat of game.players.keys()) giveJinnang(game, seat, seat === 0 ? ["横征暴敛"] : []);
   game.gainSkill(1, "yuli");
@@ -2866,14 +2866,14 @@ it("横征与两笔渔利分别回查出牌，购地费用只记给买家一次"
   expect(buyer.textContent).toContain(city.name);
   expect(buyer.textContent).toMatch(/开局.*建都.*−1500 两/);
   const recipient = await readSeatCash(game, 1);
-  expect(recipient.textContent).toMatch(/横征暴敛.*−20 两.*渔利.*\+15 两.*渔利.*\+15 两/);
+  expect(recipient.textContent).toMatch(/横征暴敛.*−20 两.*渔翁得利.*\+15 两.*渔翁得利.*\+15 两/);
   const detail = await openYuliEntry(recipient);
   expect(detail.textContent).toContain("横征暴敛");
   expect(detail.textContent).toContain(game.players[2].guohao);
   expect(detail.querySelector('[aria-haspopup="dialog"]')).toBeNull();
 });
 
-it("同批掷金后购地，落印前的余银也要等到骰面揭晓才加上掷金", async () => {
+it("同批触发六六大顺并购地，揭晓骰面后才把奖励计入购地余银", async () => {
   const game = playingAuthority(1, ["甲", "乙"]);
   const [start] = unownedRouteTo(game, 7, "县");
   armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -2895,15 +2895,15 @@ it("同批掷金后购地，落印前的余银也要等到骰面揭晓才加上�
   await deliver(events.concat(game.gameEvents));
   const shown = () => control(TESTIDS.seatLocate(0)).getAttribute("aria-label");
   expect(shown()).toContain("现金 3500 两");
-  expect(ledger.textContent).not.toContain("掷金");
+  expect(ledger.textContent).not.toContain("六六大顺");
   await clock.advance(PUBLIC_CARDS.enterMs + PUBLIC_CARDS.readMs);
   expect(shown()).toContain("现金 3550 两");
-  expect(ledger.textContent).toContain("掷金");
+  expect(ledger.textContent).toContain("六六大顺");
   expect(ledger.textContent).not.toContain("购地");
   await act(nextFrame);
   await clock.frames(6 * MARCH.maxSegMs);
   expect(shown()).toContain("现金 2050 两");
-  expect(ledger.textContent).toMatch(/掷金.*\+50 两.*购地.*−1500 两/);
+  expect(ledger.textContent).toMatch(/六六大顺.*\+50 两.*购地.*−1500 两/);
 });
 
 it("前笔价款在途时，下一席经过卖家城池不会从交割前余额再扣一次", async () => {
@@ -2943,7 +2943,7 @@ it("前笔价款在途时，下一席经过卖家城池不会从交割前余额�
   expect(cash()).toBe("3630");
 });
 
-it("跨环到满级己城后下一席也掷六，两笔掷金分别归入各自的行军", async () => {
+it("跨环到满级己城后下一席也掷六，六六大顺的两笔奖励分别归入各自的行军", async () => {
   const game = playingAuthority(49, ["甲", "乙", "丙", "丁", "戊", "己"]);
   const owner = game.activeIndex;
   const next = (owner + 1) % game.players.length;
@@ -2975,8 +2975,8 @@ it("跨环到满级己城后下一席也掷六，两笔掷金分别归入各自�
   const turn = (n: number) => container.querySelector(`[data-broadcast-turn="${n}"]`)!.textContent;
   expect(turn(1)).toContain("己方城池已满级");
   expect(turn(1).match(/摸/g)).toHaveLength(1); // 只有回合开始时的摸牌。
-  expect(turn(1)).toContain("宋掷 6 · 宋掷金 +50 两");
-  expect(turn(2)).toContain("青掷 6 · 宋掷金 +50 两");
+  expect(turn(1)).toContain("宋掷 6 · 宋六六大顺 +50 两");
+  expect(turn(2)).toContain("青掷 6 · 宋六六大顺 +50 两");
 });
 
 it.each(["确认领奖", "自动发奖", "轮首选技"])(
@@ -3212,7 +3212,7 @@ it.each([
   },
 );
 
-it.each(["合批", "分批"])("两席先后回都，连收两次岁俸不挤掉首席补给（%s）", async (mode) => {
+it.each(["合批", "分批"])("两席先后回都，连收两次细水长流不挤掉首席补给（%s）", async (mode) => {
   device().prefersReducedMotion = "reduce";
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
   const first = game.activeIndex;
@@ -3230,7 +3230,9 @@ it.each(["合批", "分批"])("两席先后回都，连收两次岁俸不挤掉�
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   await deliver([...(mode === "合批" ? opening : []), ...pass, ...game.gameEvents]);
   expect(control(TESTIDS.seatCash(first)).textContent).toBe("4516");
-  expect(control(TESTIDS.seatLocate(first)).getAttribute("aria-label")).toContain("岁俸到账 16 两");
+  expect(control(TESTIDS.seatLocate(first)).getAttribute("aria-label")).toContain(
+    "细水长流到账 16 两",
+  );
   expect(control(TESTIDS.seat(first)).querySelector(".game-cash-float")?.textContent).toBe(
     "+1000 两",
   );

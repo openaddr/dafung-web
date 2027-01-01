@@ -79,7 +79,7 @@ it("魏得即时奖励短暂达标又付钱，按判胜时蜀的成交实收定�
   expect(review.targetReceipt).toMatchObject({ seat: 1, after: game.players[1].cash });
 });
 
-it("公道买卖先结货款，再结得宝和失银触发的技能，蜀靠渔利达标", () => {
+it("公道买卖先结货款，再结得宝和失去银子触发的技能，蜀靠渔翁得利达标", () => {
   const game = finishSetup(makeFactionGame(["魏", "蜀", "吴"], { targetNetWorth: 8610 }));
   armHeldSkill(game, 0, "delongwangshu");
   armHeldSkill(game, 1, "yuli");
@@ -97,7 +97,7 @@ it("公道买卖先结货款，再结得宝和失银触发的技能，蜀靠渔�
   expect(review.targetReceipt).toBe(review.turns[0].cash[3]);
 });
 
-it("清偿时先变卖旧藏，再交割和结算渔利", () => {
+it("清偿时先变卖旧藏，再交割和结算渔翁得利", () => {
   const game = finishSetup(
     new GameEngine(MAP.board, MAP.catalog, createDice(7), {
       seats: ["魏", "蜀", "吴"].map((guohao) => ({ name: guohao, guohao, isBot: false })),

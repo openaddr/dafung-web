@@ -141,7 +141,7 @@ it("关中都城末击按 118 与 3 分池，公开座位预估与逐席实收�
   expect(e.winner).toBeNull();
 });
 
-it("连营攻破两座都城，渔利预估按各持有人已领过的对手扣除，归座后仍与实收一致", () => {
+it("连营攻破两座都城，渔翁得利预估按各持有人已领过的对手扣除，归座后仍与实收一致", () => {
   const game = capitalAtRisk();
   const source = game.players[3].capitalIndex;
   setDefense(game, 3, game.board.at(source).propertyId, 1);
@@ -153,7 +153,7 @@ it("连营攻破两座都城，渔利预估按各持有人已领过的对手扣�
   const viewer = seatReplicaForTest(game, 2);
   expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
   applySeatEventsForTest(viewer, game, 2);
-  // 魏已领过汉的渔利，吴此时才学会。本击魏应领一笔、吴两笔。
+  // 魏已领过汉的渔翁得利，吴此时才学会。本击魏应领一笔、吴两笔。
   game.gainSkill(2, "yuli");
   armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   const before = game.snapshot();

@@ -1,4 +1,4 @@
-// 英姿八面骰:经引擎公共面验证面数推导、三路掷骰与钉骰契约。
+// 通过引擎公共方法验证「八面威风」的骰面数、三种掷骰场景与钉骰范围。
 // 签面字符共用 constants.SIGN_FACES;场景由 planter 构造(ADR-0065)。
 import { describe, it, expect } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
@@ -40,8 +40,8 @@ const duelEventsOf = (e: GameEngine) =>
       (ev): ev is Extract<GameEvent, { kind: "duelResolved" }> => ev.kind === "duelResolved",
     );
 
-describe("英姿:数据形制与面数查询口(#1390)", () => {
-  it("英姿是持续生效的静态技能", () => {
+describe("八面威风的技能类型与骰面数（#1390）", () => {
+  it("八面威风是持续生效的静态技能", () => {
     const s = skillById(YINGZI_SKILL_ID);
     expect(isStaticSkill(s)).toBe(true);
     expect(isTriggerSkill(s)).toBe(false);
@@ -53,7 +53,7 @@ describe("英姿:数据形制与面数查询口(#1390)", () => {
     expect(SIGN_FACES).toHaveLength(YINGZI_DIE_FACES);
   });
 
-  it("两席从零技能起步，同得英姿后，一席换下英姿只令自己的骰子恢复六面", () => {
+  it("两席都学会八面威风后，换下技能的那一席恢复使用六面骰", () => {
     const e = prepared();
     expect(e.players.map((player) => player.heldSkills)).toEqual([[], []]);
     e.gainSkill(0, "yingzi");
@@ -65,8 +65,8 @@ describe("英姿:数据形制与面数查询口(#1390)", () => {
   });
 });
 
-describe("英姿:掷骰三路八面(可达且按 8 结算)", () => {
-  it("行军:持英姿掷出 8 可达——按 8 步落格、签面「八」、无加成括注", () => {
+describe("八面威风在行军、拼点与探宝中的结算", () => {
+  it("持有八面威风时掷出 8 点，行军 8 步，签面显示「八」且无加成", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     e.gainSkill(moverSeat, YINGZI_SKILL_ID);
@@ -80,11 +80,11 @@ describe("英姿:掷骰三路八面(可达且按 8 结算)", () => {
     expect(roll.detail).toContain("bonus=0"); // 面数非步数加成:零加成(八面 ≠ +N 步)
   });
 
-  it("行军对照:无英姿者仍六面——钉 7 在消费点响亮炸(点名场景),掷 6 照常", () => {
+  it("未持有八面威风时，行军掷 7 点会报错，掷 6 点照常移动", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     const route = marchCorridor(e, moverSeat);
-    pinDice(e, "march", [7]); // 种植点放行 1..8;无英姿消费时炸
+    pinDice(e, "march", [7]); // 钉骰允许 1 至 8 点，掷骰时再检查持有的技能。
     expect(() => e.rollAndMove()).toThrow(/钉值 7 超本次掷骰面数 6/);
     // 同一场换钉 6:六面世界行军照常(替身消费炸前已耗尽自还原,可重钉)
     pinDice(e, "march", [6]);
@@ -92,7 +92,7 @@ describe("英姿:掷骰三路八面(可达且按 8 结算)", () => {
     expect(e.players[moverSeat].position).toBe(route[6].index);
   });
 
-  it("拼点:持英姿方掷出 8 可达且按 8 结算(胜过 5);无英姿方消费 7 炸", () => {
+  it("拼点时八面威风可掷出 8 点胜过 5 点，普通骰掷出 7 点报错", () => {
     const seats = [...SEATS2, { name: "C", isBot: false, guohao: "吴" }];
     const rollDuel = (e: GameEngine, dice: number[]) => {
       armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "EndTurn" });
@@ -113,11 +113,11 @@ describe("英姿:掷骰三路八面(可达且按 8 结算)", () => {
       ],
       winnerSeat: 1,
     });
-    // 无英姿拼点方消费 7:消费点响亮炸(a 方面数 6)
+    // 双方都没有八面威风，第一席只能掷六面骰。
     expect(() => rollDuel(prepared(42, seats), [7, 1])).toThrow(/钉值 7 超本次掷骰面数 6/);
   });
 
-  it("探宝抽中传国玉玺后，英姿掷出八点得宝，普通骰掷出六点则归堆", () => {
+  it("探宝抽中传国玉玺后，持有八面威风可掷出八点得宝，普通骰掷出六点则归堆", () => {
     const withYingzi = prepared();
     const withoutYingzi = prepared();
     const [seal, kept] = setSealPair(withYingzi);
@@ -143,8 +143,8 @@ describe("英姿:掷骰三路八面(可达且按 8 结算)", () => {
   });
 });
 
-describe("英姿与掷金", () => {
-  it("英姿掷出八点时，掷金只对六点发动", () => {
+describe("八面威风与六六大顺", () => {
+  it("对手用八面骰行军时，六六大顺只在原骰为 6 点时生效", () => {
     const holderSetup = (seed: number) => {
       const eng = prepared(seed);
       const moverSeat = eng.players.indexOf(eng.activePlayer);
@@ -154,13 +154,13 @@ describe("英姿与掷金", () => {
       marchCorridor(eng, moverSeat);
       return { eng, holderSeat };
     };
-    // 掷 8(英姿第八面):掷金条件 face=6 不满足,+0
+    // 掷出 8 点时不触发六六大顺。
     const a = holderSetup(42);
     const cash0 = a.eng.players[a.holderSeat].cash;
     pinDice(a.eng, "march", [8]);
     a.eng.rollAndMove();
     expect(a.eng.players[a.holderSeat].cash).toBe(cash0);
-    // 对照掷 6:掷金 +50(布场自证)
+    // 掷出 6 点时，六六大顺给持有者 50 两。
     const b = holderSetup(42);
     const cashB = b.eng.players[b.holderSeat].cash;
     pinDice(b.eng, "march", [6]);

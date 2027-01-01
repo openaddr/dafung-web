@@ -230,7 +230,7 @@ const SeatCell = memo(function SeatCell({
   const handCount = p.jinnangHandCount;
   const treasureCount = p.treasures.length;
   const cityCount = p.properties.length;
-  // 岁俸只给余额着色。读屏查席位时可读出合计，不逐次打断其他技能和分银。
+  // 细水长流只给余额着色。读屏查席位时可读出合计，不逐次打断其他技能和分银。
   const skill = useFxStore((s) => s.seatSkills.get(seat));
   const salary = skill && isSalaryIncome(skill) ? skill : null;
   const seatSkill = salary ? undefined : skill;

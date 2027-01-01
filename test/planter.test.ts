@@ -371,10 +371,10 @@ describe("pinDice(钉骰子,测试替身)", () => {
     expect(() => pinDice(e, "duel", [0])).toThrow();
     expect(() => pinDice(e, "march", [9])).toThrow(); // 1..8 契约外当场炸(种植点)
     expect(() => pinDice(e, "duel", [2.5])).toThrow();
-    pinDice(e, "march", [8]); // 8 在契约内(种植点放行;持英姿才可消费)
+    pinDice(e, "march", [8]); // 8 在契约内(种植点放行;持有八面威风才可消费)
     expect(() => e.dice.roll()).toThrow(/钉值 8 超本次掷骰面数 6/); // 缺省六面消费即炸(替身耗尽自还原)
     pinDice(e, "march", [8]); // 重钉再证合法面
-    expect(e.dice.roll(8).die).toBe(8); // 面数 8(持英姿掷骰方传入)消费合法
+    expect(e.dice.roll(8).die).toBe(8); // 面数 8(持有八面威风掷骰方传入)消费合法
   });
 });
 

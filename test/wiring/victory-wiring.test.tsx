@@ -359,8 +359,8 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   expect(find(TESTIDS.cityLedgerThumb(capital.propertyId!), victory) !== null).toBe(true);
   const skills = victory.querySelector('[aria-label="胜者技能"]');
   expect(Array.from(skills!.querySelectorAll("li"), (item) => item.textContent)).toEqual([
-    "掷金",
-    "英姿",
+    "六六大顺",
+    "八面威风",
     "火攻",
   ]);
 
@@ -1587,9 +1587,9 @@ it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确�
     return seatCashEntries(0, readSeatBoard(players, engine), end, end.actions[0], log);
   };
   const expected = [
-    { reason: "得陇望蜀", amount: 75, detail: "魏领取竞赛珍宝 · 第 1 件青囊书残卷" },
-    { reason: "得陇望蜀", amount: 75, detail: "魏领取竞赛珍宝 · 第 2 件小斛" },
-    { reason: "得陇望蜀", amount: 75, detail: "魏领取竞赛珍宝 · 第 3 件青囊书残卷" },
+    { reason: "招财进宝", amount: 75, detail: "魏领取竞赛珍宝 · 第 1 件青囊书残卷" },
+    { reason: "招财进宝", amount: 75, detail: "魏领取竞赛珍宝 · 第 2 件小斛" },
+    { reason: "招财进宝", amount: 75, detail: "魏领取竞赛珍宝 · 第 3 件青囊书残卷" },
   ];
   expect(payments()).toMatchObject(expected);
   expect(controller.seatView.snapshot.players[0].cash).toBe(balance + 225);
@@ -1606,7 +1606,7 @@ it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确�
   back.press();
 });
 
-it("得陇望蜀逐件到账达标，归座终榜按实收判胜", () => {
+it("招财进宝逐件到账达标，归座终榜按实收判胜", () => {
   const engine = seedEngine(["魏", "蜀", "吴"]);
   prepareContestDuel(engine);
   pinDice(engine, "duel", [6, 5, 4]);

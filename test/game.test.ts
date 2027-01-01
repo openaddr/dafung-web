@@ -155,7 +155,7 @@ describe("回合与胜负", () => {
 });
 
 describe("诸侯技能", () => {
-  it("急行令把行军加到六步，原骰四点不触发掷金", () => {
+  it("急行令把行军加到六步，原骰四点不触发六六大顺", () => {
     const e = makeEngine(7);
     finishSetup(e);
     const seat = e.activeIndex;
@@ -172,7 +172,7 @@ describe("诸侯技能", () => {
     expect(e.gameEvents.some((event) => event.kind === "skillFired")).toBe(false);
   });
 
-  it("掷金在掷出 6 时令持有者得 50 两", () => {
+  it("行军掷出 6 点时，六六大顺的持有者获得 50 两", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const holder = e.players[1];
@@ -185,7 +185,7 @@ describe("诸侯技能", () => {
     expect(holder.cash).toBe(cash1); // 非 6 不加
   });
 
-  it("轮中换入渔利只看此后的付款，同轮额外回合不重领，次轮恢复", () => {
+  it("轮中换入渔翁得利只看此后的付款，同轮额外回合不重领，次轮恢复", () => {
     const game = makeEngine(1);
     finishSetup(game);
     const seat = game.activeIndex;

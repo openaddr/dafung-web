@@ -28,7 +28,7 @@ export function visibleActions(
   });
 }
 
-/** 同笔交割的买家得宝和货款同拍，各席的渔利另飞铜钱。
+/** 同笔交割的买家得宝和货款同拍，各席的渔翁得利另飞铜钱。
  * 摘要重读后用原行动保留的付款对象认领，实收与随后触发各有一个公开序号。 */
 function pendingTradeIncome(action: PublicAction, { pending }: StrikePlayback) {
   if (!pending.length || action.source.kind !== "trade") return [];

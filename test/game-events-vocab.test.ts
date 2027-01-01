@@ -18,7 +18,7 @@ import { freeProperty, landActiveAt, placeForUnownedLanding, unownedRoute } from
 const kinds = (events: GameEvent[]) => events.map((ev) => ev.kind);
 
 describe("事件流(#384):诸侯被动技击发 skillFired", () => {
-  it("掷金在行军掷出 6 点后、落格前入账，座位为持技者", () => {
+  it("六六大顺在行军掷出 6 点后、落格前入账，座位为持技者", () => {
     const e = makeEngine(11);
     finishSetup(e);
     const mover = e.activePlayer;

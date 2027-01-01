@@ -1,7 +1,6 @@
-// 骰子:可注入随机种子以便测试。单骰 1–面数(面数参数化,#1390):缺省六面;持英姿者
-// 八面，面数由 skills.ts 的 skillDieFaces 按本席持技推导，
-// 掷骰调用方显式传参,本文件不查技能(叶子模块零反向依赖)。钉骰契约(planter.ts
-// pinDice):钉值 > 本次掷骰面数 = 消费点响亮炸点名(7、8 仅持英姿可达)。
+// 可注入随机种子以便测试。默认掷六面骰，持有「八面威风」时掷八面骰（#1390）。
+// 调用方按 skills.ts 的 skillDieFaces 传入面数，本模块不查技能。
+// planter.ts 的 pinDice 可钉到 8 点，钉值超过本次面数时在掷骰处报错。
 
 /** 缺省骰面数（六面）。 */
 export const DEFAULT_DIE_FACES = 6;
@@ -36,8 +35,7 @@ function mulberry32(seed: number): {
 }
 
 export interface Dice {
-  /** 掷骰:faces 缺省 = DEFAULT_DIE_FACES(六面);掷骰调用方按 skills.skillDieFaces
-   *  显式传参(持英姿者 8,#1390)。 */
+  /** 掷骰，未传面数时使用 DEFAULT_DIE_FACES。 */
   roll(faces?: number): DiceRoll;
   /** 返回 1–面数，供拼点等单骰结算复用（faces 语义同 roll）。 */
   rollDie(faces?: number): number;

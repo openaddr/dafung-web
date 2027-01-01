@@ -1985,7 +1985,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
   expect(confirm.disabled).toBe(true);
   click(card(swap, "zhiheng"));
   click(card(swap, "suifeng"));
-  expect(swap.querySelector('[role="status"]')!.textContent).toBe("岁俸 → 火攻");
+  expect(swap.querySelector('[role="status"]')!.textContent).toBe("细水长流 → 火攻");
   expect(heldSkills()).toEqual(before);
   expect(confirm.disabled).toBe(false);
   click(confirm);
@@ -2005,7 +2005,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
   const { jinnangDiscard, log } = state().snapshot!;
   expect(jinnangDiscard).toEqual(["随机应变", "随机应变", "随机应变"]);
   expect(log.filter(({ brief }) => brief === "蜀 保留原有技能")).toHaveLength(2);
-  expect(log.map(({ brief }) => brief)).toContain("蜀 以【火攻】换下【岁俸】");
+  expect(log.map(({ brief }) => brief)).toContain("蜀 以【火攻】换下【细水长流】");
 });
 
 it("安卓结束出牌后与同房无界面座位观察同一次行军落格、购城及原座恢复", async () => {
@@ -3142,9 +3142,9 @@ describe("手牌架内容与临时显隐", () => {
     expect(viewport.scrollTop).toBe(32);
 
     const passive = q(el, TESTIDS.skillCard("yingzi"))!;
-    expect(passive.getAttribute("aria-label")).toContain("英姿");
+    expect(passive.getAttribute("aria-label")).toContain("八面威风");
     click(passive);
-    expect(reading()!.getAttribute("aria-label")).toContain("英姿");
+    expect(reading()!.getAttribute("aria-label")).toContain("八面威风");
     expect(reading()!.textContent).toContain(skillById("yingzi").desc);
     expect(passive.closest("[hidden]")).not.toBeNull();
     expect(q(el, TESTIDS.actionbarPlay)).toBeNull();

@@ -791,7 +791,7 @@ describe("锦囊目标段(T3)", () => {
     expect(user.cash).toBe(before + 28);
   });
 
-  it("横征暴敛实收 0 两时不触发渔利", () => {
+  it("横征暴敛实收 0 两时不触发渔翁得利", () => {
     const e = makeEngine();
     finishSetup(e);
     armJinnang(e, ["横征暴敛"]);

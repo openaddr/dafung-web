@@ -1224,7 +1224,7 @@ it("旁观席只在随机应变确认替换后看到交接的新旧技能，保�
       oldSkillId: "yingzi",
       newSkillId: chosen,
     });
-    expect(table()).toContain("英姿");
+    expect(table()).toContain("八面威风");
     expect(table()).toContain(skillById(chosen).name);
     for (const id of other) expect(table()).not.toContain(skillById(id).name);
   } finally {
@@ -2480,7 +2480,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.seatSelf)?.textContent).toContain(`+${SMALL_HU_PRICE}`);
     const skill = docQ(TESTIDS.cashFly(0))!;
     await act(async () => skill.dispatchEvent(new Event("animationend", { bubbles: true })));
-    expect(docQ(TESTIDS.seatSelf)?.textContent).toContain("渔利+15");
+    expect(docQ(TESTIDS.seatSelf)?.textContent).toContain("渔翁得利+15");
     const trade = broadcastTrigger(el, "珍宝成交");
     expect(trade.textContent).toContain(city.name);
     click(trade);
@@ -2764,7 +2764,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.treasureTrade)).toBeNull();
   });
 
-  it("买家先付货款才得宝，得陇望蜀不能在实付前虚报达标", async () => {
+  it("买家先付货款才得宝，招财进宝不能在实付前虚报达标", async () => {
     const engine = seedEngine();
     engine.gainSkill(1, "delongwangshu");
     setCash(engine, 1, 14990);
@@ -2789,7 +2789,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.seat(1))!.querySelector(".game-cash-float")?.textContent).toBe("−100 两");
     const changes = buyer().getAttribute("aria-description");
     expect(changes).toMatch(
-      /胡饼成交 −100 两，魏领跑，现金 14890 两。得陇望蜀 \+75 两，.+领跑，现金 14965 两/,
+      /胡饼成交 −100 两，魏领跑，现金 14890 两。招财进宝 \+75 两，.+领跑，现金 14965 两/,
     );
     expect(changes).not.toMatch(/达标|跌回/);
   });
@@ -2870,10 +2870,10 @@ describe("右栏珍宝交易", () => {
         strike,
       );
       const income = seatCashEntries(1, readSeatBoard(players, engine), group, action, log).filter(
-        ({ reason }) => reason === "得陇望蜀",
+        ({ reason }) => reason === skillById("delongwangshu").name,
       );
       const entries = visibleWarReport(readWarReport(log), log, groups, strike, progress).filter(
-        ({ brief }) => brief.includes("得陇望蜀") && brief.includes("75 两"),
+        ({ brief }) => brief.includes("招财进宝") && brief.includes("75 两"),
       );
       return { income, reports: entries.length };
     };
@@ -2902,7 +2902,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.seatCash(1))?.textContent).toBe("115");
     expect(snap().players[1].cash).toBe(115);
     expect(snap().players[1].treasures.map(({ id }) => id)).toEqual([HU_BING.id]);
-    expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两，魏得陇望蜀 +75 两");
+    expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两，魏招财进宝 +75 两");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(transfer()).toBeUndefined();
     expect(cityTrades()?.textContent).toMatch(/第 29 回合.*变卖后付清.*魏得胡饼.*蜀收.*100 两/);

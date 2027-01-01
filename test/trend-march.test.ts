@@ -8,7 +8,7 @@ import {
 } from "@dafung/core/engine/planter";
 import { prepareEmptyHands } from "./guanzhong-opening";
 
-it("急行千里只在第八、九轮给全桌加步，英姿额外回合重新掷骰，不带入急行令", () => {
+it("急行千里只在第八、九轮给全桌加步，持有八面威风时额外回合重新掷骰，不带入急行令", () => {
   const game = prepareEmptyHands();
   const first = game.roundAnchor;
   const last = 1 - first;

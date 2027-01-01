@@ -223,7 +223,7 @@ test("完整日志让重复的审计字段共用列名，明细保留等号、�
     turn: 4,
     player: "蜀",
     category: "skill" as const,
-    brief: "蜀触发岁俸",
+    brief: "蜀触发细水长流",
     detail: `skillFire owner=p1 skill=suifeng params={"k":"a=${i}"}`,
   }));
   log.push({ ...log[0], detail: "skillFire owner=p1  note=两段 空白\t换行\n" });

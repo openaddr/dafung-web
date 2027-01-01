@@ -52,7 +52,7 @@ export class CashWave {
   }
 
   claim(promptedOwners: WeakMap<MarchRoll, Set<string>>): boolean {
-    // 纯深沟高垒到达时才登记。整拨有一位新城主就响，混合收入不占首声。
+    // 只有车水马龙的收入时，到账才登记。整拨有一位新城主就响，混合收入不占首声。
     if (this.receipts.every(({ cue }) => cue.skill?.source?.kind === "city")) {
       let hasNewOwner = false;
       for (const { playerId, cue } of this.receipts) {
@@ -70,7 +70,7 @@ export class CashWave {
     const transfer = this.receipts.some(({ cue }) => cue.event === "cashTransfer");
     const income = this.receipts.filter(({ cue }) => cue.event === "coin");
     if (income.every(({ cue }) => cue.jinnang && yieldsToJinnang(cue.jinnang))) return false;
-    // 岁俸不单独发声。其他被动收入有交接时让出，补给与城池奖励仍独立归账。
+    // 细水长流不单独发声。其他被动收入有交接时让出，补给与城池奖励仍独立归账。
     return income.some(
       ({ cue }) => cue.skill === undefined || (!transfer && cue.skill.skillId !== "suifeng"),
     );
