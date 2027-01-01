@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@base-ui/react/button";
 import { formatMoney } from "@dafung/core/engine/money";
 import { getMapSource } from "@app/map-sources";
+import { lobbyErrorText } from "@app/net/lobby-api";
 import { useNetStore } from "@app/store/netStore";
 import { getController } from "@app/controllers/registry";
 import { BackgroundMusic } from "@app/fx/BackgroundMusic";
@@ -110,7 +111,7 @@ export function LobbyScreen({ onExit }: LobbyScreenProps) {
     try {
       await fn(owner);
     } catch (err) {
-      if (getController() === owner) pushHint((err as Error).message);
+      if (getController() === owner) pushHint(lobbyErrorText(err));
     } finally {
       requestInFlight.current = false;
       if (getController() === owner) setProgress(null);

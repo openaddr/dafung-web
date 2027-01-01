@@ -52,6 +52,7 @@
     "tauri:android:dev": "bun run --cwd apps/client --bun tauri:android:dev",
     "apk": "bun scripts/command-log.ts -- bun scripts/release.ts --build-only",
     "test:apk": "bun scripts/apk-smoke.ts",
+    "release:prepare": "bun scripts/command-log.ts -- bun scripts/release.ts --prepare-only",
     "release": "bun scripts/command-log.ts -- bun scripts/release.ts",
     "gen:theme": "bun scripts/generate-theme-tokens.ts",
     "check:test-boundaries": "bun scripts/check-test-boundaries.ts",

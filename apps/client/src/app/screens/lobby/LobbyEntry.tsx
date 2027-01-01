@@ -7,7 +7,7 @@ import { RadioGroup } from "@base-ui/react/radio-group";
 import { MAX_SEAT_COUNT, MIN_SEAT_COUNT, STANDARD_SEAT_COUNT } from "@dafung/core/engine/constants";
 import { formatMoney } from "@dafung/core/engine/money";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { LobbyApi, LobbyVersionError } from "@app/net/lobby-api";
+import { LobbyApi, lobbyErrorText, LobbyVersionError } from "@app/net/lobby-api";
 import { getServerBase, setServerBase } from "@app/net/server-base";
 import { TARGET_OPTIONS } from "@app/screens/setup/setup-defaults";
 import { Stepper } from "@app/screens/shared/Stepper";
@@ -239,7 +239,7 @@ function ServerSettings({ busy }: Pick<LobbyEntryProps, "busy">) {
         await new LobbyApi(() => serverBase).checkVersion(controller.signal);
         if (active) setHealth({ label: "已连通", connected: true });
       } catch (error) {
-        const label = error instanceof LobbyVersionError ? error.message : "未连通";
+        const label = error instanceof LobbyVersionError ? lobbyErrorText(error) : "未连通";
         if (active) setHealth({ label, connected: false });
       } finally {
         clearTimeout(timeout);

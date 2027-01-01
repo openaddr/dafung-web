@@ -72,7 +72,7 @@ export class LobbyHttpError extends Error {
 export class LobbyVersionError extends Error {
   constructor(clientVersion: string | null, serverVersion: string | null) {
     super(
-      `客户端 ${clientVersion ?? "未报告"}，服务器 ${serverVersion ?? "未报告"}。联机需使用同一发版号的 APK 和服务端。`,
+      `客户端 ${clientVersion ?? "未报告"}，服务器 ${serverVersion ?? "未报告"}。联机需要双方版本一致。`,
     );
     this.name = "LobbyVersionError";
   }

@@ -25,7 +25,7 @@ export function preparePrRelease(): (feature: string) => void {
     throw new Error("主树有未交付改动，发版需要主树空停靠");
   }
   const { buildRoot } = readLocalApkConfig();
-  if (existsSync(`${buildRoot}.lock`)) throw new Error(`APK 构建锁已占用 ${buildRoot}.lock`);
+  if (existsSync(`${buildRoot}.lock`)) throw new Error(`移动端构建锁已占用 ${buildRoot}.lock`);
 
   const rev = (revision: string) => jj("log", "-r", revision, "--no-graph", "-T", "commit_id");
   const pkgAt = (commit: string) => output(cwd, ["git", "show", `${commit}:package.json`]);
@@ -106,18 +106,24 @@ export function preparePrRelease(): (feature: string) => void {
       commit: string;
       version: string;
       sha256: string;
+      harmony: { version: string; downloadUrl: string; sha256: string };
       serverArchive: { downloadUrl: string; sha256: string };
       publicServer?: PublicServerVerification;
     };
     if (report.commit !== master) throw new Error(`发版回执与固定提交不符 ${master}`);
     if (
       report.version !== version ||
+      report.harmony.version !== version ||
+      !report.harmony.downloadUrl ||
       report.publicServer?.version !== version ||
       !report.publicServer.downloadUrl
     ) {
-      throw new Error(`发版回执缺少 ${version} 的 APK 与公共服务器同版核验`);
+      throw new Error(`发版回执缺少 ${version} 的安卓、鸿蒙与公共服务器同版核验`);
     }
     console.log(`[pr-release] 公共服务器 ${report.publicServer.serverBase} · ${version} 已核验`);
+    console.log(
+      `[pr-release] 鸿蒙 APP ${report.harmony.downloadUrl} · SHA-256 ${report.harmony.sha256}`,
+    );
     console.log(`[pr-release] APK ${report.publicServer.downloadUrl} · SHA-256 ${report.sha256}`);
     console.log(
       `[pr-release] 服务端包 ${report.serverArchive.downloadUrl} · SHA-256 ${report.serverArchive.sha256}`,

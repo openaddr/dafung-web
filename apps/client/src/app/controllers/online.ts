@@ -11,7 +11,12 @@ import {
   type NetConnection,
   type NetRoomFields,
 } from "@app/store/netStore";
-import { LobbyApi, LobbyVersionError, type RoomJoinReply } from "@app/net/lobby-api";
+import {
+  LobbyApi,
+  lobbyErrorText,
+  LobbyVersionError,
+  type RoomJoinReply,
+} from "@app/net/lobby-api";
 import {
   matchesSeatRoom,
   readConnectionAuthorization,
@@ -264,7 +269,7 @@ export class OnlineController extends GameController {
       // WebSocket 升级拒绝的响应体无法从 WebView 读取。版本错误由健康接口确认。
       void this.api.checkVersion(this.lifetime.signal).catch((error: unknown) => {
         if (error instanceof LobbyVersionError && isLatestAttempt() && !this.sessionReady)
-          this.failCalibration(error.message);
+          this.failCalibration(lobbyErrorText(error));
       });
     });
     sock.onMessage((data) => {

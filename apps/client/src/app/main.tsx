@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { isTauri } from "@tauri-apps/api/core";
+import { tauriHost } from "./tauri-host";
+import { prepareArkWebMedia } from "./fx/arkweb-media";
 import { installAndroidSafeArea, matchWingWidths, setMatchWingWidths } from "./android-safe-area";
 import { installMotionPreference } from "./hooks/use-media-query";
 import { CITY_ART_URLS } from "./components/board/city-art";
@@ -22,13 +23,15 @@ rootStyle.setProperty("--match-board-art", `url("${CITY_ART_URLS.terrain}")`);
 rootStyle.setProperty("--match-table-art", `url("${CITY_ART_URLS.table}")`);
 rootStyle.setProperty("--match-hand-art", `url("${CITY_ART_URLS.hand}")`);
 
+const host = tauriHost();
+
 async function prepareViewport() {
-  installMotionPreference(isTauri() ? window.DafungMotion : null);
-  if (isTauri()) {
+  installMotionPreference(host === "android" ? window.DafungMotion : host);
+  if (host === "android") {
     await installAndroidSafeArea(window);
     return;
   }
-  // 开发页沿用环境安全区，左右翼与 APK 共用同一宽度规则。
+  // ArkWeb 和开发页沿用环境安全区，左右翼共用 APK 的宽度规则。
   const sizeWings = () => setMatchWingWidths(matchWingWidths(window.innerWidth));
   sizeWings();
   window.addEventListener("resize", sizeWings);
@@ -56,6 +59,7 @@ void prepareManualCover().catch((error: unknown) => {
 try {
   await Promise.all([
     prepareViewport(),
+    host === "harmony" && prepareArkWebMedia(),
     (import.meta.env.DEV || localStorage.getItem(E2E_DEBUG_BRIDGE_KEY) !== null) &&
       import("./controllers/debug-bridge").then(({ installDebugHooks }) => installDebugHooks()),
     loadInstalledExtensionPackages(),

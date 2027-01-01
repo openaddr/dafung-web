@@ -1,6 +1,5 @@
-// 弹层按视觉层级登记，供遮罩、顶层交互和安卓系统返回共用。
-import { onBackButtonPress } from "@tauri-apps/api/app";
-import { isTauri, type PluginListener } from "@tauri-apps/api/core";
+// 弹层按视觉层级登记，供遮罩、顶层交互和系统返回共用。
+import { listenForBack } from "@app/tauri-host";
 import { useGameStore } from "@app/store/gameStore";
 import { flushSync } from "react-dom";
 import {
@@ -59,39 +58,26 @@ export function useDialogAccessoryHost() {
   return useSyncExternalStore(subscribeStack, () => frontGameDialog()?.accessory.current ?? null);
 }
 
-function syncAndroidBackListener() {
+function syncBackListener() {
   if (preparingBoard === null && screenBack === null && stack.length === 0) {
     releaseBackListener?.();
     releaseBackListener = null;
     return;
   }
-  if (releaseBackListener !== null || !isTauri() || !navigator.userAgent.includes("Android"))
-    return;
-
-  let listening = true;
-  let listener: PluginListener | undefined;
+  if (releaseBackListener !== null) return;
   const reportError = (error: unknown) => {
     const detail = error instanceof Error ? error.message : String(error);
     useGameStore.getState().pushHint(`系统返回监听失败：${detail}`, "error");
   };
-  releaseBackListener = () => {
-    listening = false;
-    if (listener !== undefined) void listener.unregister().catch(reportError);
-  };
-  void onBackButtonPress(() => {
-    if (!listening || preparingBoard?.current) return;
+  releaseBackListener = listenForBack(() => {
+    if (preparingBoard?.current) return;
     // 同步提交本层的卸载。即使连续返回，下一次也只能读到新的顶层。
     flushSync(() => {
       const top = stack.at(-1);
       if (top !== undefined) top.back?.();
       else screenBack?.current();
     });
-  })
-    .then(async (registered) => {
-      if (listening) listener = registered;
-      else await registered.unregister();
-    })
-    .catch(reportError);
+  }, reportError);
 }
 
 /** 离开首页到返回首页共用一次订阅。棋盘预绘时来源屏和新局都不可操作。 */
@@ -103,10 +89,10 @@ export function useApplicationBack(active: boolean, preparing: boolean) {
   useLayoutEffect(() => {
     if (!active) return;
     preparingBoard = blocked;
-    syncAndroidBackListener();
+    syncBackListener();
     return () => {
       preparingBoard = null;
-      syncAndroidBackListener();
+      syncBackListener();
     };
   }, [active]);
 }
@@ -119,10 +105,10 @@ export function useScreenBack(onBack: () => void) {
   }, [onBack]);
   useLayoutEffect(() => {
     screenBack = back;
-    syncAndroidBackListener();
+    syncBackListener();
     return () => {
       if (screenBack === back) screenBack = null;
-      syncAndroidBackListener();
+      syncBackListener();
     };
   }, []);
 }
@@ -165,7 +151,7 @@ export function useDialogStackSlot(
       accessory,
       back: handlesBack ? () => back.current?.() : undefined,
     });
-    syncAndroidBackListener();
+    syncBackListener();
     const sync = () => {
       const index = stack.findIndex((entry) => entry.slot === slot);
       const stacked = index > 0;
@@ -180,7 +166,7 @@ export function useDialogStackSlot(
       const i = stack.findIndex((entry) => entry.slot === slot);
       if (i < 0) throw new Error("弹层开栈:卸载时槽位不在栈内(挂载/卸载配对破坏)");
       stack.splice(i, 1);
-      syncAndroidBackListener();
+      syncBackListener();
       listeners.delete(sync);
       // 上层收走后,新的上层(或独层)遮罩回全档——存活实例同步复位
       notifyStack();

@@ -42,7 +42,7 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 type MotionPreference = EventTarget & { readonly matches: boolean };
 let preference: MotionPreference | null = null;
 export interface MotionReading {
-  host: "android" | "web";
+  host: "android" | "harmony" | "web";
   animator: number | null;
   media: boolean;
   reduced: boolean;
@@ -68,13 +68,17 @@ export function useMotionReading() {
 }
 
 export function describeMotion({ host, animator, media, reduced }: MotionReading) {
-  const source =
-    host === "web" ? "网页" : animator === null ? "安卓未设置（默认 1 倍）" : `安卓 ${animator} 倍`;
+  const source = {
+    web: "网页",
+    harmony: "鸿蒙",
+    android: animator === null ? "安卓未设置（默认 1 倍）" : `安卓 ${animator} 倍`,
+  }[host];
   return `${source} · WebView 减动${media ? "开" : "关"} · 游戏${reduced ? "减动" : "正常播放"}`;
 }
 
 /** 整个页面共用同一份读数，换局、重连和重挂组件都不重置。 */
-export function installMotionPreference(android: Window["DafungMotion"] | null) {
+export function installMotionPreference(source: Window["DafungMotion"] | "harmony" | "web") {
+  const android = typeof source === "string" ? null : source;
   const media = window.matchMedia(REDUCED_MOTION);
   const motion = Object.assign(new EventTarget(), { matches: false });
   const sync = () => {
@@ -85,7 +89,7 @@ export function installMotionPreference(android: Window["DafungMotion"] | null) 
       throw new Error("无法读取安卓动画倍率");
     const reduced = android === null ? media.matches : animator === 0;
     reading = {
-      host: android === null ? "web" : "android",
+      host: typeof source === "string" ? source : "android",
       animator,
       media: media.matches,
       reduced,

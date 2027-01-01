@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { assertApkSource, buildApk, readLocalApkConfig, withApkBuildLock } from "./android-apk";
+import { buildApk, readLocalApkConfig } from "./android-apk";
+import { buildHarmonyApp } from "./harmony-app";
+import { assertMobileSource, withMobileBuildLock } from "./mobile-source";
 import { reportCommandResult } from "./command-log";
 import {
   buildVpsInstaller,
@@ -17,7 +19,9 @@ const RELEASES = `repos/${REPO}/releases`;
 type Execute = (argv: string[]) => string;
 type Fingerprint = { size: number; sha256: string };
 type ReleaseAsset = Fingerprint & { path: string };
+type HarmonyAsset = ReleaseAsset & { version: string };
 interface ReleaseDelivery {
+  harmony: HarmonyAsset & { downloadUrl: string };
   releaseUrl: string;
   publishedAt: string | null;
   downloadUrl: string;
@@ -128,22 +132,25 @@ function releaseTarget(tag: string, commit: string, execute: Execute, reusePubli
 export async function publishReleaseAssets(
   tag: string,
   apkReport: Pick<ReturnType<typeof buildApk>, "apk" | "size" | "sha256" | "version">,
+  harmony: HarmonyAsset,
   serverArchive: ReleaseAsset,
   execute: Execute,
   commit: string,
   publication: Publication,
 ): Promise<ReleaseDelivery> {
   const apk = { path: apkReport.apk, size: apkReport.size, sha256: apkReport.sha256 };
-  const archive = serverArchive.path;
   if (
     basename(apk.path) !== `${tag}-aarch64.apk` ||
-    basename(archive) !== `dafung-server-${tag}.tar.gz`
+    basename(serverArchive.path) !== `dafung-server-${tag}.tar.gz`
   ) {
     throw new Error(`待交付资产名称与标签不符:${tag}`);
   }
   if (`v${apkReport.version}` !== tag) throw new Error(`APK 版本与发版标签不符:${tag}`);
+  if (`v${harmony.version}` !== tag || basename(harmony.path) !== `${tag}-harmony.app`) {
+    throw new Error(`鸿蒙 APP 版本或包名与发版标签不符:${tag}`);
+  }
   const expectedAssets = new Map(
-    [apk, serverArchive].map((asset) => [basename(asset.path), asset]),
+    [apk, harmony, serverArchive].map((asset) => [basename(asset.path), asset]),
   );
   const verifyAssets = (remote: RemoteRelease): Map<string, string> => {
     const verified = new Map<string, string>();
@@ -165,8 +172,9 @@ export async function publishReleaseAssets(
   const reportFor = (remote: RemoteRelease) => {
     const verified = verifyAssets(remote);
     const downloadUrl = verified.get(basename(apk.path));
-    const archiveUrl = verified.get(basename(archive));
-    if (!downloadUrl || !archiveUrl) throw new Error(`远端 Release 资产缺失:${tag}`);
+    const archiveUrl = verified.get(basename(serverArchive.path));
+    const appUrl = verified.get(basename(harmony.path));
+    if (!downloadUrl || !archiveUrl || !appUrl) throw new Error(`远端 Release 资产缺失:${tag}`);
     let publishedAt: string | null = null;
     if (!remote.draft) {
       if (
@@ -181,12 +189,12 @@ export async function publishReleaseAssets(
       releaseUrl: remote.html_url,
       publishedAt,
       downloadUrl,
+      harmony: { ...harmony, downloadUrl: appUrl },
       serverArchive: { ...serverArchive, downloadUrl: archiveUrl },
     };
   };
 
-  assertAssetUnchanged(apk.path, apk);
-  assertAssetUnchanged(archive, serverArchive);
+  for (const asset of expectedAssets.values()) assertAssetUnchanged(asset.path, asset);
   const target = releaseTarget(
     tag,
     commit,
@@ -264,8 +272,7 @@ export async function publishReleaseAssets(
       ]);
     }
   }
-  assertAssetUnchanged(apk.path, apk);
-  assertAssetUnchanged(archive, serverArchive);
+  for (const asset of expectedAssets.values()) assertAssetUnchanged(asset.path, asset);
   const draftReport = reportFor(loadDraft());
   if (publication.draft) return draftReport;
   await publication.deploy();
@@ -302,11 +309,12 @@ export async function publishReleaseAssets(
 
 interface PreparedRelease {
   apk: ReturnType<typeof buildApk>;
+  harmony: Awaited<ReturnType<typeof buildHarmonyApp>> & Fingerprint;
   server: Fingerprint;
   installer: Fingerprint;
 }
 
-function prepareRelease(
+async function prepareRelease(
   config: ReturnType<typeof readLocalApkConfig>,
   commit: string,
   tag: string,
@@ -318,6 +326,7 @@ function prepareRelease(
   const receipt = join(out, "prepared.json");
   const delivery = (prepared: PreparedRelease, reused: boolean) => ({
     report: prepared.apk,
+    harmony: prepared.harmony,
     archive: { ...prepared.server, path: archive },
     installer: { ...prepared.installer, path: installer },
     reused,
@@ -326,19 +335,37 @@ function prepareRelease(
     const prepared = JSON.parse(readFileSync(receipt, "utf8")) as PreparedRelease;
     if (
       prepared.apk.commit !== commit ||
+      `v${prepared.apk.version}` !== tag ||
+      prepared.harmony.version !== prepared.apk.version ||
+      prepared.harmony.path !== join(out, `${tag}-harmony.app`) ||
       prepared.apk.apk !== join(out, `${tag}-aarch64.apk`) ||
       prepared.apk.certificateSha256 !== config.certificateSha256
     ) {
       throw new Error(`发版缓存与固定提交或签名不一致:${receipt}`);
     }
     assertAssetUnchanged(prepared.apk.apk, prepared.apk);
+    assertAssetUnchanged(prepared.harmony.path, prepared.harmony);
     assertAssetUnchanged(archive, prepared.server);
     assertAssetUnchanged(installer, prepared.installer);
     return delivery(prepared, true);
   }
   if (alreadyPublished) throw new Error(`已公开的 ${tag} 缺少本地发版回执:${receipt}`);
 
-  const report = buildApk(config, commit, tag, out);
+  // 等两端都结束再释放锁。某端构建失败也不能留下正在写缓存的子进程。
+  const [app, apk] = await Promise.allSettled([
+    buildHarmonyApp(config, commit, out),
+    Promise.resolve().then(() => buildApk(config, commit, tag, out)),
+  ]);
+  if (app.status === "rejected") throw app.reason;
+  if (apk.status === "rejected") throw apk.reason;
+  const report = apk.value;
+  if (
+    report.commit !== commit ||
+    app.value.version !== report.version ||
+    `v${report.version}` !== tag
+  )
+    throw new Error("安卓、鸿蒙与发版标签必须同版");
+  const harmony = { ...app.value, ...assetFingerprint(app.value.path) };
   console.log("[release] 构建服务端发布包");
   if (
     run([config.bun, "scripts/build-server.ts", "--out-dir", out], config.buildRoot) !== archive
@@ -347,10 +374,12 @@ function prepareRelease(
   }
   console.log("[release] 构建 VPS 安装器");
   buildVpsInstaller(config.bun, config.buildRoot, installer);
-  assertApkSource(commit, config.buildRoot);
+  assertMobileSource(commit, config.buildRoot);
   assertAssetUnchanged(report.apk, report);
+  assertAssetUnchanged(harmony.path, harmony);
   const prepared: PreparedRelease = {
     apk: report,
+    harmony,
     server: assetFingerprint(archive),
     installer: assetFingerprint(installer),
   };
@@ -366,6 +395,7 @@ async function release(): Promise<void> {
       draft: { type: "boolean" },
       "dry-run": { type: "boolean" },
       "build-only": { type: "boolean" },
+      "prepare-only": { type: "boolean" },
       commit: { type: "string" },
     },
     tokens: true,
@@ -373,12 +403,14 @@ async function release(): Promise<void> {
   const names = tokens.flatMap((token) => (token.kind === "option" ? [token.name] : []));
   if (new Set(names).size !== names.length) throw new Error("发版参数不能重复");
   const { draft = false, commit: fixedCommit, "build-only": buildOnly, "dry-run": dryRun } = values;
-  if ((draft && buildOnly) || (fixedCommit !== undefined && (buildOnly || draft)))
-    throw new Error("--draft、--build-only 与 --commit 互斥");
+  const prepareOnly = values["prepare-only"] === true;
+  if ([draft, buildOnly, prepareOnly, fixedCommit !== undefined].filter(Boolean).length > 1)
+    throw new Error("--draft、--build-only、--prepare-only 与 --commit 互斥");
+  const publishing = !buildOnly && !prepareOnly;
   if (fixedCommit !== undefined && !/^[a-f0-9]{40}$/.test(fixedCommit))
     throw new Error("--commit 必须是完整 commit");
   const config = readLocalApkConfig();
-  if (!buildOnly) {
+  if (publishing) {
     if (run(["jj", "workspace", "root"]) !== resolve(import.meta.dir, ".."))
       throw new Error("请从发布入口所在仓库根目录运行");
     if (run(["jj", "workspace", "root", "--name", "default"]) !== process.cwd())
@@ -389,7 +421,7 @@ async function release(): Promise<void> {
   if (run(["jj", "log", "-r", "@", "--no-graph", "-T", 'if(empty, "empty", "dirty")']) !== "empty")
     throw new Error("@ 必须为空停靠;先 describe 固定源码,再 jj new 留出停靠层");
   if (
-    !buildOnly &&
+    publishing &&
     commit !== run(["jj", "log", "-r", "master@origin", "--no-graph", "-T", "commit_id"])
   )
     throw new Error("发布父提交不是最新 master@origin,先收账对齐");
@@ -401,31 +433,36 @@ async function release(): Promise<void> {
   const releaseOut = resolve("tmp/release", commit);
   const checkTarget = () =>
     releaseTarget(tag, commit, run, !draft && existsSync(join(releaseOut, "prepared.json")));
-  if (!buildOnly) {
+  if (publishing) {
     run(["gh", "auth", "status", "--hostname", "github.com"]);
     checkTarget();
   }
-  const assets = buildOnly ? "arm64 APK" : "arm64 APK 与服务端发布包";
+  const assets = buildOnly ? "arm64 APK" : "arm64 APK、鸿蒙 APP 与服务端发布包";
   console.log(`[release] commit=${commit} tag=${tag};${assets}`);
   if (dryRun) {
     reportCommandResult(`${buildOnly ? "apk" : "release"} · 预检通过 · ${tag} · ${assets}`);
     return;
   }
 
-  const result = await withApkBuildLock(config.buildRoot, commit, async () => {
+  const result = await withMobileBuildLock(config.buildRoot, commit, async () => {
     const out = buildOnly ? join(releaseOut, "apk") : releaseOut;
     mkdirSync(out, { recursive: true });
+    if (prepareOnly) {
+      const local = await prepareRelease(config, commit, tag, out, false);
+      return `release · 同版构建验证完成 · ${local.report.apk} · ${local.harmony.path} · ${local.archive.path}`;
+    }
     let report: ReturnType<typeof buildApk>;
     let publication = "";
     if (buildOnly) {
       report = buildApk(config, commit, tag, out);
     } else {
       const remote = checkTarget().release;
-      const prepared = prepareRelease(config, commit, tag, out, remote?.draft === false);
+      const prepared = await prepareRelease(config, commit, tag, out, remote?.draft === false);
       report = prepared.report;
       const published = await publishReleaseAssets(
         tag,
         report,
+        prepared.harmony,
         prepared.archive,
         run,
         commit,
@@ -447,9 +484,13 @@ async function release(): Promise<void> {
               verify: (version) => verifyPublicRelease(version, report.size),
             },
       );
+      assertAssetUnchanged(prepared.harmony.path, prepared.harmony);
       Object.assign(report, published);
+      console.log(
+        `[release] 鸿蒙 APP ${published.harmony.downloadUrl} · SHA-256 ${published.harmony.sha256}`,
+      );
       const status = published.publishedAt === null ? "草稿" : `发布于 ${published.publishedAt}`;
-      publication = ` · ${status} ${published.releaseUrl} · 服务端包 ${prepared.archive.path}`;
+      publication = ` · 鸿蒙 APP ${prepared.harmony.path} · ${status} ${published.releaseUrl} · 服务端包 ${prepared.archive.path}`;
       if (published.publicServer) {
         publication += ` · 公共服务器 ${published.publicServer.version} 已核验`;
         console.log(`[release] 公共下载 ${published.publicServer.downloadUrl}`);

@@ -1,0 +1,29 @@
+[package]
+name = "dafung-harmony"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "dafung"
+crate-type = ["cdylib"]
+
+# 鸿蒙补丁和锁文件只影响此工程。
+[workspace]
+[build-dependencies]
+tauri-build = { path = "../../../tmp/tauri/crates/tauri-build", features = [] }
+napi-build-ohos = "1.2"
+
+[dependencies]
+napi-ohos = "1.2"
+napi-derive-ohos = "1.2"
+tauri = { path = "../../../tmp/tauri/crates/tauri", default-features = false, features = [
+  "wry",
+  "compression",
+] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[patch.crates-io]
+tao = { git = "https://github.com/tauri-apps/tao", branch = "feat/open-harmony" }
+wry = { git = "https://github.com/tauri-apps/wry", branch = "feat/open-harmony" }

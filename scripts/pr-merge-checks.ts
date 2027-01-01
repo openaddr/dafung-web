@@ -23,7 +23,7 @@ const rules: Array<[RegExp, string[]]> = [
   [/^test\/goldens\/bench-ranges\.json$/, ["check:sim-bench"]],
   [/^test\/goldens\/(?!bench-ranges\.json$).+\.json$/, ["check:goldens"]],
   [
-    /^(?:docs\/|.*\.md$|.*\/\.gitignore$|\.(?:gitignore|gitattributes|oxlintrc\.json|oxfmtrc\.json)$|test\/|apps\/client\/src-tauri\/|(?:apps\/(?:client|server)|packages\/core)\/(?:package|tsconfig[^/]*)\.json$|proto\/|(?:package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|\.fallowrc\.json|components\.json)$)/,
+    /^(?:docs\/|.*\.md$|.*\/\.gitignore$|\.(?:gitignore|gitattributes|oxlintrc\.json|oxfmtrc\.json)$|test\/|apps\/client\/(?:src-tauri|harmony)\/|(?:apps\/(?:client|server)|packages\/core)\/(?:package|tsconfig[^/]*)\.json$|proto\/|(?:package\.json|bun\.lock|bunfig\.toml|tsconfig[^/]*\.json|\.fallowrc\.json|components\.json)$)/,
     [],
   ],
   [/^scripts\/(?!browser\/).+\.(?:ts|mjs)$/, ["typecheck:scripts"]],
@@ -107,7 +107,10 @@ const rules: Array<[RegExp, string[]]> = [
     ["test:merge"],
   ],
   [/^scripts\/pr-merge-cleanup\.ts$/, ["test:merge-cleanup"]],
-  [/^scripts\/(?:pr-release|release|android-apk)\.ts$/, ["test:merge"]],
+  [
+    /^scripts\/(?:pr-release|release|android-apk|mobile-source|build-harmony|harmony-app|harmony-version)\.ts$/,
+    ["test:merge"],
+  ],
 ];
 
 const behavior = new Set(["check:goldens", "check:sim-bench", ...Object.keys(slow)]);

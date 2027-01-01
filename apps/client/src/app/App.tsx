@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button } from "@base-ui/react/button";
-import { isTauri } from "@tauri-apps/api/core";
+import { setMatchImmersive } from "./tauri-host";
 import { loadMapById } from "@dafung/core/engine/map-source";
 import { getDefaultMapId, getMapSource } from "@app/map-sources";
 import { loadGameScreen, loadLocalController, startWarmup } from "@app/warmup";
@@ -82,7 +82,7 @@ export function App() {
   useApplicationBack(screen !== "setup", preparing);
   const inMatch = shownScreen === "game";
   useLayoutEffect(() => {
-    if (isTauri()) window.DafungSafeArea.setMatchImmersive(inMatch);
+    setMatchImmersive(inMatch);
   }, [inMatch]);
   const [soundOpen, setSoundOpen] = useState(false);
   if (shownScreen !== "setup" && soundOpen) setSoundOpen(false);
