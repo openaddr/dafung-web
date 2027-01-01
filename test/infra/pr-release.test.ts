@@ -48,7 +48,13 @@ test.skipIf(!process.env.DAFUNG_SLOW)(
           certificateSha256: "f".repeat(64),
         }),
       );
-      for (const file of ["pr-release.ts", "pr-merge-cleanup.ts", "release.ts", "command-log.ts"])
+      for (const file of [
+        "pr-release.ts",
+        "pr-merge-cleanup.ts",
+        "release.ts",
+        "mobile-source.ts",
+        "command-log.ts",
+      ])
         cpSync(join(ROOT, "scripts", file), join(main, "scripts", file));
       const deployModule = JSON.stringify(join(ROOT, "scripts/deploy-vps.ts"));
       writeFileSync(
@@ -91,15 +97,34 @@ export function verifyPublicRelease(version, size) {
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { syncApkSource } from "./apk-source";
+import { syncMobileSource } from "./mobile-source";
+import { unlinkSync } from "node:fs";
 export * from "./apk-source";
 export function buildApk(config, commit, tag, out) {
-  syncApkSource(commit, config.buildRoot);
+  unlinkSync(join(out, "harmony-building"));
+  syncMobileSource(commit, config.buildRoot);
   const apk = join(out, tag + "-aarch64.apk");
   const bytes = Buffer.from("verified arm64 apk fixture");
   writeFileSync(apk, bytes);
   return { commit, apk, version: tag.slice(1), certificateSha256: config.certificateSha256,
     size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+`,
+      );
+      writeFileSync(
+        join(main, "scripts/harmony-app.ts"),
+        `
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+export async function buildHarmonyApp(config, commit, out) {
+  const marker = join(out, "harmony-building");
+  writeFileSync(marker, commit);
+  await Bun.sleep(0);
+  if (existsSync(marker)) throw new Error("鸿蒙构建结束前安卓没有启动");
+  if (!existsSync("tmp/fixture-harmony-signed")) throw new Error("模拟鸿蒙签名失败");
+  const path = join(out, "v2026.11.78-harmony.app");
+  writeFileSync(path, "verified harmony app fixture");
+  return { path, version: "2026.11.78", versionCode: 2026011078, buildVersion: "1" };
 }
 `,
       );
@@ -150,7 +175,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 const tag = "v2026.11.78";
 const release = JSON.parse(readFileSync("tmp/fixture-remote-release.json", "utf8"));
-if (!release.draft || release.assets.length !== 2) throw new Error("须在两项草稿资产齐备后部署");
+if (!release.draft || release.assets.length !== 3) throw new Error("须在三项草稿资产齐备后部署");
 const bundle = Buffer.from(await Bun.stdin.arrayBuffer());
 const installer = Bun.spawnSync(["tar", "-xOzf", "-", "deploy-server.js"], { stdin: bundle });
 if (!installer.stdout.includes("installer from build root")) throw new Error("部署必须复用安装器");
@@ -200,17 +225,18 @@ if (endpoint === releases && method === "GET") {
   const apk = name === tag + "-aarch64.apk";
   if (!remote.draft || remote.assets.some((asset) => asset.name === name))
     throw new Error("重复上传资产");
-  if (!apk && !existsSync("tmp/fixture-upload-interrupted")) {
+  const harmony = name === tag + "-harmony.app";
+  if (!apk && !harmony && !existsSync("tmp/fixture-upload-interrupted")) {
     writeFileSync("tmp/fixture-upload-interrupted", "");
     throw new Error("模拟服务端包上传中断");
   }
   const bytes = readFileSync(args[args.indexOf("--input") + 1]);
   remote.assets.push({ name, size: bytes.length, digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
-    browser_download_url: apk ? "https://example.invalid/apk" : "https://example.invalid/server" });
+    browser_download_url: apk ? "https://example.invalid/apk" : harmony ? "https://example.invalid/app" : "https://example.invalid/server" });
   save(remote);
 } else if (endpoint === releases + "/1" && method === "PATCH") {
   const remote = readRecord();
-  if (!remote.draft || remote.assets.length !== 2 || !args.includes("draft=false"))
+  if (!remote.draft || remote.assets.length !== 3 || !args.includes("draft=false"))
     throw new Error("草稿发布状态有误");
   remote.draft = false;
   remote.published_at = "2026-11-06T10:45:00Z";
@@ -245,6 +271,12 @@ if (endpoint === releases && method === "GET") {
       expect(rev(delivery, "@")).toBe(occupied);
       expect(refused.stderr.toString()).toContain("交付工作区");
       run(delivery, "jj", "new", feature);
+      const unsigned = spawn(delivery, ...flow);
+      expect(unsigned.exitCode).not.toBe(0);
+      expect(unsigned.stderr.toString()).toContain("模拟鸿蒙签名失败");
+      expect(run(main, "git", "ls-remote", "origin", "refs/tags/v2026.11.78")).toBe("");
+      expect(existsSync(join(main, "tmp/fixture-remote-release.json"))).toBe(false);
+      writeFileSync(join(main, "tmp/fixture-harmony-signed"), "ok");
       const missing = spawn(delivery, ...flow);
       expect(missing.exitCode).not.toBe(0);
       expect(missing.stderr.toString()).toContain("installer-fixture");
@@ -262,7 +294,7 @@ if (endpoint === releases && method === "GET") {
       expect(run(main, "jj", "diff", "-r", release, "--name-only")).toBe("package.json");
       expect(run(main, "git", "ls-remote", "origin", "refs/tags/v2026.11.78")).toStartWith(release);
       const remotePath = join(main, "tmp/fixture-remote-release.json");
-      expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(1);
+      expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(2);
       const deployed = join(main, "tmp/fixture-deployed-server");
       const publicVersion = join(main, "tmp/fixture-public-version");
       const publicApkVersion = join(main, "tmp/fixture-public-apk-version");
@@ -276,7 +308,7 @@ if (endpoint === releases && method === "GET") {
       const modified = spawn(delivery, ...flow);
       expect(modified.exitCode).not.toBe(0);
       expect(modified.stderr.toString()).toContain(`交付前资产内容发生变化:${installer}`);
-      expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(1);
+      expect(JSON.parse(readFileSync(remotePath, "utf8")).assets).toHaveLength(2);
       writeFileSync(installer, original);
       writeFileSync(publicVersion, "2026.11.77");
       const stillOld = spawn(delivery, ...flow);
@@ -297,11 +329,13 @@ if (endpoint === releases && method === "GET") {
       const resumed = run(delivery, ...flow);
       expect(resumed).toContain("发布于 2026-11-06T10:45:00Z");
       expect(resumed).toContain("https://example.invalid/apk");
+      expect(resumed).toContain("https://example.invalid/app");
       expect(resumed).toContain("https://example.invalid/server");
       expect(resumed).toContain("https://dafung.o-app.cn/download");
       expect(resumed).toContain("2026.11.78 已核验");
       expect(JSON.parse(readFileSync(receipt, "utf8"))).toMatchObject({
         version: "2026.11.78",
+        harmony: { version: "2026.11.78", downloadUrl: "https://example.invalid/app" },
         publicServer: { version: "2026.11.78", downloadUrl: "https://dafung.o-app.cn/download" },
       });
       expect(run(delivery, ...flow)).toContain("https://example.invalid/server");

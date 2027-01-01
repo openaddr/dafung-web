@@ -1,3 +1,4 @@
+import { playableUrl } from "./arkweb-media";
 import {
   SOUND_EVENTS,
   soundClipGain,
@@ -117,7 +118,7 @@ export class MediaAudioPlayer implements AudioPlayer {
   constructor({ preload = true }: { preload?: boolean } = {}) {
     if (!preload) return;
     for (const clip of SOUND_EVENTS.flatMap(soundClipsFor)) {
-      const url = soundClipUrl(clip);
+      const url = playableUrl(soundClipUrl(clip));
       if (this.idle.has(url)) continue;
       const audio = new Audio(url);
       audio.onerror = () => {
@@ -189,7 +190,7 @@ export class MediaAudioPlayer implements AudioPlayer {
         ? { media: soundClipUrl(clip), volume: soundClipGain(clip) }
         : auditionSource;
     const localFile = media instanceof Blob;
-    const url = localFile ? URL.createObjectURL(media) : media;
+    const url = localFile ? URL.createObjectURL(media) : playableUrl(media);
     const audio = this.takeAudio(url);
     const duck = isReaction || this.reaction === null ? 1 : REACTION_DUCK_GAIN;
     const playback: ActivePlayback = {

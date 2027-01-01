@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
 import { copyDiagnosticSummary, exportDiagnostics, type DiagnosticFileKind } from "@app/diagExport";
+import { supportsDiagnosticSave } from "@app/tauri-host";
 import { describeMotion, useMotionReading } from "@app/hooks/use-media-query";
 import {
   gameArchiveFailureText,
@@ -286,27 +287,28 @@ export function GameDiagnosticDialog({
             >
               {action.phase === "copying" ? "复制中…" : "复制摘要"}
             </Button>
-            {(["full", "focus"] as const).map((kind) => (
-              <Button
-                key={kind}
-                data-testid={kind === "full" ? GAME_DIAG_TID.save : GAME_DIAG_TID.focus}
-                disabled={selected === undefined || busy}
-                className={
-                  kind === "full"
-                    ? "note-btn min-h-10 rounded px-3 font-brush focus-visible:outline-gold disabled:opacity-50"
-                    : "ink-btn min-h-11 rounded px-4 font-brush focus-visible:outline-gold disabled:opacity-50"
-                }
-                onClick={() => {
-                  if (selected !== undefined) void saveFile(selected.gameId, kind);
-                }}
-              >
-                {action.phase === "saving" && action.kind === kind
-                  ? "保存中…"
-                  : kind === "full"
-                    ? "保存完整"
-                    : "保存精简"}
-              </Button>
-            ))}
+            {supportsDiagnosticSave() &&
+              (["full", "focus"] as const).map((kind) => (
+                <Button
+                  key={kind}
+                  data-testid={kind === "full" ? GAME_DIAG_TID.save : GAME_DIAG_TID.focus}
+                  disabled={selected === undefined || busy}
+                  className={
+                    kind === "full"
+                      ? "note-btn min-h-10 rounded px-3 font-brush focus-visible:outline-gold disabled:opacity-50"
+                      : "ink-btn min-h-11 rounded px-4 font-brush focus-visible:outline-gold disabled:opacity-50"
+                  }
+                  onClick={() => {
+                    if (selected !== undefined) void saveFile(selected.gameId, kind);
+                  }}
+                >
+                  {action.phase === "saving" && action.kind === kind
+                    ? "保存中…"
+                    : kind === "full"
+                      ? "保存完整"
+                      : "保存精简"}
+                </Button>
+              ))}
           </div>
           {(action.phase === "done" || action.phase === "error") && (
             <p

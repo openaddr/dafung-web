@@ -3,6 +3,7 @@ import { useGameStore } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
 import { backgroundMusicVolume, type BackgroundMusicScene } from "./background-music-tracks";
 import { useAudio } from "./AudioProvider";
+import { playableUrl } from "./arkweb-media";
 import { subscribeOpeningMusicGain } from "./opening-music-duck";
 
 export const BackgroundMusic = memo(function BackgroundMusic({
@@ -79,5 +80,5 @@ export const BackgroundMusic = memo(function BackgroundMusic({
     };
   }, [playing, scene, track]);
 
-  return track == null ? null : <audio ref={ref} src={track} loop preload="none" />;
+  return track == null ? null : <audio ref={ref} src={playableUrl(track)} loop preload="none" />;
 });

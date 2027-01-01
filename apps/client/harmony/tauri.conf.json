@@ -1,0 +1,14 @@
+{
+  "productName": "群雄逐鹿",
+  "version": "../../../package.json",
+  "identifier": "cn.oapp.dafung",
+  "build": {
+    "frontendDist": "./dist"
+  },
+  "app": {
+    "windows": [{ "title": "群雄逐鹿" }]
+  },
+  "bundle": {
+    "icon": ["../src-tauri/icons/32x32.png"]
+  }
+}

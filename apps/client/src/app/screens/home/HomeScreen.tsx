@@ -1,6 +1,6 @@
 // 组件收口:模式、地图、手册、试听、诊断与更新入口沿用 Base UI Button。
 import { Button } from "@base-ui/react/button";
-import { isTauri } from "@tauri-apps/api/core";
+import { supportsApkUpdates } from "@app/tauri-host";
 import { useState } from "react";
 import type { MapSource } from "@dafung/core/engine/map-source";
 import { useIsShortLandscape } from "@app/hooks/use-media-query";
@@ -133,7 +133,7 @@ export function HomeScreen({
           </div>
           <div className="home-version">
             <span>v{VERSION}</span>
-            {isTauri() && <ClientUpdate />}
+            {supportsApkUpdates() && <ClientUpdate />}
           </div>
         </div>
       </div>

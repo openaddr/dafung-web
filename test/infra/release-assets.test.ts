@@ -1,8 +1,24 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { version as androidSource } from "../../apps/client/src-tauri/tauri.conf.json";
+import { version as harmonySource } from "../../apps/client/harmony/tauri.conf.json";
+import { harmonyVersion } from "../../scripts/harmony-version";
 import { publishReleaseAssets } from "../../scripts/release";
+
+test("原生版本名共用根声明，升级码跨月递增且拒绝进位重号", () => {
+  const client = resolve(import.meta.dir, "../../apps/client");
+  const root = resolve(import.meta.dir, "../../package.json");
+  expect(resolve(client, "src-tauri", androidSource)).toBe(root);
+  expect(resolve(client, "harmony", harmonySource)).toBe(root);
+  expect(harmonyVersion("2026.12.999").versionCode).toBeLessThan(
+    harmonyVersion("2027.1.0").versionCode,
+  );
+  expect(() => harmonyVersion("2026.11.1000")).toThrow("无法编码");
+  expect(() => harmonyVersion("2026.13.0")).toThrow("无法编码");
+});
 
 const TAG = "v2026.11.1";
 const VERSION = "2026.11.1";
@@ -13,6 +29,12 @@ const APK = {
   size: 3,
   digest: "sha256:dd37c2d7274f7ea982cb83390c36918fee9ce8889073c44b68cdc00bdb8c3e04",
   browser_download_url: "https://example.test/download/apk",
+};
+const APP = {
+  name: "v2026.11.1-harmony.app",
+  size: 3,
+  digest: "sha256:" + createHash("sha256").update("app").digest("hex"),
+  browser_download_url: "https://example.test/download/app",
 };
 const SERVER = {
   name: "dafung-server-v2026.11.1.tar.gz",
@@ -32,6 +54,8 @@ function fixture(local?: string, remote?: string) {
   roots.push(root);
   const apk = join(root, APK.name);
   const archive = join(root, SERVER.name);
+  const app = join(root, APP.name);
+  writeFileSync(app, "app");
   writeFileSync(apk, "apk");
   writeFileSync(archive, "server archive");
   const writes: string[] = [];
@@ -93,7 +117,7 @@ function fixture(local?: string, remote?: string) {
       }
       if (endpoint?.startsWith(`https://uploads.github.com/${RELEASES}/${release.id}/assets?`)) {
         const name = new URL(endpoint).searchParams.get("name");
-        const asset = [APK, SERVER].find((value) => value.name === name);
+        const asset = [APK, APP, SERVER].find((value) => value.name === name);
         if (!asset || release.assets.some((value) => value.name === name)) {
           throw new Error(`意外或重复上传:${name}`);
         }
@@ -111,9 +135,12 @@ function fixture(local?: string, remote?: string) {
     size: APK.size,
     sha256: APK.digest.slice("sha256:".length),
   };
+  const harmony = { path: app, version: VERSION, size: APP.size, sha256: APP.digest.slice(7) };
   return {
     writes,
     versionChecks,
+    app,
+    harmony,
     release,
     publicServer,
     uploadAs: (transform: typeof uploadedAsset) => {
@@ -132,6 +159,7 @@ function fixture(local?: string, remote?: string) {
       publishReleaseAssets(
         TAG,
         apkReport,
+        harmony,
         { path: archive, size: SERVER.size, sha256: SERVER.digest.slice("sha256:".length) },
         run,
         COMMIT,
@@ -153,16 +181,17 @@ function fixture(local?: string, remote?: string) {
   };
 }
 
-test("同一草稿 Release 上传并核验 arm64 APK 与服务端包", async () => {
+test("同一草稿 Release 上传并核验 安卓 APK、鸿蒙 APP 与服务端包", async () => {
   const host = fixture();
   const report = await host.publish(true);
-  expect(host.writes).toEqual(["tag", "push", "create", APK.name, SERVER.name]);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, APP.name, SERVER.name]);
   expect(host.release.draft).toBe(true);
   expect(host.versionChecks).toEqual([]);
   expect(report).toEqual({
     releaseUrl: RELEASE_URL,
     publishedAt: null,
     downloadUrl: APK.browser_download_url,
+    harmony: { ...host.harmony, downloadUrl: APP.browser_download_url },
     serverArchive: {
       path: host.archive,
       size: SERVER.size,
@@ -177,18 +206,18 @@ test("要求公开时，远端服务端包摘要核对失败的 Release 保留�
   host.uploadAs((asset) => (asset.name === SERVER.name ? { ...asset, digest: APK.digest } : asset));
   await expect(host.publish(false)).rejects.toThrow("远端 Release 资产与本地文件不一致");
   expect(host.release.draft).toBe(true);
-  expect(host.writes).toEqual(["tag", "push", "create", APK.name, SERVER.name]);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, APP.name, SERVER.name]);
 });
 
-test("公共服务器版本与 APK 不一致时，两项资产保留在草稿", async () => {
+test("公共服务器版本与 APK 不一致时，三项资产保留在草稿", async () => {
   const host = fixture();
   host.verifyWith(async () => {
     throw new Error("公共服务器仍在运行 2026.11.0");
   });
   await expect(host.publish(false)).rejects.toThrow("公共服务器仍在运行 2026.11.0");
   expect(host.release.draft).toBe(true);
-  expect(host.release.assets).toHaveLength(2);
-  expect(host.writes).toEqual(["tag", "push", "create", APK.name, SERVER.name, "deploy"]);
+  expect(host.release.assets).toHaveLength(3);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, APP.name, SERVER.name, "deploy"]);
 });
 
 test("同一提交重试补齐缺少资产，核对公服与 APK 同版后公开", async () => {
@@ -198,14 +227,14 @@ test("同一提交重试补齐缺少资产，核对公服与 APK 同版后公开
   expect(report.downloadUrl).toBe(APK.browser_download_url);
   expect(report.publishedAt).toBe("2026-11-06T10:45:00Z");
   expect(report.publicServer).toEqual(host.publicServer);
-  expect(host.writes).toEqual([SERVER.name, "deploy", "publish"]);
+  expect(host.writes).toEqual([APP.name, SERVER.name, "deploy", "publish"]);
   expect(host.versionChecks).toEqual([
     { draft: true, version: VERSION },
     { draft: false, version: VERSION },
   ]);
   expect(host.release.draft).toBe(false);
   await expect(host.publish(false)).rejects.toThrow("已公开发布");
-  expect(host.writes).toEqual([SERVER.name, "deploy", "publish"]);
+  expect(host.writes).toEqual([APP.name, SERVER.name, "deploy", "publish"]);
 });
 
 test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的草稿", async () => {
@@ -215,7 +244,7 @@ test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的�
 
   const badAssets = fixture(COMMIT, COMMIT);
   for (const assets of [
-    [APK, SERVER, { ...SERVER, name: "extra.tar.gz" }],
+    [APK, APP, SERVER, { ...SERVER, name: "extra.tar.gz" }],
     [APK, { ...SERVER, name: "wrong.tar.gz" }],
     [APK, { ...SERVER, size: SERVER.size + 1 }],
     [{ ...APK, digest: SERVER.digest }, SERVER],
@@ -232,10 +261,10 @@ test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的�
   });
   await expect(replaced.publish(false)).rejects.toThrow("草稿身份发生变化");
   expect(replaced.release.draft).toBe(true);
-  expect(replaced.writes).toEqual([SERVER.name]);
+  expect(replaced.writes).toEqual([APP.name]);
 });
 
-test("客户端签名核验后记录的两项摘要用于发布，服务端包被改写时不上传", async () => {
+test("签名核验后记录的摘要用于发布，服务端包被改写时不上传", async () => {
   const host = fixture(COMMIT, COMMIT);
   writeFileSync(host.archive, "modified archive");
   await expect(host.publish(false)).rejects.toThrow("交付前资产内容发生变化");
@@ -244,7 +273,7 @@ test("客户端签名核验后记录的两项摘要用于发布，服务端包�
 
 test("公开请求已生效但丢失响应时，只读补验资产与公服版本", async () => {
   const host = fixture(COMMIT, COMMIT);
-  host.release.assets = [APK, SERVER];
+  host.release.assets = [APK, APP, SERVER];
   host.afterPublish(() => {
     throw new Error("发布响应丢失");
   });
@@ -260,4 +289,24 @@ test("公开请求已生效但丢失响应时，只读补验资产与公服版�
   host.release.assets = [APK];
   await expect(host.publish(false, true)).rejects.toThrow("远端 Release 资产缺失");
   expect(host.writes).toEqual(["deploy", "publish"]);
+});
+
+test("鸿蒙版本不一致或文件被替换时，打标签和上传都不能发生", async () => {
+  const wrong = fixture();
+  wrong.harmony.version = "1.0.0";
+  await expect(wrong.publish(false)).rejects.toThrow("鸿蒙");
+  expect(wrong.writes).toEqual([]);
+  const replaced = fixture();
+  writeFileSync(replaced.app, "bad");
+  await expect(replaced.publish(false)).rejects.toThrow("交付前资产内容发生变化");
+  expect(replaced.writes).toEqual([]);
+});
+
+test("已公开的同版 Release 缺鸿蒙包时拒绝按成功续跑", async () => {
+  const host = fixture(COMMIT, COMMIT);
+  host.release.assets = [APK, SERVER];
+  host.release.draft = false;
+  host.release.published_at = "2026-11-06T10:45:00Z";
+  await expect(host.publish(false, true)).rejects.toThrow("资产缺失");
+  expect(host.writes).toEqual([]);
 });

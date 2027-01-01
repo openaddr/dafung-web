@@ -1,5 +1,6 @@
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
+import { tauriHost } from "./tauri-host";
 import { loadArchivedGame } from "./gameLogArchive";
 import type { ArchivedGame } from "./game-diagnostic-record";
 import { diagnosticResult, diagnosticLogSections, diagnosticField } from "./game-diagnostic-log";
@@ -191,7 +192,7 @@ export async function copyDiagnosticSummary(gameId: string): Promise<void> {
     throw new Error(captureRefreshFailure(error), { cause: error });
   }
   const text = formatGameDiagnosticSummary(await requireArchivedGame(gameId));
-  if (isTauri()) {
+  if (tauriHost() === "android") {
     const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
     await writeText(text);
     return;
