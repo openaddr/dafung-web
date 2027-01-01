@@ -36,6 +36,7 @@ type Detail = {
   auditInfo?: { auditOpinion: string };
   openTestInfo?: { testDesc: string; testTaskInfo: Task };
 };
+export const MAX_INVITATION_TEST_DAYS = 90;
 const invitation = { releaseType: 6, testType: 3 };
 const testVersion = "publish/v2/test/app/version";
 const states: Record<number, string> = {
@@ -314,7 +315,7 @@ export async function publishInternal(
       ...ids,
       openTestInfo: {
         startTime,
-        endTime: startTime + 30 * 86_400_000,
+        endTime: startTime + MAX_INVITATION_TEST_DAYS * 86_400_000,
         testDesc: description(file),
         testTaskInfo: {
           groupInfos: [{ groupId: group.groupId, bind: 1 }],
