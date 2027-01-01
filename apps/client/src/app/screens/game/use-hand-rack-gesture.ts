@@ -11,7 +11,6 @@ import type { ChoiceOption } from "@dafung/core/engine/choices";
 import { LONG_PRESS_MS, onPressInterrupted } from "@app/hooks/use-long-press";
 
 const DIRECTION_THRESHOLD = 5;
-const FLIP_DISTANCE = 24;
 
 interface PreviewCard {
   index: number;
@@ -22,14 +21,13 @@ interface PreviewCard {
 interface RackPreview {
   card: PreviewCard | null;
   charging: boolean;
-  selectedElsewhere: number;
 }
 const IDLE = { card: null, charging: false };
 export type RackPreviewStore = StoreApi<RackPreview>;
 
 /** 每架独立，抬牌、说明和操作订阅同一个指下牌位，草选仍由松手交付。 */
 export function createRackPreview(): RackPreviewStore {
-  return createStore<RackPreview>(() => ({ ...IDLE, selectedElsewhere: 0 }));
+  return createStore<RackPreview>(() => IDLE);
 }
 
 interface RackContact {
@@ -39,11 +37,7 @@ interface RackContact {
   pointerType: string;
   x: number;
   y: number;
-  axis: "horizontal" | "vertical" | null;
-  row: HeldRow | null;
-}
-
-interface HeldRow {
+  sliding: boolean;
   index: number;
   band: ReturnType<typeof measureRow>;
   pressedAt: number;
@@ -69,17 +63,12 @@ export function cardBlocked(origin: HTMLElement) {
   return origin.closest("[hidden], [inert], :disabled") !== null;
 }
 
-function stopGlow(contact: RackContact) {
-  if (contact.row !== null) window.clearTimeout(contact.row.glow);
-}
-
 /** 暂存指下的陈列项。撤销预览时无需回写原草选。 */
 export function useHandRackGesture(
   layoutKey: string,
   preview: RackPreviewStore,
   cards: readonly PreviewCard[],
   activate: (index: number, kind: "tap" | "slide" | "inspect") => void,
-  flip: (direction: -1 | 1) => void,
 ) {
   const active = useRef<RackContact | null>(null);
   const cancel = useCallback(() => {
@@ -87,29 +76,11 @@ export function useHandRackGesture(
     if (contact === null) return;
     active.current = null;
     contact.detach();
-    stopGlow(contact);
+    window.clearTimeout(contact.glow);
     preview.setState(IDLE);
   }, [preview]);
 
   useLayoutEffect(() => cancel, [layoutKey, cancel]);
-
-  const start = (event: PointerEvent<HTMLElement>, origin: HTMLElement) => {
-    if (!event.isPrimary || event.button !== 0 || cardBlocked(origin)) return null;
-    cancel();
-    origin.setPointerCapture(event.pointerId);
-    const contact: RackContact = {
-      detach: onPressInterrupted(cancel),
-      origin,
-      pointerId: event.pointerId,
-      pointerType: event.pointerType,
-      x: event.clientX,
-      y: event.clientY,
-      axis: null,
-      row: null,
-    };
-    active.current = contact;
-    return contact;
-  };
 
   const press = (event: PointerEvent<HTMLDivElement>) => {
     // 安卓可能把空白的按下派发到近旁按钮。按抬牌前的原触点找顶层牌，捕获也归它。
@@ -117,14 +88,18 @@ export function useHandRackGesture(
     const hit = rack.ownerDocument.elementFromPoint(event.clientX, event.clientY);
     if (hit !== null && !rack.contains(hit)) return;
     const card = hit && hit.closest<HTMLButtonElement>("button[data-rack-index]");
-    if (card === null) {
-      if (rack.hasAttribute("data-grouped")) start(event, rack);
-      return;
-    }
-    const contact = start(event, card);
-    if (contact === null) return;
+    if (card === null || !event.isPrimary || event.button !== 0 || cardBlocked(card)) return;
+    cancel();
+    card.setPointerCapture(event.pointerId);
     const index = Number(card.dataset.rackIndex);
-    contact.row = {
+    active.current = {
+      detach: onPressInterrupted(cancel),
+      origin: card,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      x: event.clientX,
+      y: event.clientY,
+      sliding: false,
       index,
       band: measureRow(card.parentElement!),
       pressedAt: event.nativeEvent.timeStamp,
@@ -138,22 +113,22 @@ export function useHandRackGesture(
     if (contact === null || contact.pointerId !== event.pointerId) return;
     if (cardBlocked(contact.origin)) return cancel();
     const { clientX: x, clientY: y } = event;
-    if (contact.axis === null) {
+    if (!contact.sliding) {
       const dx = Math.abs(x - contact.x);
       const dy = Math.abs(y - contact.y);
       if (Math.max(dx, dy) < DIRECTION_THRESHOLD) return;
-      stopGlow(contact);
-      contact.axis = dy > dx ? "vertical" : "horizontal";
-      if (contact.axis === "vertical") preview.setState(IDLE);
-      else if (preview.getState().charging) preview.setState({ charging: false });
+      // 竖滑交给原生滚动，松手不会选牌或打开详情。
+      if (dy > dx) return cancel();
+      window.clearTimeout(contact.glow);
+      contact.sliding = true;
+      if (preview.getState().charging) preview.setState({ charging: false });
     }
-    if (contact.axis === "vertical" || contact.row === null) return;
-    const { first, edges, right, top, bottom } = contact.row.band;
+    const { first, edges, right, top, bottom } = contact.band;
     if (x < edges[0] || x > right || y < top || y > bottom) return cancel();
     let index = first;
     for (let i = 1; i < edges.length && edges[i] <= x; i++) index++;
-    if (index !== contact.row.index) {
-      contact.row.index = index;
+    if (index !== contact.index) {
+      contact.index = index;
       preview.setState({ card: cards[index] });
     }
   };
@@ -163,14 +138,8 @@ export function useHandRackGesture(
     const contact = active.current;
     if (contact === null || contact.pointerId !== event.pointerId) return;
     cancel();
-    if (contact.axis === "vertical") {
-      const distance = event.clientY - contact.y;
-      if (Math.abs(distance) >= FLIP_DISTANCE) flip(distance < 0 ? 1 : -1);
-      return;
-    }
-    if (contact.row === null) return;
-    const { index, pressedAt } = contact.row;
-    if (contact.axis === "horizontal") return activate(index, "slide");
+    const { index, pressedAt } = contact;
+    if (contact.sliding) return activate(index, "slide");
     // WebView 可能延迟派发松手。按住期间只亮微光，松手时用同一触点的原始时间戳判定。
     const duration = event.nativeEvent.timeStamp - pressedAt;
     activate(index, duration >= LONG_PRESS_MS ? "inspect" : "tap");

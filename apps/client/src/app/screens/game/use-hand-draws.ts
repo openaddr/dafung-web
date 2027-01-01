@@ -11,13 +11,17 @@ function visibleCards(panel: HTMLElement) {
   const cards = new Map<number, HTMLElement>();
   if (hasOpenGameDialog()) return cards;
   const bounds = panel.getBoundingClientRect();
+  const response = panel.querySelector(".reaction-rack");
+  const rack = response === null ? bounds : response.getBoundingClientRect();
+  const top = Math.max(bounds.top, rack.top);
+  const bottom = Math.min(bounds.bottom, rack.bottom);
   for (const face of panel.querySelectorAll<HTMLElement>(
     ".stacked-hand-card[data-hand-index] > .match-card-frame",
   )) {
     const button = face.parentElement!;
     if (button.closest("[hidden], [inert]")) continue;
     const box = button.getBoundingClientRect();
-    if (box.width > 0 && box.bottom > bounds.top && box.top < bounds.bottom)
+    if (box.width > 0 && box.bottom > top && box.top < bottom)
       cards.set(Number(button.dataset.handIndex), face);
   }
   return cards;
@@ -33,7 +37,7 @@ export function useHandDraws(
   const draws = useFxStore((s) => s.handDraws);
   useLayoutEffect(() => {
     if (reduced) return;
-    // 切页和安全区变化都可能切换滚动层。捕获两层的滚动，绘制时再读当前视口。
+    // 切页和安全区变化都可能切换滚动层。捕获右栏和应答牌架的滚动，绘制时再读当前视口。
     const body = panelRef.current!.closest(".match-panel-body")!;
     const active = new Set<Animation>();
     let frame: number | null = null;
@@ -48,7 +52,7 @@ export function useHandDraws(
 
     function paint() {
       frame = null;
-      // 建都还在落印时右栏尚未展开。由四签挂载那一拍交付开局摸牌。
+      // 建都还在落印时右栏尚未展开。由页签挂载那一拍交付开局摸牌。
       const tab = entry.current;
       if (tab === null || document.hidden) return;
       const cards = visibleCards(panelRef.current!);
@@ -129,7 +133,11 @@ export function useHandDraws(
       if (target instanceof Node && panelRef.current!.contains(target)) stop();
     }
     function onScroll({ target }: Event) {
-      if (target === panelRef.current) refreshHandDraws();
+      if (
+        target === panelRef.current ||
+        (target instanceof Element && target.matches(".reaction-rack"))
+      )
+        refreshHandDraws();
     }
     const detach = attachHandDraws({
       draws,

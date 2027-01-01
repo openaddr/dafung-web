@@ -182,14 +182,9 @@ export function useJinnangPlay(
       cityChangePreview: changePreview,
       damageBonus: snapshot.cityDamageBonus,
       // 指下牌与草选牌共用说明。只重算当前指下牌的候选，实际命令始终取座位视图。
-      readCard(held: ChoiceOption | undefined, selectedElsewhere: number) {
+      readCard(held: ChoiceOption | undefined) {
         if (exchange !== null && held === undefined)
-          return {
-            detail:
-              selectedElsewhere > 0
-                ? `${exchange.name} · 其他组已选 ${selectedElsewhere} 张`
-                : `${exchange.name} · 请选择要弃置的锦囊`,
-          };
+          return { detail: `${exchange.name} · 请选择要弃置的锦囊` };
         if (pendingCard !== null) {
           const readingCardId = playedCardId(pendingCard);
           return {

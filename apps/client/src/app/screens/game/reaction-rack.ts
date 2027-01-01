@@ -7,12 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { hasOpenGameDialog } from "@app/hooks/dialog-stack";
-import type {
-  HandRackHandle,
-  HandRackPosition,
-  HandReactionWindow,
-  RackInspection,
-} from "./HandRack";
+import type { HandRackHandle, HandReactionWindow, RackInspection } from "./HandRack";
 import { createRackPreview } from "./use-hand-rack-gesture";
 
 /** 暂收时记录滚动位置和牌位。断线或切后台回来，只向同一响应窗还焦。 */
@@ -31,22 +26,24 @@ export function useReactionRack({
 }) {
   const responseRack = useRef<HandRackHandle>(null);
   const [responsePreview] = useState(createRackPreview);
-  const responsePosition = useRef<HandRackPosition | null>(null);
+  const rackViewport = useRef<HTMLDivElement>(null);
   const savedResponse = useRef<{
     key: string;
     scrollTop: number;
+    rackTop: number;
     handIndex: string | undefined;
   } | null>(null);
   const [responseInspection, setResponseInspection] = useState<RackInspection | null>(null);
   const saveResponse = useCallback(
     (key: string) => {
       const viewport = panelContent.current;
-      const rack = responseRack.current;
+      const rack = rackViewport.current;
       if (viewport === null || rack === null) throw new Error("暂收响应窗缺少右栏牌架");
       // 激活减号时焦点已经离开牌架，沿用同一响应窗最后聚焦的牌位。
       savedResponse.current = {
         key,
         scrollTop: viewport.scrollTop,
+        rackTop: rack.scrollTop,
         handIndex: savedResponse.current?.key === key ? savedResponse.current.handIndex : undefined,
       };
       setResponseInspection(null);
@@ -57,7 +54,7 @@ export function useReactionRack({
     if (responseKey === null || !(target instanceof HTMLButtonElement)) return;
     const { handIndex } = target.dataset;
     if (handIndex !== undefined)
-      savedResponse.current = { key: responseKey, handIndex, scrollTop: 0 };
+      savedResponse.current = { key: responseKey, handIndex, scrollTop: 0, rackTop: 0 };
   };
   useLayoutEffect(() => {
     // 暂收后只接续同一窗、同一决策点和原手牌。连续开窗时从新公告读起。
@@ -68,8 +65,11 @@ export function useReactionRack({
     if (viewport === null) throw new Error("响应窗缺少右栏正文");
     const saved = savedResponse.current;
     savedResponse.current = null;
+    const rack = rackViewport.current!;
     viewport.scrollTop = saved === null ? 0 : saved.scrollTop;
-    if (saved?.handIndex !== undefined) {
+    if (saved === null) return;
+    rack.scrollTop = saved.rackTop;
+    if (saved.handIndex !== undefined) {
       if (responseRack.current === null) throw new Error("响应窗缺少手牌架");
       responseRack.current.focusCard(Number(saved.handIndex));
     }
@@ -104,10 +104,10 @@ export function useReactionRack({
     setResponseInspection,
     saveResponse,
     onResponseFocus,
+    rackViewport,
     responseRack: {
       ref: responseRack,
       preview: responsePreview,
-      memory: responsePosition,
       scope: responseKey,
       detailKey: responseInspection?.key ?? null,
       onInspect: setResponseInspection,

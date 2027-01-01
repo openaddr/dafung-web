@@ -103,14 +103,10 @@ export function HandReading({
   cityIssue?: ReadingProps["detail"];
   damageBonus: number;
   preview: RackPreviewStore;
-  readCard: (
-    held: ChoiceOption | undefined,
-    selectedElsewhere: number,
-  ) => (ReadingProps & { handIndex?: number }) | null;
+  readCard: (held: ChoiceOption | undefined) => (ReadingProps & { handIndex?: number }) | null;
 }) {
   const held = useStore(preview, ({ card }) => card?.option);
-  const selectedElsewhere = useStore(preview, (state) => state.selectedElsewhere);
-  const reading = readCard(held, selectedElsewhere);
+  const reading = readCard(held);
   if (reading === null) return null;
   return (
     <ActionReading

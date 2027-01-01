@@ -27,26 +27,24 @@
   touch-action: pan-y;
 }
 
-/* 双排和分组的尾页都保留说明。三个操作并排，倒计时通常独占上行。 */
-.reaction-response:has(.stacked-hand-cards:is([data-split], [data-grouped])) .match-card-reading {
+/* 多排时保留说明。三个操作并排，倒计时通常独占上行。 */
+.reaction-response:has(.stacked-hand-cards[data-split]) .match-card-reading {
   font-size: 12px;
   line-height: 14px;
 }
 
 @container match-panel (width >= 215px) {
-  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
-    .reaction-action-bar {
+  .match-panel:has(.reaction-response .stacked-hand-cards[data-split]) .reaction-action-bar {
     grid-template-columns: 1fr 1fr;
     gap: 1px 4px;
     padding-block-start: 0;
   }
 
-  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
-    .reaction-timing-row {
+  .match-panel:has(.reaction-response .stacked-hand-cards[data-split]) .reaction-timing-row {
     display: contents;
   }
 
-  .match-panel:has(.reaction-response .stacked-hand-cards:is([data-split], [data-grouped]))
+  .match-panel:has(.reaction-response .stacked-hand-cards[data-split])
     .reaction-action-bar
     :is(.reaction-countdown, [role="status"], [role="alert"]) {
     grid-column: 1 / -1;

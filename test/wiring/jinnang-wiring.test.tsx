@@ -542,7 +542,6 @@ it("挂载过程中越过截止时，倒计时归零同时锁住应答", async (
 
 it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确认已答才回查阅", () => {
   using back = androidBack();
-  using _size = narrowRack();
   const { el, writeEngine, snap, completeCommand, controller } = startGame((e) => {
     for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
     giveJinnang(e, 0, ["识破诡计", ...Array(16).fill("冲车")]);
@@ -554,6 +553,12 @@ it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确�
   }, true);
   const seat = (index: number) => q(el, TESTIDS.seatLocate(index))!;
   click(seat(3));
+  const revealed: HTMLElement[] = [];
+  using _reveal = spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    revealed.push(this);
+  });
   writeEngine((e) => e.submitCommand({ type: "useJinnang", cardId: "横征暴敛" }));
   expect(seat(0).getAttribute("aria-current")).toBe("true");
   expect(seat(0).getAttribute("aria-label")).toContain("待答");
@@ -562,18 +567,24 @@ it("应答可撤草选和暂收恢复，提交在途或被拒保留现场，确�
   const seq = snap().pendingReaction!.seq;
   const deadline = useGameStore.getState().reactionDeadlineAt;
   const decline = () => q(el, TESTIDS.reactionDecline) as HTMLButtonElement;
-  const card = () => q(el, TESTIDS.jinnangCard("识破诡计")) as HTMLButtonElement;
-  // 唯一可答的识破排在第十七张。首次应答直达尾组并抬起它。
-  expect(q(q(el, TESTIDS.reactionHand)!, TESTIDS.jinnangCard("冲车"))).toBeNull();
+  // 普通牌架在应答期间隐藏，两个牌架都包含整手锦囊。
+  const rack = () => q(el, TESTIDS.reactionHand)!;
+  const card = () => q(rack(), TESTIDS.jinnangCard("识破诡计")) as HTMLButtonElement;
+  expect(rack().querySelectorAll("[data-hand-index]")).toHaveLength(17);
+  expect(card().getAttribute("aria-label")).toBe("识破诡计，第 17 张");
+  expect(revealed.includes(card())).toBe(true);
   expect(card().getAttribute("aria-pressed")).toBe("true");
   card().focus();
   click(card());
   expect(card().getAttribute("aria-pressed")).toBe("false");
+  const scroll = () => rack().closest<HTMLElement>("[data-peek-scroll]")!;
+  scroll().scrollTop = 123;
   expect(q(el, TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(true);
   back.press();
   expect(q(el, TESTIDS.reactionBanner)).toBeNull();
   back.press();
   expect(document.activeElement === card()).toBe(true);
+  expect(scroll().scrollTop).toBe(123);
   expect(card().getAttribute("aria-pressed")).toBe("false");
   expect(decline().disabled).toBe(false);
   expect(snap().pendingReaction).toMatchObject({ seq, answers: [] });
@@ -650,29 +661,7 @@ it("同一城主连续拦检，首城放行后右栏换城，第二城可直接�
   expect(snap().players[0].jinnangHand).toEqual(["半路杀出", "急行令"]);
 });
 
-/** 只提供测量边界。排法、牌位对应和翻组均走实际手牌架。 */
-function narrowRack() {
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
-  const style = document.createElement("style");
-  style.textContent = `[data-testid="${TESTIDS.jinnangHand}"] { width: 202px; }
-    [data-hand-index] { width: 49.5px; }`;
-  document.head.append(style);
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
-    configurable: true,
-    get(this: HTMLElement) {
-      return this.dataset.testid === TESTIDS.jinnangHand ? 202 : descriptor.get!.call(this);
-    },
-  });
-  return {
-    [Symbol.dispose]() {
-      Object.defineProperty(HTMLElement.prototype, "clientWidth", descriptor);
-      style.remove();
-    },
-  };
-}
-
-it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，最终只扣这张", async () => {
-  using _size = narrowRack();
+it("三十六张锦囊连续陈列，换页和撤目标后回到末张布防，最终只扣这张", async () => {
   const hand = [
     "布防",
     ...Array(14).fill("投石"),
@@ -687,52 +676,24 @@ it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，�
     Array.from(
       q(el, TESTIDS.jinnangHand)!.querySelectorAll<HTMLButtonElement>("[data-hand-index]"),
     );
-  const slots = () => {
-    const visible = cards();
-    for (const button of visible) {
-      click(button);
-      expect(button.getAttribute("aria-pressed")).toBe("true");
-      expect(q(el, TESTIDS.selectedJinnangText)).not.toBeNull();
-    }
-    click(visible[visible.length - 1]);
-    return visible.map((button) => Number(button.dataset.handIndex));
-  };
-  const flip = (target: Element) => {
-    const touch = { bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true };
-    act(() => {
-      target.dispatchEvent(new PointerEvent("pointerdown", { ...touch, clientY: 75 }));
-      target.dispatchEvent(new PointerEvent("pointermove", { ...touch, clientY: 65 }));
-      target.dispatchEvent(new PointerEvent("pointerup", { ...touch, clientX: 44, clientY: 31 }));
-    });
-  };
   click(q(el, TESTIDS.jinnangToggle)!);
-  expect(slots()).toEqual([30, 31, 32, 33, 34, 35, 1, 2]);
-  flip(cards()[0]);
+  expect(cards().map((card) => Number(card.dataset.handIndex))).toEqual([
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    ...Array.from({ length: 28 }, (_, i) => i + 1),
+    0,
+    29,
+  ]);
+  expect(new Set(cards().map((card) => card.getAttribute("aria-label"))).size).toBe(hand.length);
+  const viewport = el.querySelector<HTMLElement>("[data-peek-scroll]")!;
+  viewport.scrollTop = 320;
   click(q(el, TESTIDS.pileTreasures)!);
   click(q(el, TESTIDS.jinnangToggle)!);
-  expect(slots()).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
-  for (const group of [
-    [11, 12, 13, 14, 15, 16, 17, 18],
-    [19, 20, 21, 22, 23, 24, 25, 26],
-    [27, 28, 0, 29],
-  ]) {
-    flip(q(el, TESTIDS.jinnangHand)!);
-    expect(slots()).toEqual(group);
-  }
-  // 从尾组用读屏入口往返，逐张可辨，翻组只移动焦点。
-  const names = new Set<string>();
-  for (const label of ["上一组锦囊", "下一组锦囊"]) {
-    for (let step = 0; step < 4; step++) {
-      const buttons = q(el, TESTIDS.jinnangHand)!.querySelectorAll("button");
-      click(Array.from(buttons).find((button) => button.textContent === label)!);
-      expect(document.activeElement === cards()[0]).toBe(true);
-      for (const card of cards()) {
-        const name = card.getAttribute("aria-label");
-        if (name && !card.closest('[hidden], [inert], [aria-hidden="true"]')) names.add(name);
-      }
-    }
-  }
-  expect(names.size).toBe(hand.length);
+  expect(viewport.scrollTop).toBe(320);
   expect(useGameStore.getState().seatView!.jinnang!.selectedOption).toBeNull();
   click(cards().at(-1)!);
   click(q(el, TESTIDS.pileSkills)!);
@@ -880,8 +841,7 @@ it("不可用锦囊可选读、取消或换牌，出牌只扣所选的同名锦�
   expect(snap().jinnangDiscard).toContain("急行令");
 });
 
-it("制衡滑读同名牌时保留已选牌位，翻组区分其他组张数和换牌总数", () => {
-  using _size = narrowRack();
+it("制衡滑读同名牌时保留已选牌位，跨排多选累计换牌总数", () => {
   const { el } = startGame((game) => {
     armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
     armHeldSkill(game, 0, "zhiheng");
@@ -921,13 +881,12 @@ it("制衡滑读同名牌时保留已选牌位，翻组区分其他组张数和�
   ).toEqual(["0", "1", "3"]);
   expect(fourth.getAttribute("aria-pressed")).toBe("false");
   point("pointercancel", 170);
-  click(
-    Array.from(rack.querySelectorAll("button")).find(
-      (button) => button.textContent === "下一组锦囊",
-    )!,
-  );
-  click(cards()[0]);
-  expect(el.textContent).toContain("其他组已选 2 张");
+  click(cards()[8]);
+  expect(
+    cards()
+      .filter((card) => card.getAttribute("aria-pressed") === "true")
+      .map((card) => card.dataset.handIndex),
+  ).toEqual(["0", "1", "8"]);
   expect(q(el, TESTIDS.actionbarTarget)!.textContent).toContain("换3张");
 });
 
@@ -2213,8 +2172,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
   }
 });
 
-it("联机兵粮寸断改选跟随棋子，确认后只扣指定的一张并收起空组", async () => {
-  using _size = narrowRack();
+it("联机兵粮寸断改选跟随棋子，确认后只扣指定的一张并按新牌位重排", async () => {
   const hand = [
     "兵粮寸断",
     "火烧连营",
@@ -2244,7 +2202,7 @@ it("联机兵粮寸断改选跟随棋子，确认后只扣指定的一张并收�
     );
 
   expect(toggle().getAttribute("aria-selected")).toBe("true");
-  expect(displayedSlots()).toEqual(["3", "0", "2", "8", "1", "7", "5", "4"]);
+  expect(displayedSlots()).toEqual(["3", "0", "2", "8", "1", "7", "5", "4", "6"]);
   expect(twins().map((card) => card.getAttribute("aria-label"))).toEqual([
     "兵粮寸断，第 2 张",
     "兵粮寸断，第 3 张",
@@ -2329,7 +2287,6 @@ it("联机兵粮寸断改选跟随棋子，确认后只扣指定的一张并收�
     "横征暴敛",
   ]);
   expect(displayedSlots()).toEqual(["2", "0", "7", "1", "6", "4", "3", "5"]);
-  expect(q(el, TESTIDS.jinnangHand)!.textContent).not.toContain("下一组锦囊");
   expect(
     useNetStore.getState().lastEvents?.filter((event) => event.kind === "jinnangInflicted"),
   ).toHaveLength(1);
