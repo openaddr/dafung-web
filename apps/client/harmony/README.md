@@ -61,7 +61,9 @@
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bun run apptest check`             | 只读核对包名、应用、[内部群组](https://developer.huawei.com/consumer/cn/doc/app/agc-help-test-api-get-test-grouplist-0000002271000717/)、人数和测试版本，列出群组绑定与审核意见。 |
 | `bun run apptest plan v<发版号>`    | 只读核对正式标签、已公开的三项资产、主树本机回执与 APP 原包，检查线上服、安卓公共下载和华为在途版本。                                                                             |
-| `bun run apptest publish v<发版号>` | 正式发版自动调用，也可单独补发。核对通过后上传签名原包，等待解析，核对包内版本，绑定指定内部组 30 天并按审核状态提交。                                                            |
+| `bun run apptest publish v<发版号>` | 正式发版自动调用，也可单独补发。核对通过后上传签名原包，等待解析，核对包内版本，绑定指定内部组并按审核状态提交。                                                                  |
+
+新建邀请测试默认采用[华为允许的最长测试期](https://developer.huawei.com/consumer/cn/doc/app/agc-help-apptest-release-testapp-0000002292711385/) 90 天，见 [`MAX_INVITATION_TEST_DAYS`](../../../scripts/apptest-internal.ts)。已保存的测试版本重跑时保留原到期时间。
 
 使用[开发者级 Service Account](https://developer.huawei.com/consumer/cn/doc/app/agc-help-connect-api-obtain-server-auth-0000002271134661/) 和 APP 管理员角色。此权限覆盖开发者名下其他项目。命令按鸿蒙壳的包名和应用名核对 APP ID，并限定已配置的群组 ID、名称和内部类型。项目级客户端即便能取得令牌，查询也可能返回 403。
 

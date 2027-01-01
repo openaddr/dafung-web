@@ -102,6 +102,7 @@ function fixture() {
         }
         expect(init.method).toBe("PUT");
         expect(body).toMatchObject({ versionId: "new", pkgId: "pkg" });
+        expect((body.openTestInfo.endTime - body.openTestInfo.startTime) / 86_400_000).toBe(90);
         expect(body.openTestInfo.testTaskInfo).toEqual({
           groupInfos: [{ groupId: target.groupId, bind: 1 }],
           displayArea: "1",

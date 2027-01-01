@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, renameSync, rmdirSync, writeFileSync } from "nod
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { checkInternal, publishInternal, type Progress } from "./apptest-internal";
+import {
+  checkInternal,
+  MAX_INVITATION_TEST_DAYS,
+  publishInternal,
+  type Progress,
+} from "./apptest-internal";
 import { verifyPublicRelease } from "./deploy-vps";
 import { checkHarmonyVersion } from "./harmony-version";
 import { localConnect } from "./huawei-connect";
@@ -29,7 +34,7 @@ async function main(args: string[]) {
   await verifyPublicRelease(version, app.apkSize);
   const api = localConnect();
   console.log(
-    `${app.fileName} · SHA-256 ${app.sha256} · 仅内部组 · 30 天 · 不发通知、不生成分享链接`,
+    `${app.fileName} · SHA-256 ${app.sha256} · 仅内部组 · 默认测试期 ${MAX_INVITATION_TEST_DAYS} 天 · 不发通知、不生成分享链接`,
   );
   if (action === "plan") {
     if (existsSync(receipt)) throw new Error(`已记录过 ${tag}，请用 apptest check 核对`);
