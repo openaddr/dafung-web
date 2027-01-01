@@ -38,7 +38,7 @@ function serviceToken() {
   return data + "." + signature.toString("base64url");
 }
 
-export interface TestTarget {
+interface TestTarget {
   appId: string;
   groupId: string;
   groupName: string;

@@ -56,6 +56,7 @@ interface SourceFile {
 const SOURCE_MARKER = ".dafung-apk-source.json";
 const CLIENT_DIR = "apps/client";
 const TAURI_DIR = `${CLIENT_DIR}/src-tauri`;
+const ANDROID_DIR = `${TAURI_DIR}/gen/android`;
 
 function sourceFiles(commit: string, repo: string): SourceFile[] {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("构建源码必须是完整 commit");
@@ -82,28 +83,23 @@ function sourceFiles(commit: string, repo: string): SourceFile[] {
 export function assertMobileSource(commit: string, root: string, repo = process.cwd()): void {
   const files = sourceFiles(commit, repo);
   const expected = new Set(files.map((entry) => entry.path));
-  // 已有缓存可能仍保留迁移前的原生生成件。按同一清单精确识别这两处生成路径。
-  const nativeDirs = [TAURI_DIR, "src-tauri"];
   const generated = [
     ...DEPENDENCY_DIRS,
-    "dist",
-    "apps/client/dist",
-    "apps/client/harmony/dist",
-    "apps/client/harmony/target",
-    "apps/client/harmony/gen",
+    `${CLIENT_DIR}/dist`,
+    `${CLIENT_DIR}/harmony/dist`,
+    `${CLIENT_DIR}/harmony/target`,
+    `${CLIENT_DIR}/harmony/gen`,
     "tmp",
-    ...nativeDirs.flatMap((dir) => [
-      `${dir}/target`,
-      `${dir}/gen/android/.gradle`,
-      `${dir}/gen/android/.kotlin`,
-      `${dir}/gen/android/build`,
-      `${dir}/gen/android/buildSrc/build`,
-      `${dir}/gen/android/buildSrc/.gradle`,
-      `${dir}/gen/android/buildSrc/.kotlin`,
-      `${dir}/gen/android/app/build`,
-      `${dir}/gen/android/app/src/main/jniLibs`,
-      `${dir}/gen/schemas`,
-    ]),
+    `${TAURI_DIR}/target`,
+    `${TAURI_DIR}/gen/schemas`,
+    `${ANDROID_DIR}/.gradle`,
+    `${ANDROID_DIR}/.kotlin`,
+    `${ANDROID_DIR}/build`,
+    `${ANDROID_DIR}/buildSrc/build`,
+    `${ANDROID_DIR}/buildSrc/.gradle`,
+    `${ANDROID_DIR}/buildSrc/.kotlin`,
+    `${ANDROID_DIR}/app/build`,
+    `${ANDROID_DIR}/app/src/main/jniLibs`,
   ];
   // Tauri/Cargo 生成件保留以复用原生缓存;精确列出源码目录中的生成文件。
   const androidGenerated = [
@@ -126,9 +122,7 @@ export function assertMobileSource(commit: string, root: string, repo = process.
       "WryActivity.kt",
     ].map((file) => `app/src/main/java/com/dafung/web/generated/${file}`),
   ];
-  const generatedFiles = new Set(
-    nativeDirs.flatMap((dir) => androidGenerated.map((file) => `${dir}/gen/android/${file}`)),
-  );
+  const generatedFiles = new Set(androidGenerated.map((file) => `${ANDROID_DIR}/${file}`));
   const unexpected: string[] = [];
   const visit = (relative: string) => {
     for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {

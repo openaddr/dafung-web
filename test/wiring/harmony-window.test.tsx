@@ -63,6 +63,8 @@ test("鸿蒙从首页到离局都由原生窗口管理全屏，只有安卓跟�
 test("鸿蒙收到系统返回只交给当前页面，卸载后交还宿主，不注册安卓监听", () => {
   // 即使 WebView 的 UA 包含 Android，也要以鸿蒙宿主的明确标记为准。
   using android = androidBack();
+  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
+  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
   Object.defineProperty(window, "DafungHarmony", { configurable: true, value: true });
   const root = createRoot(document.createElement("div"));
   let calls = 0;
@@ -79,6 +81,8 @@ test("鸿蒙收到系统返回只交给当前页面，卸载后交还宿主，�
   } finally {
     act(() => root.unmount());
     Reflect.deleteProperty(window, "DafungHarmony");
+    if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
+    else Object.defineProperty(navigator, "userAgent", userAgent);
   }
   expect(press()).toBe(true);
 });

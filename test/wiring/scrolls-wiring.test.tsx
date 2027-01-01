@@ -12,8 +12,6 @@ import {
   it,
   spyOn,
 } from "bun:test";
-import * as tauriApp from "@tauri-apps/api/app";
-import * as tauriCore from "@tauri-apps/api/core";
 import { useFxStore } from "@app/fx/fxStore";
 import { readCityDamage } from "@app/fx/city-damage-history";
 import { actionsInTurn, readPublicActions } from "@app/fx/public-actions";
@@ -3673,112 +3671,101 @@ it("从玩家详情的城池等级表应答不出，回到原题名和原行，�
 });
 
 it("从滚动战报进入拦检，系统返回保留计时，拦停后先完成本席珍宝报价再回战报", async () => {
-  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
-  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
-  using _isTauri = spyOn(tauriCore, "isTauri").mockReturnValue(true);
-  using register = spyOn(tauriApp, "onBackButtonPress").mockResolvedValue({
-    unregister: async () => {},
-  } as Awaited<ReturnType<typeof tauriApp.onBackButtonPress>>);
-  try {
-    const { el, engine, writeEngine, snap } = startGame([
-      { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
-      { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
-      { kind: "giveTreasureFromDeck", seat: 0, count: 1 },
-      { kind: "setCash", seat: 1, cash: 5000 },
-    ]);
-    const owned = new Set(
-      engine.players.flatMap((player) => player.properties.map(({ propertyId }) => propertyId)),
-    );
-    const city = engine.board.tiles.find(
-      ({ propertyId }) => propertyId !== null && !owned.has(propertyId),
-    )!;
-    const start = (city.index + engine.board.tiles.length - 1) % engine.board.tiles.length;
-    writeEngine((game) => {
-      applyPlant(game, { kind: "grantProperty", seat: 0, propertyId: city.propertyId!, level: 1 });
-      applyPlant(game, { kind: "placePlayer", seat: 1, position: start });
-      applyPlant(game, { kind: "pinDice", channel: "march", values: [2] });
-      applyPlant(game, { kind: "pinDice", channel: "duel", values: [5, 3] });
-    });
+  using back = androidBack();
+  const { el, engine, writeEngine, snap } = startGame([
+    { kind: "armPhase", activeIndex: 1, turnPhase: "Roll" },
+    { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
+    { kind: "giveTreasureFromDeck", seat: 0, count: 1 },
+    { kind: "setCash", seat: 1, cash: 5000 },
+  ]);
+  const owned = new Set(
+    engine.players.flatMap((player) => player.properties.map(({ propertyId }) => propertyId)),
+  );
+  const city = engine.board.tiles.find(
+    ({ propertyId }) => propertyId !== null && !owned.has(propertyId),
+  )!;
+  const start = (city.index + engine.board.tiles.length - 1) % engine.board.tiles.length;
+  writeEngine((game) => {
+    applyPlant(game, { kind: "grantProperty", seat: 0, propertyId: city.propertyId!, level: 1 });
+    applyPlant(game, { kind: "placePlayer", seat: 1, position: start });
+    applyPlant(game, { kind: "pinDice", channel: "march", values: [2] });
+    applyPlant(game, { kind: "pinDice", channel: "duel", values: [5, 3] });
+  });
 
-    click(q(el, TESTIDS.settingsButton)!);
-    await settle();
-    click(docQ(TESTIDS.settingsWarReport)!);
-    await settle();
-    const report = docQ(TESTIDS.logDrawer)!;
-    const list = report.querySelector("ul")!;
-    list.scrollTop = 72;
-    writeEngine((game) => game.rollAndMove());
-    expect(snap().turnPhase).toBe("AwaitingReaction");
+  click(q(el, TESTIDS.settingsButton)!);
+  await settle();
+  click(docQ(TESTIDS.settingsWarReport)!);
+  await settle();
+  const report = docQ(TESTIDS.logDrawer)!;
+  const list = report.querySelector("ul")!;
+  list.scrollTop = 72;
+  writeEngine((game) => game.rollAndMove());
+  expect(snap().turnPhase).toBe("AwaitingReaction");
 
-    const entry = () => docQ(TESTIDS.reactionEntry);
-    expect(entry()?.closest('[role="dialog"]')?.contains(list)).toBe(true);
-    expect(entry()?.closest('[aria-hidden="true"]') === null).toBe(true);
-    expect(docQ(TESTIDS.reactionBanner) === null).toBe(true);
-    const deadline = useGameStore.getState().reactionDeadlineAt;
-    const reportFocus = q(report, TESTIDS.modalClose) as HTMLButtonElement;
-    reportFocus.focus();
-    expect(document.activeElement === reportFocus).toBe(true);
-    // 读屏先聚焦题头入口，再激活。入口本身随应答撤下。
-    (entry() as HTMLButtonElement).focus();
-    click(entry()!);
-    expect(report.closest("[hidden]") !== null).toBe(true);
-    // 系统返回直接暂收，再展开时仍可在本城出牌。
-    expect(docQ(TESTIDS.reactionText)!.textContent).toContain(city.name);
-    expect(docQ(TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
-    (docQ(TESTIDS.reactionDecline) as HTMLButtonElement).focus();
-    const pressBack = () => act(() => register.mock.calls.at(-1)![0]({ canGoBack: false }));
-    pressBack();
-    expect(report.closest("[hidden]") === null).toBe(true);
-    await settle();
-    expect(document.activeElement === reportFocus).toBe(true);
-    expect(list.scrollTop).toBe(72);
-    expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
-    click(entry()!);
-    expect(docQ(TESTIDS.reactionText)!.textContent).toContain(city.name);
-    expect(docQ(TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
-    click(docQ(TESTIDS.reactionConfirm)!);
-    await settle();
+  const entry = () => docQ(TESTIDS.reactionEntry);
+  expect(entry()?.closest('[role="dialog"]')?.contains(list)).toBe(true);
+  expect(entry()?.closest('[aria-hidden="true"]') === null).toBe(true);
+  expect(docQ(TESTIDS.reactionBanner) === null).toBe(true);
+  const deadline = useGameStore.getState().reactionDeadlineAt;
+  const reportFocus = q(report, TESTIDS.modalClose) as HTMLButtonElement;
+  reportFocus.focus();
+  expect(document.activeElement === reportFocus).toBe(true);
+  // 读屏先聚焦题头入口，再激活。入口本身随应答撤下。
+  (entry() as HTMLButtonElement).focus();
+  click(entry()!);
+  expect(report.closest("[hidden]") !== null).toBe(true);
+  // 系统返回直接暂收，再展开时仍可在本城出牌。
+  expect(docQ(TESTIDS.reactionText)!.textContent).toContain(city.name);
+  expect(docQ(TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
+  (docQ(TESTIDS.reactionDecline) as HTMLButtonElement).focus();
+  back.press();
+  expect(report.closest("[hidden]") === null).toBe(true);
+  await settle();
+  expect(document.activeElement === reportFocus).toBe(true);
+  expect(list.scrollTop).toBe(72);
+  expect(useGameStore.getState().reactionDeadlineAt).toBe(deadline);
+  click(entry()!);
+  expect(docQ(TESTIDS.reactionText)!.textContent).toContain(city.name);
+  expect(docQ(TESTIDS.reactionConfirm)!.hasAttribute("disabled")).toBe(false);
+  click(docQ(TESTIDS.reactionConfirm)!);
+  await settle();
 
-    expect(snap().players[1].position).toBe(city.index);
-    expect(snap().turnPhase).toBe("AwaitingTreasureOwner");
-    expect(snap().decisionOwner).toBe(0);
-    expect(entry() === null).toBe(true);
-    expect(report.closest("[hidden]") !== null).toBe(true);
-    const [treasure] = snap().players[0].treasures;
-    const item = docQ(TESTIDS.treasureTradeItem(treasure.id))!;
-    const confirm = docQ(TESTIDS.treasureTradeConfirm)!;
-    expect(item.getAttribute("aria-pressed")).toBe("true");
-    expect(confirm.hasAttribute("disabled")).toBe(true);
-    expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
-    pressBack();
-    expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") !== null).toBe(true);
-    click(docQ(TESTIDS.modalRestore)!);
-    expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
-    expect(item.getAttribute("aria-pressed")).toBe("true");
-    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
-    expect(confirm.hasAttribute("disabled")).toBe(false);
-    pressBack();
-    expect(useGameStore.getState().seatView?.treasure?.mode).toBeNull();
-    expect(item.getAttribute("aria-pressed")).toBe("false");
-    expect(confirm.hasAttribute("disabled")).toBe(true);
-    expect(docQ(TESTIDS.modalRestore) === null).toBe(true);
-    pressBack();
-    click(docQ(TESTIDS.modalRestore)!);
-    expect(item.getAttribute("aria-pressed")).toBe("false");
-    click(docQ(TESTIDS.treasureTradeMode("fair"))!);
-    click(item);
-    click(confirm);
-    await settle();
-    expect(snap().turnPhase).not.toBe("AwaitingTreasureOwner");
-    expect(snap().players[1].treasures.some(({ id }) => id === treasure.id)).toBe(true);
-    expect(docQ(TESTIDS.logDrawer) === report).toBe(true);
-    expect(report.closest("[hidden]") === null).toBe(true);
-    expect(list.scrollTop).toBe(72);
-    expect(document.activeElement === reportFocus).toBe(true);
-  } finally {
-    if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
-    else Object.defineProperty(navigator, "userAgent", userAgent);
-  }
+  expect(snap().players[1].position).toBe(city.index);
+  expect(snap().turnPhase).toBe("AwaitingTreasureOwner");
+  expect(snap().decisionOwner).toBe(0);
+  expect(entry() === null).toBe(true);
+  expect(report.closest("[hidden]") !== null).toBe(true);
+  const [treasure] = snap().players[0].treasures;
+  const item = docQ(TESTIDS.treasureTradeItem(treasure.id))!;
+  const confirm = docQ(TESTIDS.treasureTradeConfirm)!;
+  expect(item.getAttribute("aria-pressed")).toBe("true");
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
+  back.press();
+  expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") !== null).toBe(true);
+  click(docQ(TESTIDS.modalRestore)!);
+  expect(docQ(TESTIDS.treasureTradeMode("fair"))?.closest("[hidden]") === null).toBe(true);
+  expect(item.getAttribute("aria-pressed")).toBe("true");
+  click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+  expect(confirm.hasAttribute("disabled")).toBe(false);
+  back.press();
+  expect(useGameStore.getState().seatView?.treasure?.mode).toBeNull();
+  expect(item.getAttribute("aria-pressed")).toBe("false");
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(docQ(TESTIDS.modalRestore) === null).toBe(true);
+  back.press();
+  click(docQ(TESTIDS.modalRestore)!);
+  expect(item.getAttribute("aria-pressed")).toBe("false");
+  click(docQ(TESTIDS.treasureTradeMode("fair"))!);
+  click(item);
+  click(confirm);
+  await settle();
+  expect(snap().turnPhase).not.toBe("AwaitingTreasureOwner");
+  expect(snap().players[1].treasures.some(({ id }) => id === treasure.id)).toBe(true);
+  expect(docQ(TESTIDS.logDrawer) === report).toBe(true);
+  expect(report.closest("[hidden]") === null).toBe(true);
+  expect(list.scrollTop).toBe(72);
+  expect(document.activeElement === reportFocus).toBe(true);
 });
 
 it("从最小化的战报查图时收到本席抉择，优先打开抉择，完成后仍可恢复战报", async () => {

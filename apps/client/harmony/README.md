@@ -31,6 +31,8 @@
 
 这些命令均不安装或上传。不要在同一个生成目录并发构建 HAP 和 APP。安装前核对目标设备与同包名应用，保留本机用户数据。正式发布走[双端发版入口](../../../docs/how-to/开发与测试.md#发版)，独立构建目录避免与安卓互相覆盖。
 
+若提示「ArkWeb 适配库与预期不符」，先检查 `apps/client/harmony/gen/ohos/entry/oh_modules/@ohos-rs/ability/src/main/ets/webview/DefaultWebview.ets`。旧版补丁在 `domStorageAccess` 后还调用了 `databaseAccess`。确认只有这处差异时，把 `apps/client/harmony/gen/ohos/` 整体移到工作区 `tmp/` 下的新目录，再运行原命令重新生成工程。发现其他改动时保留现场，先复核依赖版本、存储、系统返回、诊断保存与窗口授权范围。
+
 ## 鸿蒙版本与联机
 
 两个壳的 `version`、游戏中显示的版本号和联机协议都使用根目录 [package.json](../../../package.json) 的 `version`。客户端显示本机包内版本，服务器升级后旧客户端仍显示旧号。[版本检查](../../../scripts/harmony-version.ts)核对包名及以下字段。
@@ -78,7 +80,7 @@
 每次发版重建生成工程。保持 Hvigor 守护进程关闭，防止下次构建使用已删除的工作目录。上游 CLI 构建 HAP 时已经编译 Rust，生成工程的 IDE 插件会再以调试模式编译并覆盖发布库。生成 App Pack 时临时关闭重复编译，保留 Hvigor 系统任务，组包后比对 arm64 库并恢复原文件。Hvigor 跳过签名仅指组包阶段，以脚本末尾的验签结果为准。
 
 - [构建脚本](../../../scripts/build-harmony.ts) 复制客户端产物到本壳的 `dist/`，再准备资源和横屏工程。改这里的 ArkTS 源文件，生成目录 `gen/` 会在下次构建时同步。Rust 库名与 `EntryAbility.moduleName` 必须一致。
-- Tauri CLI、Rust crate 和上游锁文件取同一提交。本目录独立提交 `Cargo.lock`，锁定 tao、wry。升级时一起核对 N-API、`@ohos-rs/ability` 和 ArkWeb 的本地协议。上游模板未暴露所需开关，构建时只修改工程内安装的 0.4.0-beta.0 副本。源码校验失败时先复核存储、返回控制器、窗口授权范围。
+- Tauri CLI、Rust crate 和上游锁文件取同一提交。本目录独立提交 `Cargo.lock`，锁定 tao、wry。升级时一起核对 N-API、`@ohos-rs/ability` 和 ArkWeb 的本地协议。上游模板未暴露所需开关，构建时只修改工程内安装的 0.4.0-beta.0 副本。源码校验失败时按[本地重建](#本地重建)核对安装副本。
 - [原生窗口](./EntryAbility.ets)在加载首页前开启沉浸式布局，隐藏状态栏和底部导航条。页面不再控制鸿蒙系统栏。真机按[移动端形态](../../../docs/design/DESIGN.md#47-移动端形态)复测冷启动、离局回首页和后台恢复，留意挖孔与键盘避让。
 - [宿主识别与返回](../src/app/tauri-host.ts) 使用显式注入标记，避免 ArkWeb 的 UA 触发安卓插件。系统返回交给原有弹层栈。减动读 ArkWeb 的媒体查询。
 - [诊断保存](./DiagnosticSave.ets)在 ArkWeb 首次加载前注册，只接受游戏页面的诊断文件。通过[系统文件选择器](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/save-user-file/)取得本次文档的临时授权，工作线程负责写入和校验。升级 ArkWeb 时核对调用页面地址、[返回 Promise 的方法](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-guides/web-in-page-app-function-invoking/)和窗口销毁时的注销。

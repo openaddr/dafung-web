@@ -56,7 +56,7 @@ export function listenForBack(back: () => void, reportError: (error: unknown) =>
     window.addEventListener("dafung-harmony-back", onBack);
     return () => window.removeEventListener("dafung-harmony-back", onBack);
   }
-  if (host !== "android" || !navigator.userAgent.includes("Android")) return null;
+  if (host !== "android") return null;
 
   let listening = true;
   let listener: PluginListener | undefined;

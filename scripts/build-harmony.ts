@@ -115,7 +115,7 @@ function prepareArkWeb() {
     "entry/oh_modules/@ohos-rs/ability/src/main/ets/webview/DefaultWebview.ets",
   );
   const src = readFileSync(file, "utf8");
-  const storage = "\n    .domStorageAccess(true)\n    .databaseAccess(true)";
+  const storage = "\n    .domStorageAccess(true)";
   const attach = '\n      AppStorage.setOrCreate("dafung.controller", ctrl);';
   // 须在首次 loadUrl 之前注册，页面才能直接调用。
   const diagnostic =
@@ -125,7 +125,9 @@ function prepareArkWeb() {
     new Bun.CryptoHasher("sha256").update(original).digest("hex") !==
     "8c412c80e01748bbed24896239e8f1ccc5c354143820b2567c5b49af6029c14a"
   ) {
-    throw new Error("ArkWeb 适配库与预期不符，请重装工程依赖并复核存储、系统返回与诊断保存");
+    throw new Error(
+      "ArkWeb 适配库与预期不符，请按 apps/client/harmony/README.md「本地重建」核对安装副本",
+    );
   }
   const patched = original
     .replace(".javaScriptAccess(data?.javascriptEnable)", (s) => s + storage)
