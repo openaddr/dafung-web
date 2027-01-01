@@ -1,10 +1,16 @@
 import { DefaultXComponent } from '@ohos-rs/ability'
 import { common } from '@kit.AbilityKit'
 import { webview } from '@kit.ArkWeb'
+import { DiagnosticSave } from './DiagnosticSave'
 
 @Entry
 @Component
 struct Index {
+  aboutToAppear(): void {
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext
+    AppStorage.setOrCreate('dafung.diagnostic', new DiagnosticSave(context))
+  }
+
   // 页面有弹窗或可退的操作时，现有返回栈会取消事件。首页交还系统后台。
   onBackPress(): boolean {
     const controller = AppStorage.get<webview.WebviewController>('dafung.controller')
@@ -24,6 +30,9 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    const controller = AppStorage.get<webview.WebviewController>('dafung.controller')
+    if (controller !== undefined) controller.deleteJavaScriptRegister('DafungDiagnostic')
+    AppStorage.delete('dafung.diagnostic')
     AppStorage.delete('dafung.controller')
   }
 
