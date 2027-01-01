@@ -13,7 +13,7 @@ import { syncMarchPosition } from "@app/fx/useMarch";
 import { startFrameDiag } from "@app/frameDiag";
 import { installMotionPreference } from "@app/hooks/use-media-query";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
-import { MarchPanel } from "@app/screens/game/MarchPanel";
+import { ResourceMarch } from "@app/screens/game/MarchPanel";
 import { useNetStore } from "@app/store/netStore";
 import { GameEngine, type GameCommand } from "@dafung/core/engine/authority";
 import { loadMap, type LoadedMap } from "@dafung/core/engine/board-loader";
@@ -56,7 +56,7 @@ function mountMarch(map: LoadedMap, engine: GameEngine) {
           setupUnselected={false}
           skipTokenIds={marching}
         />
-        <MarchPanel snapshot={replica.snapshot} board={board} />
+        <ResourceMarch snapshot={replica.snapshot} board={board} order={null} />
       </>
     );
   }
@@ -394,6 +394,61 @@ function prepareMarchBonuses() {
   placePlayer(engine, 0, 4);
   return { map, engine };
 }
+
+it.each(["逐格", "减动"] as const)(
+  "%s行军时原骰和两项加步穿过拦检仍对应同一条驿道",
+  async (mode) => {
+    using _motion = {
+      [Symbol.dispose]: installMotionPreference({ current: () => (mode === "减动" ? "0" : "1") }),
+    };
+    const { map, engine } = prepareMarchBonuses();
+    giveJinnang(engine, 0, ["急行令"]);
+    giveJinnang(engine, 1, ["半路杀出"]);
+    grantProperty(engine, 1, map.board.at(6).propertyId, 1);
+    pinDice(engine, "march", [1]);
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
+    using view = mountMarch(map, engine);
+    const steps = (selector = "") =>
+      Array.from(
+        view.host.querySelectorAll<HTMLElement>("#bv-tokens [data-march-step]" + selector),
+        (mark) => mark.dataset.marchStep,
+      );
+    await view.submit({ type: "rollAndMove" });
+    if (mode === "逐格") {
+      await act(nextFrame);
+      expect(steps("[data-walked]")).toEqual([]);
+      await view.clock.frames(MARCH.maxSegMs);
+      expect(steps("[data-walked]")).toEqual(["die"]);
+      await view.clock.frames(MARCH.maxSegMs);
+    }
+    const rotated = computeBoardLayout(map.board, { mapId: "guanzhong", width: 560, height: 286 });
+    view.relayout(rotated.centers);
+    expect(steps()).toEqual(["die", "jinnang", "jinnang", "trend"]);
+    expect(steps("[data-walked]")).toEqual(["die", "jinnang"]);
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      stage: "inspection",
+      tileIndex: 6,
+      die: 1,
+      walked: 2,
+      totalSteps: 4,
+    });
+    await view.submit({ type: "respondReaction", seat: 1, use: false });
+    if (mode === "逐格") {
+      await act(nextFrame);
+      await view.clock.frames(MARCH.maxSegMs);
+      expect(steps("[data-walked]")).toEqual(["die", "jinnang", "jinnang"]);
+      await view.clock.frames(MARCH.maxSegMs);
+    }
+    expect(useFxStore.getState().marchReadout).toMatchObject({
+      stage: "arrived",
+      tileIndex: 8,
+      die: 1,
+      walked: 4,
+      totalSteps: 4,
+    });
+    expect(steps("[data-walked]")).toEqual(["trend"]);
+  },
+);
 
 it("急行令出牌后归座，临淄至汉中仍列两项加成，读数和棋子同时换格", async () => {
   const { map, engine } = prepareMarchBonuses();

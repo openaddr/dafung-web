@@ -1,6 +1,15 @@
 import type { Board } from "@dafung/core/engine/board";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import { useActionHistory } from "./action-history";
 
 interface BroadcastAnchor {
@@ -40,6 +49,29 @@ function firstVisibleAnchor(viewport: HTMLElement) {
   }
   const row = rows[start];
   return row && row.getBoundingClientRect().top < bounds.bottom ? rowAnchor(row, bounds.top) : null;
+}
+
+export type BroadcastReading = ReturnType<typeof useBroadcastReading>;
+
+/** #2576 内部四页对照才挂载阅读状态和历史订阅。切页时保留阅读位置。 */
+export function BroadcastReader({
+  ref,
+  viewport,
+  active,
+  snapshot,
+  board,
+  children,
+}: {
+  ref: Ref<BroadcastReading>;
+  viewport: RefObject<HTMLDivElement | null>;
+  active: boolean;
+  snapshot: SeatSnapshot;
+  board: Board;
+  children: (reading: BroadcastReading) => ReactNode;
+}) {
+  const reading = useBroadcastReading(viewport, active, snapshot, board);
+  useImperativeHandle(ref, () => reading);
+  return children(reading);
 }
 
 /** GameScreen 按局挂载，切出播报时保留正在看的动作。 */
@@ -150,12 +182,11 @@ export function useBroadcastReading(
   };
 
   return {
-    reading,
     history,
     expandedAction,
     rememberScroll,
     changeExpandedAction,
     restore,
-    returnToLatest,
+    returnToLatest: active && reading ? returnToLatest : undefined,
   };
 }

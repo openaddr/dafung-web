@@ -23,6 +23,7 @@ import { useAutopilotOn, useNetStore } from "@app/store/netStore";
 import { useGameStore } from "@app/store/gameStore";
 import { strikeCashReceipt } from "@app/fx/city-strike";
 import { CityRewardMarks, SeatReward } from "@app/fx/CityRewardMarks";
+import { SpearTip } from "@app/fx/SpearTip";
 import { isSalaryIncome, useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { FX } from "@app/fx/timings";
@@ -99,6 +100,7 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.turn?.extra === b.turn?.extra &&
     shallow(a.draw, b.draw) &&
     a.turn?.reserved === b.turn?.reserved &&
+    a.turn?.sharpen === b.turn?.sharpen &&
     a.confirmed === b.confirmed &&
     a.marchOrder?.text === b.marchOrder?.text &&
     a.winner === b.winner &&
@@ -183,6 +185,7 @@ const SeatCell = memo(function SeatCell({
   onLocateSeat,
   onInspectSeat,
 }: SeatCellProps) {
+  const sharpen = turn && turn.sharpen > 0 ? turn.sharpen : null;
   const seatLabel = [
     p.guohao,
     `第${seat + 1}席`,
@@ -191,6 +194,7 @@ const SeatCell = memo(function SeatCell({
     hosted && "托管中",
     turn && `当前回合 ${turn.number}${turn.extra ? "，额外回合" : ""}`,
     turn?.reserved && "已预约额外回合",
+    sharpen && `临阵磨枪累计 ${sharpen} 点`,
     source,
     confirmed && `${confirmed}，等待其他席`,
     p.isBankrupt ? "已破产" : active,
@@ -537,7 +541,7 @@ const SeatCell = memo(function SeatCell({
           <span style={{ width: `${100 * standing.ratio}%` }} />
         </span>
       )}
-      {!draw && !seatSkill && !marchOrder && !confirmed && !payment && standingMark}
+      {!draw && !seatSkill && !marchOrder && !sharpen && !confirmed && !payment && standingMark}
       {receiptEdge &&
         standing?.lead &&
         createPortal(
@@ -572,7 +576,7 @@ const SeatCell = memo(function SeatCell({
           receiptEdge,
         )}
       <SeatFeedback>
-        {standing?.lead && (draw || seatSkill || marchOrder || confirmed || payment) && (
+        {standing?.lead && (draw || seatSkill || marchOrder || sharpen || confirmed || payment) && (
           <span className="cash-gap" data-lead={standing.lead} aria-hidden />
         )}
         {draw && (
@@ -586,6 +590,11 @@ const SeatCell = memo(function SeatCell({
               : skipNextDraw
                 ? "兵粮寸断"
                 : "跳过摸牌"}
+          </span>
+        )}
+        {sharpen && (
+          <span className="seat-spear" aria-hidden>
+            <SpearTip />+{sharpen}
           </span>
         )}
         {marchOrder && (

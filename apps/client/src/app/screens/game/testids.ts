@@ -49,7 +49,7 @@ export const TESTIDS = {
   // ── 右栏资源入口 ──
   broadcastLatest: "broadcast-latest",
   broadcastEarlier: "broadcast-earlier",
-  /** 锦囊、珍宝、技能和播报的页签栏。 */
+  /** 右翼资源页签栏。 */
   pileButtons: "pile-buttons",
   /** 锦囊页入口，重开沿用暂存的出牌步骤。 */
   jinnangToggle: "jinnang-toggle",

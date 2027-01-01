@@ -205,7 +205,7 @@ function seedEngine(guohaos: string[], seed?: number, targetNetWorth?: number): 
   return engine;
 }
 
-function mount(engine: GameEngine): WiringController {
+function mount(engine: GameEngine, content = <GameScreen />): WiringController {
   const controller = createController(engine);
   mountedGameId = engine.gameId;
   setController(controller);
@@ -217,7 +217,7 @@ function mount(engine: GameEngine): WiringController {
   act(() => {
     controller.resync();
     useGameStore.getState().setScreen("game");
-    mounted.render(<GameScreen />);
+    mounted.render(content);
   });
   Object.defineProperty(document.getElementById("board"), "getScreenCTM", {
     value: () => new DOMMatrix(),
@@ -575,7 +575,7 @@ it("终局保留轮末收入，依序播放重掷并揭晓胜者", async () => {
   setCash(engine, 0, engine.targetNetWorth - 75);
   setCash(engine, 1, engine.targetNetWorth - 115);
   pinDice(engine, "duel", [5, 4, 5, 6, 6, 6, 6, 2, 5]);
-  const controller = mount(engine);
+  const controller = mount(engine, <GameScreen withBroadcast />);
   act(() => find<HTMLButtonElement>(TESTIDS.pileBroadcast)!.click());
   const sounds = observeSounds();
   const ended: SoundEvent[] = [];
@@ -844,7 +844,7 @@ it("公道买卖挂债后破产，退场至终榜保留既成升级、退宝和�
     action: { type: "fair", treasureId: "hubing" },
   });
   expect(engine.turnPhase).toBe("AwaitingBankruptcySettle");
-  const controller = mount(engine);
+  const controller = mount(engine, <GameScreen withBroadcast />);
   const sellerHand = engine.players[1].jinnangHand.length;
   await act(async () => {
     engine.submitCommand({ type: "declareBankruptcy" });
@@ -1251,7 +1251,7 @@ it.each([
   async ({ when, income }) => {
     const engine = capitalDuel(0, income > 0);
     const before = engine.players.map((player) => player.cash);
-    const controller = mount(engine);
+    const controller = mount(engine, <GameScreen withBroadcast />);
     act(() => find<HTMLButtonElement>(TESTIDS.pileBroadcast)!.click());
     const sounds = observeSounds();
     const balances = () => [0, 1].map((seat) => Number(find(TESTIDS.seatCash(seat))?.textContent));
@@ -1335,7 +1335,7 @@ it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后�
   setDefense(engine, 0, engine.board.at(capital).propertyId!, 0);
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, []);
-  const controller = mount(engine);
+  const controller = mount(engine, <GameScreen withBroadcast />);
   act(() => find<HTMLButtonElement>(TESTIDS.pileBroadcast)!.click());
   const sounds = observeSounds();
   const defense = () => host.querySelector(TESTIDS.city(capital))!.getAttribute("aria-description");
@@ -1397,7 +1397,7 @@ it("两席接连回都后立即决胜，只撤掉前一回合的行军与补给"
 it("停留在上一回合的行军明细时，末席回都后仍等决胜判词才标出胜者", async () => {
   const engine = capitalDuel(1, true);
   setCash(engine, 1, 13925);
-  const controller = mount(engine);
+  const controller = mount(engine, <GameScreen withBroadcast />);
   await act(async () => {
     engine.submitCommand({ type: "rollAndMove" });
     controller.playDuelBatch(0);
@@ -1446,7 +1446,7 @@ it("决胜反应立即可答，判词不重响上一批的守城收益", async (
   giveJinnang(engine, 0, ["略胜一筹"]);
   giveJinnang(engine, 1, []);
   pinDice(engine, "duel", [5, 5]);
-  const controller = mount(engine);
+  const controller = mount(engine, <GameScreen withBroadcast />);
   const sounds = observeSounds();
 
   await act(async () => {
@@ -1711,7 +1711,7 @@ it("两项可领时，点置灰锦囊不改动草选，确认银两当轮达标"
   ]);
 });
 
-async function closeThreeSeatDuel() {
+async function closeThreeSeatDuel({ withBroadcast = false } = {}) {
   const engine = seedEngine(["魏", "青", "滇"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "EndTurn" });
   for (const seat of engine.players.keys()) {
@@ -1719,8 +1719,10 @@ async function closeThreeSeatDuel() {
     giveJinnang(engine, seat, seat === 1 ? ["略胜一筹"] : ["修缮"]);
   }
   pinDice(engine, "duel", [6, 4, 2, 6, 3]);
-  const controller = mount(engine);
-  act(() => find<HTMLButtonElement>(TESTIDS.pileBroadcast)!.click());
+  const controller = mount(engine, <GameScreen withBroadcast={withBroadcast} />);
+  act(() =>
+    find<HTMLButtonElement>(withBroadcast ? TESTIDS.pileBroadcast : TESTIDS.pileSkills)!.click(),
+  );
   const sounds = observeSounds();
   const sign = (seat: number) => find(TESTIDS.duelSign(seat), document.body);
   const reading = (seat: number) => sign(seat)?.getAttribute("aria-label");
@@ -1782,7 +1784,7 @@ it("决胜长帧期间原骰、加点和判词各自留到可读，切为减动�
 });
 
 it("三席决胜的读屏只报公开原骰和实际加点，判词拍才报重掷席或胜者", async () => {
-  const { reading, verdict, sounds } = await closeThreeSeatDuel();
+  const { reading, verdict, sounds } = await closeThreeSeatDuel({ withBroadcast: true });
   await clock.advance(DUEL.curtainMs);
   expect(reading(1)).toBe("青，原骰 4 点");
   await readDuel(DUEL.landMs);
@@ -1914,7 +1916,7 @@ it.each([
     // 下席没有可用牌，未判胜时会直接进入自动掷骰。
     giveJinnang(engine, 1 - seat, []);
     setJinnangPiles(engine, ["横征暴敛", "识破诡计", "识破诡计"], []);
-    const controller = mount(engine);
+    const controller = mount(engine, <GameScreen withBroadcast={motion === "no-preference"} />);
     act(() => find<HTMLButtonElement>(TESTIDS.jinnangToggle)!.click());
     const sounds = observeSounds();
 

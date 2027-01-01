@@ -136,6 +136,12 @@
   padding-inline: 0.2em;
 }
 
+/* 火纹印留在退印的分隔线外，避免随旧城主一起褪色。 */
+.fx-city-takeover > .city-fire-source {
+  padding-inline: 0.1em 0.25em;
+  border-radius: 0.25em 0 0 0.25em;
+}
+
 .city-former {
   padding: 0.14em 0.32em;
   border-radius: 0.25em 0 0 0.25em;

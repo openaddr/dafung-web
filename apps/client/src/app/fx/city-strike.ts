@@ -11,6 +11,7 @@ import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { pawnDiameter, tokenSlotOffset } from "@app/components/board/pawn-geometry";
 import type { CityDamageSound, LevyPayment, PresentationEvent, SellerCash } from "./presentation";
 import type { PublicCardsCue } from "./public-cards";
+import { sharpenedHit, type SharpenedSpear, type SpearDamage } from "./sharpen-spear";
 import { cityRewardOrigin, nextReceiptIndex, type CityRewardKind } from "./settlement-receipt";
 
 type Tokens = readonly Pick<
@@ -73,7 +74,10 @@ export interface CityStrike {
   /** 按公布的受击范围定格各城。亮棋和整张识破都要用，火源可能不在其中。 */
   readoutTiles?: readonly CityStrike[];
   /** 实际命中城与原牌公布的火源可以不同。 */
-  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim"> & { turn: number };
+  fireSource?: Pick<CityStrike, "cityName" | "tileIndex" | "aim"> & {
+    turn: number;
+    cardId: string;
+  };
   from: BoardAnchor;
   nearby: boolean;
 }
@@ -123,6 +127,7 @@ interface StrikeChange {
   shieldBatches?: CityShield | null;
   shieldLoss: number;
   defenseLoss: number;
+  sharpen?: SpearDamage;
   trendBonus?: number;
   /** 空城计实际生效，包含原有 1 点、实扣为零。 */
   protected?: boolean;
@@ -549,7 +554,7 @@ export function cityTakeover(
   } as const;
 }
 
-/** 交割已经定了归属。城边只取一席对照，优先解释榜首出局或同分的顺位。
+/** 交割已经定了归属。同分要用仍有资格的同分席作对照，其他交接才优先解释榜首出局。
  *  合批后有人在交割之后才出局，不能把那次破产印盖在这一击上。 */
 function strikeTakeover(
   state: SeatPresentationState,
@@ -566,22 +571,27 @@ function strikeTakeover(
     );
   const [leader] = hit.damageRanking;
   const other =
-    leader && leader.seat !== toSeat
-      ? leader
-      : succession === "firstToReach"
-        ? hit.damageRanking.find(
-            ({ seat, damage }) =>
-              seat !== hit.seat && seat !== toSeat && damage === ownerDamage && !bankrupt(seat),
-          )
+    succession === "firstToReach"
+      ? hit.damageRanking.find(
+          ({ seat, damage }) =>
+            seat !== hit.seat && seat !== toSeat && damage === ownerDamage && !bankrupt(seat),
+        )
+      : leader && leader.seat !== toSeat
+        ? leader
         : hit.damageRanking.find(({ seat }) => seat === hit.sourceSeat && seat !== toSeat);
   if (!other && succession === "firstToReach")
     throw new Error(`同分接城缺少对照：${hit.propertyId}`);
-  if (!other) return { ...takeover, rival: null };
-  const { guohao, colorIndex } = eventSeatPlayer(state.players, other.seat, "接城对照");
-  return {
-    ...takeover,
-    rival: { guohao, colorIndex, damage: other.damage, bankrupt: bankrupt(other.seat) },
+  const seal = (seat: number) => {
+    const { guohao, colorIndex } = eventSeatPlayer(state.players, seat, "交接国号");
+    return { seat, guohao, colorIndex };
   };
+  // 旧火已有施火者印。误伤也可以打出最后一击，不能从攻陷奖励倒推出手人。
+  const finisher =
+    hit.origin === "burning" || hit.sourceSeat === null ? null : seal(hit.sourceSeat);
+  const rival = other
+    ? { ...seal(other.seat), damage: other.damage, bankrupt: bankrupt(other.seat) }
+    : null;
+  return { ...takeover, rival, finisher };
 }
 
 /** 同一城的奖励只合计真实收款，避免把中途技能收益算进城池奖励。 */
@@ -638,6 +648,7 @@ export function strikeLoss(
   events: readonly GameEvent[],
   eventIndex: number,
   sound: CityDamageSound | null,
+  spear: SharpenedSpear | null,
 ): StrikeLoss {
   if (hit.seat === null || state.board.at(strike.tileIndex).propertyId !== hit.propertyId)
     throw new Error("攻城实扣与公布目标不符");
@@ -667,6 +678,7 @@ export function strikeLoss(
     ownerColorIndex: state.players[hit.seat].colorIndex,
     ownerGuohao: state.players[hit.seat].guohao,
     protected: hit.protected,
+    sharpen: sharpenedHit(spear, hit, strike.fireSource ? strike.fireSource.cardId : strike.cardId),
     trendBonus: hit.trendBonus,
     impact: hit.impact,
     origin: hit.origin,

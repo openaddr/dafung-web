@@ -3,6 +3,7 @@ import type { SeatPlayer } from "@dafung/core/protocol/seat-record";
 import { pendingCities, strikeFrames, type StrikeFrame, type StrikePlayback } from "./city-strike";
 import type { PlaybackState } from "./playback-progress";
 import type { PublicActionGroup } from "./public-actions";
+import { isStrikeDamage } from "./strike-readout";
 
 /** 只取左翼刚归账的这一轮。跨批未收齐、主动核对部分收款与归座读历史都不重新落印。 */
 export function settledCityIncome(
@@ -52,7 +53,7 @@ export function cityDamageReadouts(frame: StrikeFrame) {
   return strikeFrames(frame).flatMap((city) => {
     const { strike, loss } = city;
     if (
-      !loss ||
+      !isStrikeDamage(loss) ||
       (loss.origin !== "fireBlast" &&
         !loss.protected &&
         loss.shieldLoss === 0 &&
@@ -65,9 +66,15 @@ export function cityDamageReadouts(frame: StrikeFrame) {
       {
         tile: strike.tileIndex,
         strike,
+        // 无来源的城损在棋盘上也有定位用的 strike，不能拿它当出手人。
+        attacker: stage !== "waiting" && loss.sourceSeat !== null ? strike : undefined,
+        origin: loss.origin,
+        takeover: city.stage === "taken" || city.stage === "paid" ? loss.takeover : null,
+        rewards: city.stage === "paid" ? loss.rewards : undefined,
         burning: loss.origin === "burning" && stage !== "waiting" ? loss : undefined,
         shieldLoss: stage === "waiting" ? undefined : loss.shieldLoss,
         defenseLoss: waiting ? undefined : loss.defenseLoss,
+        sharpen: waiting ? undefined : loss.sharpen,
         trendBonus: waiting ? undefined : loss.trendBonus,
         protectedBy: loss.protected && !waiting ? loss.ownerGuohao : undefined,
         loweredLevel: loss.impact === "demolished" ? loss.level : undefined,

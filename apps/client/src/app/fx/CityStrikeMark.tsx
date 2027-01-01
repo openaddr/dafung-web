@@ -21,6 +21,7 @@ import { CityNamePlaque, type PlaqueTransition } from "@app/components/board/Cit
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 import { ImpactShield } from "./SiegeImpact";
+import { StrikeSpear } from "./SpearTip";
 import { BurningLoss, CityCloseup, CityLevelChange, CitySeal, EastWind } from "./CityCloseup";
 import { FireEmbers } from "./FireWall";
 import { CityAidMotion } from "./CityAidMotion";
@@ -113,12 +114,16 @@ export function CityStrikeMark({
   const retained = capital && (stage === "retained" || stage === "paid");
   const takeover =
     loss.takeover !== null && (stage === "vacated" || stage === "taken" || stage === "paid");
-  const lastHit =
-    stage === "defense" && loss.takeover && loss.origin !== "burning" && loss.sourceSeat !== null
-      ? strike.guohao
-      : undefined;
   const closeup = takeover ? "fx-city-takeover" : retained ? "fx-city-capital" : null;
   const comparison = strikeComparison(city.state, closeup !== null);
+  const lastHit =
+    stage === "defense" &&
+    loss.takeover &&
+    loss.origin !== "burning" &&
+    loss.sourceSeat !== null &&
+    !comparison?.showsActor
+      ? strike.guohao
+      : undefined;
   const scale = TILE_SCALE;
   const width =
     Math.max(HALF_WIDTH, (plaque.width / 2 + (strike.cardId === "修缮" ? 9 : 3)) * plaque.scale) *
@@ -222,9 +227,14 @@ export function CityStrikeMark({
         data-strike-tile={strike.tileIndex}
         style={style}
       >
-        {comparison && <span className="city-prior-hit text-paper-dim">{comparison}</span>}
+        {comparison && (
+          <span className="city-prior-hit text-paper-dim">
+            <span data-saved={comparison.saved || undefined}>{comparison.before}</span>
+            {comparison.after}
+          </span>
+        )}
         {closeup ? (
-          <CityCloseup stage={stage} loss={loss} />
+          <CityCloseup stage={stage} loss={loss} state={city.state} />
         ) : (
           <>
             {/* 出牌席随原牌亮出。替他人补防或熄火时，回执上的印归受益城主。 */}
@@ -268,6 +278,7 @@ export function CityStrikeMark({
                 </span>
               ))
             )}
+            <StrikeSpear state={city.state} />
             {city.state.trendBonus !== undefined && <EastWind bonus={city.state.trendBonus} />}
             {loss.restored > 0 &&
               (loss.origin === "restore" &&

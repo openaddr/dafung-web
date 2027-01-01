@@ -4,6 +4,7 @@ import { FireGlyph } from "@app/components/board/CityBurningBadge";
 import type { TileVisualState } from "@app/components/board/city-scene";
 import { cityLevelReading } from "./city-settlement";
 import { CitySuccession } from "./CitySuccession";
+import { StrikeSpear } from "./SpearTip";
 import type { StrikeFrame, StrikeLoss } from "./city-strike";
 
 type Stage = StrikeFrame["stage"];
@@ -59,19 +60,26 @@ export function EastWind({ bonus }: { bonus: number }) {
   );
 }
 
-/** 火纹贴施火者的印，白盾与实扣防御分开。沿用原城的减数位置。 */
+/** 本击的火纹与施火者印一起保留到交接或保旗，城上的倒数只属于尚未消耗的标记。 */
+function BurningSource({ state }: { state: TileVisualState }) {
+  const { fireSourceGuohao, fireSourceColorIndex } = state;
+  return (
+    <span className="city-fire-source">
+      <svg width="0.9em" height="1.1em" viewBox="-1 0 24 30" aria-hidden="true">
+        <FireGlyph />
+      </svg>
+      {fireSourceGuohao !== undefined && fireSourceColorIndex !== undefined && (
+        <CitySeal guohao={fireSourceGuohao} color={fireSourceColorIndex} />
+      )}
+    </span>
+  );
+}
+
 export function BurningLoss({ state }: { state: TileVisualState }) {
-  const { fireSourceGuohao, fireSourceColorIndex, shieldLoss, defenseLoss } = state;
+  const { shieldLoss, defenseLoss } = state;
   return (
     <>
-      <span className="city-fire-source">
-        <svg width="0.9em" height="1.1em" viewBox="-1 0 24 30" aria-hidden="true">
-          <FireGlyph />
-        </svg>
-        {fireSourceGuohao !== undefined && fireSourceColorIndex !== undefined && (
-          <CitySeal guohao={fireSourceGuohao} color={fireSourceColorIndex} />
-        )}
-      </span>
+      <BurningSource state={state} />
       {shieldLoss !== undefined && shieldLoss > 0 && (
         <span className="city-fire-shield">
           <svg width="0.85em" height="1em" viewBox="0 0 16 18" aria-hidden="true">
@@ -115,11 +123,26 @@ export function CityLevelChange({
 }
 
 /** 旧印退色时仍按完整一行占位，交接时才亮出箭头和新印。 */
-export function CityCloseup({ stage, loss }: { stage: Stage; loss: StrikeLoss }) {
+export function CityCloseup({
+  stage,
+  loss,
+  state,
+}: {
+  stage: Stage;
+  loss: StrikeLoss;
+  state: TileVisualState;
+}) {
   const { takeover } = loss;
+  const source = (
+    <>
+      {loss.origin === "burning" && <BurningSource state={state} />}
+      <StrikeSpear state={state} />
+    </>
+  );
   const former = <CitySeal guohao={loss.ownerGuohao} color={loss.ownerColorIndex} />;
   return takeover ? (
     <>
+      {source}
       <span className="city-former">{former}</span>
       <span className="city-successor" aria-hidden={stage === "vacated"}>
         <span>{stage !== "vacated" && "→"}</span>
@@ -128,6 +151,7 @@ export function CityCloseup({ stage, loss }: { stage: Stage; loss: StrikeLoss })
     </>
   ) : (
     <span className="city-capital-debit">
+      {source}
       {former}
       <CapitalLoss stage={stage} loss={loss} />
     </span>

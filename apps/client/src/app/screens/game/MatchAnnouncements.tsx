@@ -1,5 +1,6 @@
 import { ownFire, strikeFrames, type StrikeFrame } from "@app/fx/city-strike";
 import { cityStage } from "@app/fx/city-visibility";
+import { spearDescription } from "@app/fx/sharpen-spear";
 import { useFxStore } from "@app/fx/fxStore";
 import type { MarchReadout } from "@app/fx/presentation";
 import type { PublicActionGroup } from "@app/fx/public-actions";
@@ -40,6 +41,7 @@ function cityChange(frame: StrikeFrame, grouped: boolean) {
         ? loss.takeover.defense
         : loss.beforeDefense - loss.defenseLoss;
     if (defense !== null) changes.push(`防御 ${defense} 点`);
+    if (loss.sharpen) changes.push(spearDescription(loss.sharpen));
     if (loss.protected) changes.push(`${loss.ownerGuohao}空城计保城`);
     if (loss.origin === "fireBlast" && loss.burning) changes.push("燃烧");
   }

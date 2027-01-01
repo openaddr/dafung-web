@@ -161,6 +161,17 @@ export function useSeatDecisions(
   };
 }
 
+/** 磨枪自用即生效。旁观时只计本回合已经亮出的牌，不提前借用批末的累计值。 */
+function revealedSharpening(group: PublicActionGroup, seat: number) {
+  let bonus = 0;
+  for (const { source } of group.actions) {
+    if (source.kind !== "jinnang" || source.seat !== seat) continue;
+    const { effect } = jinnangCardOf(source.cardId);
+    if (effect.kind === "cityDamageBonus") bonus += effect.amount;
+  }
+  return bonus;
+}
+
 /** 实际回合由开场和公开进度确定。轮末借用末席的回合号，决胜拼点和选技没有回合旗。 */
 function visibleTurnOf(
   { snapshot, decisionPoint, autopilotOn, seat }: SeatView,
@@ -210,6 +221,8 @@ function visibleTurnOf(
       ? {
           seat: owner,
           number,
+          sharpen:
+            presenting && !handed ? revealedSharpening(group!, owner) : snapshot.cityDamageBonus,
           extra: handed
             ? groups.some((entry) => entry.kind === "turn" && entry.turn === number && entry.extra)
             : group?.extra === true,

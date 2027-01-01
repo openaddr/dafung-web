@@ -1,4 +1,4 @@
-// 组件收口：右翼使用 Base UI Tabs，四签各自对应一页。
+// 组件收口：右翼使用 Base UI Tabs，各签对应一页。
 import { Tabs } from "@base-ui/react/tabs";
 import { memo, type Ref } from "react";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
@@ -9,6 +9,7 @@ import { TESTIDS } from "./testids";
 export type ResourceTab = "jinnang" | "treasures" | "skills" | "broadcast";
 
 interface PileButtonsProps {
+  withBroadcast?: boolean;
   handEntry: Ref<HTMLButtonElement>;
   inert: boolean;
   player: Pick<SnapshotPlayer, "treasures" | "heldSkills" | "jinnangHandCount">;
@@ -17,6 +18,7 @@ interface PileButtonsProps {
 }
 
 export const PileButtons = memo(function PileButtons({
+  withBroadcast,
   handEntry,
   inert,
   player,
@@ -31,7 +33,7 @@ export const PileButtons = memo(function PileButtons({
     <Tabs.List
       className="pilebtns"
       data-testid={TESTIDS.pileButtons}
-      aria-label="资源与播报"
+      aria-label={withBroadcast ? "资源与播报" : "资源"}
       inert={inert}
     >
       <Tabs.Tab
@@ -61,9 +63,11 @@ export const PileButtons = memo(function PileButtons({
       >
         技能<span aria-hidden>{skillCount}</span>
       </Tabs.Tab>
-      <Tabs.Tab {...touch} value="broadcast" data-testid={TESTIDS.pileBroadcast}>
-        播报
-      </Tabs.Tab>
+      {withBroadcast && (
+        <Tabs.Tab {...touch} value="broadcast" data-testid={TESTIDS.pileBroadcast}>
+          播报
+        </Tabs.Tab>
+      )}
     </Tabs.List>
   );
 });

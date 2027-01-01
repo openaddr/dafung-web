@@ -6,7 +6,13 @@ import { HandDraws } from "./hand-draw";
 import { CASH_FEEDBACK_MS, CashReveals, type CashShift } from "./cash-lead";
 import { PlaybackProgress, type PlaybackState } from "./playback-progress";
 import { AttackMotion, siegeFocus, type AttackBeat } from "./attack-motion";
-import { expireStrike, revealStrike, strikeReading, type SiegeResult } from "./strike-readout";
+import {
+  expireStrike,
+  revealStrike,
+  strikeReading,
+  yieldStrikes,
+  type SiegeResult,
+} from "./strike-readout";
 import { create, type StoreApi } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
@@ -18,6 +24,7 @@ import {
   fireTravelMs,
   FX,
   getCatchupScale,
+  MARCH,
   nextFrame,
   PUBLIC_CARDS,
   siegeWeapon,
@@ -724,13 +731,8 @@ export const useFxStore = create<FxState>()(
 
     yieldSiegeResults(occupied) {
       const results = get().siegeResults;
-      const taken = results.filter((item) => !item.yielded && occupied(item.strike.tileIndex));
-      if (taken.length)
-        set({
-          siegeResults: results.map((item) =>
-            taken.includes(item) ? { ...item, yielded: true } : item,
-          ),
-        });
+      const siegeResults = yieldStrikes(results, ({ tileIndex }) => occupied(tileIndex));
+      if (siegeResults !== results) set({ siegeResults });
     },
 
     showStrike(frame) {
@@ -854,13 +856,13 @@ export const useFxStore = create<FxState>()(
         }
       }
       get().attacks.handoff(strike.pending, reason);
-      // 吸附只交还本回合已确认的实扣，继续沿用先前已揭晓的截止。归座清空旧局。
+      // 吸附只亮本回合已确认的实扣。前一击在原截止内仍可对照，归座清空旧局。
       if (clear) {
         set({ siegeResults: [], dismantleResults: [] });
       } else {
         if (snap)
           set((s) => ({
-            siegeResults: s.siegeResults.filter((row) => row.strike.turn === mode.turn),
+            siegeResults: yieldStrikes(s.siegeResults, ({ turn }) => turn < mode.turn),
             dismantleResults: s.dismantleResults.filter((row) => row.turn === mode.turn),
           }));
         for (const result of results) keepSiegeResults(set, finalStrikeFrame(result));
@@ -1050,8 +1052,8 @@ export const useFxStore = create<FxState>()(
       const { publicCards, pendingPublicCards, strike, treasureExploration, pendingExplorations } =
         fx;
       const update: Partial<FxState> = {};
-      if (fx.siegeResults.some((result) => result.strike.turn < turn))
-        update.siegeResults = fx.siegeResults.filter((result) => result.strike.turn >= turn);
+      const siegeResults = yieldStrikes(fx.siegeResults, (hit) => hit.turn < turn);
+      if (siegeResults !== fx.siegeResults) update.siegeResults = siegeResults;
       if (fx.roofFlames.some((fire) => fire.turn < turn))
         update.roofFlames = fx.roofFlames.filter((fire) => fire.turn >= turn);
       if (fx.dismantleResults.some((result) => result.turn < turn))
@@ -1294,8 +1296,14 @@ export const useFxStore = create<FxState>()(
       const arrival =
         readout.aligned || prefersReducedMotion()
           ? { ...readout, aligned: true }
-          : readout.interceptedBy
-            ? { ...readout, stopBeat: { at: performance.now(), duration: cardMotionMs() } }
+          : readout.interceptedBy || readout.capitalHalt
+            ? {
+                ...readout,
+                stopBeat: {
+                  at: performance.now(),
+                  duration: readout.interceptedBy ? cardMotionMs() : MARCH.flagMs,
+                },
+              }
             : readout;
       set({ marchReadout: arrival, marchArrival: arrival });
       expireAfter(() => {
@@ -1305,7 +1313,11 @@ export const useFxStore = create<FxState>()(
 
     cueAmbush(play) {
       const { marchArrival } = get();
-      if (marchArrival?.stage !== "arrived" || !marchArrival.stopBeat)
+      if (
+        marchArrival?.stage !== "arrived" ||
+        !marchArrival.interceptedBy ||
+        !marchArrival.stopBeat
+      )
         throw new Error("交枪声缺少实际拦停的动作");
       // 与 jinnang-motion.css 的 blade-block 同拍。换回合、减动或校准后不补旧声。
       const { at, duration } = marchArrival.stopBeat;

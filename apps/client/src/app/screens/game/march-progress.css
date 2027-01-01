@@ -55,7 +55,29 @@
   word-break: keep-all;
 }
 
-/* 读数贴四签上沿。换格和收起时不移动手牌架上沿，也不接管手势。 */
+.march-sources {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0.5em;
+}
+.march-sources > span {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.resource-march .march-sources {
+  justify-content: flex-start;
+}
+.march-plan .march-sources {
+  color: inherit;
+}
+.march-progress .march-sources {
+  max-inline-size: 8em;
+  justify-content: flex-end;
+}
+
+/* 读数贴页签上沿。换格和收起时不移动手牌架上沿，也不接管手势。 */
 .resource-march {
   order: 1;
   flex: none;
@@ -92,14 +114,39 @@
   border-block-end: 1px dashed var(--color-gold);
 }
 
-.resource-march .march-numbers > :first-child {
+.march-face {
+  display: inline-block;
+  text-align: center;
+  min-inline-size: 1.15em;
   border-radius: 3px;
-  padding-inline: 3px;
   background: var(--color-paper);
   color: var(--color-lacquer);
 }
 
-/* 原骰为方格，加步为斜格。只填满已走的格，止步时划去余格。 */
+/* 来源图形与路线共用颜色。原骰为方格，急行令为斜格，大势为圆头。 */
+.march-mark {
+  display: block;
+  width: 1.1em;
+  height: 1.1em;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: currentColor;
+}
+.march-mark,
+.march-marks i {
+  color: var(--color-gold-bright);
+}
+:is(.march-mark, .march-marks i)[data-source="die"] {
+  color: var(--color-paper);
+}
+:is(.march-mark, .march-marks i)[data-source="trend"] {
+  color: var(--color-pawn-picked-ring);
+}
+:is(.march-mark, .march-marks i)[data-source="skill"] {
+  color: var(--color-jishi);
+}
+
+/* 只填满已走的格，止步时划去余格。 */
 .march-marks {
   flex: 1;
   display: flex;
@@ -107,15 +154,18 @@
 }
 
 .march-marks i {
+  position: relative;
   flex: 1;
   block-size: 7px;
-  color: var(--color-paper-dim);
   box-shadow: inset 0 0 0 1px currentColor;
 }
 
-.march-marks [data-added] {
-  color: var(--color-gold-bright);
+.march-marks i:not([data-source="die"], [data-source="trend"]) {
   transform: skewX(-16deg);
+}
+
+.march-marks [data-source="trend"] {
+  border-radius: 1em;
 }
 
 .march-marks [data-walked] {
@@ -123,13 +173,31 @@
 }
 
 .march-marks [data-void] {
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
+}
+
+/* 驿道与进度条同拍划销，静显时直接保留朱砂斜线。 */
+.march-void {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background: linear-gradient(
     to bottom right,
     transparent 39%,
     var(--color-danger) 40% 60%,
     transparent 61%
   );
+}
+:where(html:not([data-reduced-motion])) .march-void {
+  animation-name: march-strike-out;
+  animation-fill-mode: both;
+  animation-timing-function: var(--ease-out);
+  transform-origin: left bottom;
+}
+@keyframes march-strike-out {
+  from {
+    transform: scale(0);
+  }
 }
 
 .march-stop {
@@ -153,39 +221,39 @@
   border-radius: 0;
 }
 
-/* 回都沿用落点环。虚边泉钱飞抵后填实，金额只在收款席显示。 */
-.march-stop[data-supply]::before {
-  content: "泉";
-  display: grid;
-  place-items: center;
-  inline-size: 14px;
-  block-size: 14px;
-  border: 1px dashed currentColor;
-  color: var(--color-gold-bright);
-  font: 11px / 1 var(--font-wenkai);
-}
-.march-stop[data-supply="paid"]::before {
-  color: var(--color-lacquer);
-  border: 1px solid var(--color-money);
-  background: var(--color-money);
-}
-
-/* 途中回都用原补给印标明驻跸，保留同一处虚实变化。 */
-.march-stop:has(.march-halt)::before {
+/* 精确落都和途中必停共用旗与方孔钱，实收仍只在收款席列一笔。 */
+.march-stop:has(.march-supply, .march-block)::before {
   display: none;
 }
-.march-halt {
-  padding-inline: 1px;
-  border: 1px dashed currentColor;
-  border-radius: 2px;
-  color: var(--color-gold-bright);
-  font: 11px / 1.15 var(--font-wenkai);
+.march-waiting {
+  border: 1px dashed var(--color-gold);
+  border-radius: 4px;
 }
-.march-stop[data-supply="paid"] .march-halt {
-  border-style: solid;
-  border-color: var(--color-money);
-  color: var(--color-lacquer);
-  background: var(--color-money);
+.march-block {
+  inline-size: 1.36em;
+  block-size: 1.36em;
+}
+.march-supply {
+  display: block;
+  inline-size: 1.36em;
+  block-size: 1.2em;
+  color: var(--color-gold-bright);
+}
+.march-supply circle {
+  fill: var(--color-bg-deep);
+  stroke: currentColor;
+  stroke-dasharray: 9 5;
+}
+.march-supply g path {
+  fill: currentColor;
+}
+.march-supply[data-supply="paid"] circle {
+  fill: var(--color-money);
+  stroke: var(--color-bg-deep);
+  stroke-dasharray: none;
+}
+.march-supply[data-supply="paid"] g path {
+  fill: var(--color-lacquer);
 }
 
 @container match-panel (width < 210px) {
@@ -195,6 +263,12 @@
   }
   .resource-march :is(.march-numbers, .march-bonuses, .march-plan, .march-stop) {
     font-size: 12px;
+  }
+  .march-sources {
+    column-gap: 2px;
+  }
+  .march-sources .march-mark {
+    width: 1em;
   }
 }
 

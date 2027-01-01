@@ -1,5 +1,5 @@
 import type { BoardPos, TileDef } from "@dafung/core/engine/board";
-import { formatCityDamageLoss } from "@dafung/core/engine/city-damage";
+import { formatCityDamageLoss, type CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { CITY_BURN_TURNS } from "@dafung/core/engine/constants";
 import { fullDefenseOf } from "@dafung/core/engine/defense";
@@ -10,7 +10,9 @@ import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { RoundSettlement } from "@app/fx/city-settlement";
 import type { StrikeReading } from "@app/fx/strike-readout";
-import type { CityStrike } from "@app/fx/city-strike";
+import type { CityStrike, StrikeLoss } from "@app/fx/city-strike";
+import { CITY_REWARD_NAMES } from "@app/fx/settlement-receipt";
+import { spearDescription, type SpearDamage } from "@app/fx/sharpen-spear";
 import { riskDescription, type BurningRisk } from "./burning-risk";
 import type { CityAttackPreview } from "./city-attack-preview";
 
@@ -30,10 +32,15 @@ export interface TileVisualState {
   defenseReadout: "preview" | "result" | null;
   income?: RoundSettlement["cash"][number];
   previousStrike?: StrikeReading;
+  hitStrike?: CityStrike;
+  hitOrigin?: CityDamageOrigin;
+  takeover?: StrikeLoss["takeover"];
+  strikeRewards?: StrikeLoss["rewards"];
   voidedStrike?: CityStrike;
   /** 随本次余量保留的实扣分项，尚未揭晓的项不读。 */
   shieldLoss?: number;
   defenseLoss?: number;
+  sharpen?: SpearDamage;
   trendBonus?: number;
   protectedBy?: string;
   /** 本击降至的等级。城匾换到这一级才描金，随整次受击的余量一起撤下。 */
@@ -74,13 +81,23 @@ export function strikeDeductions({ shieldLoss, defenseLoss }: Deductions) {
 
 /** 前一击以浅色接在本击图标左侧。交接、保旗占用图标位时，把本击实扣也留在箭头后。 */
 export function strikeComparison(state: TileVisualState, includeCurrent: boolean) {
-  if (!state.previousStrike) return "";
+  if (!state.previousStrike) return null;
   const amount = (hit: Deductions) =>
     strikeDeductions(hit)
       .map(({ shield, value }, index) => (shield ? "盾" : index ? "防" : "") + value)
       .join("");
-  const { loss } = state.previousStrike;
-  return (loss ? amount(loss) : "免损") + "→" + (includeCurrent ? amount(state) : "");
+  const { loss, strike } = state.previousStrike;
+  const current = state.voidedStrike ?? state.hitStrike;
+  const previous = loss?.sourceSeat === null ? undefined : strike;
+  const changed = current?.seat !== previous?.seat;
+  const before = changed && previous ? previous.guohao : "";
+  const after = changed && current && !state.burningDue ? current.guohao : "";
+  return {
+    before: before + (loss ? amount(loss) : "免损"),
+    saved: loss?.protected,
+    after: "→" + after + (includeCurrent ? amount(state) : ""),
+    showsActor: after !== "",
+  };
 }
 
 export type CityHighlight = TileVisualState["firePreview"] | "focus";
@@ -161,19 +178,24 @@ function voidedDescription(strike: CityStrike) {
   return `${strike.guohao}的${strike.cardId}被识破，本城免损`;
 }
 
-const damageAction = {
+const damageNames = {
   normal: "受击",
   burning: "燃烧",
   fireWall: "火烧连营",
   fireBlast: "火攻",
 };
 
+function damageAction(origin: CityDamageOrigin, strike: CityStrike) {
+  return origin === "jinnang" ? strike.cardId : damageNames[origin];
+}
+
 function previousStrikeDescription({ strike, loss }: StrikeReading) {
   if (loss === null) return voidedDescription(strike);
   const source = loss.sourceSeat === null ? "" : strike.guohao;
-  const action = loss.origin === "jinnang" ? strike.cardId : damageAction[loss.origin];
+  const action = damageAction(loss.origin, strike);
+  const spear = loss.sharpen ? `，${spearDescription(loss.sharpen)}` : "";
   const saved = loss.protected ? `，${loss.ownerGuohao}发动空城计` : "";
-  return `${source}${action}，${formatCityDamageLoss(loss)}${saved}`;
+  return `${source}${action}，${formatCityDamageLoss(loss)}${spear}${saved}`;
 }
 
 export function cityAccessibleDescription({ tier, state }: CityScene): string {
@@ -204,16 +226,36 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
   if (reactionTarget === "city") parts.push("锦囊目标城，待结算");
   if (reactionTarget === "fire") parts.push("火烧连营待结算");
   if (reactionTarget === "march") parts.push("暂停行军，等待城主决定是否拦停");
-  if (state.previousStrike)
-    parts.push("前一击" + previousStrikeDescription(state.previousStrike), "本击");
+  const { hitStrike, hitOrigin, takeover } = state;
+  if (state.previousStrike) parts.push("前一击" + previousStrikeDescription(state.previousStrike));
+  const action = hitStrike && hitOrigin && !state.burningDue && damageAction(hitOrigin, hitStrike);
+  if (action) parts.push((state.previousStrike ? "本击" : "") + hitStrike.guohao + action);
+  else if (state.previousStrike) parts.push("本击");
   if (state.voidedStrike) parts.push(voidedDescription(state.voidedStrike));
   const { fireSourceGuohao, burningDue } = state;
   if (burningDue)
     parts.push(fireSourceGuohao === undefined ? "燃烧到期" : fireSourceGuohao + "施加的燃烧到期");
   if (shieldLoss !== undefined) parts.push(`扣盾 ${shieldLoss} 点`);
   if (defenseLoss !== undefined) parts.push(`扣防 ${defenseLoss} 点`);
+  if (state.sharpen) parts.push(spearDescription(state.sharpen));
   if (state.trendBonus !== undefined) parts.push(`含东风已至加伤 ${state.trendBonus} 点`);
   if (protectedBy !== undefined) parts.push(`${protectedBy}发动空城计，保留 1 点防御值`);
+  if (takeover) {
+    const { ownerGuohao, ownerDamage, reason, rival } = takeover;
+    if (hitStrike) parts.push(hitStrike.guohao + "最后一击");
+    if (ownerGuohao === null) parts.push(reason);
+    else parts.push(`${ownerGuohao}${reason}，累计 ${ownerDamage} 点`);
+    if (rival)
+      parts.push(`${rival.guohao}累计 ${rival.damage} 点${rival.bankrupt ? "，已破产" : ""}`);
+  }
+  if (state.strikeRewards) {
+    for (const reward of state.strikeRewards) {
+      const amounts = reward.parts.map(
+        ({ kind, amount }) => CITY_REWARD_NAMES[kind] + " " + formatMoney(amount),
+      );
+      parts.push(reward.guohao + "获得" + amounts.join("、"));
+    }
+  }
   if (state.level === null)
     return [...parts, state.releasedBy ? `${state.releasedBy.guohao}破产，归无主` : "无主"].join(
       "，",

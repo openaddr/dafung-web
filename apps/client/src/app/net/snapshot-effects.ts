@@ -482,6 +482,7 @@ export class SnapshotEffects {
         board: state.board,
         players: state.players,
         previousPlayers: previousSeat?.players,
+        previousTurn: previousSeat,
       },
       events,
       prePositions,

@@ -280,6 +280,16 @@ function bindMarchAnimation(timeline: MarchTimeline, animation: Animation) {
   return () => clock.effects.delete(seek);
 }
 
+/** 跟随路线挂载的读数与来源图形只占用本次行军的时钟。换向重挂时接上当前帧。 */
+export function followMarch(timeline: MarchTimeline, animation: Animation) {
+  const detach = bindMarchAnimation(timeline, animation);
+  return () => {
+    detach();
+    animation.finish();
+    animation.cancel();
+  };
+}
+
 /** 只采一次已提交给棋子的实际时间，不读布局。 */
 function sampleFirstPosition(trace: MarchTrace, animation: Animation, points: MarchPoint[]): void {
   const at = Math.min(Number(animation.currentTime), points.at(-1)!.at);
@@ -369,12 +379,7 @@ export function useMarchSteps(timeline: MarchTimeline | undefined, centers?: Cit
       })),
       { duration, fill: "both" },
     );
-    const detach = bindMarchAnimation(timeline, animation);
-    return () => {
-      detach();
-      animation.finish();
-      animation.cancel();
-    };
+    return followMarch(timeline, animation);
   }, [timeline, centers]);
   return ref;
 }

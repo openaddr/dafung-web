@@ -72,6 +72,21 @@ it("洛阳出手、宛城为无主火源时，首张即为全链让出魏棋和�
   }
 });
 
+it("新窗先借整链留白放上一计，连续反识破填满牌叠后旧印仍避让火源与受击城", () => {
+  const reserved = publicCardStack(table, 1).width;
+  expect(publicCardStack(table, 1, true).width).toBe(reserved);
+  const size = { width: publicCardStack(table, 6, true).width * 54, height: 106 };
+  const spot = publicCardPlacement(table, size, { bounds, cities, occupied: [] });
+  const rect = {
+    left: spot.left,
+    top: bounds.top + spot.top,
+    width: size.width * spot.scale,
+    height: size.height * spot.scale,
+  };
+  expect(rect.width).toBeGreaterThanOrEqual((reserved + 1) * 54 * spot.scale);
+  expect(boardClearance(rect, [...cities.values()])).toBeGreaterThanOrEqual(0);
+});
+
 it("640 横屏上沿有跨城投石指向，下沿被棋子占住时整链移入盘内", () => {
   const shot: JinnangPublicCards = {
     ...table,

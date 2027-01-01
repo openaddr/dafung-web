@@ -571,22 +571,23 @@
 }
 
 .seat-draw,
+.seat-spear,
 .seat-order {
   display: flex;
   align-items: center;
   color: var(--color-gold-bright);
 }
 
-.seat-feedback :is(.seat-draw, .seat-order):not(:only-child) svg {
+.seat-feedback :is(.seat-draw, .seat-order, .seat-spear):not(:only-child) svg {
   width: 11px;
   height: 10px;
 }
 
-.seat-feedback:has(.seat-draw, .seat-order, .seat-skill) .city-reward-marks {
+.seat-feedback:has(.seat-draw, .seat-order, .seat-spear, .seat-skill) .city-reward-marks {
   max-inline-size: 2em;
 }
 
-.seat:is(.candidate, .picked) :is(.seat-draw, .seat-order) {
+.seat:is(.candidate, .picked) :is(.seat-draw, .seat-order, .seat-spear) {
   color: var(--color-panel);
 }
 

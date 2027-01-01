@@ -101,7 +101,7 @@ export type MarchArrival = MarchActor &
   MarchLanding & {
     stage: "arrived";
     lastRoad: [number, number];
-    /** 只在实际播出拦停时定时，重开播报不从头起枪。 */
+    /** 拦停交枪或提前回都动旗时定下划销余步的起点，切页不重演。 */
     stopBeat?: { at: number; duration: number };
     /** 经过拦检后续走至此，保留落点直到下一次行军接手。 */
     resumed?: true;

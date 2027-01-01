@@ -2,6 +2,7 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { useJinnangTrend } from "@app/components/card/JinnangCardFace";
+import { SpearTip } from "@app/fx/SpearTip";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
 import type { ChoiceOption } from "@dafung/core/engine/choices";
@@ -110,12 +111,12 @@ export function HandReading({
   const held = useStore(preview, ({ card }) => card?.option);
   const selectedElsewhere = useStore(preview, (state) => state.selectedElsewhere);
   const reading = readCard(held, selectedElsewhere);
-  if (reading === null && damageBonus === 0) return null;
+  if (reading === null) return null;
   return (
     <ActionReading
-      key={reading?.handIndex}
+      key={reading.handIndex}
       {...reading}
-      detail={cityIssue === undefined ? reading?.detail : cityIssue}
+      detail={cityIssue === undefined ? reading.detail : cityIssue}
       damageBonus={damageBonus}
     />
   );
@@ -195,12 +196,17 @@ function AttackPreview({ base, bonus, wind, perCity }: NonNullable<JinnangScope[
       role="math"
       aria-label={`${label}，${sources.join("，")}`}
     >
-      {label}{" "}
+      {perCity && "每城 "}
       <span>
         {base}
-        {bonus > 0 && <b>＋{bonus}</b>}
-        {wind > 0 && (
+        {bonus > 0 && (
           <b>
+            ＋<SpearTip />
+            {bonus}
+          </b>
+        )}
+        {wind > 0 && (
+          <b className="match-attack-wind">
             ＋<Sym name="flame" size={11} />
             {wind}
           </b>
@@ -221,6 +227,14 @@ export function ActionReading({
 }: ReadingProps) {
   const summaryId = useId();
   const estimate = scope?.estimate;
+  const effect = readingCardId === undefined ? undefined : jinnangCardOf(readingCardId).effect;
+  const sharpen =
+    effect?.kind === "cityDamageBonus" &&
+    detail === undefined &&
+    damageBonus !== undefined &&
+    damageBonus > 0
+      ? { current: damageBonus, next: damageBonus + effect.amount }
+      : null;
   const summary = useRef<HTMLDivElement>(null);
   const target = estimate?.sourceTileIndex;
   const issue = typeof detail === "object" ? detail.id : undefined;
@@ -254,12 +268,17 @@ export function ActionReading({
       >
         {scope && <TargetSummary scope={scope} />}
         {estimate && <AttackSummary {...estimate} />}
-        {readingCardId === undefined &&
-          detail === undefined &&
-          damageBonus !== undefined &&
-          damageBonus > 0 && (
-            <div className="match-action-copy">本回合攻城伤害 ＋{damageBonus}</div>
-          )}
+        {sharpen && (
+          <span
+            className="match-attack-preview"
+            role="math"
+            aria-label={`临阵磨枪累计 ${sharpen.current} 点，打出后 ${sharpen.next} 点`}
+          >
+            <b>
+              <SpearTip />+{sharpen.current}→+{sharpen.next}
+            </b>
+          </span>
+        )}
         {typeof detail !== "string" && scope?.attack && <AttackPreview {...scope.attack} />}
         {typeof detail === "object" && (
           <div key={detail.id} className="match-city-range">
@@ -285,7 +304,7 @@ export function ActionReading({
         <JinnangReading
           cardId={readingCardId}
           describedBy={
-            detail !== undefined || attackStatus !== undefined || scope !== undefined
+            detail !== undefined || attackStatus !== undefined || scope !== undefined || sharpen
               ? summaryId
               : undefined
           }

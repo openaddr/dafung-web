@@ -9,6 +9,7 @@ import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
+import { cardLevy } from "@app/fx/public-cards";
 import {
   cardImpactMs,
   CITY_STRIKE,
@@ -154,6 +155,10 @@ function mountPresentation(
   });
   return {
     screen,
+    levy() {
+      const { publicCards, strike, progress } = useFxStore.getState();
+      return cardLevy(effects.publicActions.store.getState(), publicCards, strike, progress?.seq);
+    },
     cash(seat: number) {
       const { strike, progress, pendingSeatChanges, pendingSupplies } = useFxStore.getState();
       const { players } = source.read();
@@ -492,18 +497,18 @@ it("跨回合的攻陷分银和细水长流各 8 两，细水长流原位更新�
   expect(view.played).toEqual(["coin"]);
 });
 
-it("同一笔横征只让实付席随汇总款收线，排首的零款席也有结果", async () => {
+it("连续横征首笔只让实付席随汇总款收线，下一笔收齐零款才静显零实收", async () => {
   const engine = makeEngine();
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
   setCash(engine, 1, 0);
   setCash(engine, 2, 7);
-  giveJinnang(engine, 0, ["横征暴敛"]);
+  giveJinnang(engine, 0, ["横征暴敛", "横征暴敛"]);
   using view = mountPresentation({
     board: engine.board,
     read: () => projectSeatSummary(engine, 0),
   });
-
-  engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
+  const levy = { type: "useJinnang", cardId: "横征暴敛" } as const;
+  expect(engine.submitCommand(levy)).toBeUndefined();
   await view.present(engine.snapshot().events);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
   await view.advance(cardImpactMs(true));
@@ -514,8 +519,22 @@ it("同一笔横征只让实付席随汇总款收线，排首的零款席也有�
   expect(receipt.amount).toBe(7);
   expect(receipt.levy?.aim).toBe(publicCards?.aim);
   expect(receipt.levy?.payers).toEqual(new Set([2]));
+  expect(view.levy()).toBeUndefined();
   finishCashFly(cashFly(0));
+  expect(view.levy()).toBe(7);
   expect(useFxStore.getState().levyReceipts.get(1)?.delta).toBe(0);
+  expect(useFxStore.getState().cashFlies).toHaveLength(0);
+
+  expect(engine.submitCommand(levy)).toBeUndefined();
+  const { events } = seatEventBatch(engine, 0);
+  const split = events.findIndex((row) => row.kind === "cashChanged" && row.seat === 2);
+  expect(split).toBeGreaterThan(0);
+  await view.present(events.slice(0, split));
+  await view.advance(cardImpactMs(true));
+  expect(view.levy()).toBeUndefined();
+  await view.present(events.slice(split));
+  expect(view.levy()).toBe(0);
+  expect(view.played).toEqual(["cashTransfer"]);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
 });
 

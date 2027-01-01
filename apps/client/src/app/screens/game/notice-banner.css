@@ -421,8 +421,10 @@
   box-shadow: 0 0 12px var(--color-gold);
 }
 
-.public-card-table[data-stage="failed"] [data-root]::after {
+.public-card-table[data-stage="failed"] [data-root]::after,
+.previous-counter[data-verdict="failed"] .match-card-frame-art::before {
   position: absolute;
+  z-index: 2;
   inset: 0 auto 0 calc(var(--match-card-width) * (var(--stack-pitch) + 0.02));
   display: grid;
   place-content: center;

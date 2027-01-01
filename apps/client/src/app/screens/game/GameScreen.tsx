@@ -56,6 +56,7 @@ import { ActionBar, ActionReading, HandReading, ReturnToDraft } from "./ActionBa
 import { CapitalPickPanel } from "./CapitalPickPanel";
 import { BroadcastStatus } from "./BroadcastLine";
 import { BroadcastHeader } from "./broadcast-status";
+import { BroadcastReader, type BroadcastReading } from "./broadcast-reading";
 import { RecentBroadcastPanel } from "./RecentBroadcastPanel";
 import { LandDecisionPanel } from "./LandDecisionPanel";
 import { RoundSkillDraftPanel } from "./RoundSkillDraftPanel";
@@ -97,9 +98,15 @@ if (import.meta.env.PROD) {
 type GameEntryProps = {
   preparing?: boolean;
   onFirstPaint?: (error?: string) => void;
+  /** #2576 仅用于内部对照。正式入口使用三页，最终移除播报时一并删除。 */
+  withBroadcast?: boolean;
 };
 
-export function GameScreen({ preparing, onFirstPaint }: GameEntryProps = {}) {
+export function GameScreen({
+  preparing,
+  onFirstPaint,
+  withBroadcast = false,
+}: GameEntryProps = {}) {
   const seatView = useGameStore((s) => s.seatView);
   const controller = getController();
   // 静态上下文由 registry 提供,门卫确认快照与地图均已就位。
@@ -126,7 +133,8 @@ export function GameScreen({ preparing, onFirstPaint }: GameEntryProps = {}) {
   }
   return (
     <GameScreenLive
-      key={JSON.stringify([seatView.snapshot.gameId, seatView.seat])}
+      key={JSON.stringify([seatView.snapshot.gameId, seatView.seat, withBroadcast])}
+      withBroadcast={withBroadcast}
       seatView={seatView}
       map={context}
       controller={controller}
@@ -143,6 +151,7 @@ function GameScreenLive({
   controller,
   preparing,
   onFirstPaint,
+  withBroadcast,
 }: GameEntryProps & {
   seatView: SeatView;
   map: SeatBoardMap;
@@ -253,23 +262,26 @@ function GameScreenLive({
     quickLook,
   } = capital;
   const resourcePanelsHidden = panelOccupied || quickLook !== null;
-  const pages = useResourcePages(seatView, board, jinnang, panelContent, {
-    connDown,
-    gameDialogOpen,
-    canBroadcast: !resourcePanelsHidden && opening === null && !preparing,
-  });
-  const { resourceTab, draftTab, broadcastVisible, broadcastReading } = pages;
+  const pages = useResourcePages(seatView, jinnang, panelContent);
+  const { resourceTab, draftTab, broadcastReader } = pages;
+  const broadcastVisible =
+    resourceTab === "broadcast" &&
+    !resourcePanelsHidden &&
+    opening === null &&
+    !preparing &&
+    !gameOver;
+  const broadcastActive = broadcastVisible && !gameDialogOpen && !connDown;
   const { quickTitle, inspectTile } = useCityInspection(
     controller,
     snapshot.phase,
     tokenBoard,
     capital,
     panelContent,
-    pages,
+    broadcastVisible ? pages.rememberBroadcast : null,
     peeking,
   );
   function suspendReading(origin?: Element | null) {
-    broadcastReading.rememberScroll();
+    if (broadcastVisible) pages.rememberBroadcast();
     dialogPeek.suspendReading(origin);
   }
   const closeQuickLook = () => {
@@ -368,7 +380,7 @@ function GameScreenLive({
 
   const restoreLocked = parkedDecision && !interactive;
 
-  const publicCards = useMatchPresentation(controller, seatView, board, seats, {
+  const publicCards = useMatchPresentation(controller, seatView, seats, {
     gameDialogOpen,
     duelPrelude,
     inspectingLanding: parkedDecision && decisions.land !== null,
@@ -444,12 +456,13 @@ function GameScreenLive({
   const announcedTargets = guiding ? publicCards.announcedTargets : null;
   useScreenBack(() => {
     if (preparing || gameOver || pending) return;
+    const reader = broadcastActive ? broadcastReader.current : null;
     if (response.reactionVisible) {
       response.openReaction();
     } else if (peeking) {
       if (!restoreLocked) dialogPeek.restore();
-    } else if (pages.broadcastActive && broadcastReading.expandedAction !== null) {
-      broadcastReading.changeExpandedAction(broadcastReading.expandedAction, false);
+    } else if (reader !== null && reader.expandedAction !== null) {
+      reader.changeExpandedAction(reader.expandedAction, false);
     } else if (opening?.decision?.view.selectedOption != null) {
       opening.decision.onCancel();
     } else if (awayFromDraft) {
@@ -531,7 +544,7 @@ function GameScreenLive({
       ? null
       : seatBoard.cities[headingPlayer.position].tile.name;
 
-  const game = (
+  const game = (broadcastReading: BroadcastReading | null) => (
     <>
       <BackgroundMusic
         scene="match"
@@ -678,11 +691,7 @@ function GameScreenLive({
               decisionPlayer={focus.headingDecision}
               location={headingLocation}
               responding={responding}
-              onReturnToLatest={
-                pages.broadcastActive && broadcastReading.reading
-                  ? broadcastReading.returnToLatest
-                  : undefined
-              }
+              onReturnToLatest={broadcastReading?.returnToLatest}
               warUnread={inspection.warUnread}
               onOpenSettings={inspection.openSettings}
               settingsDisabled={peeking || responding}
@@ -744,7 +753,7 @@ function GameScreenLive({
                   </Button>
                 </>
               ) : (turnAction === null || pending) && !waitForReaction ? (
-                <DecisionProgress step={broadcastVisible && roles.rolling ? null : step} />
+                <DecisionProgress step={broadcastReading !== null && roles.rolling ? null : step} />
               ) : (
                 playActions
               )}
@@ -753,13 +762,10 @@ function GameScreenLive({
           context={
             <>
               {showLand && landing !== null && <LandingProgress landing={landing} breakdown />}
-              {showResources &&
-                !resourcePanelsHidden &&
-                !peeking &&
-                resourceTab !== "broadcast" && (
-                  <ResourceMarch snapshot={snapshot} board={board} order={marchOrder} />
-                )}
-              {broadcastVisible ? (
+              {showResources && !resourcePanelsHidden && !peeking && broadcastReading === null && (
+                <ResourceMarch snapshot={snapshot} board={board} order={marchOrder} />
+              )}
+              {broadcastReading !== null ? (
                 <BroadcastHeader
                   seatView={seatView}
                   board={board}
@@ -786,7 +792,7 @@ function GameScreenLive({
           contentRef={panelContent}
           resourceTab={resourceTab}
           onResourceTabChange={pages.changeResourceTab}
-          onBroadcastScroll={broadcastVisible ? broadcastReading.rememberScroll : undefined}
+          onBroadcastScroll={broadcastReading?.rememberScroll}
           actions={
             !showPanelDecision && (opening === null || quickLook !== null) ? panelActions : null
           }
@@ -804,6 +810,7 @@ function GameScreenLive({
             showResources && (
               <div hidden={resourcePanelsHidden || peeking}>
                 <PileButtons
+                  withBroadcast={withBroadcast}
                   handEntry={handEntry}
                   inert={peeking || quickLook !== null}
                   player={warlords[selfSeat]}
@@ -814,7 +821,7 @@ function GameScreenLive({
             )
           }
         >
-          {broadcastVisible && (
+          {broadcastReading !== null && (
             <Tabs.Panel value="broadcast">
               <RecentBroadcastPanel
                 groups={groups}
@@ -1023,7 +1030,21 @@ function GameScreenLive({
             logFailure,
           }}
         >
-          <CityDamageRecap.Provider value={recap}>{game}</CityDamageRecap.Provider>
+          <CityDamageRecap.Provider value={recap}>
+            {withBroadcast ? (
+              <BroadcastReader
+                ref={broadcastReader}
+                viewport={panelContent}
+                active={broadcastActive}
+                snapshot={snapshot}
+                board={board}
+              >
+                {(reading) => game(broadcastVisible ? reading : null)}
+              </BroadcastReader>
+            ) : (
+              game(null)
+            )}
+          </CityDamageRecap.Provider>
         </CityInspectionContext.Provider>
       </DialogPeekContext.Provider>
       {confirmHome && !gameOver && (

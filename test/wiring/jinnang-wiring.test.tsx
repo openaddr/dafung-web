@@ -114,6 +114,10 @@ function startGame(
   };
 }
 
+function startWithBroadcast(plant: (e: GameEngine) => void) {
+  return startGame(plant, false, <GameScreen withBroadcast />);
+}
+
 function recordMediaPlayback() {
   const sounds: (string | null)[] = [];
   const play = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
@@ -126,7 +130,7 @@ function recordMediaPlayback() {
 }
 
 it("掷骰时进入沙盘默认显示锦囊，手动查看播报后仍能回到原技能位置", () => {
-  const { el } = startGame((e) => {
+  const { el } = startWithBroadcast((e) => {
     giveJinnang(e, 0, ["急行令"]);
     armPhase(e, { activeIndex: 0, turnPhase: "Roll" });
   });
@@ -199,7 +203,7 @@ it("挂载既有手牌、重开牌架和手牌校准均不补播入手音", asyn
   );
   const toggle = q(el, TESTIDS.jinnangToggle)!;
   click(toggle);
-  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.pileTreasures)!);
   click(toggle);
   writeEngine((e) => giveJinnang(e, 0, ["兵粮寸断", "兵粮寸断"]));
   await settle();
@@ -299,7 +303,7 @@ it("本座可答时响开窗和一次末段提醒，反识破另起，后台错�
 it("bot 同批答完时，根牌亮相与公开目标席同时出现", async () => {
   const fakeClock = installControlledClock({ monotonic: true });
   clock = fakeClock;
-  const { el, engine, snap, writeEngine } = startGame((game) => {
+  const { el, engine, snap, writeEngine } = startWithBroadcast((game) => {
     giveJinnang(game, 0, ["横征暴敛"]);
     giveJinnang(game, 1, ["识破诡计"]);
     giveJinnang(game, 2, []);
@@ -335,7 +339,7 @@ it("bot 同批答完时，根牌亮相与公开目标席同时出现", async () 
 
 it("反识破等待时区分原计恢复与作废，事件与同一活窗的判词一致", async () => {
   const reply = { type: "respondReaction", use: true, cardId: "识破诡计" } as const;
-  const { el, engine, snap, writeEngine } = startGame((game) => {
+  const { el, engine, snap, writeEngine } = startWithBroadcast((game) => {
     setBot(game, 1, false);
     giveJinnang(game, 0, ["横征暴敛", "识破诡计", "识破诡计"]);
     giveJinnang(game, 1, ["识破诡计", "识破诡计"]);
@@ -704,7 +708,7 @@ it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，�
   click(q(el, TESTIDS.jinnangToggle)!);
   expect(slots()).toEqual([30, 31, 32, 33, 34, 35, 1, 2]);
   flip(cards()[0]);
-  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.pileTreasures)!);
   click(q(el, TESTIDS.jinnangToggle)!);
   expect(slots()).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
   for (const group of [
@@ -731,7 +735,7 @@ it("翻组访问三十六张原牌，换页和撤目标后回到末张布防，�
   expect(names.size).toBe(hand.length);
   expect(useGameStore.getState().seatView!.jinnang!.selectedOption).toBeNull();
   click(cards().at(-1)!);
-  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.pileSkills)!);
   click(q(el, TESTIDS.actionbarReturn)!);
   expect(cards().at(-1)!.getAttribute("aria-pressed")).toBe("true");
   const target = async () => {
@@ -945,18 +949,70 @@ it("一次攻后两次磨枪，待选、选投石和选城时都能读到加伤�
   const count = "本回合还可打 2 张「攻」";
   click(q(el, TESTIDS.jinnangToggle)!);
   expect(el.textContent).toContain(count);
-  expect(el.textContent).toContain("本回合攻城伤害 ＋2");
+  const seat = (index: number) => q(el, TESTIDS.seatLocate(index))!.getAttribute("aria-label");
+  expect(seat(0)).toContain("临阵磨枪累计 2 点");
+  expect(seat(1)).not.toContain("临阵磨枪");
   const checkReading = () => {
     const id = q(el, TESTIDS.selectedJinnangText)!.getAttribute("aria-describedby")!;
-    const summary = document.getElementById(id)!.textContent;
-    expect(summary).toContain("伤害 3＋2＝5");
-    expect(summary).toContain(count);
+    const summary = document.getElementById(id)!;
+    expect(summary.querySelector('[role="math"]')!.getAttribute("aria-label")).toContain(
+      "基础 3，临阵磨枪加 2，合计 5 点",
+    );
+    expect(summary.textContent).toContain(count);
+    expect(seat(0)).toContain("临阵磨枪累计 2 点");
   };
   click(q(el, TESTIDS.jinnangCard("投石"))!);
   checkReading();
   click(q(el, TESTIDS.actionbarPlay)!);
   click(el.querySelector(TESTIDS.cityTarget(snap().players[1].capitalIndex))!);
   checkReading();
+});
+
+it("磨枪后投石被识破，减动时连营按保城、误伤和破防分别读出实际加伤", async () => {
+  clock = installControlledClock({ monotonic: true });
+  changeMotion("reduce");
+  let route: TileDef[];
+  const { el, controller } = startGame((game) => {
+    armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+    route = unownedRoute(game, 3);
+    placePlayer(game, 0, route[0].index);
+    for (const [index, seat] of [1, 0, 2].entries()) {
+      grantProperty(game, seat, route[index].propertyId, 2);
+      if (seat !== 0) setDefense(game, seat, route[index].propertyId, 4);
+    }
+    armHeldSkill(game, 1, "kongchengji");
+    setBot(game, 1, false);
+    giveJinnang(game, 1, ["识破诡计"]);
+    giveJinnang(game, 2, []);
+    giveJinnang(game, 0, ["临阵磨枪", "临阵磨枪", "投石", "火烧连营", "急行令"]);
+  });
+  await act(async () => controller.viewFrom(3));
+  const [saved, own, breached] = route!;
+  const read = (city: TileDef) =>
+    el.querySelector(TESTIDS.city(city.index))!.getAttribute("aria-description");
+  const sharpen = { type: "useJinnang", cardId: "临阵磨枪", handIndex: 0 } as const;
+  const stone = { type: "useJinnang", cardId: "投石" } as const;
+  const fire = { type: "useJinnang", cardId: "火烧连营" } as const;
+  await act(async () =>
+    controller.play(sharpen, sharpen, stone, { ...stone, targets: [saved.index] }),
+  );
+  await act(async () =>
+    controller.play({
+      type: "respondReaction",
+      seat: 1,
+      use: true,
+      cardId: "识破诡计",
+      handIndex: 0,
+    }),
+  );
+  expect(read(saved)).toContain("免损");
+  expect(read(saved)).not.toContain("临阵磨枪");
+  act(() => controller.resync(undefined, true));
+  expect(q(el, TESTIDS.seatLocate(0))!.getAttribute("aria-label")).toContain("临阵磨枪累计 2 点");
+  await act(async () => controller.play(fire, { ...fire, targets: [saved.index] }));
+  expect(read(saved)).toMatch(/扣防 3 点.*临阵磨枪.*实际加伤 0 点.*空城计/);
+  expect(read(own)).toMatch(/扣防 5 点.*临阵磨枪.*实际加伤 2 点/);
+  expect(read(breached)).toMatch(/扣防 4 点.*临阵磨枪.*实际加伤 1 点/);
 });
 
 it("两张冲车后制衡换来两张投石，手牌架和选牌读屏都保留本回合最后一次攻", () => {
@@ -2064,8 +2120,8 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     );
     expect(state().snapshot?.players[0].jinnangHand).toEqual(["横征暴敛", "识破诡计"]);
 
-    click(q(el, TESTIDS.pileBroadcast)!);
-    expect(el.querySelector('[aria-label="事件播报"][role="status"]')).not.toBeNull();
+    click(q(el, TESTIDS.pileTreasures)!);
+    expect(q(el, TESTIDS.pileTreasures)!.getAttribute("aria-selected")).toBe("true");
     expect(q(el, TESTIDS.jinnangRack)).toBeNull();
     click(q(el, TESTIDS.actionbarPass)!);
     await waitForGameState("结束出牌事件", (s) => s.snapshot?.turnPhase === "Roll");
@@ -2117,6 +2173,7 @@ it("安卓结束出牌后与同房无界面座位观察同一次行军落格、�
     expect(wire.frames.filter(({ type }) => type === "snapshot")).toHaveLength(snapshotCount);
     const purchased = board();
     const city = purchased.cities[target.index];
+    expect(q(el, TESTIDS.pileTreasures)!.getAttribute("aria-selected")).toBe("true");
     expect(city.owner).toMatchObject({
       seat: 0,
       guohao: "蜀",
@@ -2208,7 +2265,7 @@ it("联机兵粮寸断改选跟随棋子，确认后只扣指定的一张并收�
   expect(confirm().textContent).toBe("确认出牌");
   expect(confirm().hasAttribute("disabled")).toBe(true);
   expect(toggle().getAttribute("aria-selected")).toBe("true");
-  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.pileSkills)!);
   expect(face()).toBeNull();
   expect(q(el, TESTIDS.actionbarTarget)).toBeNull();
   click(toggle());
@@ -2741,7 +2798,9 @@ it("东风中磨枪后火烧连营跨页，安卓返回先还原目标再回牌�
   const wind = () => q(el, TESTIDS.worldTrend)?.getAttribute("aria-label");
   expect(wind()).toContain("东风已至");
   expect(wind()).toContain("己城");
-  expect(document.getElementById(described)!.textContent).toContain("每城伤害 3＋2＋1＝6");
+  expect(
+    document.getElementById(described)!.querySelector('[role="math"]')!.getAttribute("aria-label"),
+  ).toContain("预计每城伤害，基础 3，临阵磨枪加 2，东风已至加 1，合计 6 点");
   expect(source.getAttribute("data-city-fire")).toBe("own");
   expect(source.hasAttribute("data-city-fire-source")).toBe(true);
   expect(
@@ -2760,7 +2819,7 @@ it("东风中磨枪后火烧连营跨页，安卓返回先还原目标再回牌�
   expect(el.querySelector(TESTIDS.cityTargetPicked(city))).not.toBeNull();
   expect(confirm().hasAttribute("disabled")).toBe(false);
   viewport.scrollTop = 31;
-  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.pileSkills)!);
   expect(el.querySelector(TESTIDS.cityTargetPicked(city))).toBeNull();
   expect(read()).not.toContain("若本击生效");
   click(q(el, TESTIDS.pileTreasures)!);
@@ -2790,12 +2849,12 @@ it("东风中磨枪后火烧连营跨页，安卓返回先还原目标再回牌�
   expect(el.querySelector('[aria-label="可攻击城池"]')!.textContent).toContain(
     engine.players[1].guohao + engine.board.at(city).name,
   );
-  click(q(el, TESTIDS.pileBroadcast)!);
+  click(q(el, TESTIDS.pileTreasures)!);
   expect(attackPreviews(el)).toEqual([]);
   click(q(el, TESTIDS.actionbarReturn)!);
   const reading = q(viewport, TESTIDS.skillReading)!;
   expect(reading.textContent).toContain(skillById("huogong").desc);
-  expect(reading.textContent).toContain("预计伤害 10＋2＋1＝13");
+  expect(reading.textContent).toContain("10＋2＋1＝13");
   expect(q(el, TESTIDS.actionbarPlay)!.textContent).toBe("选择目标");
   click(q(el, TESTIDS.actionbarPlay)!);
   expect(q(viewport, TESTIDS.skillReading)).toBe(reading);
@@ -2812,7 +2871,7 @@ it("东风中磨枪后火烧连营跨页，安卓返回先还原目标再回牌�
   expect(wind()).toContain("生效中");
   click(el.querySelector(TESTIDS.city(engine.players[2].capitalIndex))!); // 咸阳向后绕过首格，距柴桑八格
   expect(reading.textContent).toContain("柴桑距你 8 格，超出射程 5 格。仍可攻咸阳");
-  expect(reading.textContent).toContain("预计伤害 10＋2＋1＝13");
+  expect(reading.textContent).toContain("10＋2＋1＝13");
   expect(read()).toContain("扣防 13 点，余防 17 点，本席即时奖励 65 两");
   click(q(el, TESTIDS.actionbarCancel)!);
   expect(attackPreviews(el)).toEqual([]);
@@ -3164,7 +3223,7 @@ describe("手牌架内容与临时显隐", () => {
   });
 
   it("播报页可结束出牌，已有草选时先回到对应锦囊继续", async () => {
-    const { el, engine } = startGame((e) => {
+    const { el, engine } = startWithBroadcast((e) => {
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
       giveJinnang(e, 0, ["横征暴敛"]);
       armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -3192,7 +3251,7 @@ describe("手牌架内容与临时显隐", () => {
     await settle();
   });
 
-  it("摸牌与回合交接保留当前资源，播报中的响应窗仍能应答", async () => {
+  it("摸牌与回合交接保留技能页，应答结束后回到原页", async () => {
     const { el, engine, writeEngine } = startGame((e) => {
       e.gainSkill(0, "zhijin");
       for (let seat = 0; seat < e.players.length; seat++) giveJinnang(e, seat, []);
@@ -3216,7 +3275,7 @@ describe("手牌架内容与临时显隐", () => {
     click(q(document, TESTIDS.actionbarPlay)!);
     expect(engine.players[0].jinnangHand).toEqual([]);
     expect(rack()?.textContent).toContain("暂无锦囊");
-    click(q(el, TESTIDS.pileBroadcast)!);
+    click(q(el, TESTIDS.pileSkills)!);
     writeEngine((e) => giveJinnang(e, 0, ["识破诡计"]));
     expect(rack() === null).toBe(true);
     writeEngine((e) => {
@@ -3235,6 +3294,8 @@ describe("手牌架内容与临时显隐", () => {
     click(q(document, TESTIDS.reactionDecline)!);
     expect(engine.pendingReaction).toBeNull();
     expect(rack()).toBeNull();
+    expect(q(el, TESTIDS.pileSkills)!.getAttribute("aria-selected")).toBe("true");
+    expect(el.querySelector('[aria-label="事件播报"], [aria-label="最近回合播报"]')).toBeNull();
     await settle();
   });
 });
@@ -3881,7 +3942,7 @@ it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢�
       "已确认技能选择",
     );
     expect(q(el, TESTIDS.seatRail)!.querySelector('[aria-label*="当前回合"]')).toBeNull();
-    click(q(el, TESTIDS.pileBroadcast)!);
+    click(q(el, TESTIDS.pileTreasures)!);
     expect(q(el, TESTIDS.decisionProgress) === wait).toBe(true);
     expect(q(el, TESTIDS.seatRail)!.querySelector("[aria-current]")).toBeNull();
     expect(actingPawn()).toBeUndefined();

@@ -3,7 +3,14 @@ import { DEFAULT_DIE_FACES } from "@dafung/core/engine/dice";
 import { formatMoney } from "@dafung/core/engine/money";
 import { skillById, skillDieFaces, YINGZI_SKILL_ID } from "@dafung/core/engine/skills";
 import { trendMarchBonus } from "@dafung/core/engine/trend-march";
-import { addMarchOrder, addMarchSkill, type MarchBonus } from "@app/fx/march-bonuses";
+import { CanceledStep, MarchMark, MarchSupplyMark } from "@app/components/board/MarchSteps";
+import { Spear } from "@app/fx/JinnangArt";
+import {
+  addMarchOrder,
+  addMarchSkill,
+  marchStepSources,
+  type MarchBonus,
+} from "@app/fx/march-bonuses";
 import { useFxStore } from "@app/fx/fxStore";
 import { useMotionBeat } from "@app/fx/use-motion-beat";
 import { useMarchSteps } from "@app/fx/useMarch";
@@ -54,8 +61,8 @@ export function pendingMarchOrder(turn: PublicActionGroup | undefined, snapshot:
         text,
         orderSteps,
         dieRange,
-        applied,
-        automatic,
+        orders,
+        bonuses,
         broadcast: orderSteps > 0 || trendSteps > 0,
       }
     : null;
@@ -128,13 +135,15 @@ export function ResourceMarch({
           <div className="march-course">
             <MarchProgress readout={readout} compact />
             <span className="march-marks" aria-hidden>
-              {Array.from({ length: totalSteps }, (_, step) => (
+              {marchStepSources(readout).map((source, step) => (
                 <i
                   key={step}
-                  data-added={step >= readout.die || undefined}
+                  data-source={source}
                   data-walked={step < walked || undefined}
                   data-void={(ended && step >= walked) || undefined}
-                />
+                >
+                  {ended && step >= walked && <CanceledStep arrival={readout} step={step} />}
+                </i>
               ))}
             </span>
             {stage === "moving" && readout.approach.length > 0 && (
@@ -144,12 +153,18 @@ export function ResourceMarch({
               </>
             )}
             {stage !== "moving" && (
-              <span
-                className="march-stop"
-                data-paused={stage === "inspection" || undefined}
-                data-supply={supply && (flying ? "pending" : "paid")}
-              >
-                <span className={ended && readout.capitalHalt ? "march-halt" : "sr-only"}>
+              <span className="march-stop" data-paused={stage === "inspection" || undefined}>
+                {ended && readout.ownCapital && <MarchSupplyMark supply={supply} />}
+                {ended && readout.interceptedBy && (
+                  <svg aria-hidden="true" className="march-block" viewBox="-100 -105 200 192">
+                    {[-1, 1].map((side) => (
+                      <g key={side} transform={`scale(${side} 1) rotate(43)`}>
+                        <Spear />
+                      </g>
+                    ))}
+                  </svg>
+                )}
+                <span className="sr-only">
                   {stage === "inspection" ? "暂驻" : marchArrivalVerb(readout)}
                 </span>
                 {readout.cityName}
@@ -162,10 +177,10 @@ export function ResourceMarch({
               </span>
             )}
             {owner && (
-              <>
+              <span className="march-waiting">
                 <span className="sr-only">等待</span>
                 <MatchSeal player={owner} />
-              </>
+              </span>
             )}
             {ended && walked < totalSteps && (
               <span className="sr-only">余 {totalSteps - walked} 步作废</span>
@@ -176,7 +191,7 @@ export function ResourceMarch({
               </span>
             )}
           </div>
-          {bonuses && <div className="march-bonuses">{marchBonusText(bonuses)}</div>}
+          {bonuses && <MarchSources bonuses={bonuses} />}
         </div>
       </div>
     );
@@ -187,13 +202,18 @@ export function ResourceMarch({
       <MatchSeal player={snapshot.players[snapshot.activeIndex]} />
       <div className="march-plan">
         {order.dieRange && <span>{order.dieRange}</span>}
-        {order.applied && (
+        {order.orders.length > 0 && (
           <span className="march-applied">
             <span className="sr-only">已生效</span>
-            {order.applied}
+            <MarchSources bonuses={order.orders} />
           </span>
         )}
-        {order.automatic && <span className="march-automatic">{order.automatic}</span>}
+        {order.bonuses.length > 0 && (
+          <span className="march-automatic">
+            <span className="sr-only">行军时</span>
+            <MarchSources bonuses={order.bonuses} />
+          </span>
+        )}
       </div>
     </div>
   );
@@ -210,18 +230,27 @@ export function marchInterceptionText({
   return `${interceptedBy.guohao} 打出「${interceptedBy.cardId}」`;
 }
 
+function marchBonusName(bonus: MarchBonus): string {
+  if (bonus.kind === "trend") return "急行千里";
+  if (bonus.kind === "jinnang") return bonus.cardId;
+  return skillById(bonus.skillId).name;
+}
+
 export function marchBonusText(bonuses: readonly MarchBonus[]): string {
-  return bonuses
-    .map((bonus) => {
-      const name =
-        bonus.kind === "trend"
-          ? "急行千里"
-          : bonus.kind === "jinnang"
-            ? bonus.cardId
-            : skillById(bonus.skillId).name;
-      return `${name}+${bonus.steps}`;
-    })
-    .join(" ");
+  return bonuses.map((bonus) => `${marchBonusName(bonus)}+${bonus.steps}`).join(" ");
+}
+
+function MarchSources({ bonuses }: { bonuses: readonly MarchBonus[] }) {
+  return (
+    <span className="march-bonuses march-sources">
+      {bonuses.map((bonus) => (
+        <span key={marchBonusName(bonus)}>
+          <MarchMark source={bonus.kind} origin />
+          {marchBonusName(bonus)}+{bonus.steps}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /** 行军状态和历史摘要共用落点、拦停和实际补给。 */
@@ -258,8 +287,14 @@ export function MarchProgress({
   return (
     <span className="march-progress">
       <span className="march-numbers">
-        <span role="img" aria-label={`掷骰 ${die} 点`}>
-          骰 {die}
+        <span
+          className="march-face"
+          role="img"
+          aria-label={`掷骰 ${die} 点`}
+          data-march-origin="die"
+        >
+          <span className="sr-only">骰 </span>
+          {die}
         </span>
         {totalSteps > die && <span className="text-gold-bright">+{totalSteps - die}</span>}
         <span
@@ -287,11 +322,7 @@ export function MarchProgress({
           )}
         </span>
       </span>
-      {!compact && bonuses && (
-        <span className="march-bonuses max-w-[8em] whitespace-normal break-keep text-right">
-          {marchBonusText(bonuses)}
-        </span>
-      )}
+      {!compact && bonuses && <MarchSources bonuses={bonuses} />}
     </span>
   );
 }
@@ -309,7 +340,7 @@ function MarchStatus({
 }) {
   const { stage } = readout;
   const beat = useMotionBeat(
-    stage === "arrived" && !readout.aligned ? readout.stopBeat : undefined,
+    stage === "arrived" && readout.interceptedBy && !readout.aligned ? readout.stopBeat : undefined,
   );
   const stopStyle = beat && {
     animationDelay: `${beat.delay}ms`,
@@ -367,12 +398,7 @@ export function LandingProgress({
 }) {
   const readout = useMarchProgress(landing);
   if (!readout) return null;
-  if (breakdown)
-    return (
-      readout.bonuses && (
-        <div className="march-bonuses text-center">{marchBonusText(readout.bonuses)}</div>
-      )
-    );
+  if (breakdown) return readout.bonuses && <MarchSources bonuses={readout.bonuses} />;
   return <MarchProgress readout={readout} compact />;
 }
 

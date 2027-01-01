@@ -4,9 +4,11 @@ import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { JinnangReactionView, MarchReactionView } from "@dafung/core/engine/reaction-window";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
 import type { SeatSnapshot, SeatReaction } from "@dafung/core/protocol/seat-record";
-import type { CardAim, CityStrike } from "./city-strike";
-import { announcedCards, spentCounter } from "./counter-chain";
+import { visibleStrikeAction } from "./action-visibility";
+import type { CardAim, CityStrike, StrikePlayback } from "./city-strike";
+import { actionCounterChain, announcedCards, spentCounter } from "./counter-chain";
 import type { TreasureExplorationEvent } from "./presentation";
+import type { PublicAction, PublicActionGroup } from "./public-actions";
 import type { SoundEvent } from "./sound-clips";
 
 // jinnang-motion.css 棋边动作的重音进度，峰值用成品开播后的毫秒数。
@@ -39,6 +41,8 @@ export interface JinnangPublicCards {
   sourceTileIndex: number;
   /** 有响应窗的原牌按局内窗号关联各环。无窗的出牌各自独立。 */
   rootSeq: number | null;
+  /** 直接结算的横征没有窗号，亮牌与逐席扣款沿用同一公开行动号。 */
+  levyActionId?: number;
   responses: readonly PublicCard[];
   negatesRoot: boolean;
   targets: ReturnType<typeof publicTargets>;
@@ -238,6 +242,115 @@ export function publicCardsForSnapshot(snapshot: PublicCardsSnapshot): PublicCar
   return view.kind === "jinnang"
     ? publicJinnangCardsOf(view, seq, snapshot.players)
     : publicInspectionOf(view, snapshot.players);
+}
+
+/** 汇总款抵达前收付仍在途。只有每个指定席都明确实扣零时，才没有汇总款。 */
+function levyResult({ source, declaredTargets, receipts, levy }: PublicAction) {
+  if (!levy || source.kind !== "jinnang" || declaredTargets?.kind !== "seat") return;
+  const { ids } = declaredTargets;
+  const pending = new Set(ids);
+  let total = 0;
+  let received: number | undefined;
+  for (const row of receipts) {
+    if (row.kind !== "notice" || row.cashReason !== "levyAll") continue;
+    if (row.seat === source.seat) {
+      if (row.figure?.kind !== "money") throw new Error("横征缺少汇总实收");
+      received = row.figure.amount;
+      continue;
+    }
+    if (!row.payment || row.seat === null || row.payment.counterpartSeat !== source.seat)
+      throw new Error("横征缺少原计扣款回执");
+    if (!pending.delete(row.seat)) throw new Error("横征扣款席与原计目标不符");
+    total -= row.payment.delta;
+  }
+  if (!ids.length || pending.size) return;
+  if (received !== undefined && received !== total) throw new Error("横征实收与逐席扣款不符");
+  return total === 0 ? 0 : received;
+}
+
+function turnCardActions(groups: readonly PublicActionGroup[], turn: number) {
+  return groups.find((group) => group.kind === "turn" && group.turn === turn)?.actions;
+}
+
+function levyIndex(actions: readonly PublicAction[], table: JinnangPublicCards) {
+  return actions.findIndex((row) =>
+    table.rootSeq === null ? row.id === table.levyActionId : row.rootSeq === table.rootSeq,
+  );
+}
+
+/** 只让当前已生效的原计接收自己的款项，不借相邻同名牌的余额或收据。 */
+export function cardLevy(
+  groups: readonly PublicActionGroup[],
+  frame: Pick<PublicCardsCue, "table" | "turn" | "enter" | "aim"> | null,
+  playback: StrikePlayback,
+  progressSeq?: number,
+) {
+  if (!frame || frame.enter !== null || frame.table.kind !== "jinnang") return;
+  const effect = pawnEffect(frame);
+  if (effect?.kind !== "levyAll") return;
+  const { table, turn } = frame;
+  const actions = turnCardActions(groups, turn);
+  if (!actions) return;
+  const action = actions[levyIndex(actions, table)];
+  if (!action) return;
+  const received = levyResult(visibleStrikeAction(action, playback, progressSeq));
+  // 足额时沿用席位的汇总收款。只有受现银限制才在原牌留下确数。
+  return received === effect.amount * table.targets.ids.length ? undefined : received;
+}
+
+/** 活窗接手或同名横征连出时，只留同一实际回合紧邻的原牌。 */
+export function previousCard(
+  groups: readonly PublicActionGroup[],
+  turn: number,
+  playback: StrikePlayback,
+  progressSeq?: number,
+  live?: SeatReaction | JinnangPublicCards,
+) {
+  const actions = turnCardActions(groups, turn);
+  if (!actions?.[1]) return null;
+  let prior = actions[1];
+  if (live && "kind" in live) {
+    // 合批时队首可能还有后续行动。只从正在亮出的这张回看一笔。
+    const index = levyIndex(actions, live);
+    if (index < 0 || !actions[index + 1]) return null;
+    prior = actions[index + 1];
+    if (prior.source.kind !== "jinnang" || prior.source.cardId !== live.root.cardId) return null;
+  } else if (live) {
+    const { view, seq } = live;
+    const current = actions[0];
+    // 归座摘要和同回合的公开记录可以先后到。记录还没接到这一窗时不借用旧链。
+    if (view.kind === "jinnang") {
+      const rootSeq = view.counter === undefined ? seq : view.counter.rootSeq;
+      if (current.rootSeq !== rootSeq) return null;
+    } else if (view.kind === "march") {
+      if (current.source.kind !== "march") return null;
+    } else if (
+      view.preview.kind !== "treasure" ||
+      current.source.kind !== "jinnang" ||
+      jinnangCardOf(current.source.cardId).effect.kind !== "exploreTreasure"
+    )
+      return null;
+  }
+  if (!prior.verdict && !prior.levy) return null;
+  const action = visibleStrikeAction(prior, playback, progressSeq);
+  const levy = levyResult(action);
+  if (!action.verdict && levy === undefined) return null;
+  const chain = actionCounterChain(action);
+  if (
+    action.source.kind !== "jinnang" ||
+    !action.declaredTargets ||
+    (action.verdict && !chain?.verdict)
+  )
+    throw new Error("原计缺少目标或公开牌序");
+  return {
+    root: action.source,
+    chain,
+    targets: action.declaredTargets,
+    levy,
+    seq: action.verdict?.seq,
+    receipts: action.receipts,
+    targetNames: action.targets,
+  };
 }
 
 function samePublicWindow(current: PublicCardTable | null, table: PublicCardTable) {

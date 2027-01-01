@@ -780,7 +780,7 @@ it("保存离场前的同局交互、报错和帧诊，另起一局各自可取"
   expect(passButton()?.disabled).toBe(false);
   act(() => clickTestId(TESTIDS.jinnangToggle));
   expect(passButton()?.disabled).toBe(false);
-  act(() => clickTestId(TESTIDS.pileBroadcast));
+  act(() => clickTestId(TESTIDS.pileSkills));
   await act(async () => getAudio().play("cityHit"));
   Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
   try {

@@ -6,6 +6,12 @@ type Takeover = NonNullable<StrikeLoss["takeover"]>;
 
 const SCORE = 24;
 const GAP = 5;
+const IMPACT = 12;
+
+/** 朱砂裂痕落在末击席的印旁。新主看金框，刻度只比累计伤害。 */
+function LastHit() {
+  return <path d="M6 2h6l-5 7h4L1 22l4-10H1z" fill={rgba(Theme.danger)} />;
+}
 
 /** 国号下沿与数字的短尺同拍出现，长度只比较本次交接的两席。 */
 function Contribution({
@@ -89,14 +95,22 @@ export function CitySuccession({
   const { ownerGuohao, ownerColorIndex, ownerDamage, rival } = takeover;
   const first = takeover.succession === "firstToReach";
   const compact = compactWidth !== undefined;
+  const { finisher } = takeover;
+  const ownerHit = finisher !== null && takeover.toSeat === finisher.seat;
+  const rivalHit = finisher !== null && rival?.seat === finisher.seat;
+  const separate = !ownerHit && !rivalHit && finisher;
   const width =
-    ownerGuohao === null ? plaqueSealWidth("无主") : plaqueSealWidth(ownerGuohao) + SCORE;
+    (ownerGuohao === null ? plaqueSealWidth("无主") : plaqueSealWidth(ownerGuohao) + SCORE) +
+    (ownerHit ? IMPACT : 0);
+  const extra = separate ? GAP + IMPACT + plaqueSealWidth(separate.guohao) : 0;
   const priority = first ? (compact ? 18 : 36) : 0;
   const departed = rival?.bankrupt && !compact;
   const full =
     width +
     priority +
     (rival === null ? 0 : GAP + plaqueSealWidth(rival.guohao) + SCORE) +
+    (rivalHit ? IMPACT : 0) +
+    extra +
     (departed ? 36 : 0);
   // 极窄时把对照席的短尺移到印下，保留接城人的确数和先后依据。
   const meterOnly = compact && rival !== null && compactWidth < full * 0.8;
@@ -120,13 +134,16 @@ export function CitySuccession({
     >
       {revealed && (
         <>
-          <Contribution
-            guohao={ownerGuohao === null ? "无主" : ownerGuohao}
-            colorIndex={ownerColorIndex}
-            damage={ownerDamage}
-            leading
-            maximum={maximum}
-          />
+          {ownerHit && <LastHit />}
+          <g transform={ownerHit ? `translate(${IMPACT} 0)` : undefined}>
+            <Contribution
+              guohao={ownerGuohao === null ? "无主" : ownerGuohao}
+              colorIndex={ownerColorIndex}
+              damage={ownerDamage}
+              leading
+              maximum={maximum}
+            />
+          </g>
           {first && (
             <text
               x={width + priority / 2}
@@ -141,12 +158,15 @@ export function CitySuccession({
           )}
           {rival && (
             <g transform={`translate(${width + priority + GAP} 0)`}>
-              <Contribution {...rival} leading={false} maximum={maximum} meterOnly={meterOnly} />
+              {rivalHit && <LastHit />}
+              <g transform={rivalHit ? `translate(${IMPACT} 0)` : undefined}>
+                <Contribution {...rival} leading={false} maximum={maximum} meterOnly={meterOnly} />
+              </g>
             </g>
           )}
           {departed && (
             <text
-              x={span - 18}
+              x={span - extra - 18}
               y={11.5}
               dominantBaseline="central"
               fill={rgba(Theme.danger)}
@@ -155,6 +175,14 @@ export function CitySuccession({
             >
               破产
             </text>
+          )}
+          {separate && (
+            <g transform={`translate(${span - extra + GAP} 0)`}>
+              <LastHit />
+              <g transform={`translate(${IMPACT} 0)`}>
+                <Contribution {...separate} damage={null} leading={false} maximum={maximum} />
+              </g>
+            </g>
           )}
         </>
       )}

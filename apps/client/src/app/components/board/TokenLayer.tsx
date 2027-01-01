@@ -21,6 +21,7 @@ import { TESTIDS } from "@app/screens/game/testids";
 import { BoardHost } from "./boardHost";
 import { BOARD_TOUCH_SIZE, type BoardLayout, type CityCenters } from "./board-viewport";
 import { BoardCapitalFlags } from "./CapitalFlag";
+import { MarchSteps } from "./MarchSteps";
 import { CITY_PLAQUE } from "./city-plaque-geometry";
 import { TILE_SCALE, type CityScene } from "./city-scene";
 import { pawnColumns } from "./pawn-geometry";
@@ -95,8 +96,8 @@ function pawnTargetOfClick(event: MouseEvent<HTMLButtonElement>, playerId: strin
   return target;
 }
 
-/** 落定后只留起点与最后一段。 */
-function MarchMarks({ centers }: { centers: CityCenters }) {
+/** 落定后只留起点与最后一段金线。提前止步的刻度由落点读数收回。 */
+function MarchMarks({ centers, players }: Pick<TokenLayerProps, "centers" | "players">) {
   const readout = useFxStore((s) => s.marchReadout ?? s.marchArrival);
   if (readout === null) return null;
   const origin = centers[readout.origin];
@@ -125,6 +126,9 @@ function MarchMarks({ centers }: { centers: CityCenters }) {
         style={{ left: origin.x, top: origin.y }}
         aria-hidden="true"
       />
+      {readout.stage !== "restored" && (
+        <MarchSteps centers={centers} readout={readout} players={players} />
+      )}
     </>
   );
 }
@@ -473,7 +477,7 @@ export const TokenLayer = memo(function TokenLayer({
   return (
     <BoardHost id="bv-tokens" decorative={action === undefined}>
       <BoardCapitalFlags centers={centers} cities={cities} />
-      <MarchMarks centers={centers} />
+      <MarchMarks centers={centers} players={players} />
       {slots.map((slot) => (
         <Token
           key={slot.player.id}

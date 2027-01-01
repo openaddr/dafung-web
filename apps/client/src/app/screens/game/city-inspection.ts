@@ -6,7 +6,6 @@ import type { ActionProgress } from "@app/fx/presentation";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import { useFxStore } from "@app/fx/fxStore";
 import type { GameSnapshot } from "@app/store/gameStore";
-import type { useResourcePages } from "./resource-pages";
 import type { useCapitalPick } from "./useCapitalPick";
 import type { BoardTrade } from "./TreasureTransfer";
 
@@ -38,7 +37,7 @@ export function useCityInspection(
   tokenBoard: SeatBoard,
   { selectableTiles, onTileClick, quickLook }: ReturnType<typeof useCapitalPick>,
   panelContent: RefObject<HTMLDivElement | null>,
-  { broadcastVisible, broadcastReading: { rememberScroll } }: ReturnType<typeof useResourcePages>,
+  rememberBroadcast: (() => void) | null,
   peeking: boolean,
 ) {
   const quickTileIndex = quickLook === null ? null : quickLook.tileIndex;
@@ -82,7 +81,7 @@ export function useCityInspection(
           quickOrigin.current = source;
       }
       if (quickTileIndex === null && (peeking || phase === "Playing")) {
-        if (broadcastVisible) rememberScroll();
+        if (rememberBroadcast !== null) rememberBroadcast();
         else {
           const viewport = panelContent.current;
           if (viewport === null) throw new Error("城池快查缺少右栏正文");
@@ -99,8 +98,7 @@ export function useCityInspection(
       selectableTiles,
       quickTileIndex,
       panelContent,
-      broadcastVisible,
-      rememberScroll,
+      rememberBroadcast,
       onTileClick,
     ],
   );

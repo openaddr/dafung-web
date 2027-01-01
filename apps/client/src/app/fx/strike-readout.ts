@@ -4,7 +4,7 @@ import { siegeWeapon } from "./timings";
 
 type Damage = StrikeLoss & { readonly origin: CityDamageOrigin };
 
-function isDamage(loss: StrikeLoss | null): loss is Damage {
+export function isStrikeDamage(loss: StrikeLoss | null): loss is Damage {
   return (
     loss !== null &&
     loss.beforeLevel !== undefined &&
@@ -38,15 +38,23 @@ export function strikeReading(
       return { id, strike, loss: null, stage };
     return;
   }
-  return isDamage(loss) ? { id, strike, loss, stage } : undefined;
+  return isStrikeDamage(loss) ? { id, strike, loss, stage } : undefined;
 }
 
 export function revealStrike(current: SiegeResult[], reading: StrikeReading): SiegeResult[] {
-  const { turn, tileIndex } = reading.strike;
+  const { tileIndex } = reading.strike;
   const prior = current.find((item) => item.strike.tileIndex === tileIndex);
   if (prior?.strike === reading.strike) return current;
-  const previous = prior?.strike.turn === turn ? strikeReading(prior.id, prior) : undefined;
+  // 只接本城仍在原阅读时限内的上一击。换席、换牌、分批都不切断已公开的实扣。
+  const previous = prior && strikeReading(prior.id, prior);
   return [...current.filter((item) => item !== prior), { ...reading, previous, yielded: false }];
+}
+
+/** 退下独立读数，保留同城下一击所需的对照和原到期时间。 */
+export function yieldStrikes(current: SiegeResult[], occupied: (strike: CityStrike) => boolean) {
+  const taken = current.filter((item) => !item.yielded && occupied(item.strike));
+  if (!taken.length) return current;
+  return current.map((item) => (taken.includes(item) ? { ...item, yielded: true } : item));
 }
 
 export function expireStrike(current: SiegeResult[], id: number) {

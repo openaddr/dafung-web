@@ -106,6 +106,10 @@ function liveBroadcast(scope: ParentNode): Element | null {
   return scope.querySelector('[aria-label="事件播报"][role="status"]');
 }
 
+function marchSupply() {
+  return host.querySelector("#bv-tokens [data-supply]")?.getAttribute("data-supply");
+}
+
 function observeBroadcastResize(viewport: HTMLElement) {
   const NativeObserver = globalThis.ResizeObserver;
   const callbacks = new Map<ResizeObserver, ResizeObserverCallback>();
@@ -131,7 +135,15 @@ function observeBroadcastResize(viewport: HTMLElement) {
   };
 }
 
-async function startTurn(seed: number, seats: number, capitalId?: string, botStepMs = 0) {
+async function startTurn(
+  seed: number,
+  seats: number,
+  {
+    capitalId,
+    botStepMs = 0,
+    withBroadcast = false,
+  }: { capitalId?: string; botStepMs?: number; withBroadcast?: boolean } = {},
+) {
   const time = installControlledClock({ monotonic: true });
   clock = time;
   setSnapPin(true);
@@ -154,7 +166,7 @@ async function startTurn(seed: number, seats: number, capitalId?: string, botSte
   document.body.append(host);
   const mounted = createRoot(host);
   root = mounted;
-  act(() => mounted.render(<GameScreen />));
+  act(() => mounted.render(<GameScreen withBroadcast={withBroadcast} />));
   const rail = host.querySelector<HTMLElement>('aside[aria-label="对局操作"]');
   const viewport = rail?.querySelector<HTMLElement>("[data-peek-scroll]");
   const { tileIndex: capitalIndex } = controller.seatView.capital!.options.find(
@@ -208,8 +220,8 @@ async function startLastSeat() {
   };
 }
 
-async function startSixStepTurn() {
-  const turn = await startTurn(2, 2);
+async function startSixStepTurn({ withBroadcast = false } = {}) {
+  const turn = await startTurn(2, 2, { withBroadcast });
   const { controller, time, plant, capital } = turn;
   const landing = map.board.at(capital.index + 6);
   const home = map.board.at(controller.seatView.snapshot.players[1].capitalIndex);
@@ -466,7 +478,7 @@ it("长停后点左席或在途国号按可见步定位", async () => {
 });
 
 it("掷骰前可查急行千里和八面威风，双箭只累加已出急行令，结束出牌后按合计行军", async () => {
-  const { rail, time, plant } = await startSixStepTurn();
+  const { rail, time, plant } = await startSixStepTurn({ withBroadcast: true });
   plant([
     { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang", round: 8, turnNumber: 15 },
     { kind: "armFirstTrend", name: "急行千里" },
@@ -577,12 +589,11 @@ it.each([
   "%s升级汉中，下一席行军期间仍可对照防御和护盾",
   async (mode, defense, after, shield) => {
     const early = mode === "锦囊页提前";
-    const { controller, rail, time, plant, viewport } = await startTurn(
-      38,
-      6,
-      "prop-xianyang",
-      BOT_STEP_MS,
-    );
+    const { controller, rail, time, plant, viewport } = await startTurn(38, 6, {
+      capitalId: "prop-xianyang",
+      botStepMs: BOT_STEP_MS,
+      withBroadcast: true,
+    });
     plant([
       { kind: "placePlayer", seat: 0, position: 6 },
       { kind: "grantProperty", seat: 0, propertyId: "prop-hanzhong", level: 2 },
@@ -872,7 +883,9 @@ it("回都补给和摸牌分列，细水长流由席位读屏合计，接出急�
 });
 
 it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复珍宝页", async () => {
-  const { controller, rail, viewport, time, landing, roll } = await startSixStepTurn();
+  const { controller, rail, viewport, time, landing, roll } = await startSixStepTurn({
+    withBroadcast: true,
+  });
   click(TESTIDS.pileBroadcast);
   // 本席落地后让下一席依次途经己城、被拦检，放行后到达本席另一座城。
   const [start, own, checkpoint, tradeCity] = [1, 2, 3, 4].map((step) =>
@@ -1010,16 +1023,17 @@ it("拦检优先应答，收起回播报，放行并完成珍宝交易后恢复�
   expect(controller.seatView.snapshot.turnPhase).toBe("Roll");
 });
 
-it("拦检超时后减动续行至己都，资源页保留三格实走和作废的一步", async () => {
+it.each([3, 4])("计划 %i 步，减动下拦检超时后第三格回都，恢复零防并结算补给", async (steps) => {
   const { controller, rail, time, home, roll } = await startSixStepTurn();
   const checkpoint = map.board.at(home.index - 1);
   await roll([
     { kind: "armPhase", round: 2 },
     { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 3).index },
+    { kind: "setDefense", seat: 1, propertyId: home.propertyId, defense: 0 },
     { kind: "grantProperty", seat: 0, propertyId: checkpoint.propertyId, level: 1 },
     { kind: "giveJinnang", seat: 0, cards: ["半路杀出"] },
     { kind: "giveJinnang", seat: 1, cards: [] },
-    { kind: "pinDice", channel: "march", values: [6, 4] },
+    { kind: "pinDice", channel: "march", values: [6, steps] },
   ]);
   setSnapPin(false);
   changeMotion("reduce");
@@ -1029,15 +1043,26 @@ it("拦检超时后减动续行至己都，资源页保留三格实走和作废�
   click(TESTIDS.reactionMinimize);
   click(TESTIDS.pileTreasures);
   const progress = () => rail.querySelector('[aria-label="行军进度"]')?.textContent;
-  expect(progress()).toContain(`2/4暂驻${checkpoint.name}等待魏`);
+  const defense = () =>
+    host.querySelector(TESTIDS.city(home.index))!.getAttribute("aria-description");
+  expect(progress()).toContain(`2/${steps}暂驻${checkpoint.name}等待魏`);
+  expect(defense()).toContain("防御 0／");
+  expect(marchSupply()).toBeUndefined();
   await time.advance(deadline - performance.now() + 1);
   expect(controller.seatView.snapshot.pendingReaction).toBeNull();
   expect(controller.seatView.snapshot.players[0].jinnangHand).toContain("半路杀出");
-  expect(progress()).toContain(`3/4驻跸${home.name}余 1 步作废`);
+  expect(defense()).not.toContain("防御 0／");
+  expect(marchSupply()).toBe("paid");
+  expect(progress()).toContain(
+    steps === 4 ? `3/4驻跸${home.name}余 1 步作废` : `3/3到达${home.name}`,
+  );
+  expect(host.querySelectorAll("#bv-tokens [data-void]")).toHaveLength(steps - 3);
 });
 
 it("切到锦囊收到新行动后，回播报保留上一席行军的位置并可回到最新", async () => {
-  const { controller, rail, viewport, time, capital, landing, roll } = await startSixStepTurn();
+  const { controller, rail, viewport, time, capital, landing, roll } = await startSixStepTurn({
+    withBroadcast: true,
+  });
   const cityToVisit = map.board.at(landing.index + 1);
   await roll([
     { kind: "placePlayer", seat: 1, position: landing.index },
@@ -1151,7 +1176,9 @@ it("选寻宝时上席落位，草选下一张牌时保留本次判词且不补�
 });
 
 it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查阅回执", async () => {
-  const { controller, rail, viewport, time, home, roll } = await startSixStepTurn();
+  const { controller, rail, viewport, time, home, roll } = await startSixStepTurn({
+    withBroadcast: true,
+  });
   const own = map.board.at(home.index - 1);
   await roll([
     { kind: "placePlayer", seat: 1, position: map.board.at(home.index - 2).index },
@@ -1215,10 +1242,12 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   expect(seatLabel()).toContain(`现金 ${mover.cash} 两`);
   const supply = document.querySelector(`[data-testid="${TESTIDS.cashFly(1)}"]`);
   if (supply === null) throw new Error("回都缺少补给铜钱");
+  expect(marchSupply()).toBe("pending");
   await act(async () => {
     supply.dispatchEvent(new Event("animationend", { bubbles: true }));
   });
   const received = controller.seatView.snapshot.players[1].cash;
+  expect(marchSupply()).toBe("paid");
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe("4500");
   await time.advance(FX.cashGlowMs);
   expect(host.querySelector(`[data-testid="${TESTIDS.seatCash(1)}"]`)?.textContent).toBe(
@@ -1240,6 +1269,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   expect(receipt?.textContent).toContain("都城补给");
 
   await time.advance(FX.marchArrivalMs + 1);
+  expect(marchSupply()).toBeUndefined();
   expect(liveBroadcast(rail)?.textContent).toBe("");
   expect(receipt?.isConnected).toBe(true);
 
@@ -1261,7 +1291,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
 
 it("跨过三个实际回合再收起轮首抉择，仍在原位展开第一回合", async () => {
   // 首轮先由两席电脑行军。本席和末席各走一步到无主城，随后进入第 2 轮选技。
-  const { controller, viewport, time, plant } = await startTurn(5, 4);
+  const { controller, viewport, time, plant } = await startTurn(5, 4, { withBroadcast: true });
   plant([
     // 上一席已经购下本席都城前的江州，改从咸阳走一步到无主的晋阳。
     { kind: "placePlayer", seat: 0, position: 1 },
