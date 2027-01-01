@@ -58,7 +58,7 @@ function armFireBlast(level: number): GameEngine {
   return authority;
 }
 
-it("火攻被护盾全挡仍点燃，火烧连营续火并换源，城防升级清除燃烧", () => {
+it("火攻被护盾全挡仍点燃，火烧连营续火追加标记并换源，城防升级清除燃烧", () => {
   const authority = armFireBlast(1);
   armPhase(authority, { activeIndex: 1 });
   giveJinnang(authority, 1, ["布防", "布防"]);
@@ -100,7 +100,7 @@ it("火攻被护盾全挡仍点燃，火烧连营续火并换源，城防升级�
 
   const refreshed = {
     defense: 39,
-    burning: { sourceSeat: 1, marks: 3, progress: 1, ignitedTurn: 0 },
+    burning: { sourceSeat: 1, marks: 5, progress: 1, ignitedTurn: 0 },
     damageRanking: [{ seat: 0, damage: 10 }],
   };
   expect(findHolding(authority.players[1], CITY)).toMatchObject(refreshed);

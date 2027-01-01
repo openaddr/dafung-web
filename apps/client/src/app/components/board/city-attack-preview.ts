@@ -18,10 +18,12 @@ function attackForecast(
   seats: SeatBoard["seats"],
   { owner, capital }: OwnedSeatCity,
   activeIndex: number,
-  { impact, damageRanking, protected: saved, shieldLoss, defenseLoss }: AttackResult,
+  { impact, damageRanking, protected: saved, shieldLoss, defenseLoss, levelsLost }: AttackResult,
 ): CityAttackPreview["forecast"] {
-  if (impact === "demolished")
-    return { label: "降一级", detail: `降至 ${owner.level - 1} 级，仍归${owner.guohao}` };
+  if (impact === "demolished") {
+    const level = owner.level - levelsLost;
+    return { label: `降至${level}级`, detail: `降至 ${level} 级，仍归${owner.guohao}` };
+  }
   if (impact === "capitalBreached")
     return { label: `${owner.guohao}保旗`, detail: `都城失守，${owner.guohao}保旗` };
   if (owner.defense === 0) return { label: "免伤", detail: "都城免伤" };
@@ -52,7 +54,7 @@ function attackForecast(
     : { label: `${name}领先`, detail: `${lead}，${retained}` };
 }
 
-/** 城匾取右栏同一击的实扣和本席即时奖励。余防不含降级或接城后的回满。 */
+/** 城匾和右栏共用击穿后的余防、实扣和本席即时奖励。 */
 export function cityAttackPreviews(
   hits: readonly AttackResult[],
   { cities, seats }: SeatBoard,
@@ -67,7 +69,7 @@ export function cityAttackPreviews(
     previews.set(tileIndex, {
       shieldLoss: hit.shieldLoss,
       defenseLoss: hit.defenseLoss,
-      remainingDefense: owner.defense - hit.defenseLoss,
+      remainingDefense: hit.remainingDefense,
       protected: hit.protected,
       forecast: attackForecast(seats, { ...cities[tileIndex], owner }, seat, hit),
       immediateReward: reward === undefined ? 0 : reward.amount,

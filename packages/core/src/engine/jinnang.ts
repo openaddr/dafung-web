@@ -123,7 +123,7 @@ export const JINNANG_CARDS: JinnangCardDef[] = [
     copies: 10,
     tags: ["攻"],
     targetDomain: "one-city",
-    text: `指定 ${CITY_JINNANG_RANGE} 格内一座城为火源。火源及其前方 ${FIRE_WALL_FORWARD_STEPS} 格中，仍有防御值的城池各受 ${FIRE_WALL_DAMAGE} 点火焰伤害，未破防则燃烧。`,
+    text: `指定 ${CITY_JINNANG_RANGE} 格内一座城为火源。火源及其前方 ${FIRE_WALL_FORWARD_STEPS} 格中，仍有防御值的城池各受 ${FIRE_WALL_DAMAGE} 点火焰伤害，未破防则点燃或延长燃烧。`,
     effect: { kind: "fireWall", damage: FIRE_WALL_DAMAGE },
   },
   {

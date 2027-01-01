@@ -166,7 +166,7 @@ it("火烧连营逐城揭晓实扣与奖励，首城降级、次城交接、末�
   submit(g, { type: "useJinnang", cardId: "火烧连营", targets: [TILE] });
   const events = downlink(g);
   expect(replica.snapshot.turnPhase).toBe("Roll");
-  expect(replica.snapshot.players[0].cash).toBe(10260);
+  expect(replica.snapshot.players[0].cash).toBe(10270);
   expect(replica.snapshot.players[0].properties).toContainEqual(
     expect.objectContaining({ propertyId: LATER_CITY, level: 1, defense: 40 }),
   );
@@ -188,9 +188,9 @@ it("火烧连营逐城揭晓实扣与奖励，首城降级、次城交接、末�
   expect(cityReceipts(publicActions)).toMatchObject([
     {
       tileIndex: TILE,
-      change: "2 → 1 级 · 扣防 1 点",
-      holding: { seat: 1, defense: 40 },
-      cash: [{ seat: 0, amount: 5, kind: "damage" }],
+      change: "2 → 1 级 · 扣防 3 点",
+      holding: { seat: 1, defense: 38 },
+      cash: [{ seat: 0, amount: 15, kind: "damage" }],
     },
     {
       tileIndex: later.index,
@@ -227,7 +227,7 @@ it("火烧连营逐城揭晓实扣与奖励，首城降级、次城交接、末�
       frame: {
         stage: "defense",
         strike: { tileIndex: TILE },
-        loss: { defenseLoss: 1, burning: null, rewards: [{ seat: 0, amount: 5 }] },
+        loss: { defenseLoss: 3, burning: null, rewards: [{ seat: 0, amount: 15 }] },
       },
     },
     { op: "siege", frame: { stage: "lowered", strike: { tileIndex: TILE } } },
@@ -254,7 +254,7 @@ it("火烧连营逐城揭晓实扣与奖励，首城降级、次城交接、末�
     },
     {
       op: "siege",
-      frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 260, cashAfter: 10260 }] } },
+      frame: { stage: "paid", group: { rewards: [{ seat: 0, amount: 270, cashAfter: 10270 }] } },
     },
     { op: "sound", event: "coin" },
   ]);
@@ -295,7 +295,7 @@ it("城损时机先移走后一座城时，火烧连营保留先前的实际破�
     ),
   ).toMatchObject([
     { op: "sound", event: "cityBreach" },
-    { op: "cashFly", amount: 5 },
+    { op: "cashFly", amount: 15 },
     { op: "sound", event: "coin" },
   ]);
 });
@@ -333,7 +333,7 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
 
   expect(holding()).toMatchObject({
     defense: 26,
-    burning: { sourceSeat: 3, marks: 2, progress: 0 },
+    burning: { sourceSeat: 3, marks: 5, progress: 0 },
     damageRanking: [
       { seat: 0, damage: 10 },
       { seat: 3, damage: 4 },
@@ -341,16 +341,17 @@ it("从点火后的下一实际回合计时，离场席位不计，续火仍在�
   });
   expect(g.players[3].cash).toBe(sourceCash + 5);
 
-  for (let i = 0; i < 5; i++) finishTurnAndDraft(g);
+  // 余下 5 枚各走 3 个实际回合，续火不增加单次伤害。
+  for (let i = 0; i < 14; i++) finishTurnAndDraft(g);
   const lastTurn = finishTurnAndDraft(g);
-  expect(holding()).toMatchObject({ defense: 24, burning: null });
+  expect(holding()).toMatchObject({ defense: 21, burning: null });
   const publicActions = new PublicActions();
   publicActions.accept(g, lastTurn);
   expect(cityReceipts(publicActions)).toMatchObject([
     {
       tileIndex: TILE,
-      change: "燃烧结束，防御 25 → 24 · 扣防 1 点",
-      holding: { seat: 1, defense: 24, burning: null },
+      change: "燃烧结束，防御 22 → 21 · 扣防 1 点",
+      holding: { seat: 1, defense: 21, burning: null },
       cash: [{ seat: 3, amount: 5, kind: "damage" }],
     },
   ]);
@@ -431,7 +432,7 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
       shieldLoss: 6,
       defenseLoss: 5,
       defense: 1,
-      burning: { sourceSeat: 1, progress: 1, marks: 3 },
+      burning: { sourceSeat: 1, progress: 1, marks: 6 },
       damageRanking: [
         { seat: 1, damage: 11 },
         { seat: 3, damage: 3 },
@@ -442,7 +443,15 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
   finishTurnAndDraft(g);
   const tick = finishTurnAndDraft(g);
   expect(tick.filter((e) => e.kind === "propertyDamaged")).toMatchObject([
-    { propertyId: CITY, sourceSeat: 1, impact: "demolished", defenseLoss: 1, burning: null },
+    {
+      propertyId: CITY,
+      sourceSeat: 1,
+      impact: "demolished",
+      defenseLoss: 2,
+      defense: 39,
+      trendBonus: 1,
+      burning: null,
+    },
     {
       propertyId: LATER_CITY,
       sourceSeat: 3,
@@ -456,7 +465,7 @@ it("风前点燃两城，风中火攻续火和原火到期各保一城，下一�
   for (let i = 0; i < 3; i++) finishTurnAndDraft(g);
   expect(findHolding(g.players[2], LATER_CITY)).toMatchObject({
     level: 1,
-    defense: 40,
+    defense: 39,
     burning: null,
   });
 });
@@ -589,7 +598,7 @@ it("先结算的失城效果清除后一城的旧燃烧，已到期的标记不�
 
   expect(findHolding(g.players[2], LATER_CITY)).toMatchObject({
     level: 1,
-    defense: 40,
+    defense: 37,
     burning: null,
     damageRanking: [{ seat: 0, damage: 3 }],
   });

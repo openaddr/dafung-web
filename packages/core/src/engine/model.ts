@@ -28,7 +28,7 @@ export interface PropertyHolding {
   group: string;
   level: number;
   maxLevel: number;
-  /** 当前防御值。升级时保留至新上限，降级或易主时回满。 */
+  /** 当前防御值。升级时保留至新上限，降级时从新上限扣除击穿伤害，易主时回满。 */
   defense: number;
   burning: CityBurning | null;
   /** 当前持有期的布防护盾。 */

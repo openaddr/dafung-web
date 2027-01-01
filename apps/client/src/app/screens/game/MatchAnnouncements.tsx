@@ -36,19 +36,23 @@ function cityChange(frame: StrikeFrame, grouped: boolean) {
   if (ownFire(frame)) changes.push("己方城池");
   if (loss.shieldLoss) changes.push(`扣盾 ${loss.shieldLoss} 点，余盾 ${loss.shield} 点`);
   if (stage !== "shield" || !loss.defenseLoss) {
-    const defense =
-      stage === "revealed" && loss.takeover
-        ? loss.takeover.defense
-        : loss.beforeDefense - loss.defenseLoss;
-    if (defense !== null) changes.push(`防御 ${defense} 点`);
+    if (stage === "revealed" && loss.impact === "demolished")
+      changes.push(`降至 ${loss.level} 级，余防 ${loss.defense} 点`);
+    else {
+      const defense =
+        stage === "breached" || stage === "lowered"
+          ? 0
+          : loss.takeover
+            ? loss.takeover.defense
+            : loss.defense;
+      if (defense !== null) changes.push(`防御 ${defense} 点`);
+    }
     if (loss.sharpen) changes.push(spearDescription(loss.sharpen));
     if (loss.protected) changes.push(`${loss.ownerGuohao}空城计保城`);
     if (loss.origin === "fireBlast" && loss.burning) changes.push("燃烧");
   }
   if (stage === "lowered") changes.push(`降至 ${loss.level} 级`);
   if (stage === "revealed") {
-    if (loss.impact === "demolished")
-      changes.push(`降至 ${loss.level} 级，回满 ${loss.defense} 点`);
     if (loss.takeover)
       changes.push(loss.takeover.toSeat === null ? "回到无主" : `${loss.takeover.ownerGuohao}接城`);
     if (loss.impact === "capitalBreached" && (frame.stage === "retained" || frame.stage === "paid"))

@@ -51,16 +51,14 @@ export function burningRisks(
       protectionUsed,
     );
     // 实际冷却已更新，但不能从另一城的火纹提前看出尚未揭晓的保城。
+    const breach = defenseLoss >= owner.defense;
     const hiddenProtection =
-      defenseLoss === owner.defense &&
-      !protectionUsed &&
-      sourceSeat !== owner.seat &&
-      unrevealed.has(owner.seat);
+      breach && !protectionUsed && sourceSeat !== owner.seat && unrevealed.has(owner.seat);
     if (saved || hiddenProtection) {
       if (earlier) risks.set(earlier.tile, "breach");
       risks.set(tile.index, "protection");
       first.set(owner.seat, { tile: tile.index, turns });
-    } else if (defenseLoss === owner.defense) risks.set(tile.index, "breach");
+    } else if (breach) risks.set(tile.index, "breach");
     else risks.set(tile.index, defenseLoss === 0 ? "shield" : "defense");
   }
   return risks;

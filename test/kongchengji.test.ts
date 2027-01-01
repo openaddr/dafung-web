@@ -157,7 +157,7 @@ it("同时到期的燃烧按地图格保城，续火改为城主自己施放后�
   connectSeats(game).playAt("火烧连营", second.index);
   expect(findHolding(game.players[2], second.propertyId)?.burning).toMatchObject({
     sourceSeat: 2,
-    marks: 3,
+    marks: 6,
     progress: 1,
   });
   setDefense(game, 1, last.propertyId, 1);

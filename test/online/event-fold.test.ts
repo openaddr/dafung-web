@@ -1685,23 +1685,23 @@ describe("折叠投影器 · 城池族", () => {
     expect(() => extractBatchEvents(fxView(replica), incomplete)).toThrow("缺少受影响的城格");
     expect(replica.snapshot.pendingReaction).toBeNull();
     expect(events.filter((event) => event.kind === "cashChanged")).toMatchObject([
-      { seat: 0, reason: "city-damage", delta: 5 },
-      { seat: 0, reason: "city-damage", delta: 5 },
+      { seat: 0, reason: "city-damage", delta: 15 },
+      { seat: 0, reason: "city-damage", delta: 15 },
     ]);
-    expect(e.players[0].cash).toBe(10010);
-    expect(replica.snapshot.players[0].cash).toBe(10010);
+    expect(e.players[0].cash).toBe(10030);
+    expect(replica.snapshot.players[0].cash).toBe(10030);
     expect(e.players[1].properties).toMatchObject([
       {
         propertyId: county.propertyId,
         level: 2,
-        defense: 30,
-        damageRanking: [{ seat: 0, damage: 1 }],
+        defense: 28,
+        damageRanking: [{ seat: 0, damage: 3 }],
       },
       {
         propertyId: prefecture.propertyId,
         level: 2,
-        defense: 30,
-        damageRanking: [{ seat: 0, damage: 1 }],
+        defense: 28,
+        damageRanking: [{ seat: 0, damage: 3 }],
       },
     ]);
     expect(replica.snapshot.players[1].properties).toEqual(
@@ -1710,22 +1710,22 @@ describe("折叠投影器 · 城池族", () => {
     expect(
       dispatchMoment.mock.calls.filter(([moment]) => moment === "CashGained").map(([, ctx]) => ctx),
     ).toEqual([
-      { subject: 0, amount: 5 },
-      { subject: 0, amount: 5 },
+      { subject: 0, amount: 15 },
+      { subject: 0, amount: 15 },
     ]);
     expect(e.log.filter(({ detail }) => detail.startsWith("cityDamageReward"))).toMatchObject([
       {
-        brief: expect.stringContaining(`「${county.name}」实扣 1 点防御值，得即时奖励 5 两`),
-        amount: 5,
+        brief: expect.stringContaining(`「${county.name}」实扣 3 点防御值，得即时奖励 15 两`),
+        amount: 15,
       },
       {
-        brief: expect.stringContaining(`「${prefecture.name}」实扣 1 点防御值，得即时奖励 5 两`),
-        amount: 5,
+        brief: expect.stringContaining(`「${prefecture.name}」实扣 3 点防御值，得即时奖励 15 两`),
+        amount: 15,
       },
     ]);
     const cues = extractBatchEvents(fxView(replica), events);
     expect(cues.filter((event) => event.kind === "strikeResult")).toMatchObject([
-      { group: { rewards: [{ seat: 0, amount: 10, cashAfter: 10010 }] } },
+      { group: { rewards: [{ seat: 0, amount: 30, cashAfter: 10030 }] } },
     ]);
     expect(cues.some((event) => event.kind === "cashDelta")).toBe(false);
   });

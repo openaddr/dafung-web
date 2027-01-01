@@ -574,7 +574,7 @@ it("在真实房间确认第 3 格火源，两席观察第 4、5 格各受击一
   }
 });
 
-it("冲车只接受三格内的敌城，两席从事件折叠降级与实际扣防奖励", async () => {
+it("冲车只接受三格内的敌城，两席从事件折叠击穿后的余防与实际扣防奖励", async () => {
   const room = await openHeadlessTestRoom(["识破诡计"], (engine) => {
     giveJinnang(engine, 0, ["冲车"]);
     // 从行人身后第四格起排布，前方三格也保持无主。
@@ -641,20 +641,23 @@ it("冲车只接受三格内的敌城，两席从事件折叠降级与实际扣�
         propertyId: enemy.propertyId,
         impact: "demolished",
         origin: "jinnang",
+        previousDefense: 3,
+        defenseLoss: 9,
       });
       const snapshot = player.view.snapshot;
       expect(
         snapshot.players[1].properties.find((holding) => holding.propertyId === enemy.propertyId),
       ).toMatchObject({
         level: 1,
-        defense: 40,
+        defense: 34,
         burning: null,
-        damageRanking: [{ seat: 0, damage: 3 }],
+        damageRanking: [{ seat: 0, damage: 9 }],
       });
-      expect(snapshot.players[0]).toMatchObject({ cash: cash + 15, jinnangHandCount: 0 });
+      expect(snapshot.players[0]).toMatchObject({ cash: cash + 45, jinnangHandCount: 0 });
       expect(snapshot.jinnangDiscard).toContain("冲车");
       const isRamReport = ({ brief }: { brief: string }) =>
-        brief.includes("使用锦囊【冲车】") && brief.includes(`${enemy.name}」降为 1 级`);
+        brief.includes("使用锦囊【冲车】") &&
+        brief.includes(`${enemy.name}」降为 1 级，余防 34 点`);
       await player.readUntil(
         (message) => message.type === "gameLog" && message.lines.some(isRamReport),
         "冲车战报",

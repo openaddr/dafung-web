@@ -235,10 +235,17 @@ export type CityDamageOutcome =
     }
   | { kind: "absorbed"; propertyId: string; tileIndex: number };
 
-export interface CityDamageSettlement {
-  outcome: CityDamageOutcome;
+interface CityDamageLoss {
   shieldLoss: number;
+  /** 本击跨越各级的实际扣防之和。 */
   defenseLoss: number;
+  levelsLost: number;
+  /** 降级和击穿结清后、交接给新城主前的防御值。 */
+  remainingDefense: number;
+}
+
+export interface CityDamageSettlement extends CityDamageLoss {
+  outcome: CityDamageOutcome;
   /** 防御值实际受损时才形成城损。 */
   impact: CityDamageImpact | null;
   capitalCashLoss: CapitalCashLoss | null;
@@ -253,15 +260,34 @@ type CityDamageSource =
   | { kind: DirectFire; player: Player }
   | { kind: "burning"; player: Player; burning: CityBurning };
 
-/** 伤害加成后先扣盾，再扣至多当前防御值。 */
-export function cityDamageLoss(
+/** 护盾只扣一次。当前等级的待扣防御值交给空城计，余量待破防后再结算。 */
+function pendingCityDamage(
   { defense, shield }: Pick<PropertyHolding, "defense" | "shield">,
   damage: number,
   bonus: number,
-): { shieldLoss: number; defenseLoss: number } {
+) {
   const total = damage + bonus;
   const shieldLoss = Math.min(shieldPointsOf(shield), total);
-  return { shieldLoss, defenseLoss: Math.min(total - shieldLoss, defense) };
+  const defenseLoss = Math.min(total - shieldLoss, defense);
+  return { shieldLoss, defenseLoss, overflow: total - shieldLoss - defenseLoss };
+}
+
+/** 破防才降级，恰好打空时新等级满防。一级攻陷后余量作废。 */
+function resolveCityDamageLoss(
+  { level, defense }: Pick<PropertyHolding, "level" | "defense">,
+  { shieldLoss, defenseLoss, overflow }: ReturnType<typeof pendingCityDamage>,
+): CityDamageLoss {
+  let remainingDefense = defense - defenseLoss;
+  let levelsLost = 0;
+  while (remainingDefense === 0 && level - levelsLost > INITIAL_CITY_LEVEL) {
+    levelsLost++;
+    const full = fullDefenseOf(level - levelsLost);
+    const pierced = Math.min(full, overflow);
+    remainingDefense = full - pierced;
+    defenseLoss += pierced;
+    overflow -= pierced;
+  }
+  return { shieldLoss, defenseLoss, levelsLost, remainingDefense };
 }
 
 function threatensLastDefense(
@@ -285,42 +311,48 @@ interface SiegePosition extends Pick<GameEngine, "round" | "activeIndex" | "city
 
 /** 按公开持技预估本击，连营按城主共用一次保城机会。 */
 export function estimateCityDamageLoss(
-  city: Pick<PropertyHolding, "defense" | "shield"> & { seat: number },
+  city: Pick<PropertyHolding, "level" | "defense" | "shield"> & { seat: number },
   damage: number,
   { round, activeIndex, cityDamageBonus, players }: SiegePosition,
   protectionUsed: boolean,
 ) {
-  const { shieldLoss, defenseLoss } = cityDamageLoss(city, damage, cityDamageBonus);
-  if (!protectionUsed && threatensLastDefense(city.defense, defenseLoss, city.seat, activeIndex)) {
+  const pending = pendingCityDamage(city, damage, cityDamageBonus);
+  let saved = false;
+  if (
+    !protectionUsed &&
+    threatensLastDefense(city.defense, pending.defenseLoss, city.seat, activeIndex)
+  ) {
     const held = players[city.seat].heldSkills.find(({ skillId }) => skillId === "kongchengji");
     if (
       held !== undefined &&
       skillCooldownLeft(round, held.lastFiredRound, cityProtectionCooldown()) === 0
-    )
-      return { shieldLoss, defenseLoss: defenseLoss - 1, protected: true };
+    ) {
+      pending.defenseLoss--;
+      saved = true;
+    }
   }
-  return { shieldLoss, defenseLoss, protected: false };
+  return { ...resolveCityDamageLoss(city, pending), protected: saved };
 }
 
-/** 单城草选显示本击余防，降级后的回满另计。 */
+/** 单城草选显示击穿后的余防。 */
 export function defenseAfterSiege(
-  city: Pick<PropertyHolding, "defense" | "shield"> & { seat: number },
+  city: Pick<PropertyHolding, "level" | "defense" | "shield"> & { seat: number },
   damage: number,
   position: SiegePosition,
 ) {
-  return city.defense - estimateCityDamageLoss(city, damage, position, false).defenseLoss;
+  return estimateCityDamageLoss(city, damage, position, false).remainingDefense;
 }
 
 /** 保城结清后的实扣决定本击记榜、降级、接城与分银。预估和实际结算共用。 */
 export function planCityDamage(
   g: ConquestBoard,
   ownerSeat: number,
-  city: Pick<PropertyHolding, "propertyId" | "defense" | "level" | "damageRanking">,
+  city: Pick<PropertyHolding, "propertyId" | "defense" | "damageRanking">,
   tileIndex: number,
   sourceSeat: number | null,
-  { shieldLoss, defenseLoss }: Pick<CityDamageSettlement, "shieldLoss" | "defenseLoss">,
+  { shieldLoss, defenseLoss, levelsLost, remainingDefense }: CityDamageLoss,
 ) {
-  const { propertyId, defense, level } = city;
+  const { propertyId, defense } = city;
   const attackerSeat =
     sourceSeat !== null && sourceSeat !== ownerSeat && !g.players[sourceSeat].isBankrupt
       ? sourceSeat
@@ -337,11 +369,8 @@ export function planCityDamage(
   let impact: CityDamageImpact | null = defenseLoss > 0 ? "hit" : null;
   let outcome: CityDamageOutcome = { kind: "absorbed", propertyId, tileIndex };
   let capitalCashLoss: CapitalCashLoss | null = null;
-  if (defense > 0 && defenseLoss === defense) {
-    if (level > INITIAL_CITY_LEVEL) {
-      impact = "demolished";
-      outcome = { kind: "demolished", propertyId, tileIndex };
-    } else if (tileIndex === g.players[ownerSeat].capitalIndex) {
+  if (defense > 0 && remainingDefense === 0) {
+    if (tileIndex === g.players[ownerSeat].capitalIndex) {
       impact = "capitalBreached";
       const capital = planCapitalConquest(g, ownerSeat, damageRanking, tileIndex);
       capitalCashLoss = capital.cashLoss;
@@ -356,11 +385,16 @@ export function planCityDamage(
       outcome = { kind: "lost", propertyId, tileIndex, toSeat, succession };
       rewards.push(...shares);
     }
+  } else if (levelsLost > 0) {
+    impact = "demolished";
+    outcome = { kind: "demolished", propertyId, tileIndex };
   }
   const settlement: CityDamageSettlement = {
     outcome,
     shieldLoss,
     defenseLoss,
+    levelsLost,
+    remainingDefense,
     impact,
     capitalCashLoss,
     rewards,
@@ -477,6 +511,8 @@ function settleCityDamage(
       outcome: { kind: "absorbed", propertyId, tileIndex },
       shieldLoss: 0,
       defenseLoss: 0,
+      levelsLost: 0,
+      remainingDefense: 0,
       impact: null,
       capitalCashLoss: null,
       rewards: [],
@@ -484,7 +520,7 @@ function settleCityDamage(
   }
   const turnBonus = source === g.activePlayer ? g.cityDamageBonus : 0;
   const bonus = turnBonus + trendDamageBonus(g.trend, damageSource.kind);
-  const pendingDamage = cityDamageLoss(h, damage, bonus);
+  const pendingDamage = pendingCityDamage(h, damage, bonus);
   const { shieldLoss } = pendingDamage;
   if (previousShield !== undefined) {
     const remaining = shieldAfterDamage(previousShield, shieldLoss);
@@ -507,7 +543,7 @@ function settleCityDamage(
     h,
     tileIndex,
     sourceSeat,
-    pendingDamage,
+    resolveCityDamageLoss(h, pendingDamage),
   );
   const { defenseLoss, impact, outcome } = settlement;
   const burning = damageSource.kind === "burning" ? damageSource.burning : null;
@@ -524,28 +560,26 @@ function settleCityDamage(
       shieldLoss,
     });
   }
-  h.defense -= defenseLoss;
-  const breached = h.defense === 0;
-  if (breached) {
+  h.level -= settlement.levelsLost;
+  h.defense = settlement.remainingDefense;
+  if (settlement.levelsLost > 0 || h.defense === 0) {
     h.burning = null;
   } else if (damageSource.kind === "fireBlast" || damageSource.kind === "fireWall") {
-    const previous = h.burning;
-    h.burning = {
-      sourceSeat: g.players.indexOf(damageSource.player),
-      marks: FIRE_MARKS_PER_IGNITION,
-      progress: previous === null ? 0 : previous.progress,
-      ignitedTurn: previous === null ? g.turnNumber : previous.ignitedTurn,
-    };
+    const sourceSeat = g.players.indexOf(damageSource.player);
+    h.burning =
+      previousBurning === null
+        ? { sourceSeat, marks: FIRE_MARKS_PER_IGNITION, progress: 0, ignitedTurn: g.turnNumber }
+        : {
+            ...previousBurning,
+            sourceSeat,
+            marks: previousBurning.marks + FIRE_MARKS_PER_IGNITION,
+          };
   } else if (burning !== null) {
     h.burning = remainingBurning;
   }
-  if (impact === "demolished") {
-    h.level -= 1;
-    resetToFull(h);
-  }
   h.damageRanking = damageRanking;
   if (shieldLoss > 0) recordMatchCityBlock(g, ownerSeat, shieldLoss);
-  if (impact !== null) recordMatchCityAttack(g, ownerSeat, sourceSeat, defenseLoss, impact);
+  if (impact !== null) recordMatchCityAttack(g, ownerSeat, sourceSeat, settlement);
   // 临阵磨枪先计入本击。余防不足或空城计保住最后一点时，只报真正多扣的部分。
   const trendBonus = Math.max(0, shieldLoss + defenseLoss - damage - turnBonus);
   publishDamage(shieldLoss, defenseLoss, impact, trendBonus);

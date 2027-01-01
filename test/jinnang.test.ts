@@ -724,7 +724,7 @@ describe("锦囊目标段(T3)", () => {
     ).toBe(true);
   });
 
-  it("溅射果分(#1389):都城可降(demolished,PropertyDemolished 派,降级回满新等级);己城照烧", () => {
+  it("火烧连营击穿都城并触发一次城池受损，波及的己城照常扣防", () => {
     const e = makeEngine(42);
     finishSetup(e);
     e.resolveJinnang(null);
@@ -745,10 +745,10 @@ describe("锦囊目标段(T3)", () => {
     armJinnang(e, ["火烧连营"]);
     e.resolveJinnang("火烧连营");
     e.resolveJinnang("火烧连营", [victim.capitalIndex]);
-    // 都城降至 2 级，回满 30 点防御
+    // 都城降至 2 级，余下 2 点从 30 点满防中扣除
     expect(victim.properties.find((h) => h.propertyId === capId)).toMatchObject({
       level: 2,
-      defense: 30,
+      defense: 28,
     });
     // 己城照烧，防御 30→27
     expect(user.properties.find((h) => h.propertyId === ownTile.propertyId)).toMatchObject({
@@ -761,7 +761,7 @@ describe("锦囊目标段(T3)", () => {
     ]);
     expect(
       e.log.some((l) =>
-        l.brief.includes(`「${e.board.at(victim.capitalIndex).name}」城防降为 2 级`),
+        l.brief.includes(`「${e.board.at(victim.capitalIndex).name}」降为 2 级，余防 28 点`),
       ),
     ).toBe(true);
     expect(e.log.some((l) => l.brief.includes(`「${ownTile.name}」防御值降至 27`))).toBe(true);

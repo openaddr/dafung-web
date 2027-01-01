@@ -129,8 +129,8 @@ export function visibleCityPlayers(
           : {
               ...before,
               level: stage === "lowered" ? loss.level : loss.beforeLevel,
-              defense:
-                stage === "shield" ? loss.beforeDefense : loss.beforeDefense - loss.defenseLoss,
+              // 破防和降级两拍先见底，揭晓时才读含击穿的最终余防。
+              defense: stage === "shield" ? loss.beforeDefense : 0,
               shield: loss.shieldBatches === null ? undefined : loss.shieldBatches,
               burning: loss.burning,
             };

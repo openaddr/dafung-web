@@ -4,10 +4,15 @@ import { botRoundSkillCommand, pendingRoundSkillSeats } from "./round-skill-draf
 // 选都由 setup-flow.ts 的 aiChooseCapital 决策。经过都城必停，无需选择。
 import type { GameEngine, TurnPhase } from "./authority";
 import type { SkillHandCard } from "./active-skill-command";
-import { estimateAttack, estimateDueBurning, type CityAttack } from "./attack-estimate";
+import {
+  cityAttackDamage,
+  estimateAttack,
+  estimateDueBurning,
+  type CityAttack,
+} from "./attack-estimate";
 import { CITY_IMMEDIATE_REWARD_PER_POINT } from "./city-damage";
 import { capitalSupplyAmountOf, cityIncomeOf } from "./city-income";
-import { cityDamageLoss } from "./defense";
+import { estimateCityDamageLoss } from "./defense";
 import type { Player } from "./model";
 import type { JinnangReactionView, ReactionAnswer } from "./reaction-window";
 import {
@@ -35,7 +40,6 @@ import { shouldBuyProperty } from "./bot-purchase";
 import { botTreasureSale } from "./bot-treasure-sale";
 import { guidePriceOf } from "./treasures";
 import { beginGameEventBatch } from "./game-events";
-import { INITIAL_CITY_LEVEL } from "./constants";
 import { bankruptcySaleOptions, type BankruptcyAsset } from "./bankruptcy";
 import { sellValueOf } from "./economy";
 import { activeSkillById, type ActiveSkillDef } from "./skills";
@@ -109,7 +113,7 @@ function attackValue(
   const gains = cashAfter.map((cash, seat) => cash - g.players[seat].cash);
   let levels = 0;
   let income = 0;
-  for (const { ownerSeat, outcome, level, shieldLoss, defenseLoss } of cities) {
+  for (const { ownerSeat, outcome, level, levelsLost, shieldLoss, defenseLoss } of cities) {
     const damage = shieldLoss + defenseLoss;
     if (damage === 0) continue;
     const property = g.catalog.get(outcome.propertyId);
@@ -118,8 +122,8 @@ function attackValue(
     const earnings = isCapital ? capitalSupplyAmountOf : cityIncomeOf;
     // 城防按每点即时奖励估值。降级比较一轮收益差，易主按变卖价计算双方得失。
     gains[ownerSeat] -= damage * CITY_IMMEDIATE_REWARD_PER_POINT;
-    if (outcome.kind === "demolished")
-      gains[ownerSeat] -= earnings(property, level) - earnings(property, level - 1);
+    if (levelsLost > 0)
+      gains[ownerSeat] -= earnings(property, level) - earnings(property, level - levelsLost);
     if (outcome.kind === "lost") {
       const price = sellValueOf(property);
       gains[ownerSeat] -= price;
@@ -248,6 +252,8 @@ function cityAttackCounterValue(
   effect: Extract<JinnangEffect, { kind: "fireWall" | "cityDamage" }>,
 ): number {
   let total = 0;
+  const { base, wind } = cityAttackDamage(effect, engine.trend);
+  const protectedSeats = new Set<number>();
   for (const tileIndex of tiles) {
     const propertyId = engine.board.at(tileIndex).propertyId;
     const owner = engine.findOwner(propertyId);
@@ -257,16 +263,19 @@ function cityAttackCounterValue(
     if (holding === undefined) throw new Error(`bot 估损:城 ${propertyId} 不在 ${owner.id} 名下`);
     const city = engine.catalog.get(propertyId);
     if (city === null) throw new Error(`bot 估损:城 ${propertyId} 不在 catalog`);
-    const { level, defense } = holding;
-    const { defenseLoss } = cityDamageLoss(holding, effect.damage, engine.cityDamageBonus);
+    const seat = engine.players.indexOf(owner);
+    const loss = estimateCityDamageLoss(
+      { ...holding, seat },
+      base + wind,
+      engine,
+      protectedSeats.has(seat),
+    );
+    if (loss.protected) protectedSeats.add(seat);
+    const { defenseLoss, levelsLost, remainingDefense } = loss;
     const breachValue =
-      defenseLoss < defense
-        ? 0
-        : level > INITIAL_CITY_LEVEL
-          ? Math.round(city.purchasePrice * EST_CITY_DOWNGRADE_RATE)
-          : tileIndex === owner.capitalIndex
-            ? 0
-            : sellValueOf(city);
+      remainingDefense === 0 && tileIndex !== owner.capitalIndex
+        ? sellValueOf(city)
+        : levelsLost * Math.round(city.purchasePrice * EST_CITY_DOWNGRADE_RATE);
     const value = breachValue + defenseLoss * CITY_IMMEDIATE_REWARD_PER_POINT;
     total += restoring && owner === player ? -value : value;
   }

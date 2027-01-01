@@ -189,6 +189,7 @@ export interface PropertyDamagedBody {
   defense: number;
   shield: CityShield | null;
   shieldLoss: number;
+  /** 本击各级实扣的合计，击穿时可大于 previousDefense。余防直接读 defense。 */
   defenseLoss: number;
   /** 东风已至实际增加的伤害，已计入本笔盾防实扣。没有多扣时不发布。 */
   trendBonus?: number;

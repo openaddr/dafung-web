@@ -171,7 +171,7 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "出牌阶段，你可对 3 格内的一座敌城造成 10 点火焰伤害。若该城未破防，令其燃烧。",
+    desc: "出牌阶段，你可对 3 格内的一座敌城造成 10 点火焰伤害。若未破防，点燃该城或延长燃烧。",
     target: "city",
     kind: "fireBlast",
     params: { range: 3, damage: 10 },

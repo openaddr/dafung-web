@@ -64,15 +64,16 @@ function CityHitDetail({ hit, seats }: { hit: CityHit; seats: readonly BoardSeat
         </p>
       )}
       <p>
-        防 {previousDefense}→{previousDefense - defenseLoss} · 扣防 {defenseLoss} 点
+        防 {previousDefense}→{damage.level < previousLevel ? 0 : damage.defense} · 扣防{" "}
+        {defenseLoss} 点
       </p>
       {damage.trendBonus !== undefined && damage.trendBonus > 0 && (
         <p>实扣含东风 {damage.trendBonus} 点</p>
       )}
       {hit.protected && <p className="text-gold">空城计保城</p>}
-      {impact === "demolished" && (
+      {damage.level < previousLevel && (
         <p>
-          降至 {damage.level} 级 · 回满 {damage.defense}
+          降至 {damage.level} 级 · 余防 {damage.defense}
         </p>
       )}
       {impact === "capitalBreached" && (

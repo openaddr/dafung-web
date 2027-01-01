@@ -96,7 +96,7 @@ export function BurningLoss({ state }: { state: TileVisualState }) {
   );
 }
 
-/** 播报随城匾逐拍揭晓，先见底，再换等级，最后列出新一级的满值。 */
+/** 播报随城匾逐拍揭晓，先见底，再换等级，最后列出击穿后的余防。 */
 export function CityLevelChange({
   stage,
   loss,
@@ -109,7 +109,7 @@ export function CityLevelChange({
   return (
     <span className="city-level-change">
       {cityLevelReading(beforeLevel, beforeDefense)}
-      {lowered && <span className="text-danger">→{beforeDefense - loss.defenseLoss}</span>}
+      {lowered && <span className="text-danger">→0</span>}
       <span className={lowered ? "city-lowered text-paper" : "text-gold-bright"}>
         {stage !== "defense" && (
           <>
