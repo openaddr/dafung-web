@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { version as androidSource } from "../../apps/client/src-tauri/tauri.conf.json";
@@ -30,12 +30,9 @@ const APK = {
   digest: "sha256:dd37c2d7274f7ea982cb83390c36918fee9ce8889073c44b68cdc00bdb8c3e04",
   browser_download_url: "https://example.test/download/apk",
 };
-const APP = {
-  name: "v2026.11.1-harmony.app",
-  size: 3,
-  digest: "sha256:" + createHash("sha256").update("app").digest("hex"),
-  browser_download_url: "https://example.test/download/app",
-};
+const APP = "v2026.11.1-harmony.app";
+const ZIP = "v2026.11.1-harmony.zip";
+const ZIP_URL = "https://example.test/download/harmony.zip";
 const SERVER = {
   name: "dafung-server-v2026.11.1.tar.gz",
   size: 14,
@@ -56,7 +53,7 @@ function fixture(local?: string, remote?: string) {
   mkdirSync(out, { recursive: true });
   const apk = join(out, APK.name);
   const archive = join(out, SERVER.name);
-  const app = join(out, APP.name);
+  const app = join(out, APP);
   writeFileSync(app, "app");
   writeFileSync(apk, "apk");
   writeFileSync(archive, "server archive");
@@ -120,7 +117,18 @@ function fixture(local?: string, remote?: string) {
       }
       if (endpoint?.startsWith(`https://uploads.github.com/${RELEASES}/${release.id}/assets?`)) {
         const name = new URL(endpoint).searchParams.get("name");
-        const asset = [APK, APP, SERVER].find((value) => value.name === name);
+        if (name === APP)
+          throw new Error("HTTP 422: name has a file extension that is not allowed");
+        const bytes = readFileSync(argv[argv.indexOf("--input") + 1]);
+        const asset =
+          name === ZIP
+            ? {
+                name,
+                size: bytes.length,
+                digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+                browser_download_url: ZIP_URL,
+              }
+            : [APK, SERVER].find((value) => value.name === name);
         if (!asset || release.assets.some((value) => value.name === name)) {
           throw new Error(`意外或重复上传:${name}`);
         }
@@ -138,7 +146,12 @@ function fixture(local?: string, remote?: string) {
     size: APK.size,
     sha256: APK.digest.slice("sha256:".length),
   };
-  const harmony = { path: app, version: VERSION, size: APP.size, sha256: APP.digest.slice(7) };
+  const harmony = {
+    path: app,
+    version: VERSION,
+    size: 3,
+    sha256: createHash("sha256").update("app").digest("hex"),
+  };
   return {
     readApp: () => publishedHarmonyApp(VERSION, run),
     saveReport: (delivery: object) =>
@@ -149,6 +162,7 @@ function fixture(local?: string, remote?: string) {
     writes,
     versionChecks,
     app,
+    zip: join(out, ZIP),
     harmony,
     release,
     publicServer,
@@ -193,31 +207,52 @@ function fixture(local?: string, remote?: string) {
 test("AppTest 拒绝草稿，正式发布后只读取与回执和 GitHub 完全相同的鸿蒙原包", async () => {
   const host = fixture();
   await host.publish(true);
-  expect(host.readApp).toThrow("未正式发布");
-  host.saveReport(await host.publish(false));
+  await expect(host.readApp()).rejects.toThrow("未正式发布");
+  const delivery = await host.publish(false);
+  host.saveReport(delivery);
   const writes = host.writes.slice();
-  expect(host.readApp().bytes.toString()).toBe("app");
+  const original = await host.readApp();
+  expect(original.fileName).toBe(APP);
+  expect(original.bytes.toString()).toBe("app");
   writeFileSync(host.app, "bad");
-  expect(host.readApp).toThrow("不一致");
+  await expect(host.readApp()).rejects.toThrow("不一致");
+  // 即使本地原包与本机记录一起被替换，也必须匹配已公开的 ZIP 内文。
+  host.saveReport({
+    ...delivery,
+    harmony: { ...delivery.harmony, sha256: createHash("sha256").update("bad").digest("hex") },
+  });
+  await expect(host.readApp()).rejects.toThrow("鸿蒙 ZIP 与签名原包不一致");
+  host.saveReport(delivery);
   writeFileSync(host.app, "app");
   host.release.assets = host.release.assets.map((asset) =>
-    asset.name === APP.name ? { ...asset, digest: APK.digest } : asset,
+    asset.name === ZIP ? { ...asset, digest: APK.digest } : asset,
   );
-  expect(host.readApp).toThrow("不一致");
+  await expect(host.readApp()).rejects.toThrow("不一致");
   expect(host.writes).toEqual(writes);
 });
 
-test("同一草稿 Release 上传并核验 安卓 APK、鸿蒙 APP 与服务端包", async () => {
+test("草稿只上传鸿蒙 ZIP，解压取得唯一的同名签名原包，内外摘要分开核验", async () => {
   const host = fixture();
   const report = await host.publish(true);
-  expect(host.writes).toEqual(["tag", "push", "create", APK.name, APP.name, SERVER.name]);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, ZIP, SERVER.name]);
+  expect(Bun.spawnSync(["unzip", "-Z1", host.zip]).stdout.toString().trim()).toBe(APP);
+  expect(Bun.spawnSync(["unzip", "-p", host.zip, APP]).stdout).toEqual(readFileSync(host.app));
+  const zip = readFileSync(host.zip);
   expect(host.release.draft).toBe(true);
   expect(host.versionChecks).toEqual([]);
   expect(report).toEqual({
     releaseUrl: RELEASE_URL,
     publishedAt: null,
     downloadUrl: APK.browser_download_url,
-    harmony: { ...host.harmony, downloadUrl: APP.browser_download_url },
+    harmony: {
+      ...host.harmony,
+      archive: {
+        path: host.zip,
+        downloadUrl: ZIP_URL,
+        size: zip.length,
+        sha256: createHash("sha256").update(zip).digest("hex"),
+      },
+    },
     serverArchive: {
       path: host.archive,
       size: SERVER.size,
@@ -232,7 +267,7 @@ test("要求公开时，远端服务端包摘要核对失败的 Release 保留�
   host.uploadAs((asset) => (asset.name === SERVER.name ? { ...asset, digest: APK.digest } : asset));
   await expect(host.publish(false)).rejects.toThrow("远端 Release 资产与本地文件不一致");
   expect(host.release.draft).toBe(true);
-  expect(host.writes).toEqual(["tag", "push", "create", APK.name, APP.name, SERVER.name]);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, ZIP, SERVER.name]);
 });
 
 test("公共服务器版本与 APK 不一致时，三项资产保留在草稿", async () => {
@@ -243,24 +278,24 @@ test("公共服务器版本与 APK 不一致时，三项资产保留在草稿", 
   await expect(host.publish(false)).rejects.toThrow("公共服务器仍在运行 2026.11.0");
   expect(host.release.draft).toBe(true);
   expect(host.release.assets).toHaveLength(3);
-  expect(host.writes).toEqual(["tag", "push", "create", APK.name, APP.name, SERVER.name, "deploy"]);
+  expect(host.writes).toEqual(["tag", "push", "create", APK.name, ZIP, SERVER.name, "deploy"]);
 });
 
 test("同一提交重试补齐缺少资产，核对公服与 APK 同版后公开", async () => {
   const host = fixture(COMMIT, COMMIT);
-  host.release.assets = [APK];
+  host.release.assets = [APK, SERVER];
   const report = await host.publish(false);
   expect(report.downloadUrl).toBe(APK.browser_download_url);
   expect(report.publishedAt).toBe("2026-11-06T10:45:00Z");
   expect(report.publicServer).toEqual(host.publicServer);
-  expect(host.writes).toEqual([APP.name, SERVER.name, "deploy", "publish"]);
+  expect(host.writes).toEqual([ZIP, "deploy", "publish"]);
   expect(host.versionChecks).toEqual([
     { draft: true, version: VERSION },
     { draft: false, version: VERSION },
   ]);
   expect(host.release.draft).toBe(false);
   await expect(host.publish(false)).rejects.toThrow("已公开发布");
-  expect(host.writes).toEqual([APP.name, SERVER.name, "deploy", "publish"]);
+  expect(host.writes).toEqual([ZIP, "deploy", "publish"]);
 });
 
 test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的草稿", async () => {
@@ -270,7 +305,7 @@ test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的�
 
   const badAssets = fixture(COMMIT, COMMIT);
   for (const assets of [
-    [APK, APP, SERVER, { ...SERVER, name: "extra.tar.gz" }],
+    [APK, SERVER, { ...SERVER, name: "extra.tar.gz" }],
     [APK, { ...SERVER, name: "wrong.tar.gz" }],
     [APK, { ...SERVER, size: SERVER.size + 1 }],
     [{ ...APK, digest: SERVER.digest }, SERVER],
@@ -287,7 +322,7 @@ test("预检拦下冲突的标签或草稿资产，发布前拦下被换掉的�
   });
   await expect(replaced.publish(false)).rejects.toThrow("草稿身份发生变化");
   expect(replaced.release.draft).toBe(true);
-  expect(replaced.writes).toEqual([APP.name]);
+  expect(replaced.writes).toEqual([ZIP]);
 });
 
 test("签名核验后记录的摘要用于发布，服务端包被改写时不上传", async () => {
@@ -299,7 +334,8 @@ test("签名核验后记录的摘要用于发布，服务端包被改写时不�
 
 test("公开请求已生效但丢失响应时，只读补验资产与公服版本", async () => {
   const host = fixture(COMMIT, COMMIT);
-  host.release.assets = [APK, APP, SERVER];
+  await host.publish(true);
+  host.writes.length = 0;
   host.afterPublish(() => {
     throw new Error("发布响应丢失");
   });

@@ -106,7 +106,7 @@ export function preparePrRelease(): (feature: string) => void {
       commit: string;
       version: string;
       sha256: string;
-      harmony: { version: string; downloadUrl: string; sha256: string };
+      harmony: { version: string; archive: { downloadUrl: string; sha256: string } };
       serverArchive: { downloadUrl: string; sha256: string };
       publicServer?: PublicServerVerification;
     };
@@ -114,7 +114,7 @@ export function preparePrRelease(): (feature: string) => void {
     if (
       report.version !== version ||
       report.harmony.version !== version ||
-      !report.harmony.downloadUrl ||
+      !report.harmony.archive.downloadUrl ||
       report.publicServer?.version !== version ||
       !report.publicServer.downloadUrl
     ) {
@@ -122,7 +122,7 @@ export function preparePrRelease(): (feature: string) => void {
     }
     console.log(`[pr-release] 公共服务器 ${report.publicServer.serverBase} · ${version} 已核验`);
     console.log(
-      `[pr-release] 鸿蒙 APP ${report.harmony.downloadUrl} · SHA-256 ${report.harmony.sha256}`,
+      `[pr-release] 鸿蒙 ZIP ${report.harmony.archive.downloadUrl} · SHA-256 ${report.harmony.archive.sha256}`,
     );
     console.log(`[pr-release] APK ${report.publicServer.downloadUrl} · SHA-256 ${report.sha256}`);
     console.log(
