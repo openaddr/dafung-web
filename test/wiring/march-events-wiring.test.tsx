@@ -465,7 +465,7 @@ it("长停后点左席或在途国号按可见步定位", async () => {
   expect(button(TESTIDS.seatLocate(0)).getAttribute("aria-label")).toContain("锦囊 1 张");
 });
 
-it("急行千里和英姿掷骰前可查，双箭只累加已出急行令，结束出牌后按合计行军", async () => {
+it("掷骰前可查急行千里和八面威风，双箭只累加已出急行令，结束出牌后按合计行军", async () => {
   const { rail, time, plant } = await startSixStepTurn();
   plant([
     { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingJinnang", round: 8, turnNumber: 15 },
@@ -479,7 +479,7 @@ it("急行千里和英姿掷骰前可查，双箭只累加已出急行令，结�
   expect(host.querySelector(".seat-order")).toBeNull();
   click(TESTIDS.jinnangToggle);
   const plan = () => rail.querySelector('[aria-label="行军准备"]')?.textContent;
-  expect(plan()).toMatch(/英姿.*1–8.*行军时.*急行千里\+1/);
+  expect(plan()).toMatch(/八面威风.*1–8.*行军时.*急行千里\+1/);
   expect(plan()).not.toContain("急行令");
   expect(rail.querySelector('[aria-label^="掷骰 "]')).toBeNull();
   setSnapPin(false);
@@ -840,7 +840,7 @@ it.each(["回都", "成交"])("%s接额外回合，提前选牌即落位，铜�
   expect(controller.seatView.jinnang?.targets?.selected).toEqual([1]);
 });
 
-it("回都补给和摸牌分列，岁俸由席位读屏合计，接出急行令只替换摸牌", async () => {
+it("回都补给和摸牌分列，细水长流由席位读屏合计，接出急行令只替换摸牌", async () => {
   changeMotion("reduce");
   const { time, plant, capital } = await startLastSeat();
   plant([
@@ -858,15 +858,15 @@ it("回都补给和摸牌分列，岁俸由席位读屏合计，接出急行令�
   const own = host.querySelector(`[data-testid="${TESTIDS.seatSelf}"]`)!;
   expect(own.textContent).toContain("+1000 两");
   const reading = () => button(TESTIDS.seatLocate(0)).getAttribute("aria-label");
-  expect(reading()).toContain("岁俸到账 8 两");
-  expect(own.textContent).not.toContain("岁俸");
+  expect(reading()).toContain("细水长流到账 8 两");
+  expect(own.textContent).not.toContain("细水长流");
   expect(own.querySelector(".seat-draw")?.textContent).toBe("+2");
   expect(own.querySelector(".seat-order")).toBeNull();
   click(TESTIDS.jinnangCard("急行令"));
   click(TESTIDS.actionbarPlay);
   await time.settle();
   expect(own.textContent).toContain("+1000 两");
-  expect(reading()).toContain("岁俸到账 8 两");
+  expect(reading()).toContain("细水长流到账 8 两");
   expect(own.querySelector(".seat-draw")).toBeNull();
   expect(own.querySelector(".seat-order")?.textContent).toBe("+2");
 });
@@ -1171,7 +1171,7 @@ it("定位本席时，前一席驻跸仍按行军进度揭晓，退场后可查�
   setSnapPin(false);
   click(TESTIDS.actionButton("skip"));
   await time.settle();
-  // 在选技前核对回都补给与轮末收入，下一回合可能另有岁俸。
+  // 在选技前核对回都补给与轮末收入，下一回合可能另有细水长流。
   expect(controller.seatView.snapshot.players[1].cash).toBe(4615);
   await confirmRoundSkill(controller, time);
   expect(controller.seatView.snapshot).toMatchObject({

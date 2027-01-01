@@ -101,7 +101,8 @@ export function tradeResult(visible: PublicAction): BoardTrade | null {
   const lossIncome = receipts.flatMap((row) => {
     if (row.kind !== "notice" || !row.trigger?.loss || row.trigger.loss.payment !== trade.payment)
       return [];
-    if (row.figure?.kind !== "money" || row.seat === null) throw new Error("渔利缺少收款席或金额");
+    if (row.figure?.kind !== "money" || row.seat === null)
+      throw new Error(`${row.trigger.name}缺少收款席或金额`);
     return [{ seat: row.seat, skill: row.trigger.name, amount: row.figure.amount }];
   });
   return {
@@ -202,7 +203,7 @@ export function useBoardTrade(
     action && (!progress || action.id <= progress.actionId)
       ? tradeResult(visibleStrikeAction(action, playback, progress?.seq))
       : null;
-  // 同一笔货款可同时触发多席渔利。只有最后一枚归账才开始读秒，不等轮末守城收益。
+  // 同一笔货款可同时触发多席渔翁得利。只有最后一枚归账才开始读秒，不等轮末守城收益。
   const receiving =
     action &&
     result?.kind === "paid" &&

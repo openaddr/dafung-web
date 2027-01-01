@@ -244,7 +244,7 @@ export const EVENT_TIERS = {
   skillFired: {
     fold: "must-fold",
     fx: "presented",
-    why: "触发成功后更新该玩家的技能冷却，渔利按付款席计次，公开技名",
+    why: "触发成功后更新该玩家的技能冷却，渔翁得利按付款席计次，公开技名",
   },
   skillActivated: {
     fold: "must-fold",

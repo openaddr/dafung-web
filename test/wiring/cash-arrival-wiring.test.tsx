@@ -47,6 +47,7 @@ import {
   setCash,
   setDefense,
 } from "@dafung/core/engine/planter";
+import { skillById } from "@dafung/core/engine/skills";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import type { Window as HappyDomWindow } from "happy-dom";
 import { act } from "react";
@@ -252,7 +253,7 @@ function closeRound(engine: GameEngine) {
 
 const modes = ["no-preference", "reduce"];
 it.each(modes)(
-  "掷金和深沟高垒同拨归账，各席依次显示自身技名，三席八笔只响一声（%s）",
+  "六六大顺和车水马龙同拨归账，各席依次显示自身技名，三席八笔只响一声（%s）",
   async (motion) => {
     device().prefersReducedMotion = motion;
     const engine = makeEngine();
@@ -305,14 +306,14 @@ it.each(modes)(
   },
 );
 
-it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只响一次，首批追平 %s", async (snap) => {
+it.each([false, true])("车水马龙逐城入账，每次行军每位城主只响一次，首批追平 %s", async (snap) => {
   device().prefersReducedMotion = "reduce";
   const engine = makeEngine(["魏", "蜀", "吴", "晋"]);
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
   engine.gainSkill(0, "yingzi");
   for (const owner of [1, 2]) engine.gainSkill(owner, "shengougolei");
   for (const owner of [1, 2, 3]) giveJinnang(engine, owner, ["半路杀出"]);
-  // 蜀先连放三城，吴、晋放行后再遇蜀。晋没有深沟高垒。
+  // 蜀先连放三城，吴、晋放行后再遇蜀。晋没有车水马龙。
   const owners = [1, 1, 1, 2, 3, 1];
   for (const [index, owner] of owners.entries()) {
     grantProperty(engine, owner, engine.board.at(index + 1).propertyId, 1);
@@ -370,7 +371,7 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
   expect(cues).toEqual([snap ? 0 : 1, 1, 1, 2, 2, 2, 3]);
 });
 
-it.each(modes)("紧邻两次岁俸合计供席位读屏，逐回合实收仍能分查（%s）", async (motion) => {
+it.each(modes)("细水长流连续到账，读屏报合计，收支分回合（%s）", async (motion) => {
   device().prefersReducedMotion = motion;
   const engine = makeEngine();
   const holders = motion === "reduce" ? [1] : [0, 2];
@@ -396,8 +397,8 @@ it.each(modes)("紧邻两次岁俸合计供席位读屏，逐回合实收仍能�
       group.actions.flatMap((action) => seatCashEntries(seat, board, group, action, log)),
     );
     expect(entries).toMatchObject([
-      { turn: 2, reason: "岁俸", amount: 8 },
-      { turn: 1, reason: "岁俸", amount: 8 },
+      { turn: 2, reason: "细水长流", amount: 8 },
+      { turn: 1, reason: "细水长流", amount: 8 },
     ]);
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "suifeng",
@@ -408,7 +409,7 @@ it.each(modes)("紧邻两次岁俸合计供席位读屏，逐回合实收仍能�
   expect(view.played).not.toContain("coin");
 });
 
-it("岁俸之间触发掷金，原骰与实收立即可见，后续岁俸不排队补演", async () => {
+it("两次细水长流之间触发六六大顺，原骰与实收立即可见，后续细水长流不排队补演", async () => {
   device().prefersReducedMotion = "reduce";
   const engine = makeEngine();
   engine.gainSkill(0, "suifeng");
@@ -439,7 +440,7 @@ it("岁俸之间触发掷金，原骰与实收立即可见，后续岁俸不排�
   expect(useFxStore.getState().seatSkills.get(0)).toBeUndefined();
 });
 
-it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时按剩余收入归账", async (mode) => {
+it.each(["在途", "撤回"])("回都补给与下席细水长流同拨，补给%s时按剩余收入归账", async (mode) => {
   const engine = startPlaying();
   const seat = engine.roundAnchor;
   const next = (seat + 1) % engine.players.length;
@@ -465,7 +466,7 @@ it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时�
   expect(view.played).toEqual(mode === "在途" ? ["coin"] : []);
 });
 
-it("跨回合的攻陷分银和岁俸各 8 两，岁俸原位更新，分银抵达时才响", async () => {
+it("跨回合的攻陷分银和细水长流各 8 两，细水长流原位更新，分银抵达时才响", async () => {
   const engine = makeEngine();
   using view = mountPresentation({
     board: engine.board,
@@ -543,7 +544,7 @@ it("连续横征遇途中静音，恢复后只响新交接且换一条录音", a
   expect(last).not.toBe(first);
 });
 
-it.each(modes)("横征只响交接，三席渔利按首次失去银子的对手分列（%s）", async (motion) => {
+it.each(modes)("横征只响交接，三席渔翁得利按首次失去银子的对手分列（%s）", async (motion) => {
   device().prefersReducedMotion = motion;
   const engine = makeEngine();
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
@@ -1212,7 +1213,7 @@ it.each(["起飞前", "飞行中"])("成交卖家%s滚出左翼，立即交接�
   }
   expect(view.cash(seller).balance).toBe(engine.players[seller].cash);
   expect(view.cash(buyer).balance).toBe(engine.players[buyer].cash);
-  expect(entries().find(({ reason }) => reason === "得陇望蜀")).toMatchObject({
+  expect(entries().find(({ reason }) => reason === skillById("delongwangshu").name)).toMatchObject({
     amount: 75,
     receipts: [{ kind: "trade", buyerSeat: buyer, sellerSeat: seller }],
   });

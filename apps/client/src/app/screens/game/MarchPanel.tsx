@@ -1,7 +1,7 @@
 import type { Board } from "@dafung/core/engine/board";
 import { DEFAULT_DIE_FACES } from "@dafung/core/engine/dice";
 import { formatMoney } from "@dafung/core/engine/money";
-import { skillById, skillDieFaces } from "@dafung/core/engine/skills";
+import { skillById, skillDieFaces, YINGZI_SKILL_ID } from "@dafung/core/engine/skills";
 import { trendMarchBonus } from "@dafung/core/engine/trend-march";
 import { addMarchOrder, addMarchSkill, type MarchBonus } from "@app/fx/march-bonuses";
 import { useFxStore } from "@app/fx/fxStore";
@@ -44,7 +44,8 @@ export function pendingMarchOrder(turn: PublicActionGroup | undefined, snapshot:
     addMarchSkill(bonuses, activeIndex, skillId);
   if (trendSteps > 0) bonuses.push({ kind: "trend", steps: trendSteps });
   const faces = skillDieFaces(snapshot, activeIndex);
-  const dieRange = faces === DEFAULT_DIE_FACES ? "" : `英姿 1–${faces} 点`;
+  const dieRange =
+    faces === DEFAULT_DIE_FACES ? "" : `${skillById(YINGZI_SKILL_ID).name} 1–${faces} 点`;
   const applied = marchBonusText(orders);
   const automatic = bonuses.length ? `行军时 ${marchBonusText(bonuses)}` : "";
   const text = [dieRange, applied, automatic].filter(Boolean).join(" · ");

@@ -9,7 +9,7 @@ const roundStarted = eventFrame("roundStarted");
 
 async function playDraft(firstSeat: number) {
   const room = await openHeadlessTestRoom([], (game) => {
-    game.dice.setRngState(2); // 两席都见岁俸，各自另有其他席未见过的候选。
+    game.dice.setRngState(2); // 两席都见细水长流，各自另有其他席未见过的候选。
     const held = [
       ["kongchengji", "yuli", "zhijin"],
       ["kongchengji", "yuli", "zhijin"],

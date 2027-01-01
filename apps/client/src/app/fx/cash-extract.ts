@@ -4,6 +4,7 @@ import type { CityRewardReceipt } from "@dafung/core/engine/city-damage";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import type { TreasureRecord } from "@dafung/core/engine/player-record";
+import { skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import {
   addReward,
@@ -338,7 +339,7 @@ export function createCashExtractor(
         cash: ev.delta,
       };
       income.cue = skill;
-      // 得陇望蜀只认本次实际入手的珍宝。
+      // 招财进宝只认本次实际入手的珍宝。
       if (gain) {
         skill.source = { kind: "treasure", treasure: gain.treasure };
         if (gain.transfer?.kind === "treasureTraded") {
@@ -379,7 +380,7 @@ export function createCashExtractor(
         if (!marchWaves.has(roll)) marchWaves.set(roll, {});
         cash.sound = { ...cash.sound, marchWave: marchWaves.get(roll) };
         if (next.moment === "MarchPassedCity") {
-          if (!next.propertyId) throw new Error("深沟高垒收入缺少途经城池");
+          if (!next.propertyId) throw new Error(`${skillById(next.skillId).name}收入缺少途经城池`);
           const tileIndex = tileIndexOfProperty(state.board, next.propertyId);
           skill.source = {
             kind: "city",

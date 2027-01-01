@@ -308,7 +308,7 @@ class PublicActionCursor {
       trades = transfers.trades;
       skillIncomes = collectSkillIncomes(state, events, transfers);
     }
-    // 买家先得宝、再触发得陇望蜀，最后收到成交回执。以同一次得宝为起点，保留此前的升级和变卖。
+    // 买家先得宝、再触发招财进宝，最后收到成交回执。以同一次得宝为起点，保留此前的升级和变卖。
     const tradedTreasures = new Set(trades.values());
     const deliveries = new Map<TreasureRecord, { before: CitySettlementReadout; seq: number }>();
     const recordHand =
@@ -542,7 +542,7 @@ class PublicActionCursor {
           reveal(dismantle);
           dismantle = undefined;
         }
-        // 同批收到横征实收时，汇总款已按实扣前余额遮住变化（含处变不惊、未含渔利）。
+        // 同批收到横征实收时，汇总款已按实扣前余额遮住变化（含处变不惊、未含渔翁得利）。
         // 对齐时不能再扣回同一张牌的技能。只有宣布、尚在待答时仍单独揭晓处变不惊。
         if (
           event.kind === "cashChanged" &&

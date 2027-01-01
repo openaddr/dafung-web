@@ -85,7 +85,7 @@ it("百业兴旺的补牌让二级郡城值得选公道买卖", () => {
   expect(active.buyer.cash).toBe(3_400);
 });
 
-it("城主靠公道成交与渔利恰好达标，买家无力清偿的高报价不能算作实收", () => {
+it("城主靠公道成交与渔翁得利恰好达标，买家无力清偿的高报价不能算作实收", () => {
   const { game, seller, owner, buyer } = visit(["新鲜的荔枝"], 4);
   setCash(game, seller, 14_385);
   setCash(game, game.activeIndex, 610);

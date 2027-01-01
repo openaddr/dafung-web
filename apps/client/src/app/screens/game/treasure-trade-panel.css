@@ -391,7 +391,7 @@
   outline: 2px solid var(--color-gold-bright);
 }
 
-/* 跟随原货款的列宽换行，多席渔利不向两翼撑开成交牌。 */
+/* 跟随原货款的列宽换行，多席触发「渔翁得利」时不向两翼撑开成交牌。 */
 .trade-recipients {
   width: 0;
   min-width: 100%;

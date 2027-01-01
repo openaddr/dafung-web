@@ -63,7 +63,7 @@ function visibleCashAction(
     if (row.kind === "landingCash" && row.reason === "supply")
       return !supplies.some((item) => item.seat === row.seat && item.turn === row.turn);
     if (row.kind !== "notice" || row.figure?.kind !== "money") return true;
-    // 都城失守先扣银、再派渔利，最后分池。合并揭晓城池奖励时不能继续扣回此前的技能实收。
+    // 都城失守先扣银、再派渔翁得利，最后分池。合并揭晓城池奖励时不能继续扣回此前的技能实收。
     const payment = row.trigger?.loss?.payment;
     if (payment?.kind === "cashChanged" && payment.cityCashLoss)
       return shown.receipts.some(

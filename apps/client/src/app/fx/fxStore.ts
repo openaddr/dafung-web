@@ -181,7 +181,7 @@ export interface PublicCardsFx extends Omit<PublicCardsCue, "kind" | "retire"> {
 /** 同席只有一行技名。保留正在展示的回执和本席随后到账的技能。 */
 type SeatSkillFx = SeatSkillCue & {
   id: number;
-  /** 本席已交给技能提示的每笔实收。岁俸虽合并读出，各笔仍保留独立行号。 */
+  /** 本席已交给技能提示的每笔实收。细水长流虽合并读出，各笔仍保留独立行号。 */
   cashSeqs: readonly number[];
   /** 只在原副行切换来源和技名，两者共用一次停留，金额始终可见。 */
   showingSource?: boolean;
@@ -192,7 +192,7 @@ function skillCashSeqs(cue: SeatSkillCue): number[] {
   return cue.kind === "passiveSkill" && cue.cashSeq !== undefined ? [cue.cashSeq] : [];
 }
 
-/** 随机应变换入岁俸时仍要提示换技。只合并已经到账的岁俸。 */
+/** 随机应变换入细水长流时仍要提示换技。只合并已经到账的细水长流。 */
 export function isSalaryIncome(
   cue: SeatSkillCue,
 ): cue is PassiveSkillCue & { skillId: "suifeng"; cash: number } {
@@ -1189,7 +1189,7 @@ export const useFxStore = create<FxState>()(
       const display = (fx: SeatSkillFx) =>
         set((s) => ({ seatSkills: new Map(s.seatSkills).set(seat, fx) }));
       const current = get().seatSkills.get(seat);
-      // 岁俸不排队。同一次停留只更新合计，其他技能随时接替它。
+      // 细水长流不排队。同一次停留只更新合计，其他技能随时接替它。
       if (current && isSalaryIncome(cue)) {
         if (isSalaryIncome(current))
           display({
@@ -1211,7 +1211,7 @@ export const useFxStore = create<FxState>()(
       function show(active: SeatSkillCue, pending: readonly SeatSkillCue[]) {
         const id = nextId++;
         const source = active.kind === "passiveSkill" && active.source;
-        // 失银额与渔利实收可能同数，先点明本席得利，再回指失银者。
+        // 失银额与渔翁得利实收可能同数，先点明本席得利，再回指失银者。
         const showingSource = !!source && source.kind !== "loss";
         const cashSeqs = [active, ...pending].flatMap(skillCashSeqs);
         display({ ...active, id, pending, showingSource, cashSeqs });

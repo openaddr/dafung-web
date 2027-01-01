@@ -104,7 +104,7 @@ export const EFFECTS: Record<string, EffectFn> = {
   },
   // ── 技能扩展内容包(#1145,spec #1144 拆票 A/五):城池与锦囊被动 ──
 
-  /** 访客实际离开己城时，城主获得银两(#1145 深沟高垒)。params: { amount } */
+  /** 访客实际离开己城时，城主获得银两(#1145 车水马龙)。params: { amount } */
   cashOnOwnCityPassed: (engine, ctx, params) => {
     if (ctx.ownerSeat !== ctx.owner) return false;
     engine.grantSkillCash(ctx.owner, req(params, "amount"), ctx);

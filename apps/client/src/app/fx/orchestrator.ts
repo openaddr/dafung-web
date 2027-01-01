@@ -173,7 +173,7 @@ export async function present(
   const flyPend: CashFlights = new Map();
   const tradeFlights: Promise<void>[] = [];
   const waitForCardBeat = (stop: PlaybackSignal = queueSignal) => {
-    // 下一次主行动才交接，留给同组渔利与汇总款并发。跨批共用这次抵达或撤回。
+    // 下一次主行动才交接，留给同组渔翁得利与汇总款并发。跨批共用这次抵达或撤回。
     const { levyArrival } = publicCardsTiming;
     if (levyArrival) {
       delete publicCardsTiming.levyArrival;
@@ -383,7 +383,7 @@ export async function present(
       case "supplyRain": {
         const { playerId, from, amount, sound } = ev;
         const supply = ev.kind === "supplyRain";
-        // 货款先到。同笔实付触发的渔利同时起飞，各席独立归账，整拨只等一次。
+        // 货款先到。同笔实付触发的渔翁得利同时起飞，各席独立归账，整拨只等一次。
         if (sound && sound !== "pay" && sound.sellerCash) {
           flushFlies(deferSync);
           if (strikeSignal.aborted) break;

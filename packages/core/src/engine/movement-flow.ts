@@ -90,7 +90,7 @@ export function rollAndMove(g: GameEngine): string | void {
   const mover = g.activePlayer;
   g.dispatchMoment("BeforeMarch", { subject: g.activeIndex }); // 时机·BeforeMarch:掷骰前(行军加成挂点)
   g.dispatchMoment("BeforeRoll", { subject: g.activeIndex }); // 时机·BeforeRoll:掷骰前、BeforeMarch 之后(骰子机制系技能挂点,与 BeforeMarch 的语义区分见 timing.ts)
-  const roll = g.dice.roll(skillDieFaces(g, g.activeIndex)); // 面数查询口单源(#1390):持英姿者八面
+  const roll = g.dice.roll(skillDieFaces(g, g.activeIndex)); // 持有「八面威风」时掷八面骰。
   g.lastRoll = roll;
   const bonus = g.takeMarchBonus() + trendMarchBonus(g.trend);
   const steps = roll.die + bonus;

@@ -71,7 +71,7 @@ function readPayments(
           add(`${key}/${item.kind}/${item.seat}`, cityTitles[item.kind], [item], {
             combined: "city",
           });
-          // 分池与即时奖励回填在城损行，实扣触发的渔利却先于分池结算。
+          // 分池与即时奖励回填在城损行，实扣触发的渔翁得利却先于分池结算。
           if (item.kind === "capitalLoss" && row.payment)
             for (const entry of receipts)
               if (entry.kind === "notice" && entry.trigger?.loss?.payment === row.payment)
@@ -86,7 +86,7 @@ function readPayments(
         add(key, row.reason === "supply" ? "都城补给" : "商市行情", receiptCash(row));
         break;
       case "notice": {
-        // 先付清才得宝，银行债也先实扣再派渔利。补发的付款行只提前到本笔触发前。
+        // 先付清才得宝，银行债也先实扣再派渔翁得利。补发的付款行只提前到本笔触发前。
         const gain = row.trigger?.gain?.transfer;
         const cause = gain?.kind === "treasureTraded" ? gain : row.trigger?.loss?.payment;
         if (cause?.kind === "treasureTraded" || cause?.kind === "bankruptcySettled") {

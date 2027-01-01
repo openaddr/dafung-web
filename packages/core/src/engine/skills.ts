@@ -11,7 +11,7 @@ import type { GameMoment, MomentStage } from "./timing";
 // packages/core/src/engine/effects.ts 注册表)+ 纯数据参数(params)」;派发器统一在 authority.ts dispatchMoment。
 export interface TriggerSkill {
   id: string; // 唯一 id(如 "zhijin";同时是玩家持技的冷却键)
-  name: string; // 技名(如 "掷金";UI 技名 chips 与规则页用,#358;纯展示,不参与判定)
+  name: string; // 技名(如 "六六大顺";UI 技名 chips 与规则页用,#358;纯展示,不参与判定)
   desc: string; // 技效说明(玩家可见;卡面技能区和技能全览消费;#604 每技自带)
   stage: MomentStage;
   when: GameMoment; // 触发时机(查 packages/core/src/engine/timing.ts)
@@ -39,12 +39,12 @@ export type ActiveSkillDef = {
   | { target: "hand"; kind: "exchange" }
 );
 
-/** 静态被动(#1390 英姿首例):无时机、无结算、无冷却——持有即恒常改一条**推导值**
+/** 静态被动(#1390 八面威风首例):无时机、无结算、无冷却——持有即恒常改一条**推导值**
  *  (现役唯一=骰面数,查询口 skillDieFaces 单源推导,不入快照/不经派发/无快照双源)。
  *  与时机驱动的被动技共用牌面类型。 */
 export interface StaticSkillDef {
   id: string; // 唯一(查询口按 id 判持有,如 skillDieFaces 判 yingzi)
-  name: string; // 英姿(卡面/全览/手册展示,#358)
+  name: string; // 八面威风(卡面/全览/手册展示,#358)
   desc: string; // 技效说明(玩家可见;#604 每技自带)
 }
 
@@ -79,7 +79,7 @@ export const SKILLS: SkillDef[] = [
   // ── 被动技(时机驱动)──
   {
     id: "yuli",
-    name: "渔利",
+    name: "渔翁得利",
     desc: "每轮每名对手首次失去银子时，你获得 15 两。主动支出不计。",
     when: "CashLost",
     stage: "during",
@@ -89,7 +89,7 @@ export const SKILLS: SkillDef[] = [
   },
   {
     id: "zhijin",
-    name: "掷金",
+    name: "六六大顺",
     desc: "任一玩家行军掷出 6 点时，你获得 50 两。",
     when: "DieRolled",
     stage: "during",
@@ -99,7 +99,7 @@ export const SKILLS: SkillDef[] = [
   },
   {
     id: "delongwangshu",
-    name: "得陇望蜀",
+    name: "招财进宝",
     desc: "每得一件珍宝，你获得 75 两。",
     when: "TreasureGained",
     stage: "during",
@@ -109,7 +109,7 @@ export const SKILLS: SkillDef[] = [
   },
   {
     id: "shengougolei",
-    name: "深沟高垒",
+    name: "车水马龙",
     desc: "对手每经过你的一座城池，你获得 30 两。",
     when: "MarchPassedCity",
     stage: "during",
@@ -151,7 +151,7 @@ export const SKILLS: SkillDef[] = [
   },
   {
     id: "suifeng",
-    name: "岁俸",
+    name: "细水长流",
     desc: "任一玩家的回合开始时，你获得 8 两。",
     when: "TurnStart",
     stage: "during",
@@ -162,7 +162,7 @@ export const SKILLS: SkillDef[] = [
   // ── 被动技(常驻)：skillDieFaces 按持有状态推导骰面数。 ──
   {
     id: "yingzi",
-    name: "英姿",
+    name: "八面威风",
     desc: "你的骰子改为八面骰。",
   },
   // ── 主动技(出牌阶段手动,#188 档 3)──
@@ -202,12 +202,12 @@ export function activeSkillById(id: string): ActiveSkillDef {
   return skill;
 }
 
-// ── 骰面数查询口(#1390 英姿;掷骰面数唯一单源)──
+// ── 骰面数查询口(#1390 八面威风;掷骰面数唯一单源)──
 
-/** 英姿技 id(面数推导的持有判据;与 SKILLS 表条目同源,常量供查询口与测试引用)。 */
+/** 八面威风的技能 id(面数推导的持有判据;与 SKILLS 表条目同源,常量供查询口与测试引用)。 */
 export const YINGZI_SKILL_ID = "yingzi";
 
-/** 持有英姿的玩家在行军、拼点和探宝时使用八面骰。 */
+/** 持有八面威风的玩家在行军、拼点和探宝时使用八面骰。 */
 export function skillDieFaces(
   e: { readonly players: readonly Pick<Player, "heldSkills">[] },
   seat: number,

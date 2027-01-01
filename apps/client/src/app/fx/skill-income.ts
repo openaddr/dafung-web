@@ -2,6 +2,7 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
+import { skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
 import { nextReceiptIndex } from "./settlement-receipt";
 import type { PassiveSkillCue } from "./presentation";
@@ -35,6 +36,16 @@ export interface SkillIncome {
 
 export type SkillIncomes = ReadonlyMap<Cash, SkillIncome>;
 
+interface PendingSale {
+  seat: number | null;
+  turn: number;
+  pending: { cash: Cash; trigger: Trigger }[];
+}
+
+function missingBankSettlement(sale: PendingSale): Error {
+  return new Error(`${skillById(sale.pending[0].trigger.skillId).name}缺少银行清偿回执`);
+}
+
 function cashLoss(state: SeatPresentationState, payment: PaymentEvent): CashLoss {
   const seat =
     payment.kind === "treasureTraded" ? payment.buyerSeat : eventSeat(state.players, payment);
@@ -60,13 +71,7 @@ export function collectSkillIncomes(
   const incomes = new Map<Cash, SkillIncome>();
   let gained: Extract<GameEvent, { kind: "treasureGained" }> | undefined;
   let loss: CashLoss | undefined;
-  let sale:
-    | {
-        seat: number | null;
-        turn: number;
-        pending: { cash: Cash; trigger: Trigger }[];
-      }
-    | undefined;
+  let sale: PendingSale | undefined;
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     if (event.kind === "trendContestChanged") continue;
@@ -93,7 +98,7 @@ export function collectSkillIncomes(
         if (trigger.moment === "CashLost") {
           if (sale && sale.turn === event.turn) sale.pending.push({ cash: event, trigger });
           else if (loss && loss.payment.turn === event.turn) incomes.set(event, { trigger, loss });
-          else throw new Error("渔利缺少触发付款回执");
+          else throw new Error(`${skillById(trigger.skillId).name}缺少触发付款回执`);
           continue;
         }
         if (trigger.moment === "TreasureGained") {
@@ -103,7 +108,7 @@ export function collectSkillIncomes(
             item.turn !== event.turn ||
             item.round !== event.round
           )
-            throw new Error("得陇望蜀缺少得宝回执");
+            throw new Error(`${skillById(trigger.skillId).name}缺少得宝回执`);
           const gain = {
             seat: eventSeat(state.players, item),
             treasure: item.treasure,
@@ -122,7 +127,7 @@ export function collectSkillIncomes(
         event.turn !== sale.turn ||
         event.amountPaid <= 0
       )
-        throw new Error("渔利缺少银行清偿回执");
+        throw missingBankSettlement(sale);
       const paid = cashLoss(state, event);
       for (const { cash, trigger } of sale.pending) incomes.set(cash, { trigger, loss: paid });
     }
@@ -140,6 +145,6 @@ export function collectSkillIncomes(
         ? cashLoss(state, event)
         : undefined;
   }
-  if (sale && sale.pending.length) throw new Error("渔利缺少银行清偿回执");
+  if (sale && sale.pending.length) throw missingBankSettlement(sale);
   return incomes;
 }

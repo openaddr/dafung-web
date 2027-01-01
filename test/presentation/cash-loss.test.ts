@@ -14,6 +14,7 @@ import {
   setDefense,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
+import { skillById } from "@dafung/core/engine/skills";
 import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { grantIncomeCity } from "../city-route";
 import { finishSetupWithoutJinnang, makeEngine, makeThreeSeatGame } from "../guanzhong-opening";
@@ -28,7 +29,7 @@ function income(actions: PublicActions, game: GameEngine, seat: number) {
     .flatMap((group) =>
       group.actions.flatMap((action) => seatCashEntries(seat, board, group, action, log)),
     )
-    .filter(({ reason }) => reason === "渔利");
+    .filter(({ reason }) => reason === skillById("yuli").name);
 }
 
 function compareIncome(game: GameEngine, actions: PublicActions, seat: number, expected: object) {
@@ -59,7 +60,7 @@ function compareIncome(game: GameEngine, actions: PublicActions, seat: number, e
   return gains;
 }
 
-it("第二张横征缺实扣时，渔利不能借用前一张的实付", () => {
+it("第二张横征缺实扣时，渔翁得利不能借用前一张的实付", () => {
   const game = makeThreeSeatGame();
   armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(game, 0, ["横征暴敛", "横征暴敛"]);
@@ -72,11 +73,11 @@ it("第二张横征缺实扣时，渔利不能借用前一张的实付", () => {
   const broken = first.concat(
     second.filter((event) => event.kind !== "cashChanged" || event.seat !== 1),
   );
-  expect(() => extractBatchEvents(game, broken)).toThrow(/渔利缺少/);
-  expect(() => new PublicActions().accept(game, broken)).toThrow(/渔利缺少/);
+  expect(() => extractBatchEvents(game, broken)).toThrow(/渔翁得利缺少/);
+  expect(() => new PublicActions().accept(game, broken)).toThrow(/渔翁得利缺少/);
 });
 
-it("先付横征再因对手向银行清偿触发渔利，入账与归座均指向后到的清偿", () => {
+it("先付横征再因对手向银行清偿触发渔翁得利，入账与归座均指向后到的清偿", () => {
   const game = makeEngine();
   armPhase(game, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang", turnNumber: 1 });
   game.gainSkill(1, "yuli");
@@ -102,7 +103,7 @@ it("先付横征再因对手向银行清偿触发渔利，入账与归座均指�
   expect(gains).toMatchObject([{ seat: 1, cash: 15, source: { guohao: "魏", amount: 100 } }]);
 });
 
-it.each(["洗回", "无牌"])("公道买卖后百业兴旺补牌遇%s，渔利仍指回本次成交", (mode) => {
+it.each(["洗回", "无牌"])("公道买卖后百业兴旺补牌遇%s，渔翁得利仍指回本次成交", (mode) => {
   const game = makeThreeSeatGame();
   armPhase(game, { phase: "Playing", round: 8, activeIndex: 0, turnPhase: "Roll", turnNumber: 1 });
   armFirstTrend(game, "百业兴旺");
@@ -129,7 +130,7 @@ it.each(["洗回", "无牌"])("公道买卖后百业兴旺补牌遇%s，渔利�
   expect(gains).toMatchObject([{ seat: 2, cash: 15, source: { guohao: "魏", amount: 100 } }]);
 });
 
-it("投石攻陷都城只按城主实扣触发渔利，查账仍能打开原城", () => {
+it("投石攻陷都城只按城主实扣触发渔翁得利，查账仍能打开原城", () => {
   const game = makeThreeSeatGame();
   finishSetupWithoutJinnang(game);
   armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });

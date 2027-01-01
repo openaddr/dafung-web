@@ -154,7 +154,7 @@ it("首次选技时单张即可绘制，换牌或卸载后迟到的解码不改�
     if (old !== fire) expect(cardPaints.has(old)).toBe(false);
     act(() => show("suifeng"));
     act(() => root.render(null));
-    await act(async () => stale.reject(new Error("岁俸解码失败")));
+    await act(async () => stale.reject(new Error("细水长流解码失败")));
     expect(useGameStore.getState().hint).toBeNull();
   } finally {
     act(() => root.unmount());

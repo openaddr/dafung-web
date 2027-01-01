@@ -790,7 +790,7 @@ it.each([
       "蜀都城，1 级，防御 0／40",
     );
     expect(q(el, TESTIDS.seatCash(1))!.textContent).toBe(String(remaining));
-    // 都城只分实扣，扣防的即时奖励另列，不能拿魏的合计或渔利来填分池。
+    // 都城只分实扣，扣防的即时奖励另列，不能拿魏的合计或渔翁得利来填分池。
     expect(strikeReadings(el, tile)).toEqual([
       cash === 101 ? "蜀−50 两魏+50 两魏+5 两" : "蜀失去 0 两魏+5 两",
     ]);
@@ -802,13 +802,13 @@ it.each([
     expect(attacker.textContent).toContain(reward);
     if (cash === 101) {
       expect(q(el, TESTIDS.seatLocate(0))!.getAttribute("aria-description")).toContain(
-        "渔利 +15 两，达标待结算，现金 15005 两",
+        "渔翁得利 +15 两，达标待结算，现金 15005 两",
       );
-      expect(attacker.textContent).toContain("渔利+15");
+      expect(attacker.textContent).toContain("渔翁得利+15");
       await clock.advance(CITY_STRIKE.feedbackMs / 2);
       expect(attacker.textContent).toContain("辽东失守");
       expect(attacker.textContent).not.toContain("蜀−50");
-    } else expect(attacker.textContent).not.toContain("渔利");
+    } else expect(attacker.textContent).not.toContain("渔翁得利");
     expect(q(el, TESTIDS.jinnangToggle)!.getAttribute("aria-selected")).toBe("true");
     click(el.querySelector(TESTIDS.city(tile))!);
     const history = () => q(el, SCROLL_TESTIDS.tileDetailScroll)!.textContent;
