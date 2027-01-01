@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { version as androidSource } from "../../apps/client/src-tauri/tauri.conf.json";
 import { version as harmonySource } from "../../apps/client/harmony/tauri.conf.json";
 import { harmonyVersion } from "../../scripts/harmony-version";
-import { publishReleaseAssets } from "../../scripts/release";
+import { publishedHarmonyApp, publishReleaseAssets } from "../../scripts/release";
 
 test("原生版本名共用根声明，升级码跨月递增且拒绝进位重号", () => {
   const client = resolve(import.meta.dir, "../../apps/client");
@@ -52,9 +52,11 @@ afterEach(() => {
 function fixture(local?: string, remote?: string) {
   const root = mkdtempSync(join(tmpdir(), "dafung-release-assets-"));
   roots.push(root);
-  const apk = join(root, APK.name);
-  const archive = join(root, SERVER.name);
-  const app = join(root, APP.name);
+  const out = join(root, "tmp/release", COMMIT);
+  mkdirSync(out, { recursive: true });
+  const apk = join(out, APK.name);
+  const archive = join(out, SERVER.name);
+  const app = join(out, APP.name);
   writeFileSync(app, "app");
   writeFileSync(apk, "apk");
   writeFileSync(archive, "server archive");
@@ -84,6 +86,7 @@ function fixture(local?: string, remote?: string) {
   const run = (argv: string[]) => {
     const [program, command, endpoint] = argv;
     const method = argv[argv.indexOf("--method") + 1];
+    if (program === "jj" && command === "workspace" && endpoint === "root") return root;
     if (program === "git" && command === "tag") {
       if (endpoint === "--list") return local ? TAG : "";
       writes.push("tag");
@@ -137,6 +140,12 @@ function fixture(local?: string, remote?: string) {
   };
   const harmony = { path: app, version: VERSION, size: APP.size, sha256: APP.digest.slice(7) };
   return {
+    readApp: () => publishedHarmonyApp(VERSION, run),
+    saveReport: (delivery: object) =>
+      writeFileSync(
+        join(out, "report.json"),
+        JSON.stringify({ ...apkReport, commit: COMMIT, ...delivery }),
+      ),
     writes,
     versionChecks,
     app,
@@ -180,6 +189,23 @@ function fixture(local?: string, remote?: string) {
     archive,
   };
 }
+
+test("AppTest 拒绝草稿，正式发布后只读取与回执和 GitHub 完全相同的鸿蒙原包", async () => {
+  const host = fixture();
+  await host.publish(true);
+  expect(host.readApp).toThrow("未正式发布");
+  host.saveReport(await host.publish(false));
+  const writes = host.writes.slice();
+  expect(host.readApp().bytes.toString()).toBe("app");
+  writeFileSync(host.app, "bad");
+  expect(host.readApp).toThrow("不一致");
+  writeFileSync(host.app, "app");
+  host.release.assets = host.release.assets.map((asset) =>
+    asset.name === APP.name ? { ...asset, digest: APK.digest } : asset,
+  );
+  expect(host.readApp).toThrow("不一致");
+  expect(host.writes).toEqual(writes);
+});
 
 test("同一草稿 Release 上传并核验 安卓 APK、鸿蒙 APP 与服务端包", async () => {
   const host = fixture();

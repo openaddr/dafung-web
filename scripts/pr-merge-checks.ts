@@ -108,7 +108,7 @@ const rules: Array<[RegExp, string[]]> = [
   ],
   [/^scripts\/pr-merge-cleanup\.ts$/, ["test:merge-cleanup"]],
   [
-    /^scripts\/(?:pr-release|release|android-apk|mobile-source|build-harmony|harmony-app|harmony-version)\.ts$/,
+    /^scripts\/(?:pr-release|release|apptest|apptest-internal|huawei-connect|android-apk|mobile-source|build-harmony|harmony-app|harmony-version)\.ts$/,
     ["test:merge"],
   ],
 ];
