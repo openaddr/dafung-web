@@ -192,7 +192,7 @@ function publicTargets(
   )
     throw new Error("火烧连营公告缺少火源");
   if (targets.kind === "city") return targets;
-  // 座位号仍用于点亮国号，亮牌避让与指示线共用宣布当时的棋子位置。
+  // 座位号仍用于点亮国号，亮牌定边与指示线共用宣布当时的棋子位置。
   const tileIndices = targets.ids.map((seat) => eventSeatPlayer(tokens, seat, cardId).position);
   return { ...targets, tileIndices };
 }
@@ -343,6 +343,7 @@ export function previousCard(
   )
     throw new Error("原计缺少目标或公开牌序");
   return {
+    id: action.id,
     root: action.source,
     chain,
     targets: action.declaredTargets,

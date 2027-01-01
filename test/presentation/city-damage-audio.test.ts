@@ -105,9 +105,9 @@ async function strikeTimeline(events: ReturnType<typeof extractBatchEvents>) {
   const frames: { at: number; frame: StrikeFrame }[] = [];
   let restoredAt: number | undefined;
   const stop = useFxStore.subscribe(
-    (state) => state.publicCards,
-    (cards) => {
-      if (cards?.table.stage === "restored") restoredAt = clock.now;
+    (state) => state.publicCards?.table,
+    (table) => {
+      if (table?.stage === "restored") restoredAt = clock.now;
     },
   );
   const { showStrike } = createEngineSink();
@@ -1260,13 +1260,14 @@ it.each([
     expect(sink.calls.filter((call) => call.op === "siege").at(-1)).toMatchObject({
       frame: { stage: "voided", loss: null },
     });
-    await clock.tickAsync(3_000);
     expect(useFxStore.getState().publicCards?.table).toMatchObject({
       root: { seat: 0, cardId },
       targets: { kind: "city", ids: [jinyangIndex] },
       responses: [{ seat: 1, cardId: "识破诡计" }],
       stage: "voided",
     });
+    await clock.tickAsync(3_000);
+    expect(useFxStore.getState().publicCards).toBeNull();
     expect(sink.calls.filter((call) => call.op === "cashFly" || call.op === "sound")).toEqual([
       { op: "sound", event: "jinnangCountered" },
     ]);

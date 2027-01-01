@@ -142,6 +142,8 @@ it("同名横征再开窗时归座，原牌只留下已采用的识破和全部�
   const prior = cards.querySelector('[aria-label^="上一计"]')?.getAttribute("aria-label");
   expect(prior).toMatch(/吴.*横征暴敛.*魏、蜀.*魏用识破诡计.*失效/);
   expect(prior).not.toContain("蜀用识破诡计");
+  await clock.advance(3000);
+  expect(cards.querySelector('[aria-label^="上一计"]')).toBeNull();
   expect(cards.querySelector('[aria-description="等待响应"]')?.getAttribute("aria-label")).toBe(
     "吴打出横征暴敛",
   );
@@ -166,6 +168,8 @@ it("全席零额的横征放行后静显实收，紧邻同名牌只给上一计�
   const { el, controller } = await mountQuestions(game);
   const cards = q(el, TESTIDS.noticeBanner)!;
   const result = () => cards.querySelector('[role="status"]')?.getAttribute("aria-label");
+  await clock.advance(3000);
+  expect(cards.querySelector('[aria-description="等待响应"]')).not.toBeNull();
   expect(cards.textContent).not.toContain("0 两");
   const reply = { type: "respondReaction", seat: 0 } as const;
   expect(game.submitCommand({ ...reply, use: false })).toBeUndefined();
@@ -185,6 +189,27 @@ it("全席零额的横征放行后静显实收，紧邻同名牌只给上一计�
   await act(async () => controller.receive());
   expect(result()).toContain("失效");
   expect(cards.textContent).not.toContain("0 两");
+  await clock.advance(3000);
+  expect(cards.querySelector(".public-card-slot")).toBeNull();
+});
+
+it("旁观随机应变，长考期间保留牌面，确认保留技能才开始退场", async () => {
+  changeMotion("reduce");
+  const game = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "吴", isBot: false }]);
+  armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  game.gainSkill(1, "zhiheng");
+  giveJinnang(game, 1, ["随机应变", "急行令"]);
+  const { el, controller } = await mountQuestions(game);
+  const notice = () => q(el, TESTIDS.noticeBanner)!.querySelector(".public-card-table");
+  expect(game.submitCommand({ type: "useJinnang", cardId: "随机应变" })).toBeUndefined();
+  await act(async () => controller.receive());
+  await clock.advance(3000);
+  expect(notice()?.getAttribute("aria-label")).toContain("随机应变");
+  expect(game.resolveSkillSwap({ action: "keep" })).toBeUndefined();
+  await act(async () => controller.receive());
+  expect(notice()).not.toBeNull();
+  await clock.advance(3000);
+  expect(notice()).toBeNull();
 });
 
 it("无窗横征连出只留紧邻一笔，换牌后撤下", async () => {
@@ -206,6 +231,8 @@ it("无窗横征连出只留紧邻一笔，换牌后撤下", async () => {
   await play("横征暴敛");
   expect(last()).toContain("实收 7 两");
   expect(cards.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain("实收 0 两");
+  await clock.advance(3000);
+  expect(cards.querySelector(".public-card-slot")).toBeNull();
   await play("急行令");
   expect(last()).toBeUndefined();
 });

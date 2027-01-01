@@ -395,6 +395,7 @@ interface FxState extends TimedQueues, PlaybackState {
   showPublicCards(cue: PublicCardsCue, snap?: boolean): void;
   freezeBoardMotion(): void;
   dismissPublicCards(): void;
+  fadePublicCards(id: number): void;
   finishBoardBefore(turn: number): void;
   treasureExploration: TreasureExplorationFx | null;
   /** 只有换牌或收束才交还公开位，揭晓加点时保留同一张牌与同一个得印。 */
@@ -1034,33 +1035,36 @@ export const useFxStore = create<FxState>()(
         ...(enter === "root" && { marchArrival: null, marchReadout: null }),
         pendingPublicCards: s.pendingPublicCards.filter((pending) => pending !== cue),
       }));
-      // 城旁实扣接替无应答的攻城牌。没有受击城时保留原牌与火源，直至下一次主行动。
-      if (!retire || confirmedFireWall(table)?.ids.length === 0) return;
-      if (cue.aim && !cue.strike && enter === "root") {
-        if (aligned) return;
-        // 座位或自用牌没有城况接棒。落线后转为静留，撤掉国号和待结算提示。
-        const { nearby } = cue.aim;
+      // 只有已揭晓的结果开始读秒。真人换技可跨批，等选择结束再计时。
+      if (!retire) return;
+      const landing = !aligned && enter === "root";
+      const impact = landing && cue.aim && !cue.strike ? cardImpactMs(cue.aim.nearby) : 0;
+      if (impact > 0) {
         expireAfter(() => {
           if (get().publicCards === shown) set({ publicCards: { ...shown, enter: null } });
-        }, cardImpactMs(nearby));
-      } else if (
-        !cue.aim ||
-        table.kind !== "jinnang" ||
-        (cue.strike && table.responses.length === 0)
-      ) {
-        expireAfter(() => {
-          const current = get().publicCards;
-          if (current?.id !== shown.id) return;
-          if (current.aligned) {
-            set({ publicCards: null });
-            return;
-          }
-          set({ publicCards: { ...shown, leaving: true } });
-          expireAfter(() => {
-            if (get().publicCards?.id === shown.id) set({ publicCards: null });
-          }, exitMs);
-        }, PUBLIC_CARDS.holdMs);
+        }, impact);
       }
+      if (pawnEffect(cue)?.kind === "skillSwap") return;
+      // 连营没有受击城时，指示线抵达火源才揭晓空击，没有后续城损帧交接。
+      const emptyFire = confirmedFireWall(table)?.ids.length === 0;
+      const delay =
+        emptyFire && cue.strike && !aligned
+          ? (landing ? enterMs : 0) + CITY_STRIKE.line(cue.strike.nearby)
+          : impact;
+      expireAfter(() => get().fadePublicCards(shown.id), delay + PUBLIC_CARDS.holdMs);
+    },
+
+    fadePublicCards(id) {
+      const current = get().publicCards;
+      if (current?.id !== id) return;
+      if (current.aligned) {
+        set({ publicCards: null });
+        return;
+      }
+      set({ publicCards: { ...current, leaving: true } });
+      expireAfter(() => {
+        if (get().publicCards?.id === id) set({ publicCards: null });
+      }, current.exitMs);
     },
 
     // 新草选只能撤回更早回合的牌叠、实扣与落点。本回合的连出和当前响应仍由原演出交接。

@@ -3,7 +3,8 @@ import { alignOnInput, type GameController } from "@app/controllers/controller";
 import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { useFxStore } from "@app/fx/fxStore";
 import { useCardDialogMotion } from "@app/fx/JinnangMotion";
-import { confirmedFireWall, visiblePublicCards } from "@app/fx/public-cards";
+import { PUBLIC_CARDS } from "@app/fx/timings";
+import { confirmedFireWall, pawnEffect, visiblePublicCards } from "@app/fx/public-cards";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { GameSnapshot, SeatView } from "@app/store/gameStore";
 import type { useMatchSeats } from "./match-seats";
@@ -87,6 +88,20 @@ export function useMatchPresentation(
   }, [controller, reducedMotion, pendingStrikes, pendingCards]);
 
   const { table: publicTable, frame: publicFrame } = visiblePublicCards(snapshot, playedCards);
+  const swapResult =
+    publicFrame &&
+    pawnEffect(publicFrame)?.kind === "skillSwap" &&
+    snapshot.turnPhase !== "AwaitingSkillSwap"
+      ? publicFrame.id
+      : null;
+  useLayoutEffect(() => {
+    if (swapResult === null) return;
+    const timer = setTimeout(
+      () => useFxStore.getState().fadePublicCards(swapResult),
+      PUBLIC_CARDS.holdMs,
+    );
+    return () => clearTimeout(timer);
+  }, [swapResult]);
   const cardDialogMotion = useCardDialogMotion(
     publicFrame,
     pendingCards,

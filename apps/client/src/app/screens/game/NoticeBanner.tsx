@@ -1,12 +1,5 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import { createPortal, flushSync } from "react-dom";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { formatMoney } from "@dafung/core/engine/money";
 import type { Board } from "@dafung/core/engine/board";
@@ -14,13 +7,7 @@ import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { counterLinks, counterLinkText } from "@app/fx/counter-chain";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { activeSkillById } from "@dafung/core/engine/skills";
-import {
-  boardClearance,
-  boardTargets,
-  commitBoardOccupancy,
-  observeBoardOccupancy,
-  type BoardOccupancy,
-} from "@app/components/board/board-occupancy";
+import { commitBoardOccupancy, observeBoardOccupancy } from "@app/components/board/board-occupancy";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
@@ -44,7 +31,7 @@ import {
 } from "@app/fx/public-cards";
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { GameSnapshot } from "@app/store/gameStore";
-import { publicCardPlacement, publicCardStack } from "./public-card-placement";
+import { cardAnchor, publicCardPlacement, publicCardStack } from "./public-card-placement";
 import { CounterTargets, LevyAmount, PreviousCard } from "./CounterTrace";
 import { TESTIDS } from "./testids";
 import { MatchSeal } from "./MatchHeading";
@@ -200,66 +187,38 @@ function unscaledCardSize(node: HTMLDivElement) {
   return scale > 0 ? { width: width / scale, height: height / scale } : { width, height };
 }
 
-function useCardSlot() {
+/** 所有提示卡共用上下两个锚点。定位、收付和其他操作不重新选边。 */
+function useCardPosition(tileIndex: number) {
   const slot = useRef<HTMLDivElement>(null);
-  const [position, setSlot] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
-  const setPosition = useCallback((next: ReturnType<typeof publicCardPlacement>) => {
-    setSlot((last) =>
-      last &&
-      last.left === next.left &&
-      last.top === next.top &&
-      last.scale === next.scale &&
-      last.edge === next.edge
-        ? last
-        : next,
-    );
-  }, []);
+  const [position, setPosition] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
+  useLayoutEffect(() => {
+    const node = slot.current!;
+    const area = node.closest(".board-area");
+    if (!area) throw new Error("亮牌缺少沙盘");
+    return observeBoardOccupancy(area, "card", (read, layout) => {
+      if (!layout) return;
+      const { bounds, cities } = read(node);
+      // 投影前只有城格，投影后取以城心对称的触区，避免城匾与回执改变定边。
+      const hit = area.querySelector("#bv-tiles " + TESTIDS.city(tileIndex) + " .bv-city-press");
+      const center = hit === null ? cities.get(tileIndex)! : hit.getBoundingClientRect();
+      const next = publicCardPlacement(unscaledCardSize(node), bounds, center);
+      setPosition((last) =>
+        last &&
+        last.left === next.left &&
+        last.top === next.top &&
+        last.scale === next.scale &&
+        last.edge === next.edge
+          ? last
+          : next,
+      );
+    });
+  }, [tileIndex]);
+  useLayoutEffect(() => {
+    commitBoardOccupancy(slot.current!.closest(".board-area")!);
+  });
   const style = position
     ? { left: position.left, top: position.top, scale: position.scale }
     : undefined;
-  return { slot, position, style, setPosition };
-}
-
-function useCardPosition(
-  table: PublicCardTable | Pick<PublicExploration, "kind" | "tileIndex">,
-  width = 0,
-) {
-  const { slot, position, style, setPosition } = useCardSlot();
-  const [announcement] = useState(table);
-  const lastWidth = useRef(width);
-  const place = useCallback(
-    (board: BoardOccupancy) =>
-      setPosition(publicCardPlacement(announcement, unscaledCardSize(slot.current!), board)),
-    [announcement, slot, setPosition],
-  );
-  useLayoutEffect(() => {
-    const node = slot.current!;
-    const board = node.closest(".board-area");
-    if (!board) throw new Error("亮牌缺少沙盘");
-    let targets = new Set<Element>();
-    return observeBoardOccupancy(board, "card", (read, viewport) => {
-      // 旧判词可跨到下一次操作。切席或行军时回执沿用同一节点，也要核对变宽后的边界。
-      const choices = boardTargets(board);
-      const opened = choices.filter(
-        (choice) => !targets.has(choice) || choice.id === "bv-seat-location",
-      );
-      targets = new Set(choices);
-      if (!viewport) {
-        if (opened.length === 0) return;
-        const occupied = opened.map((choice) => choice.getBoundingClientRect());
-        if (boardClearance(node.getBoundingClientRect(), occupied) >= 0) return;
-      }
-      place(read(node));
-    });
-  }, [slot, place]);
-  useLayoutEffect(() => {
-    const node = slot.current!;
-    const board = node.closest(".board-area")!;
-    // 新窗先借整链留白放上一计。连拆占满留白时才重测，不重挂牌面。
-    const grew = width > lastWidth.current;
-    lastWidth.current = width;
-    commitBoardOccupancy(board, grew ? "card" : undefined);
-  });
   return { slot, position, style };
 }
 
@@ -272,31 +231,8 @@ function TradeNotice({
   snapshot: GameSnapshot;
   board: Board;
 }) {
-  const { slot, position, style, setPosition } = useCardSlot();
   const { tileIndex } = trade;
-  useLayoutEffect(() => {
-    const node = slot.current!;
-    const area = node.closest(".board-area");
-    if (!area) throw new Error("交涉卡缺少沙盘");
-    // 首次排版、横屏换向及逐笔收款改变牌面尺寸时，在绘制前贴回同一边。
-    const resize = new ResizeObserver(() => {
-      const bounds = area.getBoundingClientRect();
-      // 沙盘有可见面积时才会投影城格。恢复布局后由同一个观察器重测。
-      if (bounds.width <= 0 || bounds.height <= 0) return;
-      // 整城触区以城心对称。城匾、定位与升级读数会改变外层图形的边界。
-      const city = area.querySelector(`#bv-tiles ${TESTIDS.city(tileIndex)} .bv-city-press`)!;
-      const cities = new Map([[tileIndex, city.getBoundingClientRect()]]);
-      const next = publicCardPlacement({ kind: "trade", tileIndex }, unscaledCardSize(node), {
-        bounds,
-        cities,
-        occupied: [],
-      });
-      flushSync(() => setPosition(next));
-    });
-    resize.observe(area);
-    resize.observe(node);
-    return () => resize.disconnect();
-  }, [tileIndex, slot, setPosition]);
+  const { slot, position, style } = useCardPosition(cardAnchor({ kind: "trade", tileIndex }));
   return (
     <div
       ref={slot}
@@ -319,7 +255,7 @@ function BorrowedCardFace({
   player: GameSnapshot["players"][number];
 }) {
   const { tileIndex, cityName } = frame.strike;
-  const { slot, position, style } = useCardPosition({ kind: "treasure", tileIndex });
+  const { slot, position, style } = useCardPosition(tileIndex);
   const reduced = usePrefersReducedMotion();
   const moved = useRef(false);
   useLayoutEffect(() => {
@@ -365,7 +301,7 @@ function BorrowedCardFace({
 }
 
 function ExplorationNotice({ table, previous }: { table: PublicExploration; previous: ReactNode }) {
-  const { slot, position, style } = useCardPosition(table, previous ? 1 : 0);
+  const { slot, position, style } = useCardPosition(cardAnchor(table));
   const cue = useFxStore((state) => state.treasureExploration);
   const result = useFxStore((state) => state.explorationStep === "result");
   const reducedMotion = usePrefersReducedMotion();
@@ -472,13 +408,8 @@ function PublicCardsNotice({
       outcome = effect === "peek" ? `，窥探${name}的锦囊` : `，${name}跳过下次摸牌`;
     }
   }
-  // 拆桥与窃玉等候期间已留出被弃锦囊或珍宝的位置。
-  const layout = publicCardStack(
-    table,
-    count,
-    !!previous && effect !== "dismantle" && effect !== "stealTreasure",
-  );
-  const { slot, position, style: placement } = useCardPosition(table, layout.width);
+  const layout = publicCardStack(count, !!previous);
+  const { slot, position, style: placement } = useCardPosition(cardAnchor(table));
   const chain = table.kind === "jinnang" && table.rootSeq !== null;
   const style: CSSProperties & Record<`--${string}`, number> = {
     ...placement,
@@ -486,6 +417,7 @@ function PublicCardsNotice({
     "--stack-pitch": layout.pitch,
     "--verdict-ms": FX.sealSlamMs,
     "--stamp-space": layout.stamp,
+    "--exit-ms": frame === null ? 0 : frame.exitMs,
   };
   const label = cards
     .map((card, index) => {
@@ -525,8 +457,8 @@ function PublicCardsNotice({
       data-exchange={exchange && true}
       data-counter={chain || undefined}
       data-edge={position?.edge}
-      data-theft={effect === "stealTreasure" || undefined}
-      data-dismantle={effect === "dismantle" || undefined}
+      data-theft={table.kind === "jinnang" && table.theft ? true : undefined}
+      data-dismantle={discard && true}
     >
       {position !== null && count > 0 && (
         <div
@@ -551,7 +483,6 @@ function PublicCardsNotice({
             undefined
           }
           data-leaving={frame?.leaving === true}
-          style={{ animationDuration: frame?.leaving === true ? `${frame.exitMs}ms` : undefined }}
         >
           {cards.map((card, index) => (
             <PublicCardFace
@@ -612,7 +543,17 @@ function PublicCardsNotice({
   );
 }
 
-/** 放到桌面的公开牌，独立于播报页的文字记录。 */
+/** 公开记录仍可查阅，挂在沙盘的结果只亮一次。相邻行动交接时旧计时器随之撤销。 */
+function useBriefResult<T>(key: T | null, duration: number) {
+  const [expired, setExpired] = useState<T | null>(null);
+  useLayoutEffect(() => {
+    if (key === null) return;
+    const timer = setTimeout(() => setExpired(key), duration);
+    return () => clearTimeout(timer);
+  }, [key, duration]);
+  return key !== null && key !== expired;
+}
+
 export function NoticeBanner({
   groups,
   table,
@@ -639,7 +580,10 @@ export function NoticeBanner({
         : null;
   const prior =
     current && previousCard(groups, snapshot.turnNumber, playback, progressSeq, current);
-  const previous = prior && (
+  const showPrior = useBriefResult(prior ? prior.id : null, PUBLIC_CARDS.holdMs);
+  const borrowedVisible = useBriefResult(borrowed ? borrowed.id : null, PUBLIC_CARDS.holdMs);
+  const showBorrowed = borrowedVisible && snapshot.pendingReaction === null && trade === null;
+  const previous = showPrior && prior && (
     <PreviousCard previous={prior} players={snapshot.players} board={board} />
   );
   // 摘要可能已经含下一张寻宝。只让未读完的识破终判优先，上席仍在行军时可立即静读。
@@ -649,8 +593,10 @@ export function NoticeBanner({
       (state.publicCards?.verdict !== undefined ||
         state.pendingPublicCards.some((card) => card.verdict)),
   );
+  // 收窗或对齐时可先静读摘要，飞牌交还后不把同一笔结果常驻在沙盘。
+  const showLast = useBriefResult(snapshot.lastExploration, FX.treasureExplorationMs);
   const exploration =
-    readingCounter && cue === null && snapshot.pendingReaction === null
+    (readingCounter || !showLast) && cue === null && snapshot.pendingReaction === null
       ? null
       : publicExploration(snapshot, cue);
   if (exploration !== null)
@@ -675,7 +621,7 @@ export function NoticeBanner({
           board={board}
         />
       )}
-      {snapshot.pendingReaction === null && borrowed && (
+      {showBorrowed && borrowed && (
         <BorrowedCardFace
           key={borrowed.id}
           frame={borrowed.frame}
@@ -683,25 +629,27 @@ export function NoticeBanner({
           player={snapshot.players[borrowed.seat]}
         />
       )}
-      {table !== null && (table.kind !== "inspection" || table.response !== null || previous) && (
-        <PublicCardsNotice
-          key={
-            table.kind === "jinnang" && table.rootSeq !== null
-              ? `${snapshot.gameId}:${table.rootSeq}`
-              : table.kind === "inspection" && table.stage === "waiting"
-                ? `inspection-${table.tileIndex}`
-                : frame?.replacement
-                  ? `swap-${frame.id}`
-                  : frame?.id
-          }
-          table={table}
-          frame={frame}
-          snapshot={snapshot}
-          previous={previous}
-          board={board}
-          levy={cardLevy(groups, frame, playback, progressSeq)}
-        />
-      )}
+      {!showBorrowed &&
+        table !== null &&
+        (table.kind !== "inspection" || table.response !== null || previous) && (
+          <PublicCardsNotice
+            key={
+              table.kind === "jinnang" && table.rootSeq !== null
+                ? `${snapshot.gameId}:${table.rootSeq}`
+                : table.kind === "inspection" && table.stage === "waiting"
+                  ? `inspection-${table.tileIndex}`
+                  : frame?.replacement
+                    ? `swap-${frame.id}`
+                    : frame?.id
+            }
+            table={table}
+            frame={frame}
+            snapshot={snapshot}
+            previous={previous}
+            board={board}
+            levy={cardLevy(groups, frame, playback, progressSeq)}
+          />
+        )}
     </div>
   );
 }

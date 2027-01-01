@@ -200,7 +200,7 @@ function observeResize(selector: string) {
   };
 }
 
-it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位的城格", async () => {
+it("保持亮牌并切换定位，国号回执和定位城不挤走居中的原牌叠", async () => {
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   const { NoticeBanner } = await import("@app/screens/game/NoticeBanner");
@@ -274,19 +274,13 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
     );
     locate(0);
     const slot = host.querySelector(".public-card-slot")!;
-    expect(slot.getAttribute("data-edge")).toBe("top");
-    const location = host.querySelector(".bv-seat-location")!;
-    expect(slot.getBoundingClientRect().left).toBeGreaterThan(
-      location.getBoundingClientRect().right,
-    );
+    expect(slot.getAttribute("data-edge")).toBe("bottom");
+    expect(slot.getBoundingClientRect().left).toBe(90.5);
     locate(1);
     resize.notify();
     expect(host.querySelector(".public-card-slot")).toBe(slot);
-    const card = slot.getBoundingClientRect();
-    const label = location.getBoundingClientRect();
-    expect(card.left >= label.right || card.top >= label.bottom).toBe(true);
+    expect(slot.getBoundingClientRect().left).toBe(90.5);
 
-    // 蜀棋在牌带之外，定位城的城匾却伸入下沿。回执等宽时也要整叠让位。
     const city = new DOMRect(192, 216, 60, 68);
     Object.defineProperty(host.querySelector('[data-tile="19"]')!, "getBoundingClientRect", {
       value: () => city,
@@ -294,6 +288,8 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
     locate(2);
     resize.notify();
     expect(host.contains(slot)).toBe(true);
+    expect(slot.getAttribute("data-edge")).toBe("bottom");
+    expect(slot.getBoundingClientRect().left).toBe(90.5);
     const waitingStack = slot.querySelector('[role="img"][aria-description="等待响应"]');
     expect(waitingStack?.getAttribute("aria-label")).toBe(
       "魏打出冲车，东吴用识破诡计应对魏的冲车，魏用识破诡计应对第1张识破（东吴），东吴用识破诡计应对第2张识破（魏），魏用识破诡计应对第3张识破（东吴），东吴用识破诡计应对第4张识破（魏）",
@@ -304,7 +300,7 @@ it("保持亮牌并切换定位，整叠避开变宽的国号回执和新定位�
   }
 });
 
-it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面", async () => {
+it("寻宝拼点贴在探宝城对沿，换向只重算居中位置", async () => {
   resetFxOrchestration();
   const { BoardView } = await import("@app/components/board/BoardView");
   const { NoticeBanner } = await import("@app/screens/game/NoticeBanner");
@@ -368,12 +364,15 @@ it("寻宝拼点在窄沙盘内避开探宝城和棋子，换向沿用原牌面"
     );
     const shown = host.querySelector(notice);
     expect(shown).not.toBeNull();
-    expect(shown!.closest(".public-card-slot")!.getAttribute("data-edge")).toBe("inside");
+    const slot = shown!.closest<HTMLElement>(".public-card-slot")!;
+    expect(slot.getAttribute("data-edge")).toBe("bottom");
+    expect(slot.style.left).toBe("61px");
     width = 340;
     resize.notify();
     expect(host.querySelector(notice)).toBe(shown);
     width = 495;
     resize.notify();
+    expect(slot.style.left).toBe("143.5px");
     expect(host.querySelector(notice)).toBe(shown);
   } finally {
     act(() => root.unmount());
