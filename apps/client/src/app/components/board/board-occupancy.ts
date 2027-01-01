@@ -25,11 +25,6 @@ export function bindBoardGame(board: Element, gameId: string) {
   };
 }
 
-/** 首次亮牌和链中新增的操作、定位与城防确数共用同一组边界。 */
-export function boardTargets(board: Element) {
-  return Array.from(board.querySelectorAll(`${cityFocus}, ${boardControls}`));
-}
-
 /** 只在布置时测量。保留每个实际圆棋，后续谁会识破尚未公开。 */
 function measureBoard(board: Element) {
   const start = performance.now();
@@ -108,11 +103,17 @@ function watchBoard(board: Element, layers: Layers) {
     return [width, height, map.getAttribute("viewBox")].join("/");
   };
   let projection = size();
-  const resize = new ResizeObserver(() => {
+  const resize = new ResizeObserver((entries) => {
     const next = size();
     const viewport = projection !== next;
     projection = next;
-    notify(viewport);
+    // 同一张牌从待答到结果可能增宽，位置只依赖视口和自身尺寸。
+    notify(
+      viewport,
+      entries.some(({ target }) => target === board || target.matches(".public-card-slot"))
+        ? "card"
+        : undefined,
+    );
   });
   resize.observe(board);
   resize.observe(map);
@@ -237,16 +238,6 @@ export function boardReadouts({ cities }: BoardOccupancy): BoardRect[] {
     top: top + height / 2,
     height: height / 2,
   }));
-}
-
-export function boardObstacles({ cities, occupied }: BoardOccupancy, targets: ReadonlySet<number>) {
-  const boxes = [...occupied];
-  for (const index of targets) {
-    const city = cities.get(index);
-    if (!city) throw new Error(`沙盘缺少城格 ${index} 的触区`);
-    boxes.push(city);
-  }
-  return boxes;
 }
 
 /** 负值为重叠，零表示贴边。 */

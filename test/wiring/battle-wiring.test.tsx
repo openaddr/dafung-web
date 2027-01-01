@@ -1796,7 +1796,7 @@ it("火烧连营全范围无主仍标出目标，不沿用上次城损或奖励"
   });
   expect(engine.gameEvents.some((event) => event.kind === "propertyDamaged")).toBe(false);
   expect(useFxStore.getState().strike.frame?.loss).toBeNull();
-  await clock.advance(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
+  await clock.advance(CITY_STRIKE.readoutMs);
   for (const { index: tile } of [source, first, second]) {
     const city = el.querySelector(TESTIDS.city(tile))!.getAttribute("aria-description")!;
     expect(city).toContain("无主");
@@ -1805,6 +1805,11 @@ it("火烧连营全范围无主仍标出目标，不沿用上次城损或奖励"
   }
   expect(q(el, TESTIDS.noticeBanner)!.textContent).not.toMatch(/防 −|盾 −|\+\d+ 两/);
   expect(q(el, TESTIDS.noticeBanner)!.textContent).toContain("无城受击");
+  await clock.advance(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
+  expect(el.querySelector(".public-card-slot")).toBeNull();
+  expect(
+    el.querySelector(TESTIDS.city(source.index))!.getAttribute("aria-description"),
+  ).not.toContain("火烧连营目标");
   click(q(el, TESTIDS.pileBroadcast)!);
   const history = el.querySelector('[aria-label="最近回合播报"]')!.textContent;
   expect(history).toContain(`目标 · ${source.name} · 没有城池受击`);
@@ -2588,7 +2593,7 @@ it("技能页限时识破冲车，原城免损，收窗后跟随出牌者走到�
 });
 
 it.each(["减动分批", "亮牌时开启减动", "减动合批", "轮末吸附"])(
-  "冲车被识破，%s掷骰后收起整叠和终判",
+  "冲车被识破，%s终判自行退场，掷骰不补牌",
   async (delivery) => {
     const snap = delivery === "轮末吸附";
     const switchMotion = delivery === "亮牌时开启减动";
@@ -2644,12 +2649,13 @@ it.each(["减动分批", "亮牌时开启减动", "减动合批", "轮末吸附"
       const city = () =>
         el.querySelector(TESTIDS.city(tileIndex))!.getAttribute("aria-description");
       expect(city()).toContain("免损");
-      await clock.advance(4200);
-      expect(siegeTargets(el)).toEqual([]);
-      expect(city()).not.toContain("免损");
       expect(banner.querySelector(".public-card-table")?.getAttribute("aria-label")).toBe(
         `${engine.players[1].guohao}打出冲车，${engine.players[2].guohao}用识破诡计应对${engine.players[1].guohao}的冲车，原来的锦囊失效`,
       );
+      await clock.advance(4200);
+      expect(siegeTargets(el)).toEqual([]);
+      expect(city()).not.toContain("免损");
+      expect(banner.querySelector(".public-card-slot")).toBeNull();
       await act(async () => controller.play(roll));
     } else {
       await act(async () => controller.play(...chain, roll));

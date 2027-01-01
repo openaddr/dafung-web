@@ -38,10 +38,20 @@
     0 0 9px var(--color-gold-wash);
 }
 
-/* 只扩展正在亮出的原牌。箭根始终在原国号下方，未决用虚线，终判才接通或斩断。 */
+/* 原牌和目标各占一行。多席目标比单张牌宽时按长边测量，避免小屏裁掉国号。 */
 .public-card-slot[data-counter] {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: 1fr 19px;
+  justify-items: center;
+  width: max-content;
+  min-width: calc(var(--stack-width) * var(--match-card-width));
   height: calc(var(--public-card-board-height) + 22px);
-  padding-block-end: 22px;
+  padding-block-end: 1px;
+  row-gap: 2px;
+}
+.public-card-slot[data-counter]:has(> .previous-counter) {
+  padding-inline-end: var(--match-card-width);
 }
 .counter-targets {
   display: flex;
@@ -69,9 +79,7 @@
   font-size: 9px;
 }
 .public-card-slot > .counter-targets {
-  position: absolute;
-  inset: auto auto 1px 4px;
-  max-width: calc(100% - 4px);
+  grid-area: 2 / 1;
   height: 19px;
   padding-inline-end: 2px;
 }
@@ -100,7 +108,7 @@
   visibility: hidden;
 }
 
-/* 新牌和上一计共同避让，旧牌缩在预留位最右端；拦检没有新牌，只留下旧印。 */
+/* 上一计短暂留在新牌右端。拦检没有新牌时只留下旧印。 */
 .previous-counter {
   --match-card-width: clamp(40px, calc(var(--public-card-limit) * 0.76), 46px);
   --seal-slot: calc(var(--match-card-width) * 0.4);

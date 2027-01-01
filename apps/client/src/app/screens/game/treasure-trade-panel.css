@@ -382,12 +382,12 @@
   padding: 0;
 }
 
-/* 与识破整链一起预留实物交接位，开窗时不亮宝。 */
+/* 窃得的珍宝与原牌一起按实物宽度居中。 */
 .public-card-slot[data-theft] {
   display: flex;
   gap: 6px;
   align-items: center;
-  width: calc(var(--stack-width) * var(--match-card-width) + 158px);
+  width: max-content;
 }
 
 .treasure-transfer {

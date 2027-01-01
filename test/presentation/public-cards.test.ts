@@ -66,7 +66,7 @@ it("直接对齐已生效的过河拆桥，缺少弃牌回执不能当作空手"
   );
 });
 
-it("横征无人能应答时保留本次来源和实际目标，下一次主行动才收起", async () => {
+it("横征无人能应答时亮出来源和目标，落线后到时收起", async () => {
   const game = match();
   placePlayer(game, 0, 1);
   placePlayer(game, 1, 5);
@@ -81,7 +81,7 @@ it("横征无人能应答时保留本次来源和实际目标，下一次主行�
     const sink = createMemorySink();
     const playback = present(extractBatchEvents(game, game.gameEvents), sink);
     expect(useFxStore.getState().publicCards?.enter).toBe("root");
-    await clock.tickAsync(2_000);
+    await clock.tickAsync(1000);
     await playback;
     expect(useFxStore.getState().publicCards).toMatchObject({
       enter: null,
@@ -94,6 +94,8 @@ it("横征无人能应答时保留本次来源和实际目标，下一次主行�
         stage: "played",
       },
     });
+    await clock.tickAsync(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
+    expect(useFxStore.getState().publicCards).toBeNull();
     await present([{ kind: "diceRolled", die: 1 }], sink);
     expect(useFxStore.getState().publicCards).toBeNull();
   } finally {
@@ -101,7 +103,7 @@ it("横征无人能应答时保留本次来源和实际目标，下一次主行�
   }
 });
 
-it("识破先从拆牌人指回原席，再落废印，下一次行军收起整叠", async () => {
+it("识破先从拆牌人指回原席，再落废印，判词读完收起整叠", async () => {
   const game = match();
   giveJinnang(game, 0, ["横征暴敛"]);
   giveJinnang(game, 1, ["识破诡计"]);
@@ -127,13 +129,15 @@ it("识破先从拆牌人指回原席，再落废印，下一次行军收起整�
     const playback = present(events, sink);
     expect(sink.calls.filter(({ op }) => op === "jinnangLine")).toHaveLength(1);
     expect(useFxStore.getState().publicCards?.table.stage).toBe("settling");
-    await clock.tickAsync(3_000);
+    await clock.tickAsync(PUBLIC_CARDS.enterMs);
     await playback;
     expect(useFxStore.getState().publicCards?.table).toMatchObject({
       root: { seat: 0, cardId: "横征暴敛" },
       responses: [{ seat: 1, cardId: "识破诡计" }],
       stage: "voided",
     });
+    await clock.tickAsync(PUBLIC_CARDS.holdMs + PUBLIC_CARDS.exitMs);
+    expect(useFxStore.getState().publicCards).toBeNull();
     await present([{ kind: "diceRolled", die: 1 }], sink);
     expect(useFxStore.getState().publicCards).toBeNull();
   } finally {
@@ -252,7 +256,7 @@ it.each(["合批", "分批"])(
       }
       fx.alignMarch(0);
       useFxStore.getState().alignStrikes("reduce");
-      await clock.tickAsync(4200);
+      await clock.tickAsync(0);
       expect(useFxStore.getState().publicCards?.table).toMatchObject({
         root: { seat: 1, cardId: "投石" },
         responses: [{ seat: 0, cardId: "识破诡计" }],
@@ -263,6 +267,8 @@ it.each(["合批", "分批"])(
         strike: { tileIndex: target.index, cardId: "投石" },
         stage: "voided",
       });
+      await clock.tickAsync(4200);
+      expect(useFxStore.getState().publicCards).toBeNull();
     } finally {
       fx.resetEventFace();
       clock.uninstall();
@@ -657,16 +663,18 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     for (const [index, { at }] of frames.slice(1).entries()) {
       expect(at - frames[index].at).toBeGreaterThanOrEqual(PUBLIC_CARDS.enterMs);
     }
-    // 横征生效后的收支另批吸附，未掷骰时仍可回看反识破和终判。
+    // 横征生效后的收支另批吸附，反识破和终判仍按原时限收起。
     expect(income[0].kind).toBe("cashChanged");
     setSnapPin(true);
     useNetStore.getState().pushEventBatch(income);
     fx.play(game.players.map(({ position }) => position));
-    await clock.tickAsync(4200);
+    await clock.tickAsync(0);
     expect(useFxStore.getState().publicCards?.table).toMatchObject({
       responses: [{ seat: 1 }, { seat: 0 }],
       stage: "restored",
     });
+    await clock.tickAsync(4200);
+    expect(useFxStore.getState().publicCards).toBeNull();
     queue({ type: "rollAndMove" });
     await clock.tickAsync(0);
     expect(useFxStore.getState().publicCards).toBeNull();

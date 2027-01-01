@@ -2191,6 +2191,8 @@ describe("右栏珍宝交易", () => {
     expect(result()).not.toContain("略胜一筹");
     expect(result()).toContain("放回牌堆底");
     expect(result()).toContain(`共 ${before.length} 件`);
+    await clock.advance(3000);
+    expect(docQ(TESTIDS.treasureExploration)).toBeNull();
     expect(snap().players[0].treasures).toEqual(before);
     expect(engine.treasureDeck.at(-1)?.name).toBe("传国玉玺");
     expect(docQ(TESTIDS.treasureFlight(0))).toBeNull();

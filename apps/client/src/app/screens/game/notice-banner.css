@@ -39,7 +39,7 @@
   width: max-content;
 }
 
-/* 按宣布的原计留一张牌宽，收窗后牌叠仍在原处。 */
+/* 在实物揭晓后才计入宽度，连同原牌一起居中。 */
 .public-card-slot[data-dismantle] {
   --discard-gap: 8px;
   width: calc((var(--stack-width) + 1) * var(--match-card-width) + var(--discard-gap));
@@ -151,7 +151,7 @@
   flex: none;
 }
 
-/* 只有实牌（含伸出的国号）和探宝笺挡住底城。整链留白和飞行层不接管触摸。 */
+/* 只有实牌（含伸出的国号）和探宝笺挡住底城。飞行层不接管触摸。 */
 .public-card-face > .match-card-frame:not([data-discarded]),
 .public-card-slot.exploration-slot {
   pointer-events: auto;
@@ -239,8 +239,10 @@
   filter: saturate(0.45) brightness(0.62);
 }
 
-.public-card-table[data-leaving="true"]:not([data-aligned]) {
-  animation: public-card-exit var(--ease-in) both;
+/* 原牌、弃牌和收付明细一起退场。 */
+:where(html:not([data-reduced-motion]))
+  .public-card-slot:has(> .public-card-table[data-leaving="true"]:not([data-aligned])) {
+  animation: public-card-exit calc(var(--exit-ms) * 1ms) var(--ease-in) both;
 }
 
 /* 从席位飞到整叠中的实际牌位，跨出沙盘裁切。 */
@@ -261,7 +263,7 @@
   animation: public-card-land var(--ease-out) both;
 }
 
-/* 沿亮牌一起避让城池。新牌只露牌背，实际换入的技能可以正面展示。 */
+/* 随亮牌一起居中。新牌只露牌背，实际换入的技能可以正面展示。 */
 .public-card-slot[data-exchange] {
   --exchange-face: clamp(40px, calc(var(--safe-height) * 0.125), 48px);
   display: grid;
@@ -384,12 +386,6 @@
   to {
     opacity: 0;
     transform: translateY(-8px);
-  }
-}
-
-:where(html[data-reduced-motion]) {
-  .public-card-table[data-leaving="true"] {
-    animation: none;
   }
 }
 

@@ -1253,12 +1253,15 @@ describe("出牌指示线(#281/P2-E,事件批直译)", () => {
     }
   });
 
-  it("横征的每个目标都随原牌留存，不与临时拆牌线重复", async () => {
+  it("横征的每个目标都随原牌亮出和退场，不与临时拆牌线重复", async () => {
     const { events } = extractLevyStep();
     const play = events.find((ev) => ev.kind === "jinnangPlayed");
     if (play == null || play.kind !== "jinnangPlayed") throw new Error("前置场景未产出指示线事件");
-    const sink = await playThroughImpact(events);
-    expect(useFxStore.getState().publicCards?.aim?.lines).toEqual(play.lines);
+    const playback = playThroughImpact(events);
+    const lines = useFxStore.getState().publicCards?.aim?.lines;
+    const sink = await playback;
+    expect(lines).toEqual(play.lines);
+    expect(useFxStore.getState().publicCards).toBeNull();
     expect(sink.calls.some((c) => c.op === "jinnangLine")).toBe(false);
   });
 });
