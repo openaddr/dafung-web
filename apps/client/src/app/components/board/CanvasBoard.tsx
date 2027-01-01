@@ -10,6 +10,7 @@ import { buildingAppearanceKey, BuildingSource } from "./tile-building";
 import { CITY_ART_CELL, cityBuildingBox } from "./city-art";
 import { CityGround } from "./CityGround";
 import { BoardCityTargets } from "./BoardCityTargets";
+import { BoardFireTips } from "./CityBurningBadge";
 
 interface CitySprite {
   scale: number;
@@ -364,6 +365,7 @@ export function CanvasBoard({
         </g>
         <BoardCityTargets layout={layout} cities={cities} ready={ready} onTileClick={onTileClick} />
       </svg>
+      {ready && <BoardFireTips cities={cities} layout={layout} />}
       {ready && children}
       {failure !== undefined ? (
         <p className="bv-raster-error" role="alert">

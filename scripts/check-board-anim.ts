@@ -7,7 +7,7 @@
 // 命中本文件白名单。白名单 = 阶段性动画(只在相位窗内存活,静止期零贡献):
 //   board.css   行军金环
 //   layout.css  等待提示与旋转提示
-//   ambient.css 本席微光与回合金环
+//   ambient.css 本席微光、回合金环与城匾焰尖
 // 新增白名单条目 = 新增阶段性动画,须先在 ADR-0039「承认的取舍」登记再动此处。
 // 注:keyframes 体不含 infinite,块选择器与 animation 声明的跨行形态(项目惯例是
 // animation 单行声明)不适用——声明行自含 name,dur,ease,infinite 全在一行。
@@ -29,7 +29,7 @@ const RULES: Array<{ file: string; allow: RegExp[] }> = [
   },
   {
     file: "apps/client/src/app/components/board/ambient.css",
-    allow: [/^bv-token-active-breath$/, /^fx-breathe$/],
+    allow: [/^bv-token-active-breath$/, /^fx-breathe$/, /^bv-fire-tips$/],
   },
   {
     file: "apps/client/src/app/screens/game/layout.css",

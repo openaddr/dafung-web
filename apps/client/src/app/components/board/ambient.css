@@ -52,6 +52,30 @@
   }
 }
 
+/* 只动独立的小 SVG 根，减动时焰尖保持原形。 */
+.bv-amb-fire-tips {
+  position: absolute;
+  transform-origin: 50% 100%;
+}
+:where(html:not([data-reduced-motion])) .bv-amb-fire-tips {
+  animation: bv-fire-tips var(--dur-ambient) var(--ease-sine) infinite;
+}
+@keyframes bv-fire-tips {
+  0%,
+  100% {
+    transform: skewX(-8deg) scaleY(0.75);
+  }
+  30% {
+    transform: skewX(7deg);
+  }
+  55% {
+    transform: skewX(-5deg) scaleY(0.62);
+  }
+  80% {
+    transform: skewX(5deg) scaleY(0.92);
+  }
+}
+
 /* 减少动态效果时，光晕停在可辨的静态档。 */
 :where(html[data-reduced-motion]) {
   .bv-amb-mine-halo {
