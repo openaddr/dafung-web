@@ -25,12 +25,15 @@ function fixture() {
     groupType: 1,
     old: [] as (typeof draft)[],
     audit: "",
+    reviewState: undefined as number | undefined,
     extraGroup: false,
     shareLink: "",
     compile: 0,
     packageId: "pkg",
     host: "obs.myhuaweicloud.com",
     saved: false,
+    emptyDraft: false,
+    description: `群雄逐鹿 ${file.version} 鸿蒙内部测试`,
     notify: 0,
   };
   const api = new HuaweiConnect(target, "dev-token", async (url, init) => {
@@ -63,6 +66,8 @@ function fixture() {
           });
         case "/api/publish/v3/version/brief-info/list":
           expect(init.method).toBe("POST");
+          if (state.emptyDraft && !state.saved)
+            return ok({ versionList: [{ ...draft, packageList: [] }, ...state.old] });
           return ok({ versionList: state.saved ? [draft, ...state.old] : state.old });
         case "/api/publish/v2/app-package-info":
           return ok({ packageInfo: { ...pkg, packageId: state.packageId } });
@@ -108,15 +113,22 @@ function fixture() {
         return ok({});
       case "/api/publish/v3/app-info":
         return ok({
-          appInfo: { ...pkg, versionId: "new", releaseState: 7, versionNumber: file.version },
+          appInfo: {
+            ...pkg,
+            versionId: "new",
+            releaseState: 7,
+            versionNumber: file.version,
+            reviewState: state.saved ? state.reviewState : undefined,
+          },
           auditInfo: { auditOpinion: state.audit },
           openTestInfo: {
+            testDesc: state.description,
             testTaskInfo: {
               needNotify: state.notify,
               shareLink: state.shareLink,
               needShareLink: 0,
               groupInfos: [
-                { groupId: "team", bind: 1 },
+                { groupId: "team", bind: Number(!state.emptyDraft || state.saved) },
                 { groupId: "outside", bind: Number(state.extraGroup) },
               ],
             },
@@ -136,6 +148,7 @@ test("预检只读，提交前固定内部组并隔离文件上传授权，已�
   for (const approved of [true, false]) {
     const { api, state, writes, publish } = fixture();
     state.audit = approved ? "审核通过" : "";
+    if (approved) state.host = "bucket.obs.cn-north-4.myhuaweicloud.cn";
     await checkInternal(api, file);
     expect(writes).toEqual([]);
     await publish();
@@ -147,6 +160,48 @@ test("预检只读，提交前固定内部组并隔离文件上传授权，已�
       ...(approved ? [] : ["submit"]),
     ]);
   }
+});
+
+test("仅从回执指定的同版空草稿续传，成功后重跑只核对包和内部组", async () => {
+  const { api, state, writes } = fixture();
+  state.emptyDraft = true;
+  const previous = { phase: "上传并解析 APP", versionId: "new" };
+  const resume = () => publishInternal(api, file, () => {}, previous);
+  const desc = state.description;
+  state.description = "其他版本";
+  await expect(resume()).rejects.toThrow("草稿");
+  state.description = desc;
+  state.extraGroup = true;
+  await expect(resume()).rejects.toThrow("草稿");
+  state.extraGroup = false;
+  expect(writes).toEqual([]);
+  await resume();
+  expect(writes).toEqual(["upload", "package", "save", "submit"]);
+  writes.length = 0;
+  const verify = () =>
+    publishInternal(api, file, () => {}, { ...previous, phase: "已请求提交审核", pkgId: "pkg" });
+  await verify();
+  state.audit = "审核通过";
+  expect(await verify()).toBe("审核意见通过");
+  state.extraGroup = true;
+  await expect(verify()).rejects.toThrow("测试范围");
+  expect(writes).toEqual([]);
+});
+
+test("解析结果不明时停止，已知包沿用原 ID，版本列表滞后时按详情里的在途审核处理", async () => {
+  const { api, state, writes } = fixture();
+  state.emptyDraft = true;
+  const resume = (phase: string, pkgId?: string) =>
+    publishInternal(api, file, () => {}, { versionId: "new", phase, pkgId });
+  await expect(resume("请求解析软件包")).rejects.toThrow("解析请求结果不明");
+  expect(writes).toEqual([]);
+  state.reviewState = 1;
+  expect(await resume("核对软件包", "pkg")).toBe("等待审核");
+  state.reviewState = 2;
+  expect(await resume("绑定内部组", "pkg")).toBe("正在审核");
+  state.reviewState = undefined;
+  await expect(resume("请求提交审核", "pkg")).rejects.toThrow("提交结果不明");
+  expect(writes).toEqual(["save"]);
 });
 
 test("错应用、外部组、已上传和审核在途都在首次写入前停止", async () => {
@@ -166,6 +221,7 @@ test("错应用、外部组、已上传和审核在途都在首次写入前停�
 test("上传域名不符不发文件，解析失败或包 ID 不符不绑定，回读到额外群组、通知或分享链接不提交", async () => {
   for (const [change, reason] of [
     [{ host: "outside.invalid" }, "上传地址"],
+    [{ host: "obs.myhuaweicloud.cn.outside.invalid" }, "上传地址"],
     [{ compile: 2 }, "软件包解析失败"],
     [{ packageId: "different" }, "解析结果"],
     [{ extraGroup: true }, "测试范围"],

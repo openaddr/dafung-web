@@ -124,7 +124,9 @@ export class HuaweiConnect {
     const headers = new Headers(urlInfo.headers);
     if (
       url.protocol !== "https:" ||
-      !/\.(?:myhuaweicloud\.com|huaweicloud\.com|huawei\.com|dbankcloud\.cn)$/.test(url.hostname) ||
+      !/\.(?:myhuaweicloud\.(?:com|cn)|huaweicloud\.com|huawei\.com|dbankcloud\.cn)$/.test(
+        url.hostname,
+      ) ||
       urlInfo.method !== "PUT" ||
       typeof urlInfo.objectId !== "string" ||
       !urlInfo.objectId ||

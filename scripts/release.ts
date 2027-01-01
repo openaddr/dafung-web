@@ -1,4 +1,4 @@
-// 唯一发布入口：构建并核验同版资产，部署公共服务器后公开 GitHub Release。
+// 统一发版入口。部署并核验公服，公开 GitHub Release 后分发华为 AppTest 内部组。
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -507,10 +507,14 @@ function checkResumeRange(commit: string, head: string) {
       !path.startsWith("docs/") &&
       !path.startsWith("test/infra/") &&
       ![
+        "AGENTS.md",
+        "README.md",
         "apps/client/harmony/README.md",
         "scripts/release.ts",
         "scripts/pr-release.ts",
         "scripts/apptest.ts",
+        "scripts/apptest-internal.ts",
+        "scripts/huawei-connect.ts",
       ].includes(path),
   );
   if (forbidden.length)
@@ -655,6 +659,18 @@ async function release(): Promise<void> {
     const pendingReceipt = `${receipt}.tmp`;
     writeFileSync(pendingReceipt, `${JSON.stringify(report, null, 2)}\n`);
     renameSync(pendingReceipt, receipt);
+    // AppTest 从正式回执核对归档和原包。华为失败也要保留已公开的同版资产和回执。
+    if (publishing && !draft) {
+      try {
+        const log = run([process.execPath, "scripts/apptest.ts", "publish", tag]);
+        console.log(log);
+        publication += ` · AppTest ${log.split("\n").at(-1)}`;
+      } catch (error) {
+        throw new Error(
+          `${tag} 已公开，公服已核验。AppTest 分发未确认，请用 bun run apptest check 核对。\n${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
     console.log(`[release] 完成:${report.apk};SHA256=${report.sha256}`);
     return `${buildOnly ? "apk" : "release"} · ${tag} · APK ${report.apk}${publication} · 回执 ${receipt}`;
   });

@@ -1,9 +1,9 @@
-// 独立于 release 的手动入口。check 和 plan 不创建回执，也不执行华为写操作。
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+// 正式发版与手动续传共用入口。check 和 plan 不创建回执，也不执行华为写操作。
+import { existsSync, mkdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
-import { checkInternal, publishInternal } from "./apptest-internal";
+import { checkInternal, publishInternal, type Progress } from "./apptest-internal";
 import { verifyPublicRelease } from "./deploy-vps";
 import { checkHarmonyVersion } from "./harmony-version";
 import { localConnect } from "./huawei-connect";
@@ -24,7 +24,6 @@ async function main(args: string[]) {
 
   const dir = join(homedir(), ".local/state/dafung-web/apptest");
   const receipt = join(dir, tag + ".json");
-  if (existsSync(receipt)) throw new Error(`已记录过 ${tag}，请先核对华为后台与 ${receipt}`);
   const app = await publishedHarmonyApp(version);
   const file = { ...app, ...checkHarmonyVersion(app.path) };
   await verifyPublicRelease(version, app.apkSize);
@@ -33,27 +32,52 @@ async function main(args: string[]) {
     `${app.fileName} · SHA-256 ${app.sha256} · 仅内部组 · 30 天 · 不发通知、不生成分享链接`,
   );
   if (action === "plan") {
+    if (existsSync(receipt)) throw new Error(`已记录过 ${tag}，请用 apptest check 核对`);
     const { lines } = await checkInternal(api, file);
     console.log(lines.join("\n"), "\n预检通过，未上传或提交。");
     return;
   }
-  let started = false;
-  const status = await publishInternal(api, file, (progress) => {
-    const entry =
-      JSON.stringify({ tag, sha256: app.sha256, ...api.target, ...progress, at: new Date() }) +
-      "\n";
-    if (!started) {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileSync(receipt, entry, { flag: "wx", mode: 0o600 });
-      started = true;
-      console.log(`本次回执 ${receipt}`);
-    } else {
-      writeFileSync(receipt + ".tmp", entry, { flag: "wx", mode: 0o600 });
-      renameSync(receipt + ".tmp", receipt);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const lock = receipt + ".lock";
+  mkdirSync(lock, { mode: 0o700 });
+  try {
+    const identity = { tag, sha256: app.sha256, ...api.target };
+    let previous: Progress | undefined;
+    if (existsSync(receipt)) {
+      const saved = await Bun.file(receipt).json();
+      if (
+        !saved ||
+        Object.entries(identity).some(([key, value]) => saved[key] !== value) ||
+        typeof saved.phase !== "string" ||
+        typeof saved.versionId !== "string" ||
+        !saved.versionId ||
+        ("pkgId" in saved && (typeof saved.pkgId !== "string" || !saved.pkgId))
+      )
+        throw new Error("回执不完整或与本次发版、原包或内部组不符，请核对华为后台");
+      previous = saved;
     }
-    console.log(progress.phase);
-  });
-  console.log(`${tag} · ${api.target.groupName} · ${status}。${confirmStatus}`);
+    let started = previous !== undefined;
+    const status = await publishInternal(
+      api,
+      file,
+      (progress) => {
+        const entry = JSON.stringify({ ...identity, ...progress, at: new Date() }) + "\n";
+        if (!started) {
+          writeFileSync(receipt, entry, { flag: "wx", mode: 0o600 });
+          started = true;
+          console.log(`本次回执 ${receipt}`);
+        } else {
+          writeFileSync(receipt + ".tmp", entry, { flag: "wx", mode: 0o600 });
+          renameSync(receipt + ".tmp", receipt);
+        }
+        console.log(progress.phase);
+      },
+      previous,
+    );
+    console.log(`${tag} · ${api.target.groupName} · ${status}。${confirmStatus}`);
+  } finally {
+    rmdirSync(lock);
+  }
 }
 
 if (import.meta.main) {
