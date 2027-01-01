@@ -14,6 +14,7 @@ import type { CashLoss } from "./skill-income";
 import type {
   DuelResolvedBody,
   GameEvent,
+  PlayerBankruptBody,
   TreasureExploredBody,
 } from "@dafung/core/engine/game-events";
 import type { PawnSound, PublicCardsCue } from "./public-cards";
@@ -298,6 +299,8 @@ export interface BankruptcyExitEvent {
   capitalIndex: number | null;
   /** 除倒旗的都城之外，同席在这次破产中交回无主的城格。 */
   releasedCities?: readonly number[];
+  /** 无债主时，余银归银行，持有珍宝销毁。 */
+  bank?: Pick<PlayerBankruptBody, "sweptCash" | "treasureCount">;
 }
 
 export interface TreasureExplorationEvent {
@@ -372,6 +375,8 @@ export interface SeatChange {
   readonly hand?: {
     count: number;
     skipNextDraw: boolean;
+    /** 仅本席补牌前的牌列。随入手揭晓撤下，不写入公开行动。 */
+    beforeBonus?: readonly string[];
     change:
       | HandDrawEvent
       | { kind: "spend"; handIndex?: number }

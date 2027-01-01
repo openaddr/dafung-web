@@ -234,7 +234,22 @@
   color: var(--color-paper);
 }
 
-.treasure-trade-modes .target-action-button > span {
+.trade-mode-title,
+.trade-city {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.trade-mode-mark {
+  flex: none;
+}
+
+.treasure-trade-modes .trade-mode-title {
+  white-space: nowrap;
+}
+
+.treasure-trade-modes .treasure-trade-draw {
   font: 12px/1.1 var(--font-wenkai);
 }
 
@@ -279,6 +294,11 @@
 
   .treasure-trade-cash {
     font-size: clamp(11px, 6cqi, 12px);
+  }
+
+  .treasure-trade-modes .trade-mode-title {
+    gap: 1px;
+    font-size: 13px;
   }
 }
 
@@ -389,6 +409,18 @@
 .treasure-transfer[data-trade="waiting"] .trade-seller .match-actor,
 .treasure-transfer[data-trade="reserved"] .trade-buyer .match-actor {
   outline: 2px solid var(--color-gold-bright);
+  box-shadow: 0 0 7px var(--color-gold);
+}
+
+/* 只在货款在途期间向城主流动。减动保留静态的方孔钱、虚线和箭头。 */
+:where(html:not([data-reduced-motion])) .trade-payment-path {
+  animation: trade-payment-flow var(--dur-slow) var(--ease-sine) infinite;
+}
+
+@keyframes trade-payment-flow {
+  to {
+    stroke-dashoffset: -10;
+  }
 }
 
 /* 跟随原货款的列宽换行，多席触发「渔翁得利」时不向两翼撑开成交牌。 */
@@ -423,6 +455,18 @@
 
 .treasure-transfer[data-trade="returned"] .trade-directions {
   grid-template-columns: auto 32px auto;
+}
+
+/* 转入的自有珍宝贴着债主印，原牌上的退堆箭头只管未成交的托管物。 */
+.treasure-transfer[data-trade="returned"] .trade-seller,
+.trade-seized {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.trade-seized {
+  color: var(--color-money);
 }
 
 .treasure-transfer[data-trade="returned"] .match-card-frame-art {

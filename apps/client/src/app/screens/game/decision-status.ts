@@ -5,8 +5,10 @@ import type { SeatRoles } from "./seat-roles";
 
 export type DecisionReceipt = ReturnType<GameController["decisionReceiptAt"]>;
 
-export function submissionText(receipt: NonNullable<DecisionReceipt>) {
-  return receipt === "accepted" ? "已受理，等待结算" : "正在提交…";
+export function submissionStatus(receipt: NonNullable<DecisionReceipt>) {
+  const label = receipt === "accepted" ? "已受理" : "正在提交";
+  const suffix = receipt === "accepted" ? "，等待结算" : "…";
+  return { label, suffix, receipt, announcement: label + suffix };
 }
 
 export function landingTitle(kind: PendingLandKind) {
@@ -15,7 +17,9 @@ export function landingTitle(kind: PendingLandKind) {
 
 export interface NextStep {
   label: string | null;
+  confirmation?: "已选" | "已答";
   detail?: string;
+  receipt?: NonNullable<DecisionReceipt>;
   announcement: string | null;
 }
 
@@ -31,10 +35,7 @@ export function nextStep(
   }: { receipt: DecisionReceipt; parked: boolean; handReady: boolean; skillReady: boolean },
 ): NextStep | null {
   if (snapshot.phase !== "Playing") return null;
-  if (receipt !== null) {
-    const text = submissionText(receipt);
-    return { label: text, announcement: text };
-  }
+  if (receipt !== null) return submissionStatus(receipt);
   if (choosingSkills) {
     const round = `第 ${snapshot.round} 轮`;
     if (roundSkillDraft === null)
@@ -43,7 +44,9 @@ export function nextStep(
     if (confirmedSkillId !== null) {
       const chosen = candidates.find((option) => option.id === confirmedSkillId)!;
       return {
-        label: `已选${chosen.name}`,
+        label: chosen.name,
+        confirmation: "已选",
+        receipt: "accepted",
         detail: "等待其他席",
         announcement: `${round}，已选${chosen.name}，等待其他席`,
       };
@@ -52,9 +55,21 @@ export function nextStep(
     return { label, detail: round, announcement: `${round}，${label}` };
   }
   if (reaction !== null) {
-    if (reaction.answered) return { label: "已答，等待结算", announcement: "已答，等待结算" };
+    if (reaction.answered) {
+      // 题头供本人核对私选。应答仍可能未被采用，实时区只报进度。
+      const answer = snapshot.pendingReaction!.answers.find((entry) => entry.seat === seat)!;
+      const choice = answer.use ? answer.cardId : "不出";
+      if (choice === undefined) throw new Error("本席应答缺少锦囊名");
+      return {
+        label: choice,
+        confirmation: "已答",
+        receipt: "accepted",
+        detail: "等待其他席",
+        announcement: "本席已答，等待其他席",
+      };
+    }
     // 本席读应答公告，其他席读公开牌序或暂驻城，题头不重复公告。
-    if (reaction.asked && autopilotOn) return { label: "托管应答", announcement: null };
+    if (reaction.asked && autopilotOn) return { label: "托管应答", announcement: "本席托管应答" };
     if (reaction.asked && !reaction.muted) return null;
     const label = reaction.kind === "march" ? "等待拦检" : "等待应答";
     return { label, announcement: null };

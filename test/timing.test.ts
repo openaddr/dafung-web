@@ -863,12 +863,19 @@ describe("时机框架:玩家状态(CashGained 防连锁/PlayerBankrupt/Bankrupt
     const mover = e.activePlayer;
     const discardedCardIds = ["火烧连营", "投石"];
     setCash(e, e.activeIndex, 0);
+    giveTreasure(e, e.activeIndex, [{ id: "hu", name: "小斛", level: 2 }]);
     giveJinnang(e, e.activeIndex, discardedCardIds);
     armDebt(e, 200, null);
     const entries = recordMomentCtx(e);
     expect(e.submitCommand({ type: "declareBankruptcy" })).toBeUndefined();
     expect(entries.filter((x) => x.moment === "PlayerBankrupt").map((x) => x.ctx)).toEqual([
-      { subject: e.players.indexOf(mover), creditorSeat: null, amount: 0, discardedCardIds },
+      {
+        subject: e.players.indexOf(mover),
+        creditorSeat: null,
+        amount: 0,
+        treasureCount: 1,
+        discardedCardIds,
+      },
     ]);
     expect(e.jinnangDiscard.slice(-discardedCardIds.length)).toEqual(discardedCardIds);
     expect(mover.jinnangHand).toBeEmpty();

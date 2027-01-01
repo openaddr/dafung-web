@@ -1,6 +1,7 @@
 import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { FireGlyph } from "@app/components/board/CityBurningBadge";
+import { WindGlyph } from "@app/components/board/CityDamageBonus";
 import type { TileVisualState } from "@app/components/board/city-scene";
 import { cityLevelReading } from "./city-settlement";
 import { CitySuccession } from "./CitySuccession";
@@ -41,21 +42,7 @@ export function CitySeal({ guohao, color }: { guohao: string; color: number }) {
 export function EastWind({ bonus }: { bonus: number }) {
   return (
     <span className="city-east-wind" aria-hidden="true">
-      <svg
-        width="1.25em"
-        height="0.65em"
-        viewBox="0 0 25 20"
-        preserveAspectRatio="none"
-        fill="none"
-      >
-        <path
-          d="M22 7H12C4 7 11 -2 14 4M23 11H5C-1 11 3 4 6 7M19 15H9C5 15 7 21 11 18"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="2.3"
-        />
-      </svg>
-      +{bonus}
+      <WindGlyph />+{bonus}
     </span>
   );
 }
@@ -137,6 +124,7 @@ export function CityCloseup({
     <>
       {loss.origin === "burning" && <BurningSource state={state} />}
       <StrikeSpear state={state} />
+      {state.trendBonus !== undefined && <EastWind bonus={state.trendBonus} />}
     </>
   );
   const former = <CitySeal guohao={loss.ownerGuohao} color={loss.ownerColorIndex} />;

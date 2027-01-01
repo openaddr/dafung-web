@@ -1,9 +1,12 @@
 // 组件收口：活动行用 Base UI Button，查阅与返回沿用局内 Dialog、ScrollArea。
 import { Button } from "@base-ui/react/button";
 import { useLayoutEffect, useRef, useState } from "react";
+import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { Dialog, DialogContent, DialogTitle } from "@app/components/ui/dialog";
 import { ScrollArea } from "@app/components/ui/scroll-area";
-import { DialogPeekInspection, hasOpenGameDialog } from "@app/hooks/dialog-stack";
+import type { contestStandings } from "@app/fx/contest-standings";
+import { ImpactShield } from "@app/fx/SiegeImpact";
+import { DialogPeekInspection } from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { RoundClose } from "@app/screens/shared/RoundClose";
 import { Sym } from "@app/screens/shared/Sym";
@@ -12,17 +15,16 @@ import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { rankTrendContest, type TrendContest } from "@dafung/core/engine/trend-contest";
 import { WORLD_TRENDS } from "@dafung/core/engine/world-trend";
 import type { SeatPlayer } from "@dafung/core/protocol/seat-record";
-import { BroadcastSeat } from "./BroadcastLine";
+import { CityIcon } from "./CityIcon";
+import { focusResourceTab, MatchSeal } from "./MatchHeading";
 import { StatisticsBar } from "./scroll/MatchStatisticsDialog";
 import { TESTIDS } from "./testids";
 
-interface TrendStandingsProps {
-  contest: Extract<TrendContest, { phase: "active" }>;
-  before?: readonly number[];
+type TrendStandingsProps = NonNullable<ReturnType<typeof contestStandings>> & {
   players: readonly Pick<SeatPlayer, "colorIndex" | "guohao" | "isBankrupt">[];
   round: number;
   selfSeat: number;
-}
+};
 
 function scoreLabel(name: TrendContest["name"], score: number) {
   if (name !== "富甲天下") {
@@ -35,44 +37,65 @@ function scoreLabel(name: TrendContest["name"], score: number) {
 }
 
 function Rank({ rank, prior }: { rank: number; prior?: number }) {
+  const moved = prior !== undefined && prior !== rank;
   return (
-    <span className="trend-rank">
-      {prior === undefined || prior === rank ? (
-        "第 "
-      ) : (
+    <span className="trend-rank" data-moved={moved ? Math.sign(prior - rank) : undefined}>
+      {moved ? (
         <>
           <span className="sr-only">从第</span>
           {prior}
-          <Sym name="back" size={13} className="rotate-180" />
+          <Sym name="back" size={11} className="rotate-180" />
           <span className="sr-only">名变为第</span>
         </>
+      ) : (
+        "暂"
       )}
-      {rank} 名
+      <span>{rank}</span>名
+    </span>
+  );
+}
+
+function HitPoints({ shield, defense }: { shield: number; defense: number }) {
+  return (
+    <span className="trend-hit-points" aria-hidden>
+      {shield > 0 && (
+        <>
+          <svg viewBox="-80 -80 160 160" width={14} height={14}>
+            <ImpactShield broken={false} />
+          </svg>
+          {shield}
+        </>
+      )}
+      {defense > 0 && (
+        <>
+          <CityIcon />
+          {defense}
+        </>
+      )}
     </span>
   );
 }
 
 /** 查阅期间仍跟随座位事件更新，关闭后回到原来的操作。 */
-export function TrendStandings({ contest, before, players, round, selfSeat }: TrendStandingsProps) {
+export function TrendStandings({
+  contest,
+  before,
+  openingPending,
+  hits,
+  players,
+  round,
+  selfSeat,
+}: TrendStandingsProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, onOpenChange] = useState(false);
   useLayoutEffect(() => {
     const button = trigger.current!;
-    const panel = button.closest(".match-panel")!;
+    const panel = button.closest<HTMLElement>(".match-panel")!;
     return () => {
       if (!open && document.activeElement !== button) return;
       // 到期时榜单和入口一起卸载。先让应答、领奖接手，焦点空缺时才回到当前页签。
       queueMicrotask(() => {
-        if (
-          button.isConnected ||
-          !panel.isConnected ||
-          document.activeElement !== document.body ||
-          hasOpenGameDialog()
-        )
-          return;
-        const selected = panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-        if (selected && !selected.closest("[hidden], [inert]"))
-          selected.focus({ preventScroll: true });
+        if (!button.isConnected) focusResourceTab(panel);
       });
     };
   }, [open]);
@@ -84,12 +107,21 @@ export function TrendStandings({ contest, before, players, round, selfSeat }: Tr
   const self = standings.find(({ seat }) => seat === selfSeat)!;
   const selfScore = scoreLabel(name, self.score);
   const cash = name === "富甲天下";
-  const changed = before && standings.find(({ seat, score }) => score !== before[seat]);
-  const delta = changed && before ? changed.score - before[changed.seat] : 0;
-  const change = cash ? formatCashChange(delta) : `+${delta} 分`;
-  const recent = changed
-    ? `${players[changed.seat].guohao}${cash ? change : `得 ${delta} 分`}，第 ${changed.rank} 名。`
-    : "";
+  // 一笔成交、横征或多城旧火可以同时改变多席的成绩。
+  const changes = standings.flatMap(({ seat, score, rank }) => {
+    if (!before || before[seat] === score) return [];
+    const delta = score - before[seat];
+    const change = cash ? formatCashChange(delta) : `+${delta} 分`;
+    return [{ seat, rank, delta, change, hit: hits?.get(seat) }];
+  });
+  const changed = changes[0];
+  const recent = changes
+    .map(
+      ({ seat, rank, change, delta, hit }) =>
+        `${players[seat].guohao}${cash ? change : `得 ${delta} 分`}，第 ${rank} 名。` +
+        (hit ? `扣盾 ${hit.shield} 点，扣防 ${hit.defense} 点。` : ""),
+    )
+    .join("");
   // 座位只持有本人名录，按亮牌进度同步缩短，连续两张牌不提前亮出后一张。
   const cards = contest.name === "奇谋百出" ? contest.scoredCards.slice(0, self.score) : null;
   const maximum = Math.max(...contest.scores.map(Math.abs));
@@ -108,29 +140,42 @@ export function TrendStandings({ contest, before, players, round, selfSeat }: Tr
         aria-label={`天下大势，${name}，生效中，含本轮${progress}，${period}，${description}。${recent}本席第 ${self.rank} 名，${selfScore.spoken}，查看全桌排名${cards === null ? "" : "和本席计分牌名"}`}
         onClick={() => onOpenChange(true)}
       >
-        <span>{name}</span>
-        <span>{progress}</span>
-        <span className="trend-score">
-          <Rank rank={self.rank} prior={priorRank(selfSeat)} />
-          <span data-delta={cash ? Math.sign(self.score) : undefined}>{selfScore.text}</span>
+        <span className="trend-contest-heading">
+          <span>{name}</span>
+          <span>{progress}</span>
+          <Sym name="expand" size={13} />
         </span>
-        <span>
+        <span className="trend-contest-line">
+          <span className="trend-score">
+            <Rank rank={self.rank} prior={priorRank(selfSeat)} />
+            <span data-delta={cash ? Math.sign(self.score) : undefined}>{selfScore.text}</span>
+          </span>
           {changed ? (
-            <>
-              <BroadcastSeat seat={players[changed.seat]} />
-              <span data-delta={Math.sign(delta)}>{change}</span>
-              {changed.seat !== selfSeat && (
-                <Rank rank={changed.rank} prior={priorRank(changed.seat)} />
+            <span className="trend-change">
+              <MatchSeal player={players[changed.seat]} />
+              {changed.hit && <HitPoints {...changed.hit} />}
+              {cards && changed.seat === selfSeat && (
+                <MatchJinnangCardFace cardId={cards.at(-1)!.cardId} size="trace" aria-hidden />
               )}
-            </>
+              <span data-delta={Math.sign(changed.delta)}>{changed.change}</span>
+              {changes.length > 1 ? (
+                <span>另{changes.length - 1}席</span>
+              ) : (
+                changed.seat !== selfSeat && (
+                  <Rank rank={changed.rank} prior={priorRank(changed.seat)} />
+                )
+              )}
+            </span>
           ) : cards === null ? (
             "全桌排名"
           ) : (
             "排名与牌名"
           )}
-          <Sym name="expand" size={14} />
         </span>
       </Button>
+      <span className="sr-only" role="status" aria-live={open ? "off" : "polite"}>
+        {recent}
+      </span>
       {open && (
         <DialogPeekInspection.Provider value={() => onOpenChange(false)}>
           <Dialog open onOpenChange={onOpenChange}>
@@ -148,8 +193,7 @@ export function TrendStandings({ contest, before, players, round, selfSeat }: Tr
               </header>
               <ScrollArea className="min-h-0">
                 <p>
-                  {period}，{description}
-                  。结算时，在场且成绩为正的玩家中，最高者获奖。并列最高时拼点决出一人。
+                  {period}，{description}。在场且成绩为正者，最高获奖，并列拼点。
                 </p>
                 {cards !== null && (
                   <p className="trend-scored-cards" aria-live="polite">
@@ -170,6 +214,7 @@ export function TrendStandings({ contest, before, players, round, selfSeat }: Tr
                   {standings.map(({ seat, score, rank, isBankrupt, eligible }) => {
                     const player = players[seat];
                     const label = scoreLabel(name, score);
+                    const move = changes.find((item) => item.seat === seat);
                     const { fill, ink } = playerSealPaint(player.colorIndex);
                     return (
                       <li
@@ -189,12 +234,22 @@ export function TrendStandings({ contest, before, players, round, selfSeat }: Tr
                           {label.spoken}，{isBankrupt && "已破产，"}
                           {eligible ? "有领奖资格" : "无领奖资格"}
                         </span>
-                        <StatisticsBar value={score} maximum={maximum} color={rgba(fill)} />
+                        <span className="trend-score-bar">
+                          <StatisticsBar value={score} maximum={maximum} color={rgba(fill)} />
+                          {move && (
+                            <span className="trend-change">
+                              {move.hit && <HitPoints {...move.hit} />}
+                              <span data-delta={Math.sign(move.delta)}>{move.change}</span>
+                            </span>
+                          )}
+                        </span>
                         <span>
                           <span aria-hidden data-delta={cash ? Math.sign(score) : undefined}>
                             {label.text}
                           </span>
-                          {cash && <small>开赛 {formatMoney(contest.openingCash[seat])}</small>}
+                          {cash && !openingPending && (
+                            <small>开赛 {formatMoney(contest.openingCash[seat])}</small>
+                          )}
                         </span>
                       </li>
                     );

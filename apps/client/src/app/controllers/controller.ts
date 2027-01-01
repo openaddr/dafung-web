@@ -109,6 +109,18 @@ export abstract class GameController {
 
   protected outbox = new PlayerCommandOutbox();
 
+  /** 断线期间显示待确认的操作。已有受理回执、只差局面更新时不再提示。 */
+  get awaitingResult(): boolean {
+    return this.outbox.unacknowledged.length > 0;
+  }
+
+  /** 房间可先于本机倒计时判定过期。等座位授权更新，不用提示的存活时间解锁。 */
+  private closedPoint: string | null = null;
+
+  get decisionClosed(): boolean {
+    return this.closedPoint !== null && this.closedPoint === this.decisionPoint;
+  }
+
   /** 受理后仍锁住原决策点。局面先推进时，新决策点无需等待旧回执。 */
   private get pending(): boolean {
     return this.outbox.waitingFor(this.decisionPoint);
@@ -119,16 +131,16 @@ export abstract class GameController {
     this.sync();
   }
 
-  /** 迟到的应答拒绝仍记入原笔诊断，只有原窗能显示原因和重试。 */
+  /** 迟到的拒绝仍记入原笔诊断，只有当前抉择或托管授权能显示原因。 */
   protected acceptSubmissionResult(msg: SubmissionResultMsg, at: number): void {
     const submission = this.outbox.acknowledge(msg);
     if (submission === null) return;
     this.observeCommandResult(submission, msg, at);
-    if (
-      msg.outcome === "rejected" &&
-      (submission.command !== "respondReaction" || submission.point === this.decisionPoint)
-    ) {
-      useGameStore.getState().pushHint(msg.reason);
+    const control = submission.command === "setAutoPilot";
+    const current = control ? this.autopilot?.decisionPoint : this.decisionPoint;
+    if (msg.outcome === "rejected" && submission.point === current) {
+      if (!control && msg.reasonCode === "staleDecisionPoint") this.closedPoint = submission.point;
+      useGameStore.getState().pushHint(msg.reason, "error", submission.point);
     }
     this.sync();
   }
@@ -275,10 +287,10 @@ export abstract class GameController {
   /** 事件和授权同拍交付。拦检、交易与清算需要先落位，购地和升级仍逐格行军。 */
   private alignForDecision({ snapshot, decision }: SeatReplica, arrived = false): void {
     const silent = this.autoPilotOn || snapshot.players[this.mySeat].isBot;
-    if (
-      silent ||
-      (decision.decisionPoint !== null && decision.decisionOptions?.kind === "playJinnang")
-    )
+    const authorized = decision.decisionPoint === null ? null : decision.decisionOptions?.kind;
+    if (!silent && (authorized === "playJinnang" || authorized === "respondReaction"))
+      this.fx.alignTradeDraw(this.mySeat);
+    if (silent || authorized === "playJinnang")
       this.fx.alignTurnOpening(snapshot.turnNumber, silent);
     if (snapshot.pendingReaction !== null) this.fx.dismissBankruptcyExits();
     if (decision.decisionPoint === null) return;
@@ -299,9 +311,7 @@ export abstract class GameController {
       this.fx.alignMarch(snapshot.activeIndex, undefined, tradeTurn);
     }
     if (!this.autoPilotOn && !alignOnInput(decision))
-      this.alignStrikes(
-        decision.decisionOptions?.kind === "roundSkillDraft" ? "roundSkillDraft" : "align",
-      );
+      this.alignStrikes(authorized === "roundSkillDraft" ? "roundSkillDraft" : "align");
   }
 
   /** 只对齐指定席位的棋子、触区和在途补给。 */
@@ -456,6 +466,8 @@ export abstract class GameController {
   ): void {
     const request = this.diagnosticRequest(command.type);
     const at = performance.now();
+    const game = useGameStore.getState();
+    if (game.hintPoint === decisionPoint) game.pushHint(null);
     socket.send(this.outbox.encode(command, roomId, this.mySeat, decisionPoint, request.id));
     this.publishDiagnostic({ kind: "command", stage: "sent", at, ...request });
     this.sync();
@@ -561,6 +573,7 @@ export abstract class GameController {
   private manualControlBlockReason(): string | null {
     if (this.pending) return "正在处理上一次操作";
     if (this.autoPilotOn) return "正在托管";
+    if (this.decisionClosed) return "原决策点已结束";
     return null;
   }
 
@@ -642,6 +655,14 @@ export abstract class GameController {
   /** 一次发布同一拍的局面、操作权和本座位行军状态。 */
   sync({ reconnect = false } = {}): void {
     const replica = this.replica;
+    if (this.closedPoint !== this.decisionPoint) this.closedPoint = null;
+    const { hintPoint, pushHint } = useGameStore.getState();
+    if (
+      hintPoint !== null &&
+      hintPoint !== this.decisionPoint &&
+      hintPoint !== this.autopilot?.decisionPoint
+    )
+      pushHint(null);
     if (replica === null) {
       useGameStore.setState({
         snapshot: null,

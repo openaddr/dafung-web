@@ -3,10 +3,12 @@ import { useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import type { SeatBoard } from "@dafung/core/protocol/seat-queries";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
+import { PINDIAN_BONUS_CARD } from "@dafung/core/engine/jinnang";
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
 import { pindianValue, type PindianRoll } from "@dafung/core/engine/pindian";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { TESTIDS } from "@app/screens/game/testids";
+import { JINNANG_STORY_ART } from "@app/components/card/jinnang-art";
 import { prefersReducedMotion } from "@app/hooks/use-media-query";
 import { getAudio } from "./audio";
 import { useFxStore } from "./fxStore";
@@ -237,10 +239,13 @@ function setRound(
 ) {
   const signs = sides.map(buildSign);
   const settled = prior.filter(({ side }) => !sides.some(({ seat }) => seat === side.seat));
-  for (const { root } of settled) {
+  for (const { root, side } of settled) {
     root.classList.remove("duel-sign-land", "duel-sign-self");
     root.classList.add("duel-sign-open", "duel-sign-dim");
-    root.setAttribute("aria-description", "未参与本次重掷");
+    root.setAttribute(
+      "aria-description",
+      side.bonus === undefined ? "未参与本次重掷" : `${PINDIAN_BONUS_CARD}，未参与本次重掷`,
+    );
   }
   const all = [...settled, ...signs].sort((a, b) => a.side.seat - b.side.seat);
   overlay.className = "duel-overlay";
@@ -281,7 +286,13 @@ function showBonus({ face, root, side: { guohao, roll, bonus } }: SignHandle): v
   tally.className = "duel-sign-bonus";
   const points = pindianValue(roll, bonus);
   tally.textContent = `+${bonus} = ${points}`;
+  const card = document.createElement("img");
+  card.src = JINNANG_STORY_ART.get(PINDIAN_BONUS_CARD)!.src;
+  card.alt = "";
+  card.className = "inline-block size-[1em] rounded-xs object-cover align-bottom";
+  tally.prepend(card);
   root.setAttribute("aria-label", `${guohao}，原骰 ${roll} 点，加 ${bonus}，拼点值 ${points} 点`);
+  root.setAttribute("aria-description", PINDIAN_BONUS_CARD);
   face.after(tally);
 }
 

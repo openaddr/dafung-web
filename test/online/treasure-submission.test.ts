@@ -217,6 +217,7 @@ it.each([
                   buyerSeat: 1,
                   sellerSeat: 0,
                   treasureId: "edict-0",
+                  mode,
                   price,
                 }),
               ],
@@ -247,29 +248,40 @@ it("公道买卖挂债托管，访客破产后下笔仍预选已受理的方式�
     expect(owner.act({ type: "confirm" })).toEqual({ status: "submitted" });
     expect(await owner.readUntil(isReceipt, "欠款交易回执")).toMatchObject({ outcome: "accepted" });
     await room.advance(1);
+    for (const player of players) {
+      const reserved = await player.readUntil(eventFrame("treasureReserved"), "挂债托管");
+      expect(reserved.events.some((event) => event.kind === "treasureTraded")).toBe(false);
+      if (player !== visitor) expect(reserved.decisionOptions).toBeUndefined();
+      const { snapshot: debt } = player.view;
+      expect(debt).toMatchObject({
+        activeIndex: 1,
+        turnNumber: 1,
+        decisionOwner: 1,
+        pendingDebt: {
+          amount: 800,
+          creditor: debt.players[0].id,
+          reservedTreasureId: "edict-0",
+          mode: "fair",
+        },
+      });
+      expect(debt.players[0].cash).toBe(3000);
+      expect(debt.players[1].cash).toBe(200);
+      expect(debt.players[0].treasures.map(({ id }) => id)).toEqual(["hat-0"]);
+      expect(debt.players[1].treasures).toEqual([]);
+      expect(debt.players[0].properties).toContainEqual(
+        expect.objectContaining({ propertyId: city.propertyId, level: 2, defense: 7 }),
+      );
+    }
     const debt = await visitor.readUntil(
       (message): message is SnapshotMsg =>
         message.type === "snapshot" && message.turnPhase === "AwaitingBankruptcySettle",
       "清算状态",
     );
-    expect(debt).toMatchObject({
-      activeIndex: 1,
-      turnNumber: 1,
-      decisionOwner: 1,
-      pendingDebt: { amount: 800, creditor: debt.players[0].id },
-      decisionOptions: {
-        kind: "bankruptcy",
-        debt: { amount: 800, creditorSeat: 0 },
-      },
+    expect(debt.decisionOptions).toMatchObject({
+      kind: "bankruptcy",
+      debt: { amount: 800, creditorSeat: 0 },
     });
     expect(debt).not.toHaveProperty("escrowTreasure");
-    expect(debt.players[0].cash).toBe(3000);
-    expect(debt.players[1].cash).toBe(200);
-    expect(debt.players[0].treasures.map(({ id }) => id)).toEqual(["hat-0"]);
-    expect(debt.players[1].treasures).toEqual([]);
-    expect(debt.players[0].properties).toContainEqual(
-      expect.objectContaining({ propertyId: city.propertyId, level: 2, defense: 7 }),
-    );
     expect(visitor.act({ type: "declareBankruptcy" })).toEqual({ status: "submitted" });
     expect(await visitor.readUntil(isReceipt, "访客破产回执")).toMatchObject({
       outcome: "accepted",

@@ -19,15 +19,23 @@ import { Sym } from "@app/screens/shared/Sym";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeBoardLayout } from "./board-viewport";
 import type { BurningRisk } from "./burning-risk";
+import type { CityRisk } from "./city-risk";
 import { CanvasBoard, SeatLocationOutline } from "./CanvasBoard";
 import { BoardHost } from "./boardHost";
-import { citySceneOf, TILE_SCALE, type CityScene, type TileVisualState } from "./city-scene";
+import {
+  citySceneOf,
+  TILE_SCALE,
+  type CityScene,
+  type RamApproach,
+  type TileVisualState,
+} from "./city-scene";
 import { TokenLayer, type PawnAction, type PawnTargets } from "./TokenLayer";
 import { CityGroupPicker } from "./CityGroupPicker";
 import {
   finalStrikeFrame,
   strikeFrames,
   tokenAnchorOf,
+  type CityRecovery,
   type StrikeFrame,
 } from "@app/fx/city-strike";
 import { useFxStore } from "@app/fx/fxStore";
@@ -72,6 +80,7 @@ interface BoardViewProps {
   seatBoard: SeatBoard;
   income?: RoundSettlement;
   fireRisks?: ReadonlyMap<number, BurningRisk>;
+  risk?: CityRisk | null;
   /** 当前视角玩家 id(L47:自己棋子加玩家色微光圈;未开局不传)。 */
   viewSeat?: string;
   /** 点击城池回调(索引)。 */
@@ -83,10 +92,11 @@ interface BoardViewProps {
   rangeRejection?: CityRangeRejection;
   /** 本席当前需要比较防御值和护盾的城池。与命中范围、可点城格分别投影。 */
   cityReadoutTiles?: ReadonlySet<number>;
+  ramApproaches?: ReadonlyMap<number, RamApproach>;
   /** 本席草选后逐城预览的实扣，与已揭晓的受击回执分开。 */
   cityAttacks?: ReadonlyMap<number, CityAttackPreview>;
   /** 草选补防或布防时，只给点中的城预览实际前后值。 */
-  cityChangePreview?: string;
+  cityChangePreview?: { reading: string; recovery?: CityRecovery };
   /** 已草选的都城或目标城。 */
   cityPickedTileIndex?: number | null;
   /** 全席按权威顺序看到的选都候选，用于绘制金环和序号印。 */
@@ -161,12 +171,14 @@ export const BoardView = memo(function BoardView({
   seatBoard,
   income,
   fireRisks,
+  risk,
   viewSeat,
   onTileClick,
   onFirstPaint,
   cityTargetTiles,
   rangeRejection,
   cityReadoutTiles,
+  ramApproaches,
   cityAttacks,
   cityChangePreview,
   cityPickedTileIndex,
@@ -355,10 +367,19 @@ export const BoardView = memo(function BoardView({
         targeted ||
         cityReadoutTiles?.has(tile.index) ||
         opening?.some((hit) => hit.tileIndex === tile.index);
-      const result = preview ? undefined : damaged.find((hit) => hit.tile === tile.index);
       const isCityTarget = cityTargetTiles?.has(tile.index) ?? false;
+      const restoration =
+        !preview &&
+        !isCityTarget &&
+        !reactionTarget &&
+        frame?.stage === "restore" &&
+        frame.strike.tileIndex === tile.index
+          ? frame.loss?.recovery
+          : undefined;
+      const result =
+        preview || restoration ? undefined : damaged.find((hit) => hit.tile === tile.index);
       const payment =
-        preview || isCityTarget || reactionTarget || firePreview
+        preview || isCityTarget || reactionTarget || firePreview || restoration
           ? undefined
           : payments?.get(tile.index);
       const paid = payment && payment.seat === owner?.seat ? payment : undefined;
@@ -372,8 +393,12 @@ export const BoardView = memo(function BoardView({
           ? current.loss
           : undefined;
       const voided =
-        !preview && !result && reading?.stage === "voided" && !reading.yielded
+        !preview && !restoration && !result && reading?.stage === "voided" && !reading.yielded
           ? reading
+          : undefined;
+      const warning =
+        risk?.tileIndex === tile.index && !paid && !result && !restoration && !preview && !voided
+          ? risk
           : undefined;
       const visible = {
         ...holding,
@@ -390,6 +415,7 @@ export const BoardView = memo(function BoardView({
         burningDue: result?.burning !== undefined,
         // 实扣与攻城草选优先。此时仍保留火纹进度，避免把下次可能保城读成本击触发。
         fireRisk: preview || result ? undefined : fireRisks?.get(tile.index),
+        risk: warning,
         fireSourceGuohao: source?.guohao,
         fireSourceColorIndex: source?.colorIndex,
         isActive: activeTileIndex === tile.index,
@@ -397,7 +423,13 @@ export const BoardView = memo(function BoardView({
         capitalCandidateOrder: candidateOrder.get(tile.index) ?? null,
         isCityTarget,
         // 旧火收尾后，守城实收接过同一行，交接与降级痕迹保留在等级印上。
-        defenseReadout: preview ? "preview" : (result || voided) && !paid ? "result" : null,
+        defenseReadout: preview
+          ? "preview"
+          : (result || voided || restoration) && !paid
+            ? "result"
+            : warning
+              ? "risk"
+              : null,
         income: paid,
         voidedStrike: voided?.strike,
         previousStrike: voided ? voided.previous : priorHit,
@@ -411,8 +443,11 @@ export const BoardView = memo(function BoardView({
         trendBonus: result?.trendBonus,
         protectedBy: result?.protectedBy,
         loweredLevel: result?.loweredLevel,
-        cityChangePreview: cityPickedTileIndex === tile.index ? cityChangePreview : undefined,
+        cityChangePreview:
+          cityPickedTileIndex === tile.index ? cityChangePreview?.reading : undefined,
+        recovery: cityPickedTileIndex === tile.index ? cityChangePreview?.recovery : restoration,
         attackPreview: cityAttacks?.get(tile.index),
+        ramApproach: ramApproaches?.get(tile.index),
         isCityPicked: cityPickedTileIndex === tile.index || sourceTileIndex === tile.index,
         isSeatLocation: seatLocations.has(tile.index),
         occupants: occupants.map((player) => player.guohao).join("、"),
@@ -433,6 +468,7 @@ export const BoardView = memo(function BoardView({
     seatBoard.cities,
     seatBoard.seats,
     fireRisks,
+    risk,
     damage,
     payments,
     siegeResults,
@@ -443,6 +479,7 @@ export const BoardView = memo(function BoardView({
     candidateOrder,
     cityTargetTiles,
     cityReadoutTiles,
+    ramApproaches,
     cityAttacks,
     cityChangePreview,
     cityPickedTileIndex,
@@ -465,6 +502,7 @@ export const BoardView = memo(function BoardView({
       const { state } = cities[tile];
       return (
         state.defenseReadout === "preview" ||
+        state.recovery !== undefined ||
         state.isCityTarget ||
         state.reactionTarget !== null ||
         (state.isCityPicked && state.firePreview === null)
@@ -609,7 +647,7 @@ export const BoardView = memo(function BoardView({
               index={index}
               layout={layout}
               capital={cities[index].state.isCapital}
-              label={hit.forecast.label}
+              hit={hit}
             />
           ))}
         </BoardHost>

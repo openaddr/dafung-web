@@ -82,8 +82,30 @@
 .contest-prize-treasures > span {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  align-items: center;
   gap: 0 4px;
+}
+
+.contest-prize-treasures > span > :last-child {
+  margin-inline-start: auto;
+}
+
+.contest-prize-treasures .match-card-frame {
+  --match-card-width: 18px;
+  border-radius: 2px;
+  transform: rotate(-6deg);
+}
+
+.contest-prize-treasures .match-card-frame-art {
+  inset: 0;
+}
+
+.contest-prize-options button[aria-pressed="true"] .match-card-frame {
+  transform: scale(1.1);
+}
+
+:where(html:not([data-reduced-motion])) .contest-prize-treasures .match-card-frame {
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .contest-prize-treasures > :last-child {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { useStore } from "zustand";
 import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
@@ -16,13 +16,15 @@ import type { ManualAnswer, ReactionButton } from "./reaction-play";
 import { TargetActionButton } from "./TargetActionButton";
 import { TESTIDS } from "./testids";
 import type { RackPreviewStore } from "./use-hand-rack-gesture";
-import { submissionText, type DecisionReceipt } from "./decision-status";
+import type { DecisionReceipt } from "./decision-status";
+import { SubmissionStatus } from "./MatchHeading";
 
 interface ReactionBannerProps {
   preview: RackPreviewStore;
   deadlineAt: number;
   durationMs: number;
   expired: boolean;
+  closed?: boolean;
   confirmEnabled: boolean;
   locked: boolean;
   submission: DecisionReceipt;
@@ -175,6 +177,7 @@ export function ReactionAnnouncement({
   onMinimize: () => void;
 }) {
   const touch = useButtonTouch(pending ? null : order);
+  const rangeId = useId();
   const request = useRef<HTMLDivElement>(null);
   const incoming = useFxStore((s) => s.incomingReactionSeq === seq);
   useLayoutEffect(() => {
@@ -206,12 +209,19 @@ export function ReactionAnnouncement({
       className="reaction-request"
       data-next={order === 1 ? undefined : order % 2 === 0 ? "even" : "odd"}
     >
-      <div data-testid={TESTIDS.reactionText} role="status" aria-atomic="true">
-        <h2 ref={titleRef} key={order} className="reaction-request-title" tabIndex={-1}>
+      {/* 每次换问都聚焦新题头，一次读完来牌和范围。读秒与草选不触发公告。 */}
+      <div data-testid={TESTIDS.reactionText}>
+        <h2
+          ref={titleRef}
+          key={order}
+          className="reaction-request-title"
+          tabIndex={-1}
+          aria-describedby={rangeId}
+        >
           {order > 1 && <span className="sr-only">第 {order} 次询问，</span>}
           {text}
         </h2>
-        <div className="reaction-range">
+        <div className="reaction-range" id={rangeId}>
           <span>
             {first}
             {details.length > 0 && "\n"}
@@ -239,6 +249,7 @@ export function ReactionBanner({
   deadlineAt,
   durationMs,
   expired,
+  closed,
   confirmEnabled,
   locked,
   submission,
@@ -249,7 +260,7 @@ export function ReactionBanner({
   isRepeat,
 }: ReactionBannerProps) {
   const holding = useStore(preview, ({ card }) => card !== null);
-  const disabled = locked || expired || holding;
+  const disabled = locked || expired || closed === true || holding;
   const touch = useButtonTouch(disabled);
   // 触屏按起按时刻判断，避免保护期内按住、期外松手误答。读屏直接激活时在提交口判断。
   const press = (button: ReactionButton) => ({
@@ -262,14 +273,18 @@ export function ReactionBanner({
   return (
     <div className="reaction-action-bar" data-testid={TESTIDS.reactionBanner}>
       {submission !== null ? (
-        <span role="status">{submissionText(submission)}</span>
+        <span role="status">
+          <SubmissionStatus receipt={submission} />
+        </span>
       ) : error !== null ? (
         <span role="alert">{error}</span>
-      ) : expired ? (
-        <span role="status">应答已截止，等待房间结算…</span>
+      ) : expired || closed ? (
+        <span role="status">
+          已截止<span className="sr-only">，等待房间结算</span>
+        </span>
       ) : null}
       <div className="reaction-timing-row">
-        {submission === "accepted" ? (
+        {submission === "accepted" || closed ? (
           <span />
         ) : (
           <ReactionCountdown deadlineAt={deadlineAt} durationMs={durationMs} />

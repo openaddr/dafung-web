@@ -96,16 +96,26 @@ export function useMatchSeats(
             ({ draw }) => draw?.origin === "turn" && draw.seat === selfSeat && draw.count !== null,
           )?.draw
       : undefined;
+  // 成交补牌随交割揭晓。只交还这一笔的持牌前值，保留其他摸牌与扣牌的原顺序。
+  const pendingHands = useMemo(
+    () =>
+      pendingSeatChanges.filter(({ hand, seq }) => {
+        if (!hand) return false;
+        if (hand.change.kind !== "handDraw") return true;
+        return !cash.groups.some(({ actions }) =>
+          actions.some(({ draw }) => draw?.origin === "trend-trade" && draw.seq === seq),
+        );
+      }),
+    [pendingSeatChanges, cash.groups],
+  );
   const handChanges = useMemo(
     () =>
       players.map((_, seat) =>
         capitalBoard.capitals
           ? undefined
-          : pendingSeatChanges.find(
-              (row) => row.seat === seat && row.hand && row.seq !== openingDraw?.seq,
-            ),
+          : pendingHands.find((row) => row.seat === seat && row.seq !== openingDraw?.seq),
       ),
-    [capitalBoard.capitals, players, pendingSeatChanges, openingDraw],
+    [capitalBoard.capitals, players, pendingHands, openingDraw],
   );
   const warlords = useMemo(() => {
     const visible = visibleTreasurePlayers(publicSeats, playback, pendingCards, pendingSeatChanges);
@@ -150,12 +160,23 @@ export function useMatchSeats(
       };
     });
   }, [handChanges, pendingSeatChanges, publicSeats, playback, pendingCards, players, cash]);
+  // 本席出牌和应答接手时，合法牌位立即可点。查阅期间牌列跟随追击、交割和轮末补给揭晓。
+  const canUseHand =
+    !autopilotOn &&
+    decisionPoint !== null &&
+    (seatView.decisionOptions?.kind === "playJinnang" ||
+      seatView.decisionOptions?.kind === "respondReaction");
+  const beforeBonus = canUseHand
+    ? undefined
+    : pendingHands.find((row) => row.seat === selfSeat && row.hand?.beforeBonus !== undefined)?.hand
+        ?.beforeBonus;
   return {
     capitalBoard,
     groups,
     cashGroups: cash.groups,
     pendingCashRounds: cash.pendingCashRounds,
     players,
+    visiblePlayers,
     seatBoard,
     decisionBoard,
     tokenBoard,
@@ -163,7 +184,7 @@ export function useMatchSeats(
     approaching,
     piles: approaching === undefined ? snapshot : approaching,
     selfPlayer,
-    hand: approaching && stop.seat === selfSeat ? approaching.hand : hand,
+    hand: approaching && stop.seat === selfSeat ? approaching.hand : (beforeBonus ?? hand),
     handChanges,
     warlords,
     pendingSeatChanges,
@@ -172,7 +193,15 @@ export function useMatchSeats(
   };
 }
 
-/** 副本可在接城前就记下领奖资格。活动期间跟着实际归账，换席后仍可核对上回合。 */
+interface ExpansionTakeover {
+  city: string;
+  seat: number;
+  /** 无主购入为 null。归座续收的单独银两回执没有交接过程。 */
+  from: number | null | undefined;
+  result: number | "开场已持有" | "本场已领";
+}
+
+/** 只看最近一次已揭晓的接城，同次连营逐城列出。副本可能提前记下本席领奖。 */
 export function expansionReceipt(
   groups: readonly PublicActionGroup[],
   { snapshot: { trend, turnNumber }, seat }: SeatView,
@@ -183,36 +212,50 @@ export function expansionReceipt(
   if (active === null) return null;
   let received = active[seat].rewardedCity !== null;
   const turn = progress === null ? turnNumber : progress.turn;
-  const rewards: { city: string; seat: number; amount: number; turn: number }[] = [];
   for (const group of groups) {
     if (group.turn < turn - 1 || group.round < trend.startRound) break;
     for (const action of group.actions) {
-      for (const row of action.receipts) {
+      if (!action.receipts.some((row) => row.kind === "city")) continue;
+      const shown = revealedCityAction(action, playback, progress, pendingSeatChanges);
+      // 同一席可以接连两城。第二城的「已领」也要等首城奖励随整组归账。
+      if (
+        !shown ||
+        playback.pending.some(
+          (item) => item.kind === "strikeResult" && item.strike === action.strike?.target,
+        )
+      ) {
+        if (
+          action.receipts.some(
+            (row) =>
+              row.kind === "city" &&
+              row.cash.some((payment) => payment.kind === "expansion" && payment.seat === seat),
+          )
+        )
+          received = false;
+        continue;
+      }
+      const transfers: ExpansionTakeover[] = [];
+      for (const row of shown.receipts) {
         if (row.kind !== "city") continue;
         const reward = row.cash.find((payment) => payment.kind === "expansion");
-        if (!reward) continue;
-        const shown = revealedCityAction(action, playback, progress, pendingSeatChanges);
-        if (
-          !shown ||
-          !shown.receipts.some(
-            (entry) =>
-              entry.kind === "city" &&
-              entry.id === row.id &&
-              entry.cash.some((payment) => payment.kind === "expansion"),
-          )
-        ) {
-          if (reward.seat === seat) received = false;
+        const purchase = row.cash.some((payment) => payment.kind === "purchase");
+        const { tile } = seatBoard.cities[row.tileIndex];
+        const from = purchase ? null : row.conquest?.formerOwner;
+        if (reward) {
+          transfers.push({ city: tile.name, from, seat: reward.seat, result: reward.amount });
           continue;
         }
-        if (!rewards.length || rewards[0].turn === group.turn)
-          rewards.push({
-            city: seatBoard.cities[row.tileIndex].tile.name,
-            seat: reward.seat,
-            amount: reward.amount,
-            turn: group.turn,
-          });
+        if (!row.holding || from === undefined) continue;
+        const recipient = row.holding.seat;
+        const { openingCities, rewardedCity } = active[recipient];
+        let result: ExpansionTakeover["result"];
+        if (openingCities.includes(tile.propertyId)) result = "开场已持有";
+        else if (rewardedCity !== null) result = "本场已领";
+        else throw new Error(`开疆拓土缺少接城奖励：${tile.name}`);
+        transfers.push({ city: tile.name, seat: recipient, from, result });
       }
+      if (transfers.length) return { received, turn: group.turn, transfers };
     }
   }
-  return received || rewards.length ? { received, rewards } : null;
+  return received ? { received, turn, transfers: [] } : null;
 }

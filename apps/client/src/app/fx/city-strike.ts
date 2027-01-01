@@ -4,6 +4,8 @@ import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { shieldPointsOf } from "@dafung/core/engine/city-shield";
 import { eventSeat, eventSeatPlayer } from "@dafung/core/engine/event-tiers";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
+import { fullDefenseOf } from "@dafung/core/engine/defense";
+import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import type { CityBurning, CityShield } from "@dafung/core/engine/model";
 import type { HoldingRecord } from "@dafung/core/engine/player-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
@@ -111,6 +113,14 @@ export function capitalRecipients(rewards: readonly StrikeReward[], kind: "pool"
   );
 }
 
+/** 只拆分本次实补，常规量先填入缺口，额外部分止于满防。 */
+export function cityRecovery(base: number, restored: number, defense: number, level: number) {
+  const normal = Math.min(restored, base);
+  return { normal, bonus: restored - normal, full: defense === fullDefenseOf(level) };
+}
+
+export type CityRecovery = ReturnType<typeof cityRecovery>;
+
 interface StrikeChange {
   /** 下一笔尚未揭晓时，快查仍读这笔之前的持有期和伤害榜。 */
   beforeHolding?: HoldingRecord;
@@ -120,6 +130,7 @@ interface StrikeChange {
   ownerGuohao: string;
   impact: CityDamageImpact | null;
   restored: number;
+  recovery?: CityRecovery;
   rankingCleared: boolean;
   beforeShield: number;
   shield: number;
@@ -410,6 +421,7 @@ export function cityImprovement(
   const owner = eventSeat(state.players, event);
   const strike = card === null ? localStrike(state, owner, event) : card;
   const upgrade = event.kind === "propertyUpgraded";
+  const effect = strike.cardId === null ? null : jinnangCardOf(strike.cardId).effect;
   const { level, defense, burning } = upgrade ? event.holding : event;
   const batches = upgrade ? event.holding.shield : beforeStatus.shield;
   const shield = upgrade ? shieldPointsOf(batches) : event.shieldPoints;
@@ -442,6 +454,10 @@ export function cityImprovement(
       shield,
       burning,
       restored: upgrade ? 0 : event.delta,
+      recovery:
+        !upgrade && effect?.kind === "cityDefenseRecovery"
+          ? cityRecovery(effect.amount, event.delta, defense, level)
+          : undefined,
       rankingCleared: !upgrade && event.damageRanking?.length === 0,
       shieldLoss: 0,
       defenseLoss: 0,

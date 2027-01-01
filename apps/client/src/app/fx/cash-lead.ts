@@ -2,22 +2,54 @@ import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
 import type { SeatPresentationPlayer } from "@dafung/core/protocol/seat-record";
 import { Motion } from "@dafung/core/engine/theme";
 import { CITY_REWARD_NAMES } from "./settlement-receipt";
+import type { SkillIncomeSource } from "./presentation";
+import type { BroadcastNotice } from "./broadcast-notice";
 import type { PublicAction, PublicActionGroup } from "./public-actions";
 import { receiptCash, readCashVisibility, type CashPlayback } from "./cash-visibility";
 import { settlementCash } from "./settlement-reading";
+import { orderedCashReceipts } from "./skill-income";
 import { cashLeaders, racingCash } from "@app/screens/game/cash-standings";
 
 // 比 --dur-fx 浮字动画提前 50ms 一起清理金额和领跑提示，避免闪尾。
 export const CASH_FEEDBACK_MS = Motion.dur.fx - 50;
 type CashSeat = Pick<SeatPresentationPlayer, "guohao" | "cash" | "isBankrupt">;
 
-interface Payment {
+interface CashSource {
+  kind:
+    | "city"
+    | "purchase"
+    | "round"
+    | "supply"
+    | "stock"
+    | "trade"
+    | "bankruptcy"
+    | "levy"
+    | "skill"
+    | "notice";
+  skillSeq?: number;
+  mark?: SkillIncomeSource["kind"];
+}
+
+function skillMark(trigger: BroadcastNotice["trigger"]): CashSource["mark"] {
+  if (trigger?.loss) return "loss";
+  if (trigger?.gain) return "treasure";
+  switch (trigger?.moment) {
+    case "MarchPassedCity":
+      return "city";
+    case "JinnangAnnounced":
+      return "card";
+    case "DieRolled":
+      return "die";
+  }
+  return undefined;
+}
+
+interface Payment extends CashSource {
   id: string;
   actionId: number;
   group: PublicActionGroup;
   title: string;
-  skill?: string;
-  combined?: "city" | "round";
+  city?: keyof typeof cityTitles;
   amounts: readonly { seat: number; amount: number }[];
 }
 
@@ -34,16 +66,14 @@ function readPayments(
   deferred?: ReturnType<typeof readCashVisibility>["deferred"],
 ) {
   const { id, source, receipts, bankruptcy } = action;
-  const paid = new Set<string>();
   const fresh: Payment[] = [];
   const add = (
     key: string,
     title: string,
     amounts: Payment["amounts"],
-    details?: Pick<Payment, "skill" | "combined">,
+    details: CashSource & Pick<Payment, "city">,
   ) => {
-    if (!amounts.length || paid.has(key)) return;
-    paid.add(key);
+    if (!amounts.length) return;
     fresh.push({ id: `${id}/${key}`, actionId: id, group, title, amounts, ...details });
   };
   type Row = PublicAction["receipts"][number];
@@ -52,6 +82,7 @@ function readPayments(
       String(row.id),
       row.kind === "trade" ? `${row.treasure.name}成交` : "清偿",
       receiptCash(row),
+      { kind: row.kind },
     );
   const notice = (row: Extract<Row, { kind: "notice" }>) => {
     const title =
@@ -60,74 +91,94 @@ function readPayments(
         : row.trigger
           ? row.trigger.name
           : row.title;
-    add(String(row.id), title, receiptCash(row), { skill: row.trigger?.name });
+    if (row.cashReason === "skill") {
+      if (row.seq === undefined) throw new Error("技能收入缺少公开序号");
+      add(String(row.id), title, receiptCash(row), {
+        kind: "skill",
+        skillSeq: row.seq,
+        mark: skillMark(row.trigger),
+      });
+    } else {
+      add(String(row.id), title, receiptCash(row), {
+        kind: row.cashReason === "levyAll" ? "levy" : "notice",
+      });
+    }
   };
-  for (const row of receipts) {
+  for (const [row, part] of orderedCashReceipts(receipts)) {
     const key = String(row.id);
     switch (row.kind) {
-      case "city":
-        for (const item of row.cash) {
-          if (deferred?.has(item)) continue;
-          add(`${key}/${item.kind}/${item.seat}`, cityTitles[item.kind], [item], {
-            combined: "city",
-          });
-          // 分池与即时奖励回填在城损行，实扣触发的渔翁得利却先于分池结算。
-          if (item.kind === "capitalLoss" && row.payment)
-            for (const entry of receipts)
-              if (entry.kind === "notice" && entry.trigger?.loss?.payment === row.payment)
-                notice(entry);
-        }
-        break;
-      case "round":
-        for (const item of row.cash)
-          add(`${key}/${item.tileIndex}`, "守城收益", [item], { combined: "round" });
-        break;
-      case "landingCash":
-        add(key, row.reason === "supply" ? "都城补给" : "商市行情", receiptCash(row));
-        break;
-      case "notice": {
-        // 先付清才得宝，银行债也先实扣再派渔翁得利。补发的付款行只提前到本笔触发前。
-        const gain = row.trigger?.gain?.transfer;
-        const cause = gain?.kind === "treasureTraded" ? gain : row.trigger?.loss?.payment;
-        if (cause?.kind === "treasureTraded" || cause?.kind === "bankruptcySettled") {
-          const payment = receipts.find((item) => item.payment === cause);
-          if (payment?.kind !== "trade" && payment?.kind !== "bankruptcy")
-            throw new Error("技能收入缺少本次实付");
-          pay(payment);
-        }
-        notice(row);
+      case "city": {
+        const item = row.cash[part];
+        if (deferred?.has(item)) continue;
+        add(`${key}/${item.kind}/${item.seat}`, cityTitles[item.kind], [item], {
+          // 购地实付独立于接城奖励。连营等同一击的多城奖励仍按席合计。
+          kind: item.kind === "purchase" ? "purchase" : "city",
+          city: item.kind,
+        });
         break;
       }
+      case "round":
+        for (const item of row.cash)
+          add(`${key}/${item.tileIndex}`, "守城收益", [item], { kind: "round" });
+        break;
+      case "landingCash":
+        add(key, row.reason === "supply" ? "都城补给" : "商市行情", receiptCash(row), {
+          kind: row.reason,
+        });
+        break;
+      case "notice":
+        notice(row);
+        break;
       case "trade":
       case "bankruptcy":
         pay(row);
         break;
     }
   }
-  if (bankruptcy) add("sweep", "破产清算", settlementCash(bankruptcy));
+  if (bankruptcy) add("sweep", "破产清算", settlementCash(bankruptcy), { kind: "bankruptcy" });
   return fresh;
 }
 
-export interface CashShift {
+interface CashPart {
+  id: string;
+  amount: number;
+  city?: keyof typeof cityTitles;
+  description: string;
+  signal?: "lead" | "tie" | "lost" | "up" | "down";
+}
+
+/** 一次揭晓中相邻的城池收付、守城收益各自合计。每一笔的来源、转折和当时余额留在分项上。 */
+export interface SeatCashReceipt extends CashSource {
   id: string;
   actionId: number;
   turn: number;
-  skill?: string;
   amount: number;
-  /** 同次行动同拍归账的城池收支或守城收益。独立技能、补给和成交不并入。 */
-  total?: number;
-  description: string;
-  signal: "lead" | "up" | "down";
+  parts: CashPart[];
+}
+
+/** 查阅可分批揭晓同轮守城收益。沿用本轮已经公开的合计，转折分项仍各自到期。 */
+export function seatCashReadings(
+  receipts: SeatCashReceipt[] | undefined,
+  income: number | undefined,
+) {
+  if (!receipts || income === undefined) return receipts;
+  const rounds = receipts.filter((row) => row.kind === "round");
+  const first = rounds[0];
+  if (!first || (rounds.length === 1 && first.amount === income)) return receipts;
+  const combined = { ...first, amount: income, parts: rounds.flatMap((item) => item.parts) };
+  return receipts.flatMap((row) =>
+    row === first ? [combined] : row.kind === "round" ? [] : [row],
+  );
 }
 
 /** 从已揭晓的余额按公开顺序逐笔撤回本拍回执。成交双方一起变动，不插入一方尚未收款的名次。 */
-function shifts(players: readonly CashSeat[], target: number, revealed: Payment[]) {
-  const result = new Map<number, CashShift[]>();
+function seatReceipts(players: readonly CashSeat[], target: number, revealed: Payment[]) {
+  const result = new Map<number, SeatCashReceipt[]>();
   const balances = racingCash(players);
   if (!balances) return result;
   let leaders = cashLeaders(balances);
   for (let i = revealed.length - 1; i >= 0; i--) {
-    const { id, actionId, group, title, amounts, skill, combined } = revealed[i];
+    const { id, actionId, group, title, amounts, city, ...origin } = revealed[i];
     const paid = amounts.flatMap(({ seat, amount }) => {
       const cash = balances[seat];
       if (cash === null || amount === 0) return [];
@@ -138,7 +189,12 @@ function shifts(players: readonly CashSeat[], target: number, revealed: Payment[
     const changed = leaders.length !== before.length || leaders.some((s, i) => s !== before[i]);
     for (const { seat, amount, cash } of paid) {
       const labels = [];
-      let signal: CashShift["signal"] = "lead";
+      // 交易两端同时记账。只有曾领跑或现在领跑的一端发生名次转折。
+      let signal: CashPart["signal"];
+      if (changed) {
+        if (leaders.includes(seat)) signal = leaders.length > 1 ? "tie" : "lead";
+        else if (before.includes(seat)) signal = "lost";
+      }
       const reached = cash >= target;
       const wasReached = balances[seat]! >= target;
       if (reached !== wasReached) {
@@ -149,24 +205,23 @@ function shifts(players: readonly CashSeat[], target: number, revealed: Payment[
         const names = leaders.map((s) => players[s].guohao).join("、");
         labels.push(names + (leaders.length > 1 ? "并列领跑" : "领跑"));
       }
-      if (!labels.length) continue;
-      const parts =
-        combined &&
-        revealed.filter(
-          (payment) =>
-            payment.actionId === actionId &&
-            payment.combined === combined &&
-            payment.amounts[0].seat === seat,
-        );
-      const total =
-        parts && parts.length > 1
-          ? parts.reduce((sum, part) => sum + part.amounts[0].amount, 0)
-          : undefined;
-      const description = `${title} ${formatCashChange(amount)}，${labels.join("，")}，现金 ${formatMoney(cash)}`;
+      labels.push(`现金 ${formatMoney(cash)}`);
+      const description = `${title} ${formatCashChange(amount)}，${labels.join("，")}`;
+      const part = { id, city, amount, description, signal };
       const list = result.get(seat);
-      const shift = { id, actionId, turn: group.turn, skill, amount, total, description, signal };
-      if (list) list.unshift(shift);
-      else result.set(seat, [shift]);
+      const next = list?.[0];
+      if (
+        next?.actionId === actionId &&
+        next.kind === origin.kind &&
+        (origin.kind === "city" || origin.kind === "round")
+      ) {
+        next.parts.unshift(part);
+        next.amount += amount;
+      } else {
+        const receipt = { id, actionId, turn: group.turn, ...origin, amount, parts: [part] };
+        if (list) list.unshift(receipt);
+        else result.set(seat, [receipt]);
+      }
     }
     leaders = before;
   }
@@ -211,7 +266,7 @@ export class CashReveals {
   }
 
   /** 入队、铜钱抵达、主动对齐都沿用左翼同一份可见规则。只在还有待揭晓收付时读取。 */
-  reveal(state: CashPlayback, current: Map<number, CashShift[]>) {
+  reveal(state: CashPlayback, current: Map<number, SeatCashReceipt[]>) {
     if (!this.waiting.size) return current;
     const { groups, deferred, heldBalances } = readCashVisibility(this.groups, this.players, state);
     const fresh: Payment[] = [];
@@ -234,7 +289,7 @@ export class CashReveals {
     });
     // 合批追平时只提示最后一个实际回合，早先的收支已经反映在本回合的起始余额里。
     const turn = fresh.at(-1)!.group.turn;
-    const next = shifts(
+    const next = seatReceipts(
       players,
       this.target,
       fresh.filter((row) => row.group.turn === turn),

@@ -26,6 +26,32 @@ import { CityNamePlaque } from "./CityNamePlaque";
 import { CityOutline } from "./CityGround";
 import { CITY_PLAQUE, plaqueTransform, type PlaqueProjection } from "./city-plaque-geometry";
 
+const RAM_ARROWS = "M-11 -8l8 8-8 8M0 -8l8 8-8 8";
+
+/** 额外射程只标最后一段驿道。纵向笔尖落在上城匾下方，触区仍归原城格。 */
+function RamRoad({ layout, from, to }: { layout: BoardLayout; from: number; to: number }) {
+  const a = layout.centers[from];
+  const b = layout.centers[to];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const x = (a.x + b.x) / 2;
+  const y = (a.y + b.y) / 2 + Math.abs(dy) * 0.12;
+  const size = Math.min(TILE_SCALE * layout.projection!.plaque.scale, Math.hypot(dx, dy) / 100);
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return (
+    <g
+      transform={`translate(${x} ${y}) rotate(${angle}) scale(${size})`}
+      pointerEvents="none"
+      aria-hidden="true"
+      fill="none"
+      strokeLinejoin="round"
+    >
+      <path d={RAM_ARROWS} stroke={rgba(Theme.bgDeep)} strokeWidth={9} />
+      <path d={RAM_ARROWS} stroke={rgba(Theme.goldBright)} strokeWidth={4} />
+    </g>
+  );
+}
+
 function insideCity({ clientX: x, clientY: y }: PointerEvent, box: DOMRect) {
   return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
 }
@@ -81,6 +107,33 @@ const CityReadout = memo(function CityReadout({
           highlight={cityHighlight(state)}
           maxWidth={projection.width}
         />
+        {state.ramApproach && (
+          <g transform={`translate(6 ${CITY_PLAQUE.y - 14})`}>
+            <path
+              d="M-18 -10H11L19 0L11 10H-18Z"
+              fill={rgba(Theme.bgDeep)}
+              stroke={rgba(Theme.gold)}
+              strokeWidth={1.5}
+            />
+            <path
+              d={RAM_ARROWS}
+              transform="translate(-7 0) scale(.7)"
+              fill="none"
+              stroke={rgba(Theme.goldBright)}
+              strokeWidth={4}
+            />
+            <text
+              x={6}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill={rgba(Theme.goldBright)}
+              fontSize={19}
+              fontFamily="var(--font-wenkai)"
+            >
+              {state.ramApproach.distance}
+            </text>
+          </g>
+        )}
         {/* 失城倒旗让位给选目标、定位和新受击读数。 */}
         {lost &&
           !state.isCityTarget &&
@@ -183,6 +236,19 @@ export const BoardCityTargets = memo(function BoardCityTargets({
   };
   return (
     <g id="bv-tiles">
+      {ready &&
+        projection &&
+        cities.map(
+          ({ tile, state }) =>
+            state.ramApproach && (
+              <RamRoad
+                key={tile.index}
+                layout={layout}
+                from={state.ramApproach.from}
+                to={tile.index}
+              />
+            ),
+        )}
       {cities.map((city) => {
         const { tile, state } = city;
         const hit = projection?.targets[tile.index];

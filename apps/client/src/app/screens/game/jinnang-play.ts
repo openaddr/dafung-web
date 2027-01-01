@@ -15,6 +15,7 @@ import { activeSkillById } from "@dafung/core/engine/skills";
 import type { SeatAction, SeatView } from "@app/store/gameStore";
 import { jinnangCardAction } from "@dafung/core/protocol/seat-interaction";
 import { jinnangPreview } from "./jinnang-targets";
+import { cityRecovery } from "@app/fx/city-strike";
 
 export const JINNANG_WRONG_PHASE = "当前阶段不可使用";
 const PRIMARY_ACTION = {
@@ -53,10 +54,14 @@ export function cityChangePreview(
   const { defense, shield } = owner;
   if (effect.kind === "fortify") {
     const after = shieldAfterFortification(shield, effect.amount, snapshot.round);
-    return `${shieldPointsOf(shield)}→${shieldPointsOf(after)}`;
+    return { reading: `${shieldPointsOf(shield)}→${shieldPointsOf(after)}` };
   }
   const amount = recoveryAmount(effect.amount, snapshot.trend);
-  return `${defense}→${defenseAfterRecovery(owner, amount)}`;
+  const after = defenseAfterRecovery(owner, amount);
+  return {
+    reading: `${defense}→${after}`,
+    recovery: cityRecovery(effect.amount, after - defense, after, owner.level),
+  };
 }
 
 /** 将同一座位视图排成安卓动作条和手牌架，点按直接译为玩家意图。 */

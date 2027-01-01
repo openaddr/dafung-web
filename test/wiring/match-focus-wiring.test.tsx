@@ -134,8 +134,15 @@ it("两次投石到账改变领跑，本席应答即时接手，暂收与答复�
   await clock.advance(1000);
   click(control(TESTIDS.reactionEntry));
   expect(Number(control(TESTIDS.reactionTimer).textContent)).toBe(seconds - 1);
-  await act(async () => click(control(TESTIDS.reactionDecline)));
-  expect(snap().pendingReaction).toMatchObject({ seq, answers: [{ seat: 0, use: false }] });
+  await act(async () => click(control(TESTIDS.reactionConfirm)));
+  expect(snap().pendingReaction).toMatchObject({ seq, answers: [{ seat: 0, use: true }] });
+  // 另一席仍可抢答。本席能主动核对私选，实时区只报告本席已答。
+  expect(control(TESTIDS.decisionProgress).textContent).toContain("识破诡计");
+  const waiting = [...document.querySelectorAll('#board-wrap [aria-live="polite"]')].find((node) =>
+    node.textContent.includes("本席已答"),
+  );
+  expect(waiting).toBeDefined();
+  expect(waiting!.textContent).not.toContain("识破诡计");
   expect(seat(2).hasAttribute("data-emphasis")).toBe(false);
   expect(control(TESTIDS.seatCash(2)).textContent).toBe("1010");
 });

@@ -134,6 +134,8 @@ export interface HandRackHandle {
 
 interface HandRackProps {
   preview: RackPreviewStore;
+  stratagemId?: string;
+  stratagemUsed?: boolean;
   skillSwapUnavailable?: string;
   ref?: Ref<HandRackHandle>;
   scope?: string | null;
@@ -247,6 +249,8 @@ function rackCard(list: HTMLElement, handIndex: number) {
 
 export const HandRack = memo(function HandRack({
   preview,
+  stratagemId,
+  stratagemUsed,
   ref,
   scope,
   suspended,
@@ -259,6 +263,15 @@ export const HandRack = memo(function HandRack({
 }: HandRackProps) {
   const targeting = playWindow?.targeting === true;
   const exchangeSelection = playWindow?.exchangeSelection;
+  const chance =
+    stratagemId === undefined
+      ? undefined
+      : stratagemUsed
+        ? "已用"
+        : playWindow?.asCardId !== undefined ||
+            (playWindow?.canSelect && playWindow.stratagem?.available)
+          ? "可用"
+          : "未用";
   // 同名牌也按实际牌位区分。换序或切换操作时卸载旧按钮，一并撤销未完成的长按。
   const rackKey = JSON.stringify([scope, hand, reaction?.seq]);
   const selectedHandIndex =
@@ -409,6 +422,8 @@ export const HandRack = memo(function HandRack({
     <section
       data-testid={reaction === undefined ? TESTIDS.jinnangRack : TESTIDS.reactionHand}
       aria-label="手牌架"
+      aria-description={chance && `妙计${stratagemId}，本轮${chance}`}
+      data-stratagem={chance}
       className="stacked-hand"
       style={rows.length > 0 ? ({ "--hand-columns": rows[0].length } as CSSProperties) : undefined}
     >

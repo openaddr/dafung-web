@@ -1,5 +1,6 @@
 // 组件收口：BannerShell 管暂收和系统返回，Base UI Toggle 只修改本席草选。
 import { Toggle } from "@base-ui/react/toggle";
+import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import type { ContestPrizes } from "@dafung/core/engine/contest-prize";
 import { formatMoney } from "@dafung/core/engine/money";
@@ -19,12 +20,15 @@ function PrizeTreasures({ treasures }: { treasures: readonly TreasureRecord[] })
   const total = treasures.reduce((sum, item) => sum + guidePriceOf(item.level), 0);
   return (
     <span className="contest-prize-treasures">
-      {treasures.map(({ id, name, level }) => (
-        <span key={id}>
-          {name}
+      {treasures.map((treasure) => (
+        <span key={treasure.id}>
+          <span aria-hidden>
+            <TreasureCardFace treasure={treasure} size="trace" />
+          </span>
+          {treasure.name}
           <span>
             <span className="sr-only">指导价</span>
-            {formatMoney(guidePriceOf(level))}
+            {formatMoney(guidePriceOf(treasure.level))}
           </span>
         </span>
       ))}
@@ -42,14 +46,14 @@ function PrizeOption({ prize }: { prize: ContestPrizes[number] }) {
       return (
         <>
           <span className="font-brush">银两</span> {formatMoney(prize.cash)}
-          <span className="contest-prize-note">到账后参与本轮判胜</span>
+          <span className="contest-prize-note">计入本轮判胜</span>
         </>
       );
     case "jinnang":
       return (
         <>
           <span className="font-brush">锦囊</span> {prize.count} 张
-          <span className="contest-prize-note">{reason === null ? "确认后随机摸取" : reason}</span>
+          <span className="contest-prize-note">{reason === null ? "随机摸取" : reason}</span>
         </>
       );
     case "treasure":

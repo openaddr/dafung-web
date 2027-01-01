@@ -46,6 +46,7 @@ import { MarchProgress, marchArrivalVerb, useMarchProgress } from "./MarchPanel"
 import { MatchSeal } from "./MatchHeading";
 import { PileShell } from "./PileModal";
 import { TESTIDS } from "./testids";
+import { TradeModeMark } from "./TreasureTransfer";
 import { useTreasureShelf } from "./treasure-shelf";
 
 type TradeView = NonNullable<SeatInteractionView<SeatSnapshot>["treasure"]>;
@@ -258,7 +259,10 @@ function TreasureTradeContent({
                 aria-describedby={summaryId}
                 data-testid={TESTIDS.treasureTradeMode(option)}
               >
-                {MODE_LABEL[option]}
+                <span className="trade-mode-title">
+                  <TradeModeMark mode={option} />
+                  {MODE_LABEL[option]}
+                </span>
                 <data value={quotes === null ? "" : quotes[option]}>
                   {quotes === null ? "—" : formatMoney(quotes[option])}
                 </data>

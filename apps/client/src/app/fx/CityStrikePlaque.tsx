@@ -26,7 +26,7 @@ import {
 import { capitalRecipients, type StrikeFrame, type StrikeLoss } from "./city-strike";
 import { capitalDebitLabel } from "./CityCloseup";
 import { CityRewardIcon } from "./CityRewardMarks";
-import { SpearTip } from "./SpearTip";
+import { damageBonusMarks } from "@app/components/board/CityDamageBonus";
 import { CitySuccession } from "./CitySuccession";
 import { FxViewport } from "./FxViewport";
 
@@ -247,19 +247,18 @@ export function CityStrikePlaque({
       </g>
     );
   });
-  const gain = state.sharpen && state.sharpen.applied > 0 ? `+${state.sharpen.applied}` : "";
-  const gainWidth = gain.length * 10;
+  const bonus = damageBonusMarks(state);
   const comparison = strikeComparison(state, false);
   const before = comparison ? comparison.before.length * 12 : 0;
   const prior = comparison ? before + comparison.after.length * 12 : 0;
   const closing = succession || retained;
-  // 交接时连击实扣、施火国号和本击枪尖仍在原位，不把新主或保旗席当作出手席。
+  // 交接时仍保留连击实扣、施火国号和本击加伤，不把新主或保旗席当作出手席。
   const debit =
-    closing && !comparison && !fire && !gain
+    closing && !comparison && !fire && !bonus.width
       ? 0
       : loss === null
         ? 44
-        : edge + (gain ? 18 + gainWidth : 0) + 4;
+        : edge + bonus.width + 4;
   const protection =
     state.protectedBy !== undefined && seat ? { guohao: state.protectedBy, seat } : undefined;
   const { width: payment, seals } = rewardSeals(
@@ -381,21 +380,7 @@ export function CityStrikePlaque({
               ) : (
                 deductions
               )}
-              {gain && (
-                <g transform={`translate(${edge} ${readoutY - 9})`} color={rgba(Theme.goldBright)}>
-                  <SpearTip size={17} />
-                  <text
-                    x={18 + gainWidth / 2}
-                    y={9}
-                    dominantBaseline="central"
-                    fill="currentColor"
-                    textLength={gainWidth}
-                    lengthAdjust="spacingAndGlyphs"
-                  >
-                    {gain}
-                  </text>
-                </g>
-              )}
+              <g transform={`translate(${edge} ${readoutY - 9})`}>{bonus.marks}</g>
             </g>
           )}
           {retained ? (

@@ -1,6 +1,7 @@
 import type { estimateAttack } from "@dafung/core/engine/attack-estimate";
 import { cityConquestStanding } from "@dafung/core/engine/city-conquest";
 import type { OwnedSeatCity, SeatBoard } from "@dafung/core/protocol/seat-queries";
+import { appliedDamageBonus, type SpearDamage } from "@app/fx/sharpen-spear";
 
 export interface CityAttackPreview {
   shieldLoss: number;
@@ -8,6 +9,8 @@ export interface CityAttackPreview {
   remainingDefense: number;
   protected: boolean;
   immediateReward: number;
+  sharpen?: SpearDamage;
+  trendBonus?: number;
   forecast: { label: string; detail: string };
 }
 
@@ -59,6 +62,7 @@ export function cityAttackPreviews(
   hits: readonly AttackResult[],
   { cities, seats }: SeatBoard,
   seat: number,
+  { base, bonus, wind }: { base: number; bonus: number; wind: number },
 ) {
   const previews = new Map<number, CityAttackPreview>();
   for (const hit of hits) {
@@ -66,10 +70,16 @@ export function cityAttackPreviews(
     const { owner } = cities[tileIndex];
     if (owner === null) throw new Error(`受击城池 ${tileIndex} 缺少城主`);
     const reward = hit.rewards.find((r) => r.reason === "city-damage" && r.seat === seat);
+    const trendBonus = appliedDamageBonus(hit, base + bonus, wind);
     previews.set(tileIndex, {
       shieldLoss: hit.shieldLoss,
       defenseLoss: hit.defenseLoss,
       remainingDefense: hit.remainingDefense,
+      sharpen:
+        bonus > 0 && owner.defense > 0
+          ? { base, bonus, applied: appliedDamageBonus(hit, base, bonus) }
+          : undefined,
+      trendBonus: trendBonus > 0 ? trendBonus : undefined,
       protected: hit.protected,
       forecast: attackForecast(seats, { ...cities[tileIndex], owner }, seat, hit),
       immediateReward: reward === undefined ? 0 : reward.amount,

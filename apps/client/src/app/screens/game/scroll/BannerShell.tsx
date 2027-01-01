@@ -1,6 +1,6 @@
 // 组件收口:替换技能、破产清算和领奖共用 DialogFocusScope、ScrollArea 和 Base UI 按钮。
 // 题行与操作区固定，正文独立滚动。见 docs/design/组件收口.md。
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { useButtonTouch } from "@app/hooks/use-button-touch";
 import { DialogFocusScope } from "@app/screens/shared/DialogFocusScope";
 import { ScrollArea } from "@app/components/ui/scroll-area";
@@ -9,7 +9,8 @@ import { OVERLAY_TINT, OVERLAY_TINT_STACKED } from "@app/hooks/use-dialog-drag";
 // 叠层开栈(#767):同帧多弹层时上层遮罩减淡,计数器单源在 hook 文件
 import { useDialogPeekSurface, useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { DialogMinimize } from "@app/components/ui/dialog-controls";
-import { submissionText, type DecisionReceipt } from "../decision-status";
+import type { DecisionReceipt } from "../decision-status";
+import { missingFocus, SubmissionStatus } from "../MatchHeading";
 import { SCROLL_TESTIDS as T } from "./testids";
 import { TESTIDS } from "../testids";
 
@@ -89,6 +90,11 @@ export function BannerShell({
   );
   const live = !peek.hidden && frontmost;
   const submitting = live && receipt !== null;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    // 焦点栈记住来处后，仅在原操作失效且暂收处没有还焦时从题名读起。
+    if (live && missingFocus()) heading.current!.focus({ preventScroll: true });
+  }, [live]);
 
   const shellBody = (
     <div
@@ -111,13 +117,15 @@ export function BannerShell({
           {title.match(/\p{Script=Han}/u)?.[0] ?? title.slice(0, 1)}
         </span>
         <h2
+          ref={heading}
+          tabIndex={-1}
           data-testid={T.scrollTitle}
           data-submitting={submitting || undefined}
           aria-live={live ? "polite" : "off"}
           aria-atomic="true"
           className="m-0 font-title text-[26px] tracking-[4px] text-gold-bright"
         >
-          {submitting ? submissionText(receipt) : title}
+          {submitting ? <SubmissionStatus receipt={receipt} /> : title}
         </h2>
         {headingAside}
         {peek.accessory && !peek.hidden && (
@@ -126,6 +134,7 @@ export function BannerShell({
         {peek.minimize !== undefined && <DialogMinimize onClick={peek.minimize} />}
       </div>
       <div className="banner-summary">{summary}</div>
+      {live && !peek.accessory && <div ref={attachAccessory} className="banner-error" />}
       {/* 只让正文滚动，保留题行、决策读数和底部操作。 */}
       <ScrollArea key={bodyKey} className="banner-body min-h-0 flex-1">
         <div className="banner-body-content px-3 py-3">{children}</div>

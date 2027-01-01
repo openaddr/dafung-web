@@ -1,8 +1,7 @@
 .trend-standings-trigger {
   display: grid;
   flex: none;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  align-content: center;
   min-block-size: var(--touch-target);
   padding: 2px 8px;
   border-block-end: 1px solid var(--color-gold-wash);
@@ -19,40 +18,104 @@
   outline-offset: -2px;
 }
 
-.trend-standings-trigger > :first-child {
+.trend-contest-heading,
+.trend-contest-line,
+.trend-score,
+.trend-change,
+.trend-hit-points,
+.trend-rank {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.trend-contest-heading {
+  color: var(--color-paper-dim);
+}
+
+.trend-contest-heading > :first-child {
+  margin-inline-end: auto;
   font-size: 14px;
   color: var(--color-gold-bright);
 }
 
-.trend-standings-trigger > :nth-child(2) {
-  text-align: end;
-  color: var(--color-paper-dim);
-}
-
-.trend-rank,
-.trend-score,
-.trend-standings-trigger > :last-child {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.trend-score,
-.trend-standings-trigger > :last-child {
-  gap: 3px;
+.trend-contest-line {
+  justify-content: space-between;
+  min-block-size: 18px;
   flex-wrap: wrap;
-}
-
-.trend-standings-trigger > :last-child {
-  justify-content: end;
   color: var(--color-gold);
 }
 
-.trend-standings-trigger .broadcast-seat {
-  inline-size: auto;
-  min-inline-size: 16px;
-  block-size: 16px;
-  font: 12px/1 var(--font-brush);
+.trend-score {
+  color: var(--color-paper);
+}
+
+.trend-rank,
+.trend-hit-points {
+  gap: 0;
+}
+
+.trend-rank[data-moved="1"] > :last-child {
+  transform: translateY(-1px) scale(1.14);
+  color: var(--color-money);
+}
+
+.trend-rank[data-moved="-1"] > :last-child {
+  transform: translateY(1px);
+  color: var(--color-danger);
+}
+
+.trend-change {
+  font-size: 12px;
+}
+
+.trend-change .match-actor {
+  inline-size: 18px;
+  block-size: 18px;
+  font-size: 13px;
+}
+
+.trend-standings-trigger .trend-change .match-actor[data-long] {
+  writing-mode: horizontal-tb;
+  inline-size: 22px;
+}
+
+.trend-change .match-card-frame {
+  --match-card-width: 14px;
+  border-radius: 2px;
+}
+
+.trend-change .match-card-frame-art {
+  inset: 0;
+}
+
+.trend-score-bar {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-block-size: 27px;
+}
+
+.trend-score-bar .trend-change {
+  justify-self: end;
+}
+
+:where(html:not([data-reduced-motion])) {
+  .trend-standings .match-statistics-track > span,
+  .trend-rank > :last-child {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+}
+
+@container match-panel (width < 215px) {
+  .trend-standings-trigger {
+    padding-inline: 3px;
+  }
+
+  .trend-change .trend-rank {
+    display: none;
+  }
 }
 
 .trend-standings li small {

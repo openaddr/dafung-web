@@ -569,6 +569,9 @@ export function extractBatchEvents(
           guohao,
           colorIndex,
           ...departingCities(state, seat, events.slice(0, i)),
+          ...(ev.creditorSeat === null && {
+            bank: { sweptCash: ev.sweptCash, treasureCount: ev.treasureCount },
+          }),
           pawn: tokenAnchor(seat),
         });
         tokens[seat].isBankrupt = true;

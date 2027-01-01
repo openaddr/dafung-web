@@ -24,7 +24,7 @@ export function skillIncomeLabel(source: SkillIncomeSource): string {
 }
 
 /** 大额阈值(#764 口径「小额 ~500ms / 大额 ~900ms」的分界):|Δ| 达此值走长档。 */
-const CASH_COUNT_LARGE_AT = 1000;
+export const CASH_COUNT_LARGE_AT = 1000;
 
 const countMs = (delta: number): number =>
   Math.abs(delta) >= CASH_COUNT_LARGE_AT ? UI.cashCountLargeMs : UI.cashCountSmallMs;

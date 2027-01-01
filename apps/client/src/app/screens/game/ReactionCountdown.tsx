@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Button } from "@base-ui/react/button";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { TESTIDS } from "./testids";
@@ -74,6 +74,7 @@ export function ReactionCountdown({
 
 export function ReactionEntry({
   scope,
+  announcedScope,
   actor,
   subject,
   deadlineAt,
@@ -83,6 +84,7 @@ export function ReactionEntry({
   onPress,
 }: ReactionTiming & {
   scope: string;
+  announcedScope: RefObject<string | null>;
   actor: string;
   subject: string;
   expired: boolean;
@@ -96,14 +98,20 @@ export function ReactionEntry({
   // 查阅时焦点留在原处。先挂空的读屏区，再逐问更新，不把倒计时放进公告。
   const [notice, setNotice] = useState<{ scope: string; order: number } | null>(null);
   useEffect(() => {
-    setNotice((last) =>
-      last?.scope === scope ? last : { scope, order: last === null ? 1 : last.order + 1 },
-    );
-  }, [scope]);
+    if (locked || announcedScope.current === scope) return;
+    // 入口可能先从右栏移到新打开的弹窗，公告实际交给读屏后才记作已读。
+    if (notice?.scope === scope) announcedScope.current = scope;
+    else setNotice({ scope, order: notice === null ? 1 : notice.order + 1 });
+  }, [scope, locked, notice, announcedScope]);
   return (
     <>
-      <span className="sr-only" role="status" aria-atomic="true">
-        {notice?.scope === scope && `第 ${notice.order} 次询问，${actor} ${subject}`}
+      <span
+        className="sr-only"
+        role="status"
+        aria-live={locked ? "off" : "assertive"}
+        aria-atomic="true"
+      >
+        {!locked && notice?.scope === scope && `第 ${notice.order} 次询问，${actor} ${subject}`}
       </span>
       <Button
         {...touch}

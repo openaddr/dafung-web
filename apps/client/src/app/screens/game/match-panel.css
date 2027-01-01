@@ -62,6 +62,20 @@
   white-space: nowrap;
 }
 
+.match-trend-transfer {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 1px;
+  max-inline-size: 100%;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.match-trend-transfer .broadcast-seat {
+  margin-inline-end: 0;
+}
+
 .match-panel {
   container: match-panel / size;
   position: relative;
@@ -332,6 +346,29 @@ html[data-left-tools] .match-decision-seat {
   color: var(--color-paper-dim);
   font-size: 12px;
 }
+
+/* 在途用连接进度环，房间确认后才换成左翼本席的青勾。 */
+.decision-receipt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35em;
+  color: var(--color-gold-bright);
+}
+
+.decision-receipt::before {
+  content: "";
+  flex: none;
+}
+
+.decision-receipt[data-receipt="accepted"]::before {
+  inline-size: 0.9em;
+  block-size: 0.5em;
+  border: solid var(--color-money);
+  border-width: 0 0 0.18em 0.18em;
+  rotate: -45deg;
+}
+
 .match-heading:has(.match-panel-latest) .match-waiting {
   display: none;
 }
