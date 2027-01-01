@@ -18,8 +18,9 @@ import { useFxStore } from "@app/fx/fxStore";
 import { readCityDamage } from "@app/fx/city-damage-history";
 import { actionsInTurn, readPublicActions } from "@app/fx/public-actions";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
-import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
-import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { warReportView } from "@app/fx/war-report";
+import { visibleStrikeAction } from "@app/fx/action-visibility";
+import { WarReportReader } from "@dafung/core/protocol/seat-queries";
 import { beginMarch } from "@app/fx/useMarch";
 import { setSnapPin } from "@app/fx/catchup";
 import type { WorkerClock } from "@app/net/worker-clock";
@@ -1732,13 +1733,16 @@ it.each(["正常", "中途减动"])("晋阳快查吴接城、魏末击，两席�
   const rewards = () => {
     const { strike, progress } = useFxStore.getState();
     const { log } = seatSummary(game, 0);
-    return visibleWarReport(
-      readWarReport(log),
+    return warReportView(
+      new WarReportReader(),
       log,
       controller.publicActions.getState(),
       strike,
       progress,
+      useFxStore.getState().pendingSeatChanges,
+      false,
     )
+      .slice(0)
       .filter(
         ({ offset }) => log[offset].turn === game.turnNumber && log[offset].amount !== undefined,
       )
@@ -2922,9 +2926,17 @@ describe("右栏珍宝交易", () => {
       );
       const payments = seatCashEntries(1, readSeatBoard(players, engine), group, action, log);
       const income = payments.filter(({ reason }) => reason === skillById("delongwangshu").name);
-      const entries = visibleWarReport(readWarReport(log), log, groups, strike, progress).filter(
-        ({ brief }) => brief.includes("招财进宝") && brief.includes("75 两"),
-      );
+      const entries = warReportView(
+        new WarReportReader(),
+        log,
+        groups,
+        strike,
+        progress,
+        useFxStore.getState().pendingSeatChanges,
+        false,
+      )
+        .slice(0)
+        .filter(({ brief }) => brief.includes("招财进宝") && brief.includes("75 两"));
       return { income, amounts: payments.map(({ amount }) => amount), reports: entries.length };
     };
     expect(gains()).toEqual({ income: [], amounts: [200], reports: 0 });

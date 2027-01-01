@@ -12,7 +12,7 @@ import {
 } from "../engine/reaction-window";
 // AUTOPILOT_STEP_MS 由引擎 timings.ts 定义，单机与联机共用。
 import { AUTOPILOT_STEP_MS } from "../engine/timings";
-import type { RoomBotStopReason, RoomSession } from "./room";
+import type { RoomBotStopReason, RoomSession, StartRoomTiming } from "./room";
 import { reactionTimingOf } from "./reaction-deadline";
 import { fingerprint } from "./seat-projection";
 import { seatControlled } from "./player-submissions";
@@ -38,6 +38,7 @@ export interface DriveBotsHost extends Pick<
 > {
   persist(r: RoomSession): void;
   readonly botStepMs: number;
+  readonly startTiming?: StartRoomTiming;
   readonly watchdogs: Watchdogs;
 }
 
@@ -87,7 +88,10 @@ export async function driveBots(
             break;
           }
           const delay = stepDelayMs(r, seat, host.botStepMs);
-          await host.applyCommand(r.roomId, botRoundSkillCommand(e, seat), onUpdate);
+          const finishDecision = host.startTiming?.(e.gameId, "botDecision");
+          const cmd = botRoundSkillCommand(e, seat);
+          finishDecision?.();
+          await host.applyCommand(r.roomId, cmd, onUpdate);
           if (!host.isCurrentRoom(r)) return;
           host.observe(r, { ev: "bot-step", seat, turnPhase: e.turnPhase, active: e.activeIndex });
           if (delay > 0) {
@@ -108,7 +112,9 @@ export async function driveBots(
             if (current?.seq !== pending.seq || reactionTimingOf(r).remainingMs === 0) break;
             if (reactionSeatState(current, seat) !== "waiting") continue;
             if (!seatControlled(r, seat)) continue; // 代驾座位才立即代发
+            const finishDecision = host.startTiming?.(e.gameId, "botDecision");
             const d = botReactionDecision(e, seat);
+            finishDecision?.();
             await host.applyCommand(
               r.roomId,
               {
@@ -149,8 +155,10 @@ export async function driveBots(
         }
         const delay = stepDelayMs(r, owner, host.botStepMs);
         const before = fingerprint(e);
+        const finishDecision = host.startTiming?.(e.gameId, "botDecision");
         if (setup) e.aiSetupStepFor(owner);
         else botAct(e); // bot/托管同款裸调(#580 行为单源)
+        finishDecision?.();
         host.observe(r, {
           ev: "bot-step",
           seat: owner,

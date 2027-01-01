@@ -1,4 +1,5 @@
 import { SeatConnections } from "@dafung/core/room/seat-connections";
+import { WarReportReader } from "@dafung/core/protocol/seat-queries";
 import { LobbyApi } from "@dafung/core/protocol/lobby-api";
 import { recordingSeat } from "./recording-seat";
 import { version } from "../../package.json";
@@ -21,6 +22,8 @@ import type { GameLogMsg, ServerMsg, SnapshotMsg } from "@dafung/core/protocol/w
 import { RoomRegistry } from "@dafung/core/room/room";
 import { FileRoomPersistence } from "../../apps/server/src/room-persistence";
 import { unownedRoute } from "../city-route";
+import { makeEngine } from "../guanzhong-opening";
+import { seatReplicaForTest } from "./seat-replica-fixture";
 import { MAP } from "../../scripts/engine-helpers";
 import { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
@@ -28,6 +31,21 @@ import { finishRoomCapitals } from "./room-capitals";
 import { startSeededRoomServer } from "./production-server";
 
 const WAIT_MS = 4_000;
+
+it("战报随公开日志回退，等长的完整归座摘要也替换旧条目", () => {
+  const report = new WarReportReader();
+  const game = makeEngine(7);
+  game.logEvent("system", null, "旧局", "old");
+  const { log } = seatReplicaForTest(game, 0).snapshot;
+  expect(report.read(log).at(-1)!.brief).toBe("旧局");
+  expect(report.read(log.slice(0, -1)).at(-1)!.brief).not.toBe("旧局");
+  report.read(log);
+  const next = makeEngine(7);
+  next.logEvent("system", null, "新局", "new");
+  const replacement = seatReplicaForTest(next, 0).snapshot.log;
+  expect(replacement.length).toBe(log.length);
+  expect(report.read(replacement).at(-1)!.brief).toBe("新局");
+});
 
 async function seedRoom(persistence: FileRoomPersistence) {
   const registry = new RoomRegistry(persistence, undefined, undefined, {

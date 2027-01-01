@@ -14,16 +14,26 @@
 // 时间戳与客户端事件共用 performance.now 相对值，导出附 performance.timeOrigin。
 // 对局诊断持有同一局的采样句柄。lastDump 供开发探针读取最近停采会话。
 import type { DecisionOptions } from "@dafung/core/protocol/wire";
+import type { NetConnection } from "./store/netStore";
+import type {
+  GameDiagnosticTimelineEvent,
+  GameDiagnosticTimelineState,
+} from "./game-diagnostic-timeline";
 import { readMotion, type MotionReading } from "./hooks/use-media-query";
 import type { PressTrace } from "./hooks/use-long-press";
 
 type FrameWork =
+  | "localCommand"
+  | "snapshotCopy"
+  | "botDecision"
+  | "gameCommitWait"
   | "fold"
   | "stage"
   | "publish"
   | "archive"
   | "mapLayout"
   | "boardMeasure"
+  | "boardOccupancy"
   | "boardPrepare"
   | "terrainWait"
   | "fontWait"
@@ -42,7 +52,8 @@ interface WorkTiming {
   startTime: number;
   duration: number;
 }
-type LongestWork = Partial<Record<FrameWork, WorkTiming>>;
+type WorkCount = { count: number; totalMs: number };
+type SampledWork = Partial<Record<FrameWork, WorkTiming & WorkCount>>;
 
 /** 同一 WebView 文档内按局区分首局、再开局和原局重进。首次证据不随滚动时间线淘汰。 */
 interface OpeningTrace {
@@ -57,7 +68,7 @@ interface OpeningTrace {
   decision?: { kind: DecisionOptions["kind"]; at: number };
   selectedAt?: number;
   longestTask?: WorkTiming;
-  work: Partial<Record<FrameWork, WorkTiming & { count: number; totalMs: number }>>;
+  work: SampledWork;
 }
 
 interface FrameWindow {
@@ -76,17 +87,20 @@ interface FrameWindow {
   /** 包括本窗已淘汰样本的超阈次数与完整帧距总和，无样本记 null。 */
   jankCount?: number | null;
   jankMs?: number | null;
+  over300Count?: number | null;
   /** longtask 次数与总耗时(ms)。 */
   longTasks: number;
   longTaskMs: number;
   /** LoAF 慢帧数与耗时拆分(ms,累计;loafSupported=false 时恒 0)。 */
   loafCount: number;
-  loafScriptMs: number;
+  loafScriptMs: number | null;
   loafStyleLayoutMs: number;
-  /** 各环节本窗最长耗时。Wait 为实际等待，其他项只计同步执行。 */
-  longestWork?: LongestWork;
+  /** 各环节本窗最长耗时、次数和累计耗时。旧档没有次数和累计值。 */
+  longestWork?: Partial<Record<FrameWork, WorkTiming & Partial<WorkCount>>>;
   /** 演出上下文快照(fxStore 计数)。 */
   ctx: PerfCtx;
+  /** 有卡顿的窗口另存现场，不依赖近期时间线与演出列表的留存范围。 */
+  scene?: FrameScene;
 }
 
 interface PerfCtx {
@@ -120,7 +134,7 @@ interface ScriptTiming {
 interface SlowFrame {
   t: number;
   durMs: number;
-  scriptMs: number;
+  scriptMs: number | null;
   styleLayoutMs: number;
   longestScript?: ScriptTiming;
 }
@@ -166,6 +180,62 @@ interface AttackTrace {
   motion: MotionReading;
 }
 
+type FrameTurn = GameDiagnosticTimelineState["turn"];
+type Command = Extract<GameDiagnosticTimelineEvent, { kind: "command" }>;
+
+type TimelineScene = Pick<GameDiagnosticTimelineState, "turn" | "decision" | "connection">;
+
+interface FrameStart {
+  turn?: FrameTurn;
+  pending?: string[];
+  connection?: NetConnection | null;
+}
+
+/** 每种操作只留类别或数量。不保留牌名、候选项、目标、房间号或错误正文。 */
+function updateStart(current: FrameStart, { turn, decision, connection }: Partial<TimelineScene>) {
+  if (turn) current.turn = turn;
+  if (connection !== undefined) current.connection = connection === null ? null : connection.status;
+  if (!decision) return;
+  const pending = [];
+  if (decision.pendingLand !== null) pending.push("落格");
+  if (decision.capitalChoices !== null) pending.push("选择都城");
+  if (decision.choices.length) pending.push(`${decision.choices.length}项选择`);
+  if (decision.pendingDebt !== null) pending.push("清偿");
+  if (decision.treasureVisitor !== null) pending.push("珍宝交涉");
+  if (decision.pendingJinnang !== null) pending.push("锦囊");
+  if (decision.pendingSkill !== null) pending.push("发动技能");
+  const { reaction } = decision;
+  if (reaction !== null)
+    pending.push(!reaction.asked ? "旁观应答" : reaction.answered ? "已应答" : "待应答");
+  else if (decision.reactionSeq !== null) pending.push("响应窗");
+  current.pending = pending;
+}
+
+interface FrameScene extends FrameStart {
+  turns: (FrameTurn & { at: number })[];
+  commands: (Pick<Command, "at" | "id" | "command" | "stage"> & {
+    outcome?: "accepted" | "rejected";
+    logOffset?: number;
+  })[];
+  attacks: AttackTrace[];
+  burning: { at: number; tileIndex: number }[];
+  settlements: { at: number; source: "守城" | "城伤" | "横征"; seats: number }[];
+  peak?: JankEvent;
+  omitted: number;
+}
+
+function newScene(current: FrameStart): FrameScene {
+  return {
+    ...current,
+    turns: [],
+    commands: [],
+    attacks: [],
+    burning: [],
+    settlements: [],
+    omitted: 0,
+  };
+}
+
 export interface FrameDiagDump {
   startedAt: number;
   stoppedAt: number | null;
@@ -189,6 +259,10 @@ export interface FrameDiagDump {
   /** 首个有效前台窗、最长帧距所在窗，均含尚未封窗的样本。 */
   firstWindow?: FrameWindow | null;
   worstWindow?: FrameWindow | null;
+  /** 首窗、最慢窗以外，超过 50 ms 的原始帧距总时长最大的几个前台窗。 */
+  heavyWindows?: FrameWindow[];
+  /** 整个前台采集段，含已淘汰的帧距和帧窗。 */
+  totals?: { frames: number; jankCount: number; over300Count: number };
   /** 各明细数组未留存的条数，包含另存的帧窗和卡顿。 */
   omitted?: FrameDiagOmissions;
 }
@@ -217,8 +291,9 @@ export function splitLoaf(entry: {
 }): Omit<SlowFrame, "t"> {
   let scriptMs = 0;
   let longest: ScriptTiming | undefined;
-  if (entry.scripts) {
-    for (const script of entry.scripts) {
+  const { scripts } = entry;
+  if (scripts) {
+    for (const script of scripts) {
       scriptMs += script.duration;
       if (!longest || script.duration > longest.duration) longest = script;
     }
@@ -228,7 +303,7 @@ export function splitLoaf(entry: {
     : 0;
   return {
     durMs: entry.duration,
-    scriptMs: +scriptMs.toFixed(1),
+    scriptMs: scripts === undefined ? null : +scriptMs.toFixed(1),
     styleLayoutMs: +styleLayoutMs.toFixed(1),
     ...(longest && {
       longestScript: {
@@ -247,6 +322,9 @@ export function splitLoaf(entry: {
 const WINDOW_MS = 5000;
 const RAW_CAP = 2000;
 const WINDOWS_CAP = 60;
+const HEAVY_CAP = 3;
+/** 每类事件独立保留，密集连击不能挤掉命令与相位。 */
+const SCENE_CAP = 12;
 const JANK_CAP = 500;
 const SLOW_CAP = 50;
 const VISIBILITY_CAP = 120;
@@ -258,13 +336,17 @@ interface WindowHighlights {
   firstWindow: FrameWindow | null;
   worstWindow: FrameWindow | null;
   worstDelta: number;
+  ranked: { window: FrameWindow; jankMs: number }[];
+  totals: NonNullable<FrameDiagDump["totals"]>;
 }
 
 interface DiagSession {
   readContext: () => PerfCtx;
+  current: FrameStart;
+  scene: FrameScene;
   gameId?: string;
   opening?: OpeningTrace;
-  longestWork: LongestWork;
+  longestWork: SampledWork;
   startedAt: number;
   timeOrigin: number;
   foregroundSince: number | null;
@@ -281,6 +363,7 @@ interface DiagSession {
   windowMax: number;
   jankCount: number;
   jankMs: number;
+  over300Count: number;
   highlights: WindowHighlights;
   windows: FrameWindow[];
   jank: JankEvent[];
@@ -290,7 +373,7 @@ interface DiagSession {
   loafSupported: boolean;
   longTaskSupported: boolean;
   obs: { observer: PerformanceObserver; record(entries: PerformanceEntryList): void }[];
-  curLoaf: { count: number; scriptMs: number; styleLayoutMs: number };
+  curLoaf: { count: number; scriptMs: number | null; styleLayoutMs: number };
   curLongTasks: { n: number; ms: number };
 }
 
@@ -332,20 +415,45 @@ function summarizeWindow(s: DiagSession, t1: number, highlights: WindowHighlight
     max: stats.frames === 0 ? null : +s.windowMax.toFixed(1),
     jankCount: stats.frames === 0 ? null : s.jankCount,
     jankMs: stats.frames === 0 ? null : +s.jankMs.toFixed(1),
+    over300Count: stats.frames === 0 ? null : s.over300Count,
     longTasks: s.curLongTasks.n,
     longTaskMs: +s.curLongTasks.ms.toFixed(1),
     loafCount: s.curLoaf.count,
-    loafScriptMs: +s.curLoaf.scriptMs.toFixed(1),
+    loafScriptMs: s.curLoaf.scriptMs === null ? null : +s.curLoaf.scriptMs.toFixed(1),
     loafStyleLayoutMs: +s.curLoaf.styleLayoutMs.toFixed(1),
     longestWork: { ...s.longestWork },
     ctx: s.readContext(),
   };
+  if (s.scene.peak) {
+    // 封窗后直接交还旧数组。临时取用只复制当前窗有界的几组公开字段。
+    const scene = s.scene;
+    window.scene =
+      highlights === s.highlights
+        ? scene
+        : {
+            ...scene,
+            turns: [...scene.turns],
+            commands: [...scene.commands],
+            attacks: [...scene.attacks],
+            burning: [...scene.burning],
+            settlements: [...scene.settlements],
+          };
+  }
   if (stats.frames > 0) {
+    highlights.totals.frames += stats.frames + s.omittedFrames;
+    highlights.totals.jankCount += s.jankCount;
+    highlights.totals.over300Count += s.over300Count;
     if (highlights.firstWindow === null) highlights.firstWindow = window;
     // 按原始帧距比较，避免四舍五入后并列的窗口和 worstJank 指向不同时间。
     if (highlights.worstWindow === null || s.windowMax > highlights.worstDelta) {
       highlights.worstWindow = window;
       highlights.worstDelta = s.windowMax;
+    }
+    // 最慢窗随时可能易位。多保留一个候选，取用时再排除当时的最慢窗。
+    if (s.jankCount > 0 && highlights.firstWindow !== window) {
+      highlights.ranked = [...highlights.ranked, { window, jankMs: s.jankMs }]
+        .sort((a, b) => b.jankMs - a.jankMs)
+        .slice(0, HEAVY_CAP + 1);
     }
   }
   return window;
@@ -362,14 +470,28 @@ function sealWindow(s: DiagSession, t1: number): void {
   flushObservers(s);
   s.omitted.windows += appendRecent(s.windows, summarizeWindow(s, t1, s.highlights), WINDOWS_CAP);
   s.windowStart = t1;
+  s.scene = newScene(s.current);
   s.deltas.length = 0;
   s.omittedFrames = 0;
   s.windowMax = 0;
   s.jankCount = 0;
   s.jankMs = 0;
+  s.over300Count = 0;
   s.curLoaf = { count: 0, scriptMs: 0, styleLayoutMs: 0 };
   s.curLongTasks = { n: 0, ms: 0 };
   s.longestWork = {};
+}
+
+function addWork(work: SampledWork, key: FrameWork, startTime: number, duration: number) {
+  const previous = work[key];
+  const keep = previous && previous.duration >= duration;
+  // 整项替换，不能改变采集中已取用的那次记录。
+  work[key] = {
+    startTime: keep ? previous.startTime : startTime,
+    duration: keep ? previous.duration : duration,
+    count: previous ? previous.count + 1 : 1,
+    totalMs: previous ? previous.totalMs + duration : duration,
+  };
 }
 
 /** 同局、同一前台段内计时。解码就绪与视图提交的等待单列，不计为脚本执行。 */
@@ -382,17 +504,10 @@ export function recordFrameWork(
   if (gameId === undefined || s === null || s.gameId !== gameId) return;
   if (s.foregroundSince === null || startTime < s.foregroundSince) return;
   const duration = performance.now() - startTime;
-  const previous = s.longestWork[work];
-  if (!previous || duration > previous.duration) s.longestWork[work] = { startTime, duration };
+  addWork(s.longestWork, work, startTime, duration);
   // 首画可能晚于首个有效窗。两者均到齐后，只更新正常帧窗。
   if (s.opening && (s.highlights.firstWindow === null || s.opening.frameAt === undefined)) {
-    const prior = s.opening.work[work];
-    const longest = prior && prior.duration >= duration ? prior : { startTime, duration };
-    s.opening.work[work] = {
-      ...longest,
-      count: prior ? prior.count + 1 : 1,
-      totalMs: prior ? prior.totalMs + duration : duration,
-    };
+    addWork(s.opening.work, work, startTime, duration);
   }
 }
 
@@ -452,27 +567,76 @@ export function recordTradePress(trace: PressTrace): void {
 
 /** 只记已公开的攻击牌，不记录草选、私有手牌或未揭晓的结果。 */
 export function recordAttack(card: string, reason: AttackTrace["reason"]) {
-  if (session)
-    appendRecent(
-      session.attacks,
-      { at: performance.now(), card, reason, motion: readMotion() },
-      32,
-    );
+  if (!session || session.foregroundSince === null) return;
+  const event = { at: performance.now(), card, reason, motion: readMotion() };
+  appendRecent(session.attacks, event, 32);
+  const { scene } = session;
+  scene.omitted += appendRecent(scene.attacks, event, SCENE_CAP);
+}
+
+export function recordBurning(tileIndex: number) {
+  if (!session || session.foregroundSince === null) return;
+  const { scene } = session;
+  scene.omitted += appendRecent(scene.burning, { at: performance.now(), tileIndex }, SCENE_CAP);
+}
+
+export function recordSettlement(
+  source: FrameScene["settlements"][number]["source"],
+  seats: number,
+) {
+  if (!session || session.foregroundSince === null || !seats) return;
+  const { scene } = session;
+  scene.omitted += appendRecent(
+    scene.settlements,
+    { at: performance.now(), source, seats },
+    SCENE_CAP,
+  );
+}
+
+function observeScene(s: DiagSession, event: GameDiagnosticTimelineEvent) {
+  const { scene, foregroundSince, windowStart } = s;
+  const { at } = event;
+  if (event.kind === "state") {
+    // 后台的状态只作为下一段前台的起点，绝不带入后台事件。
+    updateStart(s.current, event.changes);
+    if (event.changes.turn && foregroundSince !== null && at >= windowStart)
+      scene.omitted += appendRecent(scene.turns, { at, ...event.changes.turn }, SCENE_CAP);
+  }
+  if (event.kind !== "command" || foregroundSince === null || at < windowStart) return;
+  const { id, command, stage } = event;
+  scene.omitted += appendRecent(
+    scene.commands,
+    {
+      at,
+      id,
+      command,
+      stage,
+      ...(stage === "result" && { outcome: event.outcome }),
+      ...("logOffset" in event && { logOffset: event.logOffset }),
+    },
+    SCENE_CAP,
+  );
 }
 
 /** 切入对局时开启会话，采集和停采均归本次句柄。 */
 export function startFrameDiag(
   readContext: () => PerfCtx,
   gameId?: string,
+  initial?: TimelineScene,
 ): {
+  observe(event: GameDiagnosticTimelineEvent): void;
   collect(): FrameDiagDump;
   stop(): FrameDiagDump;
 } {
   if (session != null) throw new Error("frameDiag:重复开采(挂载接线 bug)");
   const startedAt = performance.now();
   const entryTypes = globalThis.PerformanceObserver?.supportedEntryTypes;
+  const current: FrameStart = {};
+  if (initial) updateStart(current, initial);
   const s: DiagSession = {
     readContext,
+    current,
+    scene: newScene(current),
     gameId,
     longestWork: {},
     startedAt,
@@ -491,7 +655,14 @@ export function startFrameDiag(
     windowMax: 0,
     jankCount: 0,
     jankMs: 0,
-    highlights: { firstWindow: null, worstWindow: null, worstDelta: 0 },
+    over300Count: 0,
+    highlights: {
+      firstWindow: null,
+      worstWindow: null,
+      worstDelta: 0,
+      ranked: [],
+      totals: { frames: 0, jankCount: 0, over300Count: 0 },
+    },
     windows: [],
     jank: [],
     worstJank: null,
@@ -522,7 +693,6 @@ export function startFrameDiag(
     if (s.opening?.revealedAt !== undefined) s.opening.frameAt ??= now;
     if (last !== null) {
       const delta = now - last;
-      s.windowMax = Math.max(s.windowMax, delta);
       if (s.deltas.length < RAW_CAP) {
         s.deltas.push(delta);
       } else {
@@ -533,13 +703,16 @@ export function startFrameDiag(
       if (delta > JANK_MS) {
         s.jankCount++;
         s.jankMs += delta;
+        if (delta > 300) s.over300Count++;
         const event = { t: now, deltaMs: +delta.toFixed(1), ctx: s.readContext() };
+        if (delta > s.windowMax) s.scene.peak = event;
         s.omitted.jank += appendRecent(s.jank, event, JANK_CAP);
         if (delta > worstDelta) {
           worstDelta = delta;
           s.worstJank = event;
         }
       }
+      s.windowMax = Math.max(s.windowMax, delta);
     } else if (resumedAt !== null) {
       recordVisibility(s, { type: "first-frame", t: now, waitMs: now - resumedAt });
       resumedAt = null;
@@ -550,6 +723,7 @@ export function startFrameDiag(
   const beginForeground = (now: number) => {
     s.foregroundSince = now;
     s.windowStart = now;
+    Object.assign(s.scene, s.current);
     s.rafId = requestAnimationFrame(loop);
     s.timer = setInterval(() => sealWindow(s, performance.now()), WINDOW_MS);
   };
@@ -581,7 +755,8 @@ export function startFrameDiag(
     observeForeground(s, "long-animation-frame", (entry) => {
       const split = splitLoaf(entry);
       s.curLoaf.count++;
-      s.curLoaf.scriptMs += split.scriptMs;
+      if (split.scriptMs === null) s.curLoaf.scriptMs = null;
+      else if (s.curLoaf.scriptMs !== null) s.curLoaf.scriptMs += split.scriptMs;
       s.curLoaf.styleLayoutMs += split.styleLayoutMs;
       s.slowFrames.push({ t: entry.startTime, ...split });
       if (s.slowFrames.length > SLOW_CAP) {
@@ -612,6 +787,9 @@ export function startFrameDiag(
 
   let stopped: FrameDiagDump | null = null;
   return {
+    observe: (event) => {
+      if (session === s) observeScene(s, event);
+    },
     collect: () => stopped ?? dumpSession(s, performance.now(), null),
     stop: () => {
       if (stopped !== null) return stopped;
@@ -631,7 +809,7 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
   flushObservers(s);
   const windows = [...s.windows];
   const omitted = { ...s.omitted };
-  const highlights = { ...s.highlights };
+  const highlights = { ...s.highlights, totals: { ...s.highlights.totals } };
   if (
     s.deltas.length > 0 ||
     s.curLoaf.count > 0 ||
@@ -657,6 +835,11 @@ function dumpSession(s: DiagSession, now: number, stoppedAt: number | null): Fra
     windows,
     firstWindow: highlights.firstWindow,
     worstWindow: highlights.worstWindow,
+    heavyWindows: highlights.ranked
+      .filter(({ window }) => window !== highlights.worstWindow)
+      .slice(0, HEAVY_CAP)
+      .map(({ window }) => window),
+    totals: highlights.totals,
     jank: [...s.jank],
     worstJank: s.worstJank,
     slowFrames: [...s.slowFrames],

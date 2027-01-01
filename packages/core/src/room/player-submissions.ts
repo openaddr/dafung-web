@@ -15,7 +15,7 @@ import { isBankruptcyDecisionCommand } from "./bankruptcy-decisions";
 import { isLandDecisionCommand, landSubmissionError } from "./land-decisions";
 import { reactionTimingOf } from "./reaction-deadline";
 import { reactionDecisionPointOf } from "./reaction-decisions";
-import type { RoomSession } from "./room";
+import type { RoomSession, StartRoomTiming } from "./room";
 
 export interface RoomSubmissions {
   decisionRevision: number;
@@ -227,8 +227,10 @@ export interface StagedEngineChange {
 export function stageEngineChange<T>(
   authority: GameEngine,
   apply: (draft: GameEngine) => T,
+  startTiming?: StartRoomTiming,
 ): StagedEngineChange & { result: T } {
-  const before = authority.snapshot();
+  const finishCopy = startTiming?.(authority.gameId, "snapshotCopy");
+  const { log, ...before } = authority.snapshot();
   const restoreDicePins = checkpointDicePins(authority.dice);
   try {
     const draft = new GameEngine(authority.board, authority.catalog, authority.dice, {
@@ -239,7 +241,9 @@ export function stageEngineChange<T>(
       mapId: authority.mapId,
       reactionWindowMs: authority.reactionWindowMsOverride,
     });
-    draft.restoreFromSnapshot(structuredClone(before));
+    // 恢复时会另建日志数组和事件批，播报只会续写新批的行，已完成的行可共用。
+    draft.restoreFromSnapshot({ ...structuredClone(before), log });
+    finishCopy?.();
     const result = apply(draft);
     const snapshot = draft.snapshot();
     const commitDicePins = checkpointDicePins(draft.dice);
@@ -261,15 +265,19 @@ export function stageEngineChange<T>(
 export function stagePlayerSubmission(
   room: RoomSession,
   submission: EngineSubmission,
+  startTiming?: StartRoomTiming,
 ): { result: PlayerSubmissionResult; change?: StagedEngineChange } {
   const error = submissionError(room, submission);
   if (error !== null) return { result: { outcome: "rejected", ...error } };
   const authority = room.engine!;
   const { cmd, seat } = submission;
-  const { result: rejection, ...change } = stageEngineChange(authority, (draft) =>
-    cmd.type === "pickCapital"
-      ? draft.pickCapital(seat, cmd.tileIndex).reason
-      : draft.submitCommand(cmd),
+  const { result: rejection, ...change } = stageEngineChange(
+    authority,
+    (draft) =>
+      cmd.type === "pickCapital"
+        ? draft.pickCapital(seat, cmd.tileIndex).reason
+        : draft.submitCommand(cmd),
+    startTiming,
   );
   if (rejection !== undefined)
     return { result: { outcome: "rejected", reasonCode: "invalidCandidate", reason: rejection } };

@@ -18,6 +18,7 @@ import { recordFrameWork } from "@app/frameDiag";
 import { Sym } from "@app/screens/shared/Sym";
 import { AmbientLayer } from "./AmbientLayer";
 import { computeBoardLayout } from "./board-viewport";
+import { bindBoardGame } from "./board-occupancy";
 import type { BurningRisk } from "./burning-risk";
 import type { CityRisk } from "./city-risk";
 import { CanvasBoard, SeatLocationOutline } from "./CanvasBoard";
@@ -263,6 +264,8 @@ export const BoardView = memo(function BoardView({
   const [area, setArea] = useState<{ width: number; height: number; dpr: number }>();
   useLayoutEffect(() => {
     const svg = svgRef.current!;
+    const unbind =
+      gameId === undefined ? undefined : bindBoardGame(svg.closest(".board-area")!, gameId);
     let measuredDpr: number;
     const measure = () => {
       const start = performance.now();
@@ -286,6 +289,7 @@ export const BoardView = memo(function BoardView({
     });
     density.observe(svg, { box: "device-pixel-content-box" });
     return () => {
+      unbind?.();
       resize.disconnect();
       density.disconnect();
     };

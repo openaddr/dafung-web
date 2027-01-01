@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef } from "react";
-import { readBoardOccupancy, type BoardRect } from "@app/components/board/board-occupancy";
-import { observeBoardViewport } from "@app/components/board/board-viewport";
+import {
+  observeBoardOccupancy,
+  type BoardOccupancy,
+  type BoardRect,
+} from "@app/components/board/board-occupancy";
 import { cityPlacement } from "./city-placement";
 import { strikeReceiptFrames, type CityStrike, type StrikeFrame } from "./city-strike";
 import { markCapitalLossShown } from "@app/screens/game/seat-edge-receipts";
@@ -38,14 +41,21 @@ function pointToCity(mark: HTMLElement, spot: BoardRect, city: BoardRect) {
 }
 
 /** 同拍排完各城实扣与特写，避免分别选位时互遮。 */
-function positionMarks(board: Element, layer: HTMLElement, frame: StrikeFrame, hits: HitPositions) {
-  const geometry = readBoardOccupancy(board, layer);
-  const flags = Array.from(board.querySelectorAll(".bv-capital-flag"), (flag) =>
-    flag.getBoundingClientRect(),
-  );
+function positionMarks(
+  board: Element,
+  layer: HTMLElement,
+  frame: StrikeFrame,
+  hits: HitPositions,
+  read: () => BoardOccupancy,
+) {
   const deltas = new Map<number, HTMLElement>();
   for (const node of layer.querySelectorAll<HTMLElement>(".fx-city-delta"))
     if (node.childElementCount > 0) deltas.set(Number(node.dataset.strikeTile), node);
+  if (!deltas.size) return;
+  const geometry = read();
+  const flags = Array.from(board.querySelectorAll(".bv-capital-flag"), (flag) =>
+    flag.getBoundingClientRect(),
+  );
   // 只有火烧连营按回执顺序给己城留位。到期燃烧与护盾到期仍按原顺序排。
   const cities = frame.strike.fireSource
     ? strikeReceiptFrames(frame)
@@ -59,7 +69,11 @@ function positionMarks(board: Element, layer: HTMLElement, frame: StrikeFrame, h
     const previous = node?.classList.contains("fx-city-closeup") && hits.get(strike);
     // 只沿用同一击在当前取景下的原位。安全区变化后随城重新选位。
     const anchor =
-      previous && previous.city.left === city.left && previous.city.top === city.top
+      previous &&
+      previous.city.left === city.left &&
+      previous.city.top === city.top &&
+      previous.city.width === city.width &&
+      previous.city.height === city.height
         ? previous.hit
         : undefined;
     let delta: Pick<BoardRect, "width" | "height"> | null = node
@@ -98,27 +112,25 @@ function positionMarks(board: Element, layer: HTMLElement, frame: StrikeFrame, h
     }
   }
   if (split) placement = cityPlacement(bounds, marks);
-  if (deltas.size > 0) {
-    const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
-    for (const { strike, tile, city, node, loss, separate, delta } of marks) {
-      if (!node) continue;
-      const spot = placement.get(tile);
-      if (spot === undefined) throw new Error(`城况提示缺少占位：${tile}`);
-      const divided = spot !== null && separate !== null && delta === separate;
-      node.toggleAttribute("data-split", divided);
-      moveMark(node, host, spot);
-      if (spot && (!node.classList.contains("fx-city-closeup") || (divided && loss?.takeover))) {
-        pointToCity(node, spot, city);
-        if (loss && (loss.takeover || loss.impact === "capitalBreached"))
-          hits.set(strike, { city, hit: spot });
-      } else if (
-        loss?.capitalLoss &&
-        node.classList.contains("fx-city-capital") &&
-        (spot === null || (spot.width > 0 && spot.height > 0))
-      ) {
-        // 紧凑城匾也已列出原主和完整实扣，屏外只需保留收款提示。
-        markCapitalLossShown(loss.capitalLoss);
-      }
+  const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
+  for (const { strike, tile, city, node, loss, separate, delta } of marks) {
+    if (!node) continue;
+    const spot = placement.get(tile);
+    if (spot === undefined) throw new Error(`城况提示缺少占位：${tile}`);
+    const divided = spot !== null && separate !== null && delta === separate;
+    node.toggleAttribute("data-split", divided);
+    moveMark(node, host, spot);
+    if (spot && (!node.classList.contains("fx-city-closeup") || (divided && loss?.takeover))) {
+      pointToCity(node, spot, city);
+      if (loss && (loss.takeover || loss.impact === "capitalBreached"))
+        hits.set(strike, { city, hit: spot });
+    } else if (
+      loss?.capitalLoss &&
+      node.classList.contains("fx-city-capital") &&
+      (spot === null || (spot.width > 0 && spot.height > 0))
+    ) {
+      // 紧凑城匾也已列出原主和完整实扣，屏外只需保留收款提示。
+      markCapitalLossShown(loss.capitalLoss);
     }
   }
 }
@@ -132,34 +144,9 @@ export function useCityPlacement(frame: StrikeFrame | null) {
     const marks = layer.current!;
     const board = marks.closest(".board-area");
     if (!board) throw new Error("城况回执缺少沙盘");
-    const position = () => positionMarks(board, marks, frame, hits.current);
-    position();
-    const resize = new ResizeObserver(position);
-    const map = board.querySelector("#board");
-    if (!map) throw new Error("城况回执缺少城格投影");
-    const stop = observeBoardViewport(map, position);
-    for (const item of board.querySelectorAll(
-      "[data-strike-tile], .bv-capital-flag, .public-card-slot",
-    ))
-      resize.observe(item);
-    // 活窗、选城、选人或安全区变化后仍需让出实际入口。只观察占位变动，不跟踪逐帧样式。
-    const changes = new MutationObserver(position);
-    changes.observe(board, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: [
-        "data-edge",
-        "data-city-target",
-        "data-city-seat-location",
-        "data-pressing",
-      ],
-    });
-    return () => {
-      stop();
-      resize.disconnect();
-      changes.disconnect();
-    };
+    return observeBoardOccupancy(board, "strike", (read) =>
+      positionMarks(board, marks, frame, hits.current, read),
+    );
   }, [frame]);
   return layer;
 }

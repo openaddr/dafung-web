@@ -325,8 +325,8 @@ export function mountGameDiagnostics(
     finish(active);
   }
   if (active === null) {
-    const frames = startFrameDiag(readEffectCounts, gameId);
-    const timeline = new GameDiagnosticTimeline({ ...scene.state, controls });
+    const frames = startFrameDiag(readEffectCounts, gameId, scene.state);
+    const timeline = new GameDiagnosticTimeline({ ...scene.state, controls }, frames.observe);
     let replayingAnchor = true;
     const unsubscribeController = controller.subscribeDiagnostics(
       ({ gameId: observedGameId, ...event }) => {

@@ -5,6 +5,7 @@ import { applyPlant, type PlantOp } from "@dafung/core/engine/planter";
 import { useGameStore } from "@app/store/gameStore";
 import type { NetSeatMeta } from "@app/store/netStore";
 import type { GameArchiveIdentity } from "@app/game-diagnostic-record";
+import { recordFrameWork } from "@app/frameDiag";
 import { E2E_DEBUG_BRIDGE_KEY, e2eBotStepMs, e2eReactionWindowMs } from "@app/fx/timings";
 import { createMemorySocketPair, type SeatTransport } from "@dafung/core/room/memory-transport";
 import { createWorkerClock, type WorkerClock } from "@app/net/worker-clock";
@@ -62,6 +63,10 @@ export class LocalController extends GameController {
     const botStepMs = config.botStepMs ?? e2eBotStepMs() ?? BOT_STEP_MS;
     this.registry = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, {
       clock: this.clock,
+      startTiming(gameId, work) {
+        const start = performance.now();
+        return () => recordFrameWork(gameId, work === "command" ? "localCommand" : work, start);
+      },
       // 仅处理电脑或主动托管的决策驱动故障。
       stallAbortMs: STALL_ABORT_MS,
       botStepMs,

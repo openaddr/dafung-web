@@ -19,7 +19,7 @@ import {
   type PlayerSubmission,
   type ServerMsg,
 } from "@dafung/core/protocol/wire";
-import { seatDecisionPointOf } from "@dafung/core/room/player-submissions";
+import { seatDecisionPointOf, stageEngineChange } from "@dafung/core/room/player-submissions";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import { reactionTimingOf } from "@dafung/core/room/reaction-deadline";
 import {
@@ -69,6 +69,26 @@ function submission(
   if (decisionPoint === null) throw new Error(`座位 ${seat} 此时没有决策点`);
   return { roomId: room.roomId, seat, submissionId, decisionPoint, cmd };
 }
+
+it("行军草稿复用已完成的日志行，提交时才采用新事件、日志和骰源", async () => {
+  const { engine } = await playingRoom();
+  engine.submitCommand({ type: "useJinnang", cardId: null });
+  const history = engine.log;
+  const before = structuredClone(engine.snapshot());
+  const { snapshot, commit } = stageEngineChange(engine, (draft) => {
+    expect(draft.gameEvents).toEqual(before.events);
+    expect(draft.gameEvents[0]).not.toBe(engine.gameEvents[0]);
+    return draft.submitCommand({ type: "rollAndMove" });
+  });
+  expect(engine.snapshot()).toEqual(before);
+  expect(snapshot.log).not.toBe(history);
+  for (const [i, line] of history.entries()) expect(snapshot.log[i]).toBe(line);
+  expect(snapshot.log.length).toBeGreaterThan(history.length);
+  expect(snapshot.events).toContainEqual(expect.objectContaining({ kind: "diceRolled" }));
+  expect(snapshot.rngState).not.toBe(before.rngState);
+  commit();
+  expect(engine.snapshot()).toEqual(snapshot);
+});
 
 it("同一提交并发到达、落盘后重启再投均取回首次受理；同号改载荷不能替换原回执", async () => {
   const { registry, room, roomId, persistence, engine } = await playingRoom();

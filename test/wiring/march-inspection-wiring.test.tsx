@@ -9,7 +9,7 @@ import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
 import { publicCardsForSnapshot } from "@app/fx/public-cards";
-import { visibleWarReport } from "@app/fx/action-visibility";
+import { warReportView } from "@app/fx/war-report";
 import { MARCH, nextFrame } from "@app/fx/timings";
 import { restoreMarch } from "@app/fx/useMarch";
 import { SnapshotEffects } from "@app/net/snapshot-effects";
@@ -23,7 +23,7 @@ import { loadMap } from "@dafung/core/engine/board-loader";
 import { createDice } from "@dafung/core/engine/dice";
 import { TREASURES } from "@dafung/core/engine/treasures";
 import { SeatInteraction } from "@dafung/core/protocol/seat-interaction";
-import { readSeatBoard, readWarReport } from "@dafung/core/protocol/seat-queries";
+import { readSeatBoard, WarReportReader } from "@dafung/core/protocol/seat-queries";
 import { projectSeatSummary } from "@dafung/core/room/seat-projection";
 import {
   armFirstTrend,
@@ -209,17 +209,21 @@ function march(
     get reportedStop() {
       const { log } = projectSeatSummary(engine, viewer);
       const { strike, progress } = useFxStore.getState();
-      return visibleWarReport(
-        readWarReport(log),
+      return warReportView(
+        new WarReportReader(),
         log,
         fx.publicActions.store.getState(),
         strike,
         progress,
-      ).some(({ offset }) =>
-        log[offset].broadcast?.some(
-          (event) => event.kind === "marchArrived" && event.interceptedBy,
-        ),
-      );
+        useFxStore.getState().pendingSeatChanges,
+        false,
+      )
+        .slice(0)
+        .some(({ offset }) =>
+          log[offset].broadcast?.some(
+            (event) => event.kind === "marchArrived" && event.interceptedBy,
+          ),
+        );
     },
     reconnect(roads = 4) {
       frame = new DOMRect(0, 0, 648, 319);

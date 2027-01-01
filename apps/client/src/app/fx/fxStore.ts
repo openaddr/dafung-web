@@ -1,6 +1,7 @@
 // 瞬时表现与对局快照分开保存。各组件订阅亮牌、行军、归账和拼点等演出状态。
 // 表现事件保留提取时的城格与偏移，屏幕投影随沙盘城心变化。
 import type { BoardAnchor } from "@app/components/board/board-viewport";
+import { recordBurning, recordSettlement } from "@app/frameDiag";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { HandDraws } from "./hand-draw";
 import { CASH_FEEDBACK_MS, CashReveals, type SeatCashReceipt } from "./cash-lead";
@@ -653,6 +654,7 @@ export const useFxStore = create<FxState>()(
       set({ cashBaselineId: nextId++, levyReceipts: new Map(), cashReceipts });
     },
     showLevy({ receipts, bonuses }) {
+      recordSettlement("横征", receipts.size);
       set({ levyReceipts: receipts });
       for (const { skill } of bonuses) get().showSeatSkill(skill);
     },
@@ -1352,6 +1354,7 @@ export const useFxStore = create<FxState>()(
     },
 
     showBurningPulse(tileIndex, actualDamage) {
+      recordBurning(tileIndex);
       const id = nextId++;
       set((s) => ({
         burningPulses: new Map(s.burningPulses).set(tileIndex, { id, actualDamage }),
@@ -1419,7 +1422,20 @@ function revealCash(state: FxState) {
   }
 }
 
+/** 主动查阅会复制末帧，归账只认首次付清的单城或整组回执。 */
+function paidStrike(frame: StrikeFrame | null) {
+  return frame?.stage === "paid" ? (frame.group ?? frame.loss) : null;
+}
+
 useFxStore.subscribe((state, previous) => {
+  if (state.strike !== previous.strike) {
+    const { frame, income } = state.strike;
+    if (income && income !== previous.strike.income)
+      recordSettlement("守城", income.rewards.length);
+    const paid = paidStrike(frame);
+    if (paid && paid !== paidStrike(previous.strike.frame))
+      recordSettlement("城伤", paid.rewards.length);
+  }
   if (
     state.progress !== previous.progress ||
     state.strike !== previous.strike ||

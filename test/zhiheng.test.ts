@@ -1,5 +1,6 @@
 import { expect, it } from "bun:test";
-import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
+import { warReportView } from "@app/fx/war-report";
+import { visibleStrikeAction } from "@app/fx/action-visibility";
 import { readPublicActions } from "@app/fx/public-actions";
 import { JINNANG_DECK_LIST } from "@dafung/core/engine/jinnang";
 import {
@@ -8,7 +9,7 @@ import {
   leaveSkillCandidates,
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
-import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { WarReportReader } from "@dafung/core/protocol/seat-queries";
 import { makeEngine } from "./guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
@@ -114,14 +115,22 @@ it("八席持有 23 张，牌库剩 1 张时全换 5 张，洗回后播报仍只
   const discarded = visibleStrikeAction(latest, playback, latest.id);
   expect(discarded.draw).toBeUndefined();
   expect(discarded.receipts).toHaveLength(1);
-  const report = visibleWarReport(readWarReport(peer.log), peer.log, groups, playback, {
-    round: game.round,
-    turn: game.turnNumber,
-    seat: 0,
-    actionId: latest.id,
-    seq: latest.id,
-    marching: false,
-  });
+  const report = warReportView(
+    new WarReportReader(),
+    peer.log,
+    groups,
+    playback,
+    {
+      round: game.round,
+      turn: game.turnNumber,
+      seat: 0,
+      actionId: latest.id,
+      seq: latest.id,
+      marching: false,
+    },
+    [],
+    false,
+  ).slice(0);
   expect(report.at(-1)!.brief).toContain("弃置兵粮寸断 ×2");
   expect(latest.source).toEqual({ kind: "skill", seat: 0, skillId: "zhiheng" });
   expect(latest.draw).toEqual({ seq: latest.lastSeq, origin: "exchange", seat: 0, count: 5 });

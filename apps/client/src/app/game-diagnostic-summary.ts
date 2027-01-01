@@ -174,9 +174,12 @@ export function formatGameDiagnosticSummary(game: ArchivedGame): string {
   }
   if (frames?.worst != null) include(frameRows, [frames.worst]);
   includeRows(earlyRows, early.slice(0, 1));
-  if (timeline !== null) includeRows(eventRows, timeline.errors);
-  includeRows(errorRows, errors.slice(0, 5));
+  if (timeline !== null) includeRows(eventRows, timeline.errors.slice(0, 1));
+  includeRows(errorRows, errors.slice(0, 1));
   if (operation != null) includeRows(eventRows, operation.steps.slice(0, PRIORITY_OPERATION_STEPS));
+  if (frames !== null) includeRows(frameRows, frames.details);
+  if (timeline !== null) includeRows(eventRows, timeline.errors.slice(1));
+  includeRows(errorRows, errors.slice(1, 5));
   if (frames !== null) includeRows(frameRows, frames.nearJank);
   includeRows(earlyRows, early.slice(1, 5));
   if (timeline !== null) {

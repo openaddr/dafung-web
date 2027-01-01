@@ -3,7 +3,8 @@ import { recordFrameWork, timeFrameWait } from "@app/frameDiag";
 import { Theme, rgba } from "@dafung/core/engine/theme";
 import { BOARD_ASPECT_RATIO, type BoardLayout } from "./board-viewport";
 import { TILE_SCALE, cityHighlight, cityTransform, type CityScene } from "./city-scene";
-import { decodeTerrain, loadBoardFonts, buildingBitmap, rasterizeCity } from "./board-raster";
+import { decodeTerrain, loadBoardFonts } from "./board-raster";
+import { CitySprites } from "./city-sprites";
 import { BoardBackdrop } from "./StaticLayers";
 import { Tile } from "./Tile";
 import { buildingAppearanceKey, BuildingSource } from "./tile-building";
@@ -11,11 +12,6 @@ import { CITY_ART_CELL, cityBuildingBox } from "./city-art";
 import { CityGround } from "./CityGround";
 import { BoardCityTargets } from "./BoardCityTargets";
 import { BoardFireTips } from "./CityBurningBadge";
-
-interface CitySprite {
-  scale: number;
-  bitmap: Promise<HTMLImageElement>;
-}
 
 // 草选和定位描边随输入层即时增撤，不能烧进异步底图。选都候选、已公布的城况仍照常绘制。
 function cityBackground(city: CityScene): CityScene {
@@ -57,6 +53,18 @@ function samePaintInput(a: CityScene, b: CityScene) {
   );
 }
 
+function samePaint(a: readonly CityScene[], b: readonly CityScene[]) {
+  return (
+    a === b || (a.length === b.length && a.every((city, index) => samePaintInput(city, b[index])))
+  );
+}
+
+function sameTiles(a: readonly CityScene[], b: readonly CityScene[]) {
+  return (
+    a === b || (a.length === b.length && a.every((city, index) => city.tile === b[index].tile))
+  );
+}
+
 // 定位用两侧折角，让开旗面和城匾四角框。快查与选人保留原来的青色角标。
 const SEAT_LOCATION_OUTLINE = "M-61 -25L-69 -13L-61 -1M61 -25L69 -13L61 -1";
 const CITY_MARK = "M-50 -43H-64V-16M50 -43H64V-16";
@@ -80,21 +88,9 @@ export function SeatLocationOutline({ locating }: { locating: boolean }) {
 }
 
 interface RasterCache {
-  sprites: Map<string, CitySprite>;
-  vacant: Map<string, { scale: number; bitmap: HTMLImageElement }>;
+  sprites: CitySprites;
   terrain: Promise<HTMLImageElement>;
   fonts: Promise<void>;
-}
-
-// 无主底图不含城名、序号、席位或命中区域。同页换局保留每档的一张高清成片。
-const vacantByPage = new WeakMap<Document, RasterCache["vacant"]>();
-function vacantSprites() {
-  let vacant = vacantByPage.get(document);
-  if (!vacant) {
-    vacant = new Map();
-    vacantByPage.set(document, vacant);
-  }
-  return vacant;
 }
 
 interface BoardImage {
@@ -118,18 +114,7 @@ function PendingCity({ tier, state }: CityScene) {
   );
 }
 
-export function CanvasBoard({
-  gameId,
-  svgRef,
-  pixelRatio,
-  layout,
-  cities,
-  seatLocation,
-  quickLookTile,
-  onTileClick,
-  onFirstPaint,
-  children,
-}: {
+interface CanvasBoardProps {
   gameId?: string;
   svgRef: React.RefObject<SVGSVGElement | null>;
   pixelRatio: number | undefined;
@@ -140,7 +125,24 @@ export function CanvasBoard({
   onTileClick?: (index: number) => void;
   onFirstPaint?: (error?: string) => void;
   children?: React.ReactNode;
-}) {
+}
+
+export function CanvasBoard(props: CanvasBoardProps) {
+  return <MatchBoard key={props.gameId} {...props} />;
+}
+
+function MatchBoard({
+  gameId,
+  svgRef,
+  pixelRatio,
+  layout,
+  cities,
+  seatLocation,
+  quickLookTile,
+  onTileClick,
+  onFirstPaint,
+  children,
+}: CanvasBoardProps) {
   const { fit, centers } = layout;
   const viewBox = [fit.x, fit.y, fit.w, fit.h].join(" ");
   const artRef = useRef<SVGGElement>(null);
@@ -151,23 +153,23 @@ export function CanvasBoard({
   const painted = image === null ? null : image.cities;
   const [failure, setFailure] = useState<string>();
   const previousPaintCities = useRef(cities);
+  useLayoutEffect(() => () => cache.current?.sprites.clear(), []);
   const paintCities = useMemo(() => {
     // 仅底图变化才等待异步栅格化，纯读数和逐格定位可直接更新。
     const previous = previousPaintCities.current;
     const background = cities.map(cityBackground);
-    return previous.length === background.length &&
-      previous.every((city, index) => samePaintInput(city, background[index]))
-      ? previous
-      : background;
+    return samePaint(previous, background) ? previous : background;
   }, [cities]);
   useLayoutEffect(() => {
+    if (!sameTiles(previousPaintCities.current, paintCities)) {
+      cache.current?.sprites.clear();
+      cache.current = null;
+      lastPaint.current = null;
+      setImage(null);
+    }
     previousPaintCities.current = paintCities;
   }, [paintCities]);
-  const sameMap =
-    painted === paintCities ||
-    (painted !== null &&
-      painted.length === paintCities.length &&
-      painted.every((city, index) => city.tile === paintCities[index].tile));
+  const sameMap = painted !== null && sameTiles(painted, paintCities);
   const art = useMemo(() => {
     // 按首次出现顺序各挂一份图稿，显示位置、透明度和触区仍逐城投影。
     const sources = new Map<string, CityScene>();
@@ -210,7 +212,7 @@ export function CanvasBoard({
         setFailure(undefined);
       }
       // 同图重排先同步投影最近一份完整图稿。新城况或更高清的贴图仍整批提交。
-      if (sameMap && last) {
+      if (sameMap && last && cache.current !== null) {
         if (changed.length) {
           // 仅缓存底图，城匾和读屏由此刻已揭晓的座位资料直接绘制。
           const cities = [...last.cities];
@@ -219,49 +221,32 @@ export function CanvasBoard({
           for (const index of changed) {
             const city = paintCities[index];
             cities[index] = city;
-            const ready = cache.current!.vacant.get(art.keys[index]);
-            if (ready === undefined || ready.scale < scale) complete = false;
-            sprites[index] = ready === undefined ? null : ready.bitmap;
+            sprites[index] = cache.current.sprites.ready(art.keys[index], scale);
+            if (sprites[index] === null) complete = false;
           }
-          const current = cities.every((city, index) => samePaintInput(city, paintCities[index]));
-          present({ ...last, cities: current ? paintCities : cities, sprites });
+          const current = samePaint(cities, paintCities);
+          present({
+            scale: Math.min(last.scale, scale),
+            cities: current ? paintCities : cities,
+            sprites,
+          });
           if (current && complete) return;
-        }
-        if (last.cities === paintCities && last.scale >= scale && !last.sprites.includes(null))
+        } else if (
+          last.scale >= scale &&
+          !last.sprites.includes(null) &&
+          samePaint(last.cities, paintCities)
+        )
           return;
       }
       const start = performance.now();
       if (cache.current === null)
         cache.current = {
-          sprites: new Map(),
-          vacant: vacantSprites(),
+          sprites: new CitySprites(),
           terrain: timeFrameWait(gameId, "terrainWait", decodeTerrain()),
           fonts: timeFrameWait(gameId, "fontWait", loadBoardFonts(paintCities)),
         };
       const prepared = cache.current;
-      const spritesByArt = new Map<string, CitySprite>();
-      art.entries.forEach(([key, city], index) => {
-        const previous = prepared.sprites.get(key);
-        if (previous && previous.scale >= scale) {
-          spritesByArt.set(key, previous);
-          return;
-        }
-        const ready = prepared.vacant.get(key);
-        if (ready && ready.scale >= scale) {
-          spritesByArt.set(key, { scale: ready.scale, bitmap: Promise.resolve(ready.bitmap) });
-          return;
-        }
-        const source = artRef.current!.children[index] as SVGGElement;
-        if (source.getAttribute("data-city-art") !== String(city.tile.index))
-          throw new Error("城池贴图与盘面状态顺序不一致");
-        const appearance = { tier: city.tier, ownerColorIndex: city.state.ownerColorIndex };
-        const building = buildingBitmap(buildingAppearanceKey(appearance), source, gameId);
-        const bitmap = rasterizeCity(source, building, appearance, scale, gameId);
-        spritesByArt.set(key, { scale, bitmap });
-      });
-      // 只留本批在用的贴图，换主和高亮不会积累旧版本。
-      prepared.sprites = spritesByArt;
-      const images = art.keys.map((key) => spritesByArt.get(key)!.bitmap);
+      const images = prepared.sprites.prepare(art, artRef.current!, scale, gameId);
       recordFrameWork(gameId, "boardPrepare", start);
       const [, sprites] = await Promise.all([
         prepared.terrain,
@@ -278,10 +263,7 @@ export function CanvasBoard({
           !state.isCityPicked &&
           cityHighlight(state) === null
         ) {
-          const key = art.keys[index];
-          const current = prepared.vacant.get(key);
-          if (!current || current.scale < scale)
-            prepared.vacant.set(key, { scale, bitmap: sprites[index] });
+          prepared.sprites.keepVacant(art.keys[index], scale, sprites[index]);
         }
       });
       present({ sprites, scale, cities: paintCities });

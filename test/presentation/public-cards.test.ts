@@ -14,8 +14,9 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { projectSeatSummary, redactEvents } from "@dafung/core/room/seat-projection";
-import { readWarReport } from "@dafung/core/protocol/seat-queries";
-import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
+import { WarReportReader } from "@dafung/core/protocol/seat-queries";
+import { warReportView } from "@app/fx/war-report";
+import { visibleStrikeAction } from "@app/fx/action-visibility";
 import { PublicActions } from "@app/fx/public-actions";
 import { setSnapPin } from "@app/fx/catchup";
 import { actionCounterChain } from "@app/fx/counter-chain";
@@ -170,13 +171,16 @@ it("横征与识破合批时，已打开的战报随入叠和终判分别揭晓"
     };
     const report = () => {
       const { strike, progress } = useFxStore.getState();
-      return visibleWarReport(
-        readWarReport(log),
+      return warReportView(
+        new WarReportReader(),
         log,
         fx.publicActions.store.getState(),
         strike,
         progress,
+        useFxStore.getState().pendingSeatChanges,
+        false,
       )
+        .slice(0)
         .map((entry) => entry.brief)
         .join("");
     };
@@ -606,7 +610,15 @@ it("连到三批快速下行仍按顺序落定根牌、识破和反识破", asyn
     const visible = () => {
       const groups = fx.publicActions.store.getState();
       const { progress, strike } = useFxStore.getState();
-      const report = visibleWarReport(readWarReport(log), log, groups, strike, progress);
+      const report = warReportView(
+        new WarReportReader(),
+        log,
+        groups,
+        strike,
+        progress,
+        useFxStore.getState().pendingSeatChanges,
+        false,
+      ).slice(0);
       return {
         report: report.map(({ brief }) => brief).join(""),
         action: visibleStrikeAction(groups[0].actions[0], strike, progress?.seq),

@@ -105,7 +105,10 @@ export class GameDiagnosticTimeline {
   private baseline: GameDiagnosticTimelineDump["baseline"];
   private authorityAnchorBeforeStart: AuthorityObservation | null = null;
 
-  constructor(private state: GameDiagnosticTimelineState) {
+  constructor(
+    private state: GameDiagnosticTimelineState,
+    private readonly observeFrame?: (event: GameDiagnosticTimelineEvent) => void,
+  ) {
     this.baseline = { at: this.startedAt, state };
   }
 
@@ -137,6 +140,7 @@ export class GameDiagnosticTimeline {
   }
 
   private push(event: GameDiagnosticTimelineEvent): void {
+    if (event.kind === "command" || event.kind === "state") this.observeFrame?.(event);
     if (event.at < this.baseline.at) {
       this.omitted++;
       return;

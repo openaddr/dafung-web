@@ -1048,16 +1048,6 @@
   }
 }
 
-/* 铜钱抵达时只点亮数字，保持余额的基线和字形大小。 */
-.fx-cash-glow {
-  animation: fx-cash-glow var(--dur-fast) var(--ease-out);
-}
-@keyframes fx-cash-glow {
-  from {
-    text-shadow: 0 0 5px var(--color-gold-bright);
-  }
-}
-
 /* 点状件的减少动态效果:保留语义有效帧,寿命仍由原store清理窗掌管。
    限定棋盘局部视口,不改全局M-4及卡面/拼点共享落章弧。 */
 .bv-fx-svg .fx-svg-seal[data-aligned] {
