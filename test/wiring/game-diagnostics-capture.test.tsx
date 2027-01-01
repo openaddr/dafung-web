@@ -29,6 +29,7 @@ import { encodeDownlink, type ServerMsg } from "@dafung/core/protocol/wire";
 import pkg from "../../package.json";
 import rawGuanzhongData from "../../packages/core/maps/guanzhong.json";
 import { unownedRoute } from "../city-route";
+import { androidBack } from "./android-back";
 import { installControlledClock } from "./controlled-clock";
 import { ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { withIndexedDb } from "../infra/indexed-db";
@@ -497,6 +498,61 @@ async function saveDiagnosticFile(
     clearMocks();
   }
 }
+
+it("鸿蒙从历史对局保存精简和完整文件，取消后仍能重试", async () => {
+  const game = startAuthority();
+  const { sockets } = await join();
+  sockets[0]!.receive(snapshotOf(game));
+  returnHome();
+  const { GameDiagnosticDialog } = await import("@app/screens/shared/GameDiagnosticDialog");
+  using _native = androidBack();
+  Object.defineProperty(window, "DafungHarmony", { configurable: true, value: true });
+  const path = "file://docs/Download/diagnostic.txt";
+  try {
+    root = createRoot(document.createElement("div"));
+    act(() => root!.render(<GameDiagnosticDialog onClose={() => root!.render(null)} />));
+    await act(async () => loadArchivedGame(game.gameId));
+    for (const [action, response, status] of [
+      ["focus", null, "已取消保存"],
+      ["save", { error: "回读校验失败" }, "保存失败：回读校验失败"],
+      ["save", "ok", path],
+    ] as const) {
+      const request = Promise.withResolvers<{ name: string; text: string; length: number }>();
+      Object.defineProperty(window, "DafungDiagnostic", {
+        configurable: true,
+        value: {
+          async save(name: string, text: string, length: number) {
+            request.resolve({ name, text, length });
+            return JSON.stringify(
+              response === "ok" ? { path, bytes: Buffer.byteLength(text) } : response,
+            );
+          },
+        } satisfies Window["DafungDiagnostic"],
+      });
+      const { name, text, length } = await act(async () => {
+        clickTestId(GAME_DIAG_TID[action]);
+        return request.promise;
+      });
+      const dialog = document.querySelector(`[data-testid="${GAME_DIAG_TID.dialog}"]`)!;
+      expect(dialog.textContent).toContain(status);
+      expect(length).toBe(text.length);
+      if (action === "focus") {
+        expect(name).toStartWith(`dafung-focus-${game.gameId}`);
+        expect(text).toContain(game.gameId);
+        expect(text).not.toContain("【采集明细】");
+      } else {
+        expect(name).toStartWith(`dafung-diag-${game.gameId}`);
+        expect(diagnosticData(text)).toMatchObject({
+          gameId: game.gameId,
+          logCount: snapshotOf(game).log.length,
+        });
+      }
+    }
+  } finally {
+    Reflect.deleteProperty(window, "DafungDiagnostic");
+    Reflect.deleteProperty(window, "DafungHarmony");
+  }
+});
 
 it("终榜归座后保留本局诊断，等待保存确认，区分取消与失败并允许重试", async () => {
   const game = startAuthority();

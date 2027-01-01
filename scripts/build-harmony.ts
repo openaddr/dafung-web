@@ -102,7 +102,9 @@ function preparePhone() {
     resolve(shell, "EntryAbility.ets"),
     resolve(entry, "ets/entryability/EntryAbility.ets"),
   );
-  copyFileSync(resolve(shell, "Index.ets"), resolve(entry, "ets/pages/Index.ets"));
+  for (const file of ["Index.ets", "DiagnosticSave.ets"]) {
+    copyFileSync(resolve(shell, file), resolve(entry, "ets/pages", file));
+  }
 }
 
 // @ohos-rs/ability 0.4.0-beta.0 的 WebBuilder 没有暴露存储开关或控制器。
@@ -115,16 +117,19 @@ function prepareArkWeb() {
   const src = readFileSync(file, "utf8");
   const storage = "\n    .domStorageAccess(true)\n    .databaseAccess(true)";
   const attach = '\n      AppStorage.setOrCreate("dafung.controller", ctrl);';
-  const original = src.replace(storage, "").replace(attach, "");
+  // 须在首次 loadUrl 之前注册，页面才能直接调用。
+  const diagnostic =
+    '\n      ctrl.registerJavaScriptProxy(AppStorage.get<object>("dafung.diagnostic")!, "DafungDiagnostic", ["save"]);';
+  const original = src.replace(storage, "").replace(attach, "").replace(diagnostic, "");
   if (
     new Bun.CryptoHasher("sha256").update(original).digest("hex") !==
     "8c412c80e01748bbed24896239e8f1ccc5c354143820b2567c5b49af6029c14a"
   ) {
-    throw new Error("ArkWeb 适配库与预期不符，请重装工程依赖并复核存储与系统返回");
+    throw new Error("ArkWeb 适配库与预期不符，请重装工程依赖并复核存储、系统返回与诊断保存");
   }
   const patched = original
     .replace(".javaScriptAccess(data?.javascriptEnable)", (s) => s + storage)
-    .replace("const ctrl = data.controller;", (s) => s + attach);
+    .replace("const ctrl = data.controller;", (s) => s + attach + diagnostic);
   if (src !== patched) writeFileSync(file, patched);
 }
 

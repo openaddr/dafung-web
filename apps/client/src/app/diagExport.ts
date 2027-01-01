@@ -1,6 +1,5 @@
 import type { MatchStatistics } from "@dafung/core/engine/match-statistics";
-import { invoke } from "@tauri-apps/api/core";
-import { tauriHost } from "./tauri-host";
+import { saveDiagnosticFile, tauriHost } from "./tauri-host";
 import { loadArchivedGame } from "./gameLogArchive";
 import type { ArchivedGame } from "./game-diagnostic-record";
 import { diagnosticResult, diagnosticLogSections, diagnosticField } from "./game-diagnostic-log";
@@ -215,12 +214,6 @@ export async function exportDiagnostics(gameId: string, kind: DiagnosticFileKind
   const version = record.appVersion === null ? "" : `-v${record.appVersion}`;
   const fileName = `dafung-${kind === "focus" ? "focus" : "diag"}-${gameId}${version}.txt`;
   const content = formatGameDiagnosticFile(record, captureWarning, kind);
-  const saved = await invoke<{ path: string; bytes: number } | null>(
-    "plugin:diagnostic-save|save",
-    {
-      fileName,
-      content,
-    },
-  );
+  const saved = await saveDiagnosticFile(fileName, content);
   return { saved, captureWarning };
 }
