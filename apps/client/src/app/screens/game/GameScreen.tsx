@@ -32,7 +32,7 @@ import { contestStandings } from "@app/fx/contest-standings";
 import { useMatchInspection } from "./match-inspection";
 import { expansionReceipt, useMatchSeats } from "./match-seats";
 import { useSeatDecisions, useSeatRoles } from "./seat-roles";
-import { diagnosticControl, useMatchDiagnostics } from "./match-diagnostics";
+import { diagnosticControl, useGameCommitWait, useMatchDiagnostics } from "./match-diagnostics";
 import { HandRack, JinnangDetailSheet } from "./HandRack";
 import { useJinnangRack } from "./jinnang-rack";
 import { useHandDraws } from "./use-hand-draws";
@@ -164,6 +164,7 @@ function GameScreenLive({
   controller: GameController;
 }) {
   const { snapshot, interactive, seat: selfSeat, autopilotOn, decisionPoint } = seatView;
+  useGameCommitWait(snapshot.gameId);
   useLayoutEffect(() => {
     // 在 WebView 交回触屏前提交位置、应答时限和按钮，避免沿用切走前的一帧。
     const resumeBoard = () => flushSync(() => controller.resumeBoard());

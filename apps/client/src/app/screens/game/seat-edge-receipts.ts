@@ -1,7 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import {
   boardReadouts,
-  readBoardOccupancy,
+  commitBoardOccupancy,
+  observeBoardOccupancy,
+  type BoardOccupancy,
   type BoardRect,
 } from "@app/components/board/board-occupancy";
 import { marchStepEnd } from "@app/fx/useMarch";
@@ -12,17 +14,14 @@ import { CASH_COUNT_LARGE_AT } from "@app/fx/seat-cash";
 type CapitalLoss = NonNullable<StrikeCashReceipt["capitalLoss"]>;
 // 扣银浮字可以比城上读数留得更久。保留原回执的显示记录，随最后一处引用一起释放。
 const shown = new WeakSet<CapitalLoss>();
-const listeners = new Set<() => void>();
-
-function subscribe(notify: () => void) {
-  listeners.add(notify);
-  return () => listeners.delete(notify);
-}
+const listeners = new WeakMap<CapitalLoss, Set<() => void>>();
 
 export function markCapitalLossShown(debit: CapitalLoss) {
   if (shown.has(debit)) return;
   shown.add(debit);
-  for (const notify of listeners) notify();
+  const affected = listeners.get(debit);
+  if (affected) for (const notify of affected) notify();
+  listeners.delete(debit);
 }
 
 export function seatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
@@ -31,6 +30,20 @@ export function seatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
 }
 
 export function useSeatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
+  const debit = receipt?.capitalLoss;
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!debit || shown.has(debit)) return () => undefined;
+      let affected = listeners.get(debit);
+      if (!affected) {
+        affected = new Set();
+        listeners.set(debit, affected);
+      }
+      affected.add(notify);
+      return () => affected.delete(notify);
+    },
+    [debit],
+  );
   return useSyncExternalStore(subscribe, () => seatEdgeDelta(receipt));
 }
 
@@ -143,9 +156,8 @@ function fitReceipt(
   return null;
 }
 
-function place(board: Element, rows: HTMLElement[][]) {
+function place(board: Element, rows: HTMLElement[][], geometry: BoardOccupancy) {
   const notes = rows.flat();
-  const geometry = readBoardOccupancy(board, notes[0]);
   const { bounds } = geometry;
   const { height } = notes[0].getBoundingClientRect();
   const plaques = boardReadouts(geometry);
@@ -192,62 +204,22 @@ function place(board: Element, rows: HTMLElement[][]) {
   }
 }
 
-/** 收支在左翼挂载，只读沙盘已有的占位，避免收支和亮牌互相挤动。 */
-function watchBoard(board: Element, rows: HTMLElement[][]) {
-  const location = board.querySelector("#bv-seat-location");
-  if (!location) throw new Error("屏外收支缺少席位定位回执");
-  const update = () => place(board, rows);
-  const resize = new ResizeObserver(update);
-  resize.observe(board);
-  resize.observe(location);
-  for (const note of rows.flat()) resize.observe(note);
-  const changes = new MutationObserver((records) => {
-    if (
-      records.some(
-        ({ attributeName, target }) =>
-          attributeName !== "style" ||
-          (target as Element).matches(`${strikeMarks}, .public-card-slot, .bv-token`),
-      )
-    )
-      update();
-  });
-  changes.observe(board, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: [
-      "class",
-      "style",
-      "viewBox",
-      "data-city-seat-location",
-      "data-city-target",
-      "data-city-readout",
-      "data-city-fire",
-      "data-city-reaction-target",
-      "data-pressing",
-      "data-march-pending",
-      "data-traversed",
-      "data-march-lifted",
-    ],
-  });
-  update();
-  return () => {
-    changes.disconnect();
-    resize.disconnect();
-  };
-}
-
 /** 席位格各自通过 Portal 挂载和撤销增量。只有屏外收支存在时才跟踪沙盘。 */
 export function observeSeatEdgeReceipts(above: HTMLElement, below: HTMLElement) {
   const board = above.closest(".game-layout")?.querySelector("#board-wrap");
   if (!board) throw new Error("屏外收支缺少沙盘");
-  let stop: (() => void) | undefined;
-  const refresh = () => {
-    if (stop) stop();
-    const rows = [above, below].map(orderedNotes);
-    stop = rows.some((row) => row.length > 0) ? watchBoard(board, rows) : undefined;
-  };
-  const receipts = new MutationObserver(refresh);
+  let rows: HTMLElement[][] = [];
+  let resize: ResizeObserver;
+  let dirty = true;
+  const hasNotes = () => above.childElementCount > 0 || below.childElementCount > 0;
+  const receipts = new MutationObserver(() => {
+    dirty = true;
+    if (!hasNotes()) {
+      for (const note of rows.flat()) resize.unobserve(note);
+      rows = [];
+    }
+    commitBoardOccupancy(board, "receipt");
+  });
   for (const edge of [above, below])
     receipts.observe(edge, {
       childList: true,
@@ -262,9 +234,27 @@ export function observeSeatEdgeReceipts(above: HTMLElement, below: HTMLElement) 
         "data-amount",
       ],
     });
-  refresh();
+  const stop = observeBoardOccupancy(
+    board,
+    "receipt",
+    (read, _viewport, observer) => {
+      // 两边的变更可能同次提交。先收到沙盘通知时，一并接走 Portal 的增删与优先级变化。
+      if (receipts.takeRecords().length || dirty) {
+        dirty = false;
+        resize = observer;
+        const old = rows.flat();
+        rows = [above, below].map(orderedNotes);
+        const notes = rows.flat();
+        for (const note of old) if (!notes.includes(note)) resize.unobserve(note);
+        for (const note of notes) if (!old.includes(note)) resize.observe(note);
+      }
+      if (hasNotes()) place(board, rows, read());
+    },
+    hasNotes,
+  );
   return () => {
     receipts.disconnect();
-    if (stop) stop();
+    for (const note of rows.flat()) resize.unobserve(note);
+    stop();
   };
 }

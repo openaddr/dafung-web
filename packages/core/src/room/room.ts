@@ -113,6 +113,12 @@ export type RoomEvent =
 /** 房间事件观察者(注入;测试与 server.ts 各持一份实现)。 */
 export type RoomObserver = (roomId: string, event: RoomEvent) => void;
 
+/** 宿主可注入同步工作计时，返回结束本次计时的回调。与房间节拍时钟分离。 */
+export type StartRoomTiming = (
+  gameId: string,
+  work: "command" | "snapshotCopy" | "botDecision",
+) => () => void;
+
 /** 对局日志增量落盘钩子(ADR-0014,注入):房间保存后或解散时调用,
  *  传输层(server.ts)把 engine.log 新增行追加进 data/logs/<gameId>.jsonl。room.ts 自身零 fs。 */
 export type RoomLogSink = (room: RoomSession) => void;
@@ -188,6 +194,7 @@ export interface RoomRegistryOptions {
   reactionWindowMs?: number;
   botStepMs?: number;
   clock?: RoomClock;
+  startTiming?: StartRoomTiming;
 }
 
 /** 定时原语(与全局 setTimeout/clearTimeout 同构;句柄类型不透明)。
@@ -250,6 +257,7 @@ export class RoomRegistry {
       ...host,
       persist: (r) => this.persist(r, true),
       botStepMs: options?.botStepMs ?? 0,
+      startTiming: options?.startTiming,
       watchdogs: this.watchdogs,
     };
   }
@@ -568,8 +576,10 @@ export class RoomRegistry {
     const engine = room.engine!;
     const detail = JSON.stringify({ type: "autopilot", ...change });
     const loggedAt = Date.now();
-    const { snapshot } = stageEngineChange(engine, (draft) =>
-      draft.logRoomEvent(brief, detail, loggedAt),
+    const { snapshot } = stageEngineChange(
+      engine,
+      (draft) => draft.logRoomEvent(brief, detail, loggedAt),
+      this.ops.startTiming,
     );
     // 采用已保存的战报行时沿用当前引擎事件批的引用，避免广播把上一手重发。
     return { snapshot, commit: () => engine.logRoomEvent(brief, detail, loggedAt) };
@@ -619,13 +629,15 @@ export class RoomRegistry {
     const room = this.rooms.get(roomId);
     if (!room || !room.engine) return;
     const { engine } = room;
+    const finishCommand = this.ops.startTiming?.(engine.gameId, "command");
     // 应答可关闭原窗并打开下一窗，必须在保存成功后才替换原局面与截止时刻。
     const change =
       cmd.type === "respondReaction" || cmd.type === "chooseRoundSkill"
-        ? stageEngineChange(engine, (draft) => draft.submitCommand(cmd))
+        ? stageEngineChange(engine, (draft) => draft.submitCommand(cmd), this.ops.startTiming)
         : undefined;
     const rejection = change === undefined ? engine.submitCommand(cmd) : change.result;
     this.persist(room, rejection === undefined, change);
+    finishCommand?.();
     if (rejection !== undefined) throw new RoomError(400, rejection);
     this.watchdogs.syncReactionTimers(room, onUpdate);
     onUpdate?.(room);
@@ -660,6 +672,7 @@ export class RoomRegistry {
             reason: "这个提交编号已用于其他内容",
           };
 
+    const finishCommand = room.engine && this.ops.startTiming?.(room.engine.gameId, "command");
     const { cmd } = submission;
     const {
       change,
@@ -667,7 +680,10 @@ export class RoomRegistry {
       autopilot,
     } = cmd.type === "setAutoPilot"
       ? this.stageAutopilotSubmission(room, seat, submission.decisionPoint, cmd.on)
-      : { ...stagePlayerSubmission(room, { ...submission, cmd }), autopilot: undefined };
+      : {
+          ...stagePlayerSubmission(room, { ...submission, cmd }, this.ops.startTiming),
+          autopilot: undefined,
+        };
     const result =
       change === undefined
         ? stagedResult
@@ -686,6 +702,8 @@ export class RoomRegistry {
       ],
     };
     this.commit(room, submissions, { change, autopilot });
+    // 下行和电脑首步也可能同步执行，须在发布前结束计时。
+    finishCommand?.();
     if (change !== undefined) {
       this.publishRoomChange(room, onUpdate, autopilot);
       void this.driveBots(room, onUpdate);
@@ -740,7 +758,7 @@ export class RoomRegistry {
     if (!room || !room.engine) throw new RoomError(409, "房间不存在或对局未开始,不可作废");
     const change =
       room.engine.turnPhase === "AwaitingReaction"
-        ? stageEngineChange(room.engine, (draft) => draft.abortGame(reason))
+        ? stageEngineChange(room.engine, (draft) => draft.abortGame(reason), this.ops.startTiming)
         : undefined;
     if (change === undefined) room.engine.abortGame(reason);
     this.persist(room, false, change);

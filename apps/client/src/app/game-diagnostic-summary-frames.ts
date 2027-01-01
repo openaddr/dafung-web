@@ -1,9 +1,12 @@
 import type { FrameDiagDump } from "./frameDiag";
+import { COMMAND, CONNECTION, seat } from "./game-diagnostic-summary-timeline";
 import { describeMotion } from "./hooks/use-media-query";
 
 type Time = (at: number) => number;
 type Jank = FrameDiagDump["jank"][number];
 type PerfCtx = Jank["ctx"];
+type FrameWindow = FrameDiagDump["windows"][number];
+type FrameScene = NonNullable<FrameWindow["scene"]>;
 
 export interface FrameRow {
   at: number;
@@ -32,6 +35,10 @@ function context({ marching, coinRains, seals, cashFlies, jinnangLines, pulses }
 function capability(supported: boolean | undefined): string {
   if (supported === undefined) return "能力未记录";
   return supported ? "支持" : "未支持";
+}
+
+function scriptDuration(value: number | null): string {
+  return value === null ? "?" : String(roundDiagnosticMs(value));
 }
 
 function describeOpening({ opening }: FrameDiagDump, time: Time): string[] {
@@ -65,11 +72,7 @@ function describeOpening({ opening }: FrameDiagDump, time: Time): string[] {
   ];
 }
 
-function renderWindow(
-  window: FrameDiagDump["windows"][number],
-  time: Time,
-  perf: FrameDiagDump,
-): FrameRow {
+function renderWindow(window: FrameWindow, time: Time, perf: FrameDiagDump): FrameRow {
   const { t0, t1, frames, omittedFrames, p50, p95, max, longTasks, longTaskMs } = window;
   const long =
     perf.longTaskSupported === false
@@ -78,7 +81,7 @@ function renderWindow(
         ? "?"
         : `${longTasks}/${roundDiagnosticMs(longTaskMs)}`;
   const loaf = perf.loafSupported
-    ? `${window.loafCount}/${roundDiagnosticMs(window.loafScriptMs)}/${roundDiagnosticMs(window.loafStyleLayoutMs)}`
+    ? `${window.loafCount}/${scriptDuration(window.loafScriptMs)}/${roundDiagnosticMs(window.loafStyleLayoutMs)}`
     : "-";
   const start = `${t1 === undefined ? "~" : ""}${time(t0)}`;
   const end = t1 === undefined ? "?" : time(t1);
@@ -90,11 +93,92 @@ function renderWindow(
       : window.jankCount == null || window.jankMs == null
         ? " ?/?"
         : ` ${window.jankCount}/${window.jankMs}`;
+  const over300 = perf.totals === undefined ? "" : `/${window.over300Count ?? "?"}`;
   return {
     at: t0,
     end: t1,
-    line: `${start} ${end} ${samples} ${distribution} ${long} ${loaf} ${context(window.ctx)}${jank}`,
+    line: `${start} ${end} ${samples} ${distribution} ${long} ${loaf} ${context(window.ctx)}${jank}${over300}`,
   };
+}
+
+function turnText(turn: NonNullable<FrameScene["turn"]>) {
+  const phase = turn.phase === "Setup" ? turn.setupPhase : turn.turnPhase;
+  return `${turn.round}/${turn.turnNumber} ${turn.phase}/${phase} 行动座${seat(turn.activeIndex)} 决策座${seat(turn.decisionOwner)}`;
+}
+
+/** 每类就近选一笔，命令发送和回执按请求号一起取。按时刻重排，保留省略量。 */
+function describeScene(scene: FrameScene, peak: Jank, time: Time): string {
+  const { pending, connection } = scene;
+  const parts = [
+    scene.turn ? `起始 ${turnText(scene.turn)}` : "起始回合未记录",
+    `待操作 ${pending === undefined ? "未记录" : pending.length ? pending.join("、") : "无挂起选项"}`,
+    `连接 ${connection === undefined ? "未记录" : connection === null ? "单机" : CONNECTION[connection]}`,
+    `峰值 ${time(peak.t)}`,
+  ];
+  const selected: { at: number; text: string }[] = [];
+  let omitted = scene.omitted;
+  function closest<T extends { at: number }>(entries: T[]) {
+    return [...entries].sort((a, b) => Math.abs(a.at - peak.t) - Math.abs(b.at - peak.t))[0];
+  }
+  function take<T extends { at: number }>(entries: T[], label: (entry: T) => string) {
+    if (!entries.length) return;
+    const entry = closest(entries);
+    selected.push({ at: entry.at, text: label(entry) });
+    omitted += entries.length - 1;
+  }
+  const command = closest(scene.commands);
+  for (const event of scene.commands) {
+    if (event.id !== command.id) {
+      omitted++;
+      continue;
+    }
+    const stage =
+      event.stage === "sent"
+        ? "发送"
+        : event.stage === "blocked"
+          ? "拦截"
+          : event.outcome === "accepted"
+            ? "已受理"
+            : "被拒绝";
+    const log = event.logOffset === undefined ? "" : ` 日志 #${event.logOffset}`;
+    selected.push({
+      at: event.at,
+      text: `命令 #${event.id} ${COMMAND[event.command]} ${stage}${log}`,
+    });
+  }
+  take(scene.turns, turnText);
+  take(scene.attacks, ({ card, reason }) => `${card}·${reason}`);
+  take(scene.burning, ({ tileIndex }) => `燃烧 格${tileIndex}`);
+  take(scene.settlements, ({ source, seats }) => `${source}归账 ${seats}席`);
+  for (const { at, text } of selected.sort((a, b) => a.at - b.at))
+    parts.push(`${time(at)} ${text}`);
+  if (omitted) parts.push(`省略${omitted}条`);
+  return parts.join(" · ");
+}
+
+function describeDetails({ t0, t1, scene, longestWork }: FrameWindow, time: Time): FrameRow[] {
+  const rows: FrameRow[] = [];
+  const add = (text: string) => rows.push({ at: t0, end: t1, line: `窗 ${time(t0)} · ${text}` });
+  if (scene?.peak) add(describeScene(scene, scene.peak, time));
+  if (!longestWork) return rows;
+  const work = Object.entries(longestWork).sort((a, b) => b[1].duration - a[1].duration);
+  const parts: string[] = [];
+  // 等待可能横跨多个窗口，单独取最长的两项，给同步工作留出位置。
+  for (const wait of [false, true]) {
+    const group = work.filter(([key]) => key.endsWith("Wait") === wait).slice(0, wait ? 2 : 3);
+    for (const [key, { startTime, duration, count, totalMs }] of group) {
+      const total =
+        count === undefined || totalMs === undefined
+          ? ""
+          : `（${count}次共${roundDiagnosticMs(totalMs)}）`;
+      parts.push(
+        `${wait ? "等待" : "同步"} ${key} ${time(startTime)}+${roundDiagnosticMs(duration)}${total}`,
+      );
+    }
+  }
+  if (work.length > parts.length) parts.push(`省略${work.length - parts.length}项`);
+  if (parts.length) add(parts.join(" · "));
+  return rows;
 }
 
 interface FrameTable {
@@ -140,9 +224,12 @@ export function prepareDiagnosticFrames(
   const windows = perf.windows.map((window) => renderWindow(window, time, perf));
   const opening = describeOpening(perf, time);
   const highlights = new Set<FrameRow>();
+  const details: FrameRow[] = [];
+  const heavy = perf.heavyWindows;
   for (const [window, label] of [
-    [perf.firstWindow, "首窗"],
     [perf.worstWindow, "最慢窗"],
+    ...(heavy === undefined ? [] : heavy.map((window, i) => [window, `重窗${i + 1}`] as const)),
+    [perf.firstWindow, "首窗"],
   ] as const) {
     if (window == null) continue;
     let row = windows.find(({ at, end }) => at === window.t0 && end === window.t1);
@@ -151,6 +238,7 @@ export function prepareDiagnosticFrames(
       windows.unshift(row);
     }
     row.line += ` ${label}`;
+    if (!highlights.has(row)) details.push(...describeDetails(window, time));
     highlights.add(row);
   }
   const legacyWindows =
@@ -174,7 +262,7 @@ export function prepareDiagnosticFrames(
   const slow = perf.slowFrames.map((entry) => ({
     at: entry.t,
     end: entry.t + entry.durMs,
-    line: `${time(entry.t)} ${roundDiagnosticMs(entry.durMs)} ${roundDiagnosticMs(entry.scriptMs)} ${roundDiagnosticMs(entry.styleLayoutMs)}`,
+    line: `${time(entry.t)} ${roundDiagnosticMs(entry.durMs)} ${scriptDuration(entry.scriptMs)} ${roundDiagnosticMs(entry.styleLayoutMs)}`,
   }));
   const visibilityRows =
     visibility === undefined
@@ -193,7 +281,11 @@ export function prepareDiagnosticFrames(
       name: "前台帧窗",
       columns:
         "起 止 帧距数/淘汰 p50 p95 最大 长任务数/耗时 LoAF数/脚本/样式布局 演出" +
-        (perf.firstWindow === undefined ? "" : " 超50ms次数/总时长 标记"),
+        (perf.firstWindow === undefined
+          ? ""
+          : perf.totals === undefined
+            ? " 超50ms次数/总时长 标记"
+            : " 超50ms次数/总时长/超300ms次数 标记"),
       rows: windows,
       empty: "未采样到窗口",
       omitted: omitted?.windows,
@@ -220,7 +312,7 @@ export function prepareDiagnosticFrames(
       omitted: omitted?.visibility,
     },
   ];
-  const rows = tables.flatMap((table) => table.rows);
+  const rows = [...tables.flatMap((table) => table.rows), ...details];
   const worst = heaviestIndex < 0 ? null : jank[heaviestIndex];
   const nearJank =
     heaviest === null
@@ -258,6 +350,8 @@ export function prepareDiagnosticFrames(
           ? "前台"
           : "后台";
     const recovered = heaviestIndex === perf.jank.length ? " · 最重卡顿另有留存" : "";
+    const { totals } = perf;
+    const shown = details.filter((row) => selected.has(row));
     return {
       coverage,
       lines: [
@@ -273,12 +367,26 @@ export function prepareDiagnosticFrames(
           : []),
         windowBasis + (perf.firstWindow === undefined ? " · 首窗、最慢窗未验" : ""),
         `帧诊单位 ms · 长任务 ${capability(longTaskSupported)} · LoAF ${capability(loafSupported)} · 初始${visibilityStart}${recovered}`,
+        [
+          heavy === undefined ? "重窗未记录" : `重窗 ${heavy.length} 个`,
+          totals === undefined
+            ? "前台帧距合计未记录"
+            : totals.frames === 0
+              ? "未采样到前台帧距"
+              : `前台帧距 ${totals.frames} 个 · 超50ms ${totals.jankCount} 次 · 超300ms ${totals.over300Count} 次`,
+        ].join(" · "),
         ...opening,
         "演出 行军/铜钱雨/印章/飞钱/锦囊线/光圈，0=全零 · -=不支持 · ?=无样本或未记录",
         ...tables.flatMap((table) => renderTable(table, selected)),
+        ...(shown.length
+          ? [
+              `同窗现场与最长工作 · 窗起点、事件时刻、工作起点+耗时（次数与累计） · 省略 ${details.length - shown.length} 行`,
+              ...shown.map(({ line }) => line),
+            ]
+          : []),
       ],
     };
   }
 
-  return { render, worst, highlights, nearJank, recent };
+  return { render, worst, highlights, details, nearJank, recent };
 }

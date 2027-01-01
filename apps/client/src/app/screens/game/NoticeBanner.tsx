@@ -17,9 +17,10 @@ import { activeSkillById } from "@dafung/core/engine/skills";
 import {
   boardClearance,
   boardTargets,
-  readBoardOccupancy,
+  commitBoardOccupancy,
+  observeBoardOccupancy,
+  type BoardOccupancy,
 } from "@app/components/board/board-occupancy";
-import { observeBoardViewport } from "@app/components/board/board-viewport";
 import { MatchSkillCardFace } from "@app/components/card/MatchSkillCardFace";
 import { MatchJinnangCardFace } from "@app/components/card/JinnangCardFace";
 import { TreasureCardFace } from "@app/components/card/TreasureCardFace";
@@ -201,7 +202,18 @@ function unscaledCardSize(node: HTMLDivElement) {
 
 function useCardSlot() {
   const slot = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
+  const [position, setSlot] = useState<ReturnType<typeof publicCardPlacement> | null>(null);
+  const setPosition = useCallback((next: ReturnType<typeof publicCardPlacement>) => {
+    setSlot((last) =>
+      last &&
+      last.left === next.left &&
+      last.top === next.top &&
+      last.scale === next.scale &&
+      last.edge === next.edge
+        ? last
+        : next,
+    );
+  }, []);
   const style = position
     ? { left: position.left, top: position.top, scale: position.scale }
     : undefined;
@@ -215,37 +227,30 @@ function useCardPosition(
   const { slot, position, style, setPosition } = useCardSlot();
   const [announcement] = useState(table);
   const lastWidth = useRef(width);
-  const targets = useRef(new Set<Element>());
   const place = useCallback(
-    (board: Element) => {
-      const node = slot.current!;
-      setPosition(
-        publicCardPlacement(announcement, unscaledCardSize(node), readBoardOccupancy(board, node)),
-      );
-    },
+    (board: BoardOccupancy) =>
+      setPosition(publicCardPlacement(announcement, unscaledCardSize(slot.current!), board)),
     [announcement, slot, setPosition],
   );
   useLayoutEffect(() => {
-    const board = slot.current!.closest(".board-area");
+    const node = slot.current!;
+    const board = node.closest(".board-area");
     if (!board) throw new Error("亮牌缺少沙盘");
-    const map = board.querySelector("#board");
-    if (!map) throw new Error("亮牌缺少城格投影");
-    const location = board.querySelector("#bv-seat-location");
-    if (!location) throw new Error("亮牌缺少席位定位回执");
-    targets.current = new Set(boardTargets(board));
-    const stop = observeBoardViewport(map, () => place(board));
-    // 切席或逐格行军时回执沿用同一节点。只有变宽后真的压到牌叠才重新找空位。
-    const resize = new ResizeObserver(() => {
-      const node = slot.current!;
-      if (!board.contains(node) || !location.matches(".bv-seat-location")) return;
-      if (boardClearance(node.getBoundingClientRect(), [location.getBoundingClientRect()]) < 0)
-        place(board);
+    let targets = new Set<Element>();
+    return observeBoardOccupancy(board, "card", (read, viewport) => {
+      // 旧判词可跨到下一次操作。切席或行军时回执沿用同一节点，也要核对变宽后的边界。
+      const choices = boardTargets(board);
+      const opened = choices.filter(
+        (choice) => !targets.has(choice) || choice.id === "bv-seat-location",
+      );
+      targets = new Set(choices);
+      if (!viewport) {
+        if (opened.length === 0) return;
+        const occupied = opened.map((choice) => choice.getBoundingClientRect());
+        if (boardClearance(node.getBoundingClientRect(), occupied) >= 0) return;
+      }
+      place(read(node));
     });
-    resize.observe(location);
-    return () => {
-      stop();
-      resize.disconnect();
-    };
   }, [slot, place]);
   useLayoutEffect(() => {
     const node = slot.current!;
@@ -253,17 +258,7 @@ function useCardPosition(
     // 新窗先借整链留白放上一计。连拆占满留白时才重测，不重挂牌面。
     const grew = width > lastWidth.current;
     lastWidth.current = width;
-    if (!position || grew) {
-      place(board);
-      return;
-    }
-    // 旧判词可跨到下一次选目标。只检查新开放的入口，真正挡住时才让位。
-    const choices = boardTargets(board);
-    const opened = choices.filter((choice) => !targets.current.has(choice));
-    targets.current = new Set(choices);
-    if (opened.length === 0) return;
-    const occupied = opened.map((choice) => choice.getBoundingClientRect());
-    if (boardClearance(node.getBoundingClientRect(), occupied) < 0) place(board);
+    commitBoardOccupancy(board, grew ? "card" : undefined);
   });
   return { slot, position, style };
 }

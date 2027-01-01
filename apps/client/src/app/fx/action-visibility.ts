@@ -49,6 +49,37 @@ function pendingTradeIncome(action: PublicAction, { pending }: StrikePlayback) {
   return held;
 }
 
+/** 轮次、实际回合和公开行号各自单调，第一条越界的记录起都要等待队列推进。 */
+export function pendingWarReportEntry(
+  log: SeatSnapshot["log"],
+  groups: readonly PublicActionGroup[],
+  progress: ActionProgress,
+  broadcastOffsets: readonly number[],
+) {
+  const action = groups
+    .flatMap((group) => group.actions)
+    .find((row) => row.id === progress.actionId);
+  // 识破各环与原计、拦停与掷骰各自共用行动号。战报要等对应的牌亮出。
+  const exchanging = action?.draw?.origin === "exchange" && action.draw.seq > progress.seq;
+  const through =
+    action &&
+    !exchanging &&
+    !action.march?.arrival?.interceptedBy &&
+    !pendingCounter(action, progress.seq)
+      ? Math.max(progress.seq, action.lastSeq)
+      : progress.seq;
+  const last = broadcastOffsets[Math.min(through, broadcastOffsets.length - 1)];
+  // 同一行的首个事实已公开就可阅读该行。制衡逐张摸牌和洗回只有末行带入手
+  // 序号，先停在已公开的弃置行，其他行动继续读到下一行公开事实之前。
+  const next = last === undefined ? 0 : log[last].broadcast!.at(-1)!.seq + 1;
+  // 反识破的等待简报没有单独的公开序号，跟着它前面的出牌行一起揭晓。
+  const end = exchanging && last !== undefined ? last + 1 : broadcastOffsets[next];
+  return ({ offset, round }: WarReportEntry) =>
+    (end !== undefined && offset >= end) ||
+    round > progress.round ||
+    log[offset].turn > progress.turn;
+}
+
 /** 战报的一行有时同时交代扣防、攻陷和接手人，等该行涉及的城都揭晓。
  * 后续分奖简报可没有新的公开事件，沿同一行动等到实际归账。 */
 export function visibleWarReport(
@@ -56,40 +87,8 @@ export function visibleWarReport(
   log: SeatSnapshot["log"],
   groups: readonly PublicActionGroup[],
   playback: StrikePlayback,
-  progress: ActionProgress | null,
-  changes: readonly SeatChange[] = [],
+  changes: readonly SeatChange[],
 ) {
-  if (progress) {
-    // 战报可在演出中保持打开。同行结论可能晚于首个公开事件，由下方逐城、逐笔控制。
-    const action = groups
-      .flatMap((group) => group.actions)
-      .find((row) => row.id === progress.actionId);
-    // 识破各环与原计、拦停与掷骰各自共用行动号。战报要等对应的牌亮出。
-    const exchanging = action?.draw?.origin === "exchange" && action.draw.seq > progress.seq;
-    const through =
-      action &&
-      !exchanging &&
-      !action.march?.arrival?.interceptedBy &&
-      !pendingCounter(action, progress.seq)
-        ? Math.max(progress.seq, action.lastSeq)
-        : progress.seq;
-    // 反识破的等待简报没有单独的公开序号，跟着它前面的出牌行一起揭晓。
-    let end = log.length;
-    for (let i = log.length - 1; i >= 0; i--) {
-      const { broadcast } = log[i];
-      if (!broadcast) continue;
-      if (broadcast[0].seq <= through) {
-        // 制衡逐张摸牌和洗回的简报只有末行带入手序号。先停在已公开的弃置行。
-        if (exchanging) end = i + 1;
-        break;
-      }
-      end = i;
-    }
-    entries = entries.filter(({ offset }) => {
-      const { round, turn } = log[offset];
-      return round <= progress.round && turn <= progress.turn && offset < end;
-    });
-  }
   const pendingSkills = new Set(changes.filter((row) => row.passed).map((row) => row.seq + 1));
   if (!playback.pending.length && !pendingSkills.size) return entries;
   const hidden = new Set<number>();

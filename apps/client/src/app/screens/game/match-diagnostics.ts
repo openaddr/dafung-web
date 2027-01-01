@@ -1,12 +1,23 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { GameController } from "@app/controllers/controller";
 import type { GameDiagnosticControl, GameDiagnosticControls } from "@app/game-diagnostic-timeline";
-import { recordOpeningControls, recordOpeningStage } from "@app/frameDiag";
+import { recordFrameWork, recordOpeningControls, recordOpeningStage } from "@app/frameDiag";
 import { mountGameDiagnostics, observeGameDiagnosticControls } from "@app/game-diagnostics";
 import { VERSION } from "../../../version";
 
 export function diagnosticControl(visible: boolean, available: boolean): GameDiagnosticControl {
   return !visible ? "hidden" : available ? "available" : "locked";
+}
+
+/** 从本次对局主体渲染入口等到布局效应，含调度等待。放弃的渲染没有提交，严格模式重放同一次效应只记一次。 */
+export function useGameCommitWait(gameId: string) {
+  const start = performance.now();
+  let recorded = false;
+  useLayoutEffect(() => {
+    if (recorded) return;
+    recorded = true;
+    recordFrameWork(gameId, "gameCommitWait", start);
+  });
 }
 
 /** 跟随屏幕实际开放的入口采集。抉择面板各自报告显隐，采集时再读最新座位选择。 */

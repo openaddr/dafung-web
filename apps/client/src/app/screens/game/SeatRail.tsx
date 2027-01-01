@@ -102,7 +102,6 @@ function seatCellEqual(a: SeatCellProps, b: SeatCellProps): boolean {
     a.p.properties.length === b.p.properties.length &&
     a.p.jinnangHandCount === b.p.jinnangHandCount &&
     a.p.treasures.length === b.p.treasures.length &&
-    a.p.heldSkills === b.p.heldSkills &&
     a.seat === b.seat &&
     a.emphasis === b.emphasis &&
     a.quiet === b.quiet &&
@@ -752,6 +751,12 @@ export function SeatRail({
 
   if (targets && targets.length !== warlords.length) throw new Error("选席状态与席位数不符");
 
+  // 单席归账也会更换玩家列表和定位回调。点按用已提交的棋位，不让其他席位跟着重绘。
+  const locate = useRef(onLocateSeat);
+  useLayoutEffect(() => {
+    locate.current = onLocateSeat;
+  }, [onLocateSeat]);
+  const locateSeat = useCallback((seat: number) => locate.current(seat), []);
   const wing = useRef<HTMLElement>(null);
   const rail = useRef<HTMLOListElement>(null);
   const gauge = useRef<HTMLSpanElement>(null);
@@ -885,7 +890,7 @@ export function SeatRail({
             located={locatedSeat === seat}
             reactionTarget={announcedSeats?.includes(seat) === true}
             target={targets?.[seat]}
-            onLocateSeat={targets == null ? onLocateSeat : undefined}
+            onLocateSeat={targets == null ? locateSeat : undefined}
             onInspectSeat={onInspectSeat}
           />
         ))}

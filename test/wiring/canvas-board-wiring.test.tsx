@@ -663,7 +663,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
   const firstPaintReports: (string | undefined)[] = [];
   const reportFirstPaint = (error?: string) => firstPaintReports.push(error);
   const blobs = new Map<string, Blob>();
-  const cityDecodes: (() => void)[] = [];
+  const cityDecodes: ((error?: Error) => void)[] = [];
   const queuedCities = Promise.withResolvers<void>();
   let nextCityDecode: ((index: number) => void) | undefined;
 
@@ -711,7 +711,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       return;
     }
     const decoding = Promise.withResolvers<void>();
-    cityDecodes.push(decoding.resolve);
+    cityDecodes.push((error) => (error ? decoding.reject(error) : decoding.resolve()));
     if (cityDecodes.length === 2) queuedCities.resolve();
     nextCityDecode?.(cityDecodes.length - 1);
     await decoding.promise;
@@ -753,7 +753,8 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
             svgRef={svgRef}
             pixelRatio={1}
             layout={layout}
-            cities={[initial]}
+            // 先亮起无主城，保留后续清偿时首次绘制普通无主贴图的场景。
+            cities={[{ ...initial, state: { ...initial.state, isActive: true } }]}
             onFirstPaint={reportFirstPaint}
           />
         </>,
@@ -866,11 +867,17 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
         reactionTarget: "fire" as const,
       },
     };
-    const renderBoard = (scene: typeof initial, thumbCity = city, projection = layout) =>
+    const renderBoard = (
+      scene: typeof initial,
+      thumbCity = city,
+      projection = layout,
+      gameId = game.gameId,
+    ) =>
       root.render(
         <>
           <TileThumb city={thumbCity} />
           <CanvasBoard
+            gameId={gameId}
             svgRef={svgRef}
             pixelRatio={1}
             layout={projection}
@@ -965,6 +972,8 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
 
     // 火烧连营从公告切到实扣，同一片火烧高亮只改城匾和读屏。
     const announcedDecodes = cityDecodes.length;
+    const rasterWork = () => [cityDecodes.length, rasters.size, decoded.size];
+    const duringFire = rasterWork();
     const struck = { ...highlighted, state: { ...highlighted.state, reactionTarget: null } };
     act(() => renderBoard(struck));
     await act(async () => runFrames());
@@ -972,7 +981,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(cityDecodes).toHaveLength(announcedDecodes);
     expect(roof()).toBe(fireRoof);
 
-    // 火路撤下会重新解码城楼。特效已揭晓的余防不能在等待贴图时回跳。
+    // 火路撤下复用原城楼，特效已揭晓的余防不能回跳。
     setDefense(game, 1, tile.propertyId, 27);
     const struckCity = citySceneOf(readCity());
     act(() =>
@@ -986,10 +995,12 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     setDefense(game, 1, tile.propertyId, 30);
 
     const focused = { ...struck, state: { ...struck.state, firePreview: null } };
-    await commitCity(focused);
+    act(() => renderBoard(focused));
+    await act(async () => runFrames());
     expect(cityTarget.getAttribute("aria-description")).not.toContain("火烧连营待结算");
     const focusedRoof = roof();
-    expect(focusedRoof).not.toBe(fireRoof);
+    expect(rasterWork()).toEqual(duringFire);
+    expect(focusedRoof).toBe(firstRoof);
 
     act(() => renderBoard({ ...focused, state: { ...focused.state, isTaken: true } }));
     await act(async () => {
@@ -997,7 +1008,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
     expect(roof()).toBe(focusedRoof);
     expect(staticBoard()!.querySelector("use")!.getAttribute("opacity")).toBe("0.72");
-    expect(cityDecodes).toHaveLength(4);
+    expect(cityDecodes).toHaveLength(announcedDecodes);
     expect(terrainDecodes).toBe(1);
     expect(buildingDecodes).toBe(2);
 
@@ -1062,6 +1073,17 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     expect(staticBoard()!.getAttribute("viewBox")).toBe("-400 -500 800 800");
     const beforeDecode = roof();
     const index = await enlarging.promise;
+    // 高清贴图还在解码时点亮、撤下火路。原请求只做一次，已撤下的火路失败不影响当前画面。
+    const lit = citySceneOf(upgraded);
+    lit.state.firePreview = "affected";
+    const lighting = Promise.withResolvers<number>();
+    nextCityDecode = lighting.resolve;
+    act(() => renderBoard(lit, upgraded, enlarged));
+    const interrupted = await lighting.promise;
+    act(() => renderBoard(citySceneOf(upgraded), upgraded, enlarged));
+    await act(async () => cityDecodes[interrupted](new Error("火路解码中断")));
+    expect(cityDecodes).toHaveLength(decodes + 2);
+    expect(roof()).toBe(beforeDecode);
     act(() => renderBoard(citySceneOf(upgraded), upgraded, measure(280, zoom)));
     await act(async () => {
       const stale = decodingImages();
@@ -1075,6 +1097,9 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
     expectAligned(centers);
     expect(roof()).toBe(beforeDecode);
+    // 过期请求的失败不能留在缓存里，重新点亮时可再次解码。
+    await commitCity(lit, upgraded);
+    expect(roof()).not.toBe(beforeDecode);
     // 清偿回执和左翼减城同拍，不等下一帧或下一次贴图解码。
     const ownedRoof = roof();
     armDebt(game, game.activePlayer.cash + 1, null);
@@ -1123,10 +1148,11 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
     });
     expect(cityDecodes).toHaveLength(readyDecodes);
     // 再次读到同档城回无主，已有无主图稿可立刻贴回。
-    await commitCity(citySceneOf(upgraded), upgraded);
-    expect(roof()).not.toBe(vacantRoof);
+    act(() => renderBoard(citySceneOf(upgraded), upgraded));
+    expect(rasters.get(roof()!)).toMatchObject({ width: CITY_ART_BOX.w * 2 });
     act(() => renderBoard(citySceneOf(sold), sold));
     expect(roof()).toBe(vacantRoof);
+    expect(cityDecodes).toHaveLength(readyDecodes);
     // 更换地图时不能把同序号的旧城贴到新地图。
     const nextMap = loadMap(guanzhong);
     const nextCities = nextMap.board.tiles.map((tile) =>
@@ -1158,6 +1184,7 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
           <>
             <TileThumb city={upgraded} />
             <CanvasBoard
+              gameId={game.gameId}
               svgRef={svgRef}
               pixelRatio={pixelRatio}
               layout={nextLayout}
@@ -1246,6 +1273,16 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       expect(openings).toEqual([index]);
     }
     expect(firstPaintReports).toStrictEqual([undefined]);
+    // 同一组件换图后再回来，只有不带局内状态的普通无主贴图可以跨图保留。
+    const beforeMapReturn = cityDecodes.length;
+    const returned = decodingImages();
+    const owned = citySceneOf(upgraded);
+    act(() => renderBoard(owned, upgraded));
+    await act(async () => {
+      runFrames();
+      await returned;
+    });
+    expect(cityDecodes).toHaveLength(beforeMapReturn + 1);
     // 同一 WebView 再战时无主城不重复编解码，交互用新一局的候选和回调。
     const beforeRematch = rasters.size;
     const readyForRematch = cityDecodes.length;
@@ -1261,11 +1298,40 @@ it("棋盘只提交最新城池贴图，复用地形与城楼，并与城池卡�
       .dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(rematchOpens).toEqual([1]);
 
-    // 新密度需要重绘。失败时不能拿先前的图揭开对局。
-    act(() => root.render(null));
-    Image.prototype.decode = async () => {
+    // 同一张图、同一席色，换局仍须重新准备本局的成片和首画回执。
+    await commitCity(owned, upgraded);
+    const beforeSwitch = cityDecodes.length;
+    const fresh = decodingImages();
+    nextCityDecode = (index) => cityDecodes[index]();
+    act(() => renderBoard(owned, upgraded, layout, "再战"));
+    expect(container.querySelector(".bv-city-backdrop")).toBeNull();
+    await act(async () => {
+      runFrames();
+      await fresh;
+    });
+    expect(cityDecodes).toHaveLength(beforeSwitch + 1);
+    expect(firstPaintReports).toStrictEqual([undefined, undefined, undefined]);
+
+    // 放大失败要报错。随后易主仍可重试，不能解引用已失效的缓存。
+    const decode = Image.prototype.decode;
+    const failDecode = async () => {
       throw new Error("贴图解码中断");
     };
+    Image.prototype.decode = failDecode;
+    act(() => renderBoard(owned, upgraded, enlarged, "再战"));
+    await act(async () => runFrames());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("贴图解码中断");
+    Image.prototype.decode = decode;
+    act(() => renderBoard(citySceneOf(sold), sold, layout, "再战"));
+    await act(async () => runFrames());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      container.querySelector(TESTIDS.city(tile.index))!.getAttribute("aria-description"),
+    ).toContain("无主");
+
+    // 新密度需要重绘。失败时不能拿先前的图揭开对局。
+    act(() => root.render(null));
+    Image.prototype.decode = failDecode;
     renderNext(rematchOpens, 4);
     await act(async () => runFrames());
     expect(firstPaintReports.at(-1)).toBe("贴图解码中断");

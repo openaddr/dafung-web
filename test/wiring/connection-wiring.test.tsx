@@ -3016,22 +3016,34 @@ it("同笔实付触发多席渔翁得利，各自抵达才显示技能实收，�
   expect(container.textContent).toContain("珍宝成交");
 });
 
-it("旁观席停在战报，卖家货款到账后仍要等渔翁得利的铜钱才见技能收入和触发", async () => {
-  const { sell, balances, arrive } = await mountTreasureSale(2);
-  await click(TESTIDS.settingsButton);
-  await click(TESTIDS.settingsWarReport);
-  const report = () => control(TESTIDS.logDrawer).textContent;
-  await sell();
-  await arrive();
-  expect(balances()).toEqual(["4200", "2875"]);
-  expect(report()).toContain("售价 700");
-  expect(report()).toContain("触发【招财进宝】");
-  expect(report()).not.toMatch(/(因|触发)【渔翁得利】/);
-  await arrive();
-  expect(balances()).toEqual(["4215", "2875"]);
-  expect(report()).toContain("因【渔翁得利】获得 15 两");
-  expect(report()).toContain("触发【渔翁得利】");
-});
+it.each(["停留", "关闭"])(
+  "旁观席读完售价后%s战报，渔翁得利到账才揭晓技能收入和触发",
+  async (mode) => {
+    using back = androidBack();
+    const { sell, balances, arrive } = await mountTreasureSale(2);
+    await click(TESTIDS.settingsButton);
+    await click(TESTIDS.settingsWarReport);
+    const report = () => control(TESTIDS.logDrawer).textContent;
+    await sell();
+    await arrive();
+    expect(balances()).toEqual(["4200", "2875"]);
+    expect(report()).toContain("售价 700");
+    expect(report()).toContain("触发【招财进宝】");
+    expect(report()).not.toMatch(/(因|触发)【渔翁得利】/);
+    if (mode === "关闭") back.press();
+    const unread = () => document.querySelector(`[data-testid="${TESTIDS.settingsUnreadDot}"]`);
+    expect(unread()).toBeNull();
+    await arrive();
+    expect(balances()).toEqual(["4215", "2875"]);
+    if (mode === "关闭") {
+      expect(unread()).not.toBeNull();
+      await click(TESTIDS.settingsWarReport);
+    }
+    expect(unread()).toBeNull();
+    expect(report()).toContain("因【渔翁得利】获得 15 两");
+    expect(report()).toContain("触发【渔翁得利】");
+  },
+);
 
 it("旁观席在卖家渔翁得利途中展开成交，本笔技能随余额一起揭晓，旧铜钱不补响", async () => {
   const { sell, balances, arrive, sounds, clock } = await mountTreasureSale(2, {

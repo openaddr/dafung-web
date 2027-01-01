@@ -1,13 +1,9 @@
 // 战报条目和公开行号由座位查询提供，战报按最新优先呈现。
 // 用户离开列表顶部后保留浏览范围，新条目插在上方，旧条目沿公开行号保留身份。
 import { Button } from "@base-ui/react/button";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { playerColor, rgba } from "@dafung/core/engine/theme";
-import {
-  readWarReport,
-  type WarReportEntry,
-  type WarlordDetails,
-} from "@dafung/core/protocol/seat-queries";
+import { WarReportReader, type WarlordDetails } from "@dafung/core/protocol/seat-queries";
 import {
   Dialog,
   DialogClose,
@@ -22,7 +18,7 @@ import { recordFrameWork } from "@app/frameDiag";
 import type { ActionProgress } from "@app/fx/presentation";
 import { useFxStore } from "@app/fx/fxStore";
 import type { StrikePlayback } from "@app/fx/city-strike";
-import { visibleWarReport } from "@app/fx/action-visibility";
+import { warReportView, type WarReportRead } from "@app/fx/war-report";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import { useGameStore, type GameSnapshot } from "@app/store/gameStore";
 import { TESTIDS } from "./testids";
@@ -60,50 +56,32 @@ export function useWarReport({
   winnerPending: boolean;
   open: boolean;
 }) {
-  // 已打开的战报也等判词。保留公开行号，未读数和跟读位置随同一条目更新。
-  const reportEntries = useMemo(() => {
-    const entries = readWarReport(snapshot.log);
-    return winnerPending
-      ? entries.filter(({ offset }) => snapshot.log[offset].category !== "victory")
-      : entries;
-  }, [snapshot.log, snapshot.logCount, winnerPending]);
-  // 事件先到时，同一实际回合内也可能还有新的收付没有写到战报。
-  const reportWaiting = useMemo(() => {
-    if (!open) return false;
-    let seq = -1;
-    for (let i = snapshot.log.length - 1; i >= 0; --i) {
-      const records = snapshot.log[i].broadcast;
-      if (records !== undefined) {
-        seq = records.at(-1)!.seq;
-        break;
-      }
-    }
-    return groups.some((group) => group.actions.some((action) => action.lastSeq > seq));
-  }, [open, snapshot.log, snapshot.logCount, groups]);
+  const { gameId, log, logCount } = snapshot;
+  const reader = useMemo(() => new WarReportReader(), [gameId]);
   const changes = useFxStore((s) => s.pendingSeatChanges);
-  const warReport = useMemo(
-    () => visibleWarReport(reportEntries, snapshot.log, groups, playback, progress, changes),
-    [reportEntries, snapshot.log, groups, playback, progress, changes],
+  const entries = useMemo(
+    () => warReportView(reader, log, groups, playback, progress, changes, winnerPending),
+    [reader, log, logCount, groups, playback, progress, changes, winnerPending],
   );
-  const [warReadOffset, setWarReadOffset] = useState(-1);
-  const warUnread = useMemo(() => {
-    const readIndex = warReport.findIndex(({ offset }) => offset === warReadOffset);
-    return warReport.length - readIndex - 1;
-  }, [warReport, warReadOffset]);
-  return {
-    entries: warReport,
-    waiting: reportWaiting,
-    unread: warUnread,
-    onRead: setWarReadOffset,
-  };
+  // 事件先到时，同一实际回合内也可能还有新的收付没有写到战报。
+  const waiting =
+    open &&
+    groups.some((group) => group.actions.some((action) => action.lastSeq > entries.lastSeq));
+  const [read, setRead] = useState<({ gameId: string } & WarReportRead) | null>(null);
+  if (read !== null && (read.gameId !== gameId || read.offset >= log.length)) setRead(null);
+  const unread = entries.unread(read);
+  const onRead = useCallback(() => {
+    if (unread > 0) setRead({ gameId, ...entries.read(read) });
+  }, [entries, gameId, read, unread]);
+  return { entries, waiting, unread, onRead };
 }
 
 interface WarReportBodyProps {
-  report: readonly WarReportEntry[];
+  report: ReturnType<typeof warReportView>;
   waiting: boolean;
   failure: { message: string; retry: () => void } | null;
   warlords: readonly WarlordDetails[];
-  onRead: (offset: number) => void;
+  onRead: () => void;
 }
 
 export const WarReportDrawer = memo(function WarReportDrawer({
@@ -147,7 +125,7 @@ function WarReportBody({ report, warlords, onRead, waiting, failure }: WarReport
   useLayoutEffect(() => {
     if (hidden) return;
     if (anchor.current === null) {
-      if (!waiting && failure === null && entries.length > 0) onRead(entries[0].offset);
+      if (!waiting && failure === null && entries.length > 0) onRead();
       return;
     }
     const { list, row, inset } = anchor.current;

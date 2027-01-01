@@ -12,7 +12,7 @@ import {
   setJinnangPiles,
 } from "@dafung/core/engine/planter";
 import { findHolding } from "@dafung/core/engine/player";
-import { readWarReport } from "@dafung/core/protocol/seat-queries";
+import { WarReportReader } from "@dafung/core/protocol/seat-queries";
 import zhongyuan from "../packages/core/maps/zhongyuan.json";
 import { autoSetup, createEngine } from "../scripts/engine-helpers";
 import { makeThreeSeatGame } from "./guanzhong-opening";
@@ -104,7 +104,15 @@ it("反识破恢复火烧连营，按指定城跨起点逐城受击，每人只�
     { propertyId: second.propertyId, defenseLoss: 0, level: 4, defense: 1, burning: { marks: 3 } },
   ]);
   checkReconnect();
-  const history = readWarReport(seatReplicaForTest(game, 2).snapshot.log);
+  const { log } = seatReplicaForTest(game, 2).snapshot;
+  const trigger = log.findIndex((row) =>
+    row.broadcast?.some((fact) => fact.kind === "skillFired" && fact.skillId === "kongchengji"),
+  );
+  // 尾段恰好在发动和扣防之间切开，续读时沿用已经列出的条目。
+  const report = new WarReportReader();
+  const previous = report.read(log.slice(0, trigger + 1)).at(-1)!;
+  const history = report.read(log);
+  expect(history.find((row) => row.offset === previous.offset)).toBe(previous);
   expect(history.filter((row) => row.protection !== undefined)).toMatchObject([
     { player: game.players[1].guohao, protection: { readyRound: 4, burning: { marks: 3 } } },
     { player: game.players[2].guohao, protection: { readyRound: 4, burning: { marks: 3 } } },

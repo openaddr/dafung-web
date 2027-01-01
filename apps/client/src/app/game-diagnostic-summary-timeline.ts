@@ -12,7 +12,7 @@ type Time = (at: number) => number;
 type SceneField = [key: string, value: string];
 type TimelineEvent = GameDiagnosticTimelineEvent;
 
-const CONNECTION = {
+export const CONNECTION = {
   idle: "未连接",
   connecting: "正在连接",
   calibrating: "校准中",
@@ -37,14 +37,14 @@ const COMMAND_RESULT = {
   unprocessed: "未处理",
   rejected: "被拒绝",
 };
-const COMMAND = { ...CMD_BRIEF, pickCapital: "选择都城", setAutoPilot: "托管" };
+export const COMMAND = { ...CMD_BRIEF, pickCapital: "选择都城", setAutoPilot: "托管" };
 const JANK_NEAR_MS = 1500;
 
 function sceneValue(value: string, limit: number): string {
   return value.length > limit ? "过长已省略" : value;
 }
 
-function seat(index: number): string {
+export function seat(index: number): string {
   return index < 0 ? "无" : String(index);
 }
 

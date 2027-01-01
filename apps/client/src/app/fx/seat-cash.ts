@@ -1,9 +1,10 @@
 // 席位只补间已经揭晓的读数。攻城奖励从归账拍起滚动，主动查阅或交接时撤销旧帧。
 import { useLayoutEffect, useRef } from "react";
+import { Motion } from "@dafung/core/engine/theme";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useFxStore } from "./fxStore";
 import type { SkillIncomeSource } from "./presentation";
-import { UI } from "./timings";
+import { FX, UI } from "./timings";
 
 /** 只读触发拍，算步加成、后续作废和珍宝后来转手都不改写这笔收入。 */
 export function skillIncomeLabel(source: SkillIncomeSource): string {
@@ -25,6 +26,7 @@ export function skillIncomeLabel(source: SkillIncomeSource): string {
 
 /** 大额阈值(#764 口径「小额 ~500ms / 大额 ~900ms」的分界):|Δ| 达此值走长档。 */
 export const CASH_COUNT_LARGE_AT = 1000;
+const glows = new WeakMap<HTMLElement, Animation>();
 
 const countMs = (delta: number): number =>
   Math.abs(delta) >= CASH_COUNT_LARGE_AT ? UI.cashCountLargeMs : UI.cashCountSmallMs;
@@ -84,7 +86,7 @@ export function useSeatCash(
     const from = shown.current;
     if (!reset && !reduced && cash === from) return;
     const el = seatCashEl(seat);
-    if (reset || reduced) el.classList.remove("fx-cash-glow");
+    if (reset || reduced) glows.get(el)?.finish();
     if (reset || mode === "held" || (mode === "live" && released) || reduced) {
       el.textContent = String(cash);
       shown.current = cash;
@@ -97,18 +99,26 @@ export function useSeatCash(
     function step(now: number) {
       // 首帧时间戳可能早于本次归账的 performance.now()，这时仍显示原余额。
       const t = Math.min(1, Math.max(0, now - start) / ms);
-      shown.current = Math.round(from + (cash - from) * easeOutCubic(t));
-      el.textContent = String(shown.current);
+      const next = Math.round(from + (cash - from) * easeOutCubic(t));
+      if (next !== shown.current) {
+        shown.current = next;
+        el.textContent = String(next);
+      }
       if (t < 1) raf = requestAnimationFrame(step);
     }
     return () => cancelAnimationFrame(raf);
   }, [seat, cash, mode, baseline, reduced]);
 }
 
-/** 每枚铜钱抵达时在原位点亮余额，滚数照常进行。 */
+/** 每枚铜钱抵达时在原位点亮余额。同拍多人到账不逐席强制排版，滚数照常进行。 */
 export function highlightSeatCash(seat: number): void {
   const el = seatCashEl(seat);
-  el.classList.remove("fx-cash-glow");
-  void el.offsetWidth; // 重排一次复位动画:同名类连挂两次也能重播
-  el.classList.add("fx-cash-glow");
+  glows.get(el)?.finish();
+  glows.set(
+    el,
+    el.animate([{ offset: 0, textShadow: "0 0 5px var(--color-gold-bright)" }], {
+      duration: FX.cashGlowMs,
+      easing: Motion.ease.out,
+    }),
+  );
 }

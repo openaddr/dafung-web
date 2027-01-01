@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { LogEvent } from "@dafung/core/engine/model";
 import { formatGameDiagnosticFile } from "@app/diagExport";
+import type { FrameDiagDump } from "@app/frameDiag";
 import type { ArchivedGame, GameDiagnosticCapture } from "@app/game-diagnostic-record";
 import { formatGameDiagnosticSummary } from "@app/game-diagnostic-summary";
 import type {
@@ -145,6 +146,119 @@ test("保存文件逐条保留卡顿与演出计数，状态只写变化，选�
   expect(text).toContain("留存的最大卡顿为 190 毫秒");
 });
 
+test("完整文件与限长摘要保留滚出时间线的重窗现场，按同窗最长工作区分同步和等待", () => {
+  const heavy: FrameDiagDump["windows"][number] = {
+    t0: 6000,
+    t1: 11000,
+    frames: 105,
+    omittedFrames: 0,
+    p50: 28,
+    p95: 75,
+    max: 310,
+    jankCount: 21,
+    jankMs: 1750,
+    over300Count: 2,
+    longTasks: 4,
+    longTaskMs: 330,
+    loafCount: 1,
+    loafScriptMs: null,
+    loafStyleLayoutMs: 20,
+    longestWork: {
+      archive: { startTime: 7000, duration: 1, count: 3, totalMs: 2 },
+      boardCommitWait: { startTime: 7120, duration: 98, count: 1, totalMs: 98 },
+      fold: { startTime: 7110, duration: 48, count: 5, totalMs: 110 },
+    },
+    ctx,
+    scene: {
+      turn: { ...scene.turn, decisionOwner: 2 },
+      pending: ["待应答"],
+      connection: "closed",
+      turns: [{ ...scene.turn, at: 7200, turnPhase: "Roll" }],
+      commands: [
+        {
+          at: 7110,
+          id: 41,
+          command: "useJinnang",
+          stage: "result",
+          outcome: "accepted",
+          logOffset: 214,
+        },
+      ],
+      attacks: [
+        {
+          at: 7120,
+          card: "火烧连营",
+          reason: "命中",
+          motion: { host: "harmony", media: false, reduced: false, animator: null },
+        },
+      ],
+      burning: [{ at: 7160, tileIndex: 7 }],
+      settlements: [{ at: 7300, source: "守城", seats: 3 }],
+      peak: { t: 7350, deltaMs: 310, ctx },
+      omitted: 0,
+    },
+  };
+  const game = archivedGame(
+    captureOf({
+      timeline: {
+        timeOrigin,
+        startedAt: 1000,
+        capturedAt: 16000,
+        omitted: 600,
+        baseline: { at: 11500, state: scene },
+        authorityAnchorBeforeStart: null,
+        events: [],
+      },
+      perf: {
+        startedAt: 1000,
+        stoppedAt: 16000,
+        timeOrigin,
+        loafSupported: true,
+        longTaskSupported: true,
+        firstWindow: { ...heavy, t0: 1000, t1: 6000, scene: undefined, longestWork: {}, max: 400 },
+        worstWindow: { ...heavy, t0: 1000, t1: 6000, scene: undefined, longestWork: {}, max: 400 },
+        heavyWindows: [heavy],
+        windows: [heavy],
+        totals: { frames: 210, jankCount: 42, over300Count: 4 },
+        jank: [],
+        slowFrames: [
+          { t: 7100, durMs: 250, scriptMs: null, styleLayoutMs: 20 },
+          { t: 12000, durMs: 60, scriptMs: 0, styleLayoutMs: 0 },
+        ],
+      },
+    }),
+  );
+  const perf = JSON.parse(formatGameDiagnosticFile(game).split("\n【采集明细】\n")[1]).perf;
+  expect(perf.heavyWindows).toEqual([heavy]);
+  const lines = Array.from({ length: 50 }, (_, index): LogEvent => ({
+    ts: timeOrigin + index,
+    round: 2,
+    turn: 7,
+    player: null,
+    category: "system",
+    detail: "",
+    brief: `日志 ${index} ${"长安".repeat(95)}`,
+  }));
+  game.log = { capturedAt: timeOrigin + 16000, lines };
+  game.logCount = lines.length;
+  const summary = formatGameDiagnosticSummary(game);
+  expect(summary.length).toBeLessThanOrEqual(8000);
+  expect(summary.match(/^5000 10000 [^\n]*1\/\?\/20 [^\n]*21\/1750\/2 重窗1$/gmu)).toHaveLength(1);
+  expect(summary).toContain("超50ms 42 次 · 超300ms 4 次");
+  expect(summary).toContain("6100 250 ? 20");
+  expect(summary).toContain("11000 60 0 0");
+  expect(summary).toContain(
+    "起始 2/7 Playing/AwaitingJinnang 行动座1 决策座2 · 待操作 待应答 · 连接 已断开",
+  );
+  expect(summary).toContain("命令 #41 用锦囊 已受理 日志 #214");
+  expect(summary).toContain("6200 2/7 Playing/Roll");
+  expect(summary).toContain("6120 火烧连营·命中");
+  expect(summary).toContain("6160 燃烧 格7");
+  expect(summary).toContain("6300 守城归账 3席");
+  expect(summary).toContain("同步 fold 6110+48（5次共110）");
+  expect(summary).toContain("等待 boardCommitWait 6120+98（1次共98）");
+});
+
 test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证据，按重建现场节选", () => {
   const at = 10_000;
   const latestAt = 220_000;
@@ -167,6 +281,26 @@ test("长局摘要保留完整操作、近期错误和最重卡顿两侧的证�
     loafStyleLayoutMs: 0,
     ctx,
   };
+  const measured = formatGameDiagnosticSummary(
+    archivedGame(
+      captureOf({
+        perf: {
+          startedAt: 1000,
+          stoppedAt: 6000,
+          loafSupported: false,
+          firstWindow,
+          worstWindow: firstWindow,
+          windows: [firstWindow],
+          heavyWindows: [],
+          totals: { frames: 250, jankCount: 0, over300Count: 0 },
+          jank: [],
+          slowFrames: [],
+        },
+      }),
+    ),
+  );
+  expect(measured).toContain("重窗 0 个");
+  expect(measured).toContain("前台帧距 250 个 · 超50ms 0 次 · 超300ms 0 次");
   const events: GameDiagnosticTimelineEvent[] = [
     {
       kind: "state",
@@ -565,6 +699,8 @@ test("旧帧窗标明滚动口径和缺失能力，只称留存的最大卡顿",
   expect(summary).toContain("客户端时间线未采样");
   expect(summary).toMatch(/帧窗口径 历史滚动[^\n]*止点未记/u);
   expect(summary).toContain("首窗、最慢窗未验");
+  expect(summary).toContain("重窗未记录");
+  expect(summary).toContain("前台帧距合计未记录");
   expect(summary).toMatch(/长任务 能力未记录[^\n]*LoAF 未支持/u);
   expect(summary).toMatch(/^~100 \? 91\/\? 16\.7 19 93 \? - 0$/mu);
   expect(summary).toContain("3900 93 0 留存最重");

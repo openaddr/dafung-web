@@ -174,25 +174,59 @@ export interface WarReportEntry {
   readonly protection?: { readyRound: number; burning: CityBurning | null };
 }
 
+/** 同一席的增量战报。返回的列表随座位日志一同追加，行号仍取完整公开日志的偏移。 */
+export class WarReportReader {
+  private entries: WarReportEntry[] = [];
+  private broadcasts: number[] = [];
+  private victory: number | null = null;
+  private offset = 0;
+  private last: LogEvent | undefined;
+  // 触发事实可能记在前一条行动，城损才随本条技能简报落下。逐城配对，不读后来的持有态。
+  private pending: Extract<BroadcastRecord, { kind: "skillFired" }> | undefined;
+
+  /** 每个公开序号所在的日志行，多笔事实可以同处一行。 */
+  get broadcastOffsets(): readonly number[] {
+    return this.broadcasts;
+  }
+
+  get victoryOffset() {
+    return this.victory;
+  }
+
+  read(log: readonly LogEvent[]): WarReportEntry[] {
+    // SeatReplica 追加只换数组，已交付行的引用不变。归座替换或回退时从头配对。
+    if (this.offset > 0 && log[this.offset - 1] !== this.last) {
+      this.offset = 0;
+      this.entries = [];
+      this.broadcasts = [];
+      this.victory = null;
+      this.pending = undefined;
+    }
+    for (let offset = this.offset; offset < log.length; offset++) {
+      const { category, round, player, brief, broadcast } = log[offset];
+      let protection: WarReportEntry["protection"];
+      if (category === "victory") this.victory = offset;
+      if (broadcast !== undefined) {
+        for (const fact of broadcast) {
+          this.broadcasts[fact.seq] = offset;
+          if (fact.kind === "skillFired" && fact.skillId === "kongchengji") this.pending = fact;
+          if (fact.kind !== "propertyDamaged" || this.pending === undefined) continue;
+          if (this.pending.propertyId !== fact.propertyId || this.pending.seat !== fact.seat)
+            throw new Error("空城计与城损回执的城池或城主不符");
+          protection = { readyRound: round + cityProtectionCooldown(), burning: fact.burning };
+          this.pending = undefined;
+        }
+      }
+      if (WAR_CATEGORIES.has(category))
+        this.entries.push({ offset, round, player, brief, ...(protection && { protection }) });
+    }
+    this.offset = log.length;
+    this.last = log.at(-1);
+    return this.entries;
+  }
+}
+
 /** 只读座位日志中的玩法条目，保留其公开行号。 */
 export function readWarReport(log: readonly LogEvent[]): WarReportEntry[] {
-  const entries: WarReportEntry[] = [];
-  // 触发事实可能记在前一条行动，城损才随本条技能简报落下。逐城配对，不读后来的持有态。
-  let pending: Extract<BroadcastRecord, { kind: "skillFired" }> | undefined;
-  for (const [offset, { category, round, player, brief, broadcast }] of log.entries()) {
-    let protection: WarReportEntry["protection"];
-    if (broadcast !== undefined) {
-      for (const fact of broadcast) {
-        if (fact.kind === "skillFired" && fact.skillId === "kongchengji") pending = fact;
-        if (fact.kind !== "propertyDamaged" || pending === undefined) continue;
-        if (pending.propertyId !== fact.propertyId || pending.seat !== fact.seat)
-          throw new Error("空城计与城损回执的城池或城主不符");
-        protection = { readyRound: round + cityProtectionCooldown(), burning: fact.burning };
-        pending = undefined;
-      }
-    }
-    if (WAR_CATEGORIES.has(category))
-      entries.push({ offset, round, player, brief, ...(protection && { protection }) });
-  }
-  return entries;
+  return new WarReportReader().read(log);
 }

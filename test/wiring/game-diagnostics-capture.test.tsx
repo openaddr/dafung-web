@@ -279,6 +279,41 @@ it("切入沙盘即开采，懒加载前后的首屏与同页下一局分开归�
   }
 });
 
+it("单机确认选都的命令、快照复制与电脑首步在下一步配速前分别入窗", async () => {
+  const { checkpointGameDiagnostics } = await import("@app/game-diagnostics");
+  const { LocalController } = await import("@app/controllers/local");
+  const { latestWorkerClock } = await import("@app/net/worker-clock");
+  const controller = new LocalController(MAP, {
+    seats: [
+      { name: "玩家1", isBot: false, guohao: "魏" },
+      { name: "玩家2", isBot: true },
+      { name: "玩家3", isBot: true },
+    ],
+    seed: 1,
+    mapId: "guanzhong",
+  });
+  setController(controller);
+  latestWorkerClock()!.pause();
+  useGameStore.getState().setScreen("game");
+  mountGame();
+  const { gameId } = controller.seatSnapshot!;
+  const { tileIndex } = controller.seatView.capital!.options[0];
+  act(() => {
+    controller.dispatchIntent({ type: "selectCapital", tileIndex });
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+  });
+  await act(async () => checkpointGameDiagnostics(gameId));
+  const { work } = (await loadArchivedGame(gameId))!.capture!.perf!.opening!;
+  expect(work).toMatchObject({
+    localCommand: { count: 1 },
+    snapshotCopy: { count: 1 },
+    botDecision: { count: 1 },
+  });
+  const command = work.localCommand!;
+  expect(work.snapshotCopy!.startTime).toBeGreaterThanOrEqual(command.startTime);
+  expect(work.botDecision!.startTime).toBeGreaterThanOrEqual(command.startTime + command.duration);
+});
+
 it("卸载诊断观察时归档，正在播放的演出音效继续响", async () => {
   using _play = spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   setAudio(new MediaAudioPlayer({ preload: false }));
@@ -370,6 +405,8 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   expect(opening.decision?.kind).toBe("pickCapital");
   expect(opening.decision!.at).toBeGreaterThanOrEqual(opening.candidatesAt!);
   expect(opening.selectedAt!).toBeGreaterThanOrEqual(opening.decision!.at);
+  expect(opening.work.gameCommitWait?.count).toBeGreaterThan(1);
+  expect(opening.work.localCommand).toBeUndefined();
   const capitalTimeline = selection.timeline;
   expect(
     capitalTimeline?.events.flatMap((event) =>
@@ -408,6 +445,7 @@ it("选都与反应窗的现场记录本座可执行选项", async () => {
   await checkpointGameDiagnostics(authority.gameId);
   const capture = (await loadArchivedGame(authority.gameId))?.capture;
   expect(capture?.perf?.opening?.decision).toEqual(opening.decision);
+  expect(capture?.perf?.opening?.work.boardOccupancy?.count).toBeGreaterThan(0);
   expect(capture?.client).toMatchObject({
     pending: true,
     reaction: { asked: true, muted: true, playable: [], canDecline: false },
