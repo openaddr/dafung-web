@@ -85,10 +85,7 @@ async function startOnlineRoom(registry: RoomRegistry, seatCount: 3 | 8) {
 export async function openHeadlessTestRoom<Scenario = void>(
   guestHand: string[] = [],
   prepare?: (engine: GameEngine) => Scenario,
-  {
-    seatCount = 3,
-    ...options
-  }: Pick<RoomRegistryOptions, "decisionTimeoutMs" | "retentionWindowMs"> & TestSeats = {},
+  { seatCount = 3 }: TestSeats = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "dafung-headless-"));
   let time = createClock(10_000);
@@ -106,7 +103,6 @@ export async function openHeadlessTestRoom<Scenario = void>(
   const makeRegistry = () => {
     const scheduler = time;
     return new RoomRegistry(new TestRoomPersistence(directory), undefined, undefined, {
-      ...options,
       reactionWindowMs: 1000,
       clock: {
         now: () => scheduler.now,

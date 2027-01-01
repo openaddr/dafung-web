@@ -197,7 +197,7 @@ describe("反应窗超时看门狗(room/watchdogs 直驱,#281/#284,#1181 迁移)
     // 窗开即断:markSeatOffline = WS close 的房间编排入口(ADR-0002)→ 离线行落账 +
     // 链重开 → 为离线待应答座位武装(离线冻结座位同样武装,不因断线免answered)
     await reg.markSeatOffline(roomId, 1, new Set([0]));
-    expect(clock.size).toBe(1); // reactionWait(seat1)已武装;retentionWindowMs=0 不武装保留窗
+    expect(clock.size).toBe(1); // reactionWait(seat1)已武装
     expect(
       e.log.some(
         (l) =>

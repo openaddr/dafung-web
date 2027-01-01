@@ -16,10 +16,8 @@
 //                                            逐座位过滤)/gameLog(诊断日志尾段)/lobby(元数据)/dismissed
 //                                            (#388 折叠切换⑥:正常对局零逐步快照,
 //                                            全量下行=摘要/校准/生命周期三类)
-// 掉线:WS close → 该 Seat 冻结(不自动代打,只在其轮到时才卡);保留窗(默认 10
-//      分钟,#380)到期看门狗代开托管、重连不清托管(原 token 重连归座,点「收回」
-//      拿回控制,ADR-0028);host 可解散(ADR-0028 后唯一出口);host 自己掉线 →
-//      身份移交在场最久真人;重连(持 token)归座。
+// 断线不改变托管开关。真人抉择等待本人凭令牌归座，限时应答仍按原截止时间结算。
+// 房主可解散房间，掉线时移交给在场最久的真人。
 // 设计见 docs/explanation/联机架构.md + docs/adr/0001..0007。
 //
 // 运行时:Bun 原生(Bun.serve + 内置 WebSocket,2026-08 自 node:http+ws 迁移,行为语义不变)。
@@ -66,19 +64,8 @@ if (typeof version !== "string" || version.length === 0)
 const RELEASE_VERSION = version;
 
 const config = readServerConfig(process.env, CONTENT_DIR);
-const {
-  HOST,
-  PORT,
-  ROOMS_DIR,
-  LOGS_DIR,
-  MAPS_DIR,
-  EXTENSIONS_DIR,
-  LOG_TTL_DAYS,
-  DECISION_TIMEOUT_MS,
-  RETENTION_WINDOW_MS,
-  E2E_REACTION_MS,
-  E2E_BOT_STEP_MS,
-} = config;
+const { HOST, PORT, ROOMS_DIR, LOGS_DIR, MAPS_DIR, EXTENSIONS_DIR, LOG_TTL_DAYS, ROOM_OPTIONS } =
+  config;
 const startedAt = Date.now();
 
 // ──────────────────────────── 扩展包装载(#378,ADR-0022 权威侧)────────────────────────────
@@ -196,12 +183,7 @@ function recordObservedRoomEvent(roomId: string, event: RoomEvent): void {
   recordEvent(roomId, event, !privateStep);
 }
 
-const registry = new RoomRegistry(persistence, recordObservedRoomEvent, flushGameLog, {
-  decisionTimeoutMs: DECISION_TIMEOUT_MS,
-  reactionWindowMs: E2E_REACTION_MS,
-  retentionWindowMs: RETENTION_WINDOW_MS,
-  botStepMs: E2E_BOT_STEP_MS,
-});
+const registry = new RoomRegistry(persistence, recordObservedRoomEvent, flushGameLog, ROOM_OPTIONS);
 const connections = new SeatConnections(registry, (roomId, seat, submission) => {
   recordEvent(roomId, {
     ev: "cmd",
@@ -301,10 +283,7 @@ const HELP = {
     "WS  /ws?room=&seat=&token=&version=":
       "加 claim=<新 UUID> 主动归座，或 resume=<原 UUID> 重连。归座先收 {type:'connectionAuthorization',connectionToken}，仅本次连接有效。收到 replaced 后停止重试。玩家发 {type:'submit',submission}，原席收 submissionResult",
   },
-  retention:
-    "掉线座位保留窗口(#380):对局中断线的座位保留 RETENTION_WINDOW_MS(env 可调,默认 600000=10 分钟,0=关);" +
-    "窗口内持 seatToken 重连无缝归座;到期看门狗代开托管(ADR-0028,重连不清托管,原玩家点「收回」拿回);" +
-    "token 是座位归属唯一凭证(ADR-0005),有效期=房间生命周期,不因保留窗到期失效",
+  seats: "座位归属随房间保留。只有本人可开关托管，长考和掉线都不会开启托管。",
   maps: CATALOG_ENTRIES.map((e) => ({
     id: e.id,
     name: e.name,
@@ -542,7 +521,7 @@ console.log(
   `[server] 对局日志目录 ${LOGS_DIR}，保留 ${LOG_TTL_DAYS} 天，启动时共清理 ${removedOldLogs} 份过期对局归档和房间事件流水`,
 );
 console.log(
-  `[server] 停摆看门狗(#118):${DECISION_TIMEOUT_MS > 0 ? `${DECISION_TIMEOUT_MS}ms` : "关"};反应窗(#284):${E2E_REACTION_MS > 0 ? `覆盖 ${E2E_REACTION_MS}ms` : "常量表默认"};掉线保留窗(#380):${RETENTION_WINDOW_MS > 0 ? `${RETENTION_WINDOW_MS / 1000} 秒` : "关"};bot 配速(#730):${E2E_BOT_STEP_MS > 0 ? `${E2E_BOT_STEP_MS}ms/步` : "关"}`,
+  `[server] 反应窗覆盖 ${ROOM_OPTIONS.reactionWindowMs}ms，电脑每步 ${ROOM_OPTIONS.botStepMs}ms`,
 );
 console.log(
   "[server] 大厅 /room/new|join|start|dismiss;掉线冻结+房主解散出口(ADR-0002/0028);WS /ws",

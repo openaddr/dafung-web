@@ -12,15 +12,11 @@ export function signedAmount(amount: number) {
   return (amount < 0 ? "−" : amount === 0 ? "±" : "+") + Math.abs(amount);
 }
 
-/** 领跑席的数字是距目标的差额。追赶席的箭头指向方孔钱，数字是与领跑席的差额。 */
 export function StandingMark({
-  standing,
-  compact,
+  standing: { lead, chase, reached },
 }: {
   standing: NonNullable<CashStanding>;
-  compact?: boolean;
 }) {
-  const { lead, chase, reached, remaining } = standing;
   return (
     <span className="cash-gap" data-lead={lead} aria-hidden>
       {chase !== null && (
@@ -29,8 +25,7 @@ export function StandingMark({
           <path fillRule="evenodd" d="M15 5a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM10 4v2h2V4Z" />
         </svg>
       )}
-      {!compact && (chase !== null ? chase : !reached && remaining)}
-      {(reached || (lead && !compact)) && (
+      {reached && (
         <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
           <path d="M0 0h1v10H0ZM1 0h3v3H1ZM7 0h3v3H7ZM4 3h3v3H4Z" />
         </svg>

@@ -16,7 +16,7 @@ import { SnapshotConfigMismatch } from "../engine/snapshot";
 import { resolveGuohaoClash } from "../engine/guohao";
 import type { LoadedMap } from "../engine/board-loader";
 import type { RoomPersistence } from "./room-persistence";
-import { createEngine, engineFromRecord, roomEngineConfig, skillDecisionKey } from "./room-record";
+import { createEngine, engineFromRecord, roomEngineConfig } from "./room-record";
 import type { HostConfig, PersistedSeat, RoomRecord } from "./room-record";
 import {
   autopilotDecisionOf,
@@ -102,9 +102,8 @@ export type RoomEvent =
   | { ev: "start"; mapId: string }
   | { ev: "map"; mapId: string }
   | { ev: "bot-seat"; seat: number; bot: boolean }
-  /** 托管开关拨动(ADR-0028 单一开关):by 分辨触发源——self=玩家自助(含收回),
-   *  watchdog=看门狗代开(#118 停摆/#380 保留窗,只开不关)。对局日志行同形状。 */
-  | { ev: "autopilot"; seat: number; on: boolean; by: "self" | "watchdog" }
+  /** 仅本席可提交托管开关，观测与对局日志记录同一来源。 */
+  | { ev: "autopilot"; seat: number; on: boolean; by: "self" }
   | { ev: "offline"; seat: number; online: number[] }
   | { ev: "auto-roll"; seat: number } // #188:人类座位 Roll 相位超时未摇,服务器代发起摇
   | { ev: "reaction-decline"; seat: number } // #281:被询问座位反应窗超时,服务器代发「不用」
@@ -124,9 +123,7 @@ export interface RoomSession {
   seatCount: number;
   seats: SeatState[];
   hostSeat: number; // 当前 host 座位(开局=0;host 掉线则移交,ADR-0002)
-  /** 托管座位集(ADR-0028 单一开关):人类座位交 bot 代打的唯一状态域。触发源两道
-   *  ——本席提交(可开可关)与看门狗代开(#118 停摆/#380 保留窗到期,
-   *  只开不关);重连不清,只有本人收回。出处只进观测行/对局日志(by 字段),行为无分叉。 */
+  /** 真人托管仅由本人切换，重连不改变开关。 */
   autoPilot: Set<number>;
   autopilotRevisions: number[];
   hostConfig: HostConfig;
@@ -134,10 +131,9 @@ export interface RoomSession {
   mapId: string | null;
   engine: GameEngine | null; // null = Lobby
   submissions: RoomSubmissions;
-  skillDecisionTiming?: RoomRecord["skillDecisionTiming"];
 }
 
-type AutopilotChange = { seat: number; on: boolean; by: "self" | "watchdog" };
+type AutopilotChange = { seat: number; on: boolean; by: "self" };
 
 /** 同窗应答以窗号和座位授权。单席决策编号若逐份递增，下一位决策者就能反推受问人数。 */
 function advancedDecisionRevision(room: RoomSession, change?: StagedEngineChange): number {
@@ -181,27 +177,15 @@ function requireHost(room: RoomSession, token: string, reason: string): void {
 }
 
 /** Registry 注入项(server.ts 构造时传;ADR-0007:fs 读取归传输层,room.ts 只消费结果)。
- *  decisionTimeoutMs(#118):决策停摆看门狗——引擎停在未被托管的真人座位的决策点超过
- *  该毫秒,看门狗代开该座位托管(ADR-0028;重连不清,本人点「收回」拿回)。0 = 关闭
- *  (缺省关,测试友好);server.ts 默认 120s(env DECISION_TIMEOUT_MS 可调)。
- *  stallAbortMs(#642):驱动链停摆作废看门狗——no-progress 断链且决策座位属服务器驱动
- *  (bot/托管)超过该毫秒,看门狗 abortGame 响亮终局(零无声软锁)。缺省 = 随
- *  decisionTimeoutMs 同窗(联机不传即 120s;这是设计内派生,非兜底);单机显式传
- *  STALL_ABORT_MS(core/timings 单源 30s),不经 decisionTimeoutMs——后者在单机保持
- *  缺省关,#118 human-turn 既有 stall 行为零变化。0 = 显式关闭。
- *  reactionWindowMs(#284):反应窗时长覆盖(env E2E_REACTION_MS,模式照 DECISION_TIMEOUT_MS);
+ *  stallAbortMs 仅处理电脑或主动托管的座位驱动失败，0 关闭。
+ *  reactionWindowMs 为反应窗时长覆盖。
  *  0 = 不覆盖,走 core REACTION_WINDOW_MS 常量表(缺省查表,数值以常量表为准)。
- *  retentionWindowMs(#380):掉线座位保留窗口——对局中断线座位保留该毫秒,窗口内持
- *  token 重连无缝归座,到期看门狗代开托管(ADR-0028;重连不清托管)。0 = 关闭
- *  (缺省关,单机/测试;server.ts 默认 600000=10 分钟,env RETENTION_WINDOW_MS 可调)。
  *  botStepMs 为电脑每步的决策间隔，省略或为 0 时关闭配速。单机和联机默认传 BOT_STEP_MS。
  *  clock 控制看门狗和托管步进。服务端使用宿主定时器，单机注入
  *  apps/client/src/app/net/worker-clock.ts 的 Worker 时钟。 */
 export interface RoomRegistryOptions {
-  decisionTimeoutMs?: number;
   stallAbortMs?: number;
   reactionWindowMs?: number;
-  retentionWindowMs?: number;
   botStepMs?: number;
   clock?: RoomClock;
 }
@@ -234,7 +218,7 @@ export class RoomRegistry {
   /** #399 编排定时原语(看门狗/托管步进;缺省全局,浏览器注入 Worker 时钟)。 */
   private readonly clock: RoomClock;
   private readonly now: () => number;
-  /** 四组看门狗(#118 停摆/#188 自动起摇/#281 反应窗/#380 掉线保留窗):通用工厂实例,
+  /** 反应窗、自动掷骰和电脑驱动故障各自计时，
    *  见 ./watchdogs。driveBots 每次进出重评估(链首 clear,链尾按停点重武装)。 */
   private readonly watchdogs: Watchdogs;
   /** 驱动/看门狗共用的宿主操作面:闭包桥接 registry 私有方法(observe/persist/
@@ -250,23 +234,15 @@ export class RoomRegistry {
     this.persistence = persistence;
     this.observer = observer ?? null;
     this.logSink = logSink ?? null;
-    const decisionTimeoutMs = options?.decisionTimeoutMs ?? 0;
     this.reactionWindowMsOverride = options?.reactionWindowMs ?? 0;
     this.clock = options?.clock ?? globalClock;
     this.now = this.clock.now?.bind(this.clock) ?? (() => Date.now());
     const host: WatchdogHost = {
-      now: this.now,
       isCurrentRoom: (r) => this.rooms.get(r.roomId) === r,
       observe: (r, ev) => this.observe(r, ev),
-      openAutopilot: async (r, seat, brief, onUpdate) => {
-        if (this.commitAutopilot(r, { seat, on: true, by: "watchdog" }, brief, onUpdate))
-          await this.driveBots(r, onUpdate);
-      },
       applyCommand: (roomId, cmd, onUpdate) => this.applyCommand(roomId, cmd, onUpdate),
       abortGame: (r, reason, onUpdate) => this.abortGame(r.roomId, reason, onUpdate),
-      decisionTimeoutMs,
-      stallAbortMs: options?.stallAbortMs ?? decisionTimeoutMs,
-      retentionWindowMs: options?.retentionWindowMs ?? 0,
+      stallAbortMs: options?.stallAbortMs ?? 0,
       clock: this.clock,
     };
     this.watchdogs = createWatchdogs(host);
@@ -337,11 +313,11 @@ export class RoomRegistry {
       } else if (
         engine !== null &&
         !engine.isOver &&
-        (room.skillDecisionTiming !== undefined ||
+        (engine.turnPhase === "AwaitingRoundSkillDraft" ||
           (engine.phase === "Playing" && engine.turnPhase === "Roll") ||
           seatControlled(room, decisionSeatOf(engine)))
       ) {
-        // 从已保存的决策恢复待答席计时、自动起摇或服务器控制座位的步进。
+        // 轮首可能有多名待选席，恢复后继续驱动其中的电脑和主动托管席。
         this.clock.setTimeout(() => {
           if (this.rooms.get(id) === room) void this.driveBots(room, onUpdate);
         }, 0);
@@ -354,12 +330,6 @@ export class RoomRegistry {
   /** 内部:RoomRecord → RoomSession(零 WS 句柄;引擎重建走共享纯模块 engineFromRecord,#427 单源)。 */
   private hydrate(rec: RoomRecord, mapProvider?: (mapId: string) => LoadedMap): RoomSession {
     const deadline = reactionDeadlineFromRecord(rec);
-    if (
-      rec.skillDecisionTiming?.key !==
-        skillDecisionKey(rec.snapshot, rec.submissions.decisionRevision) ||
-      (rec.skillDecisionTiming !== undefined && !Number.isFinite(rec.skillDecisionTiming.openedAt))
-    )
-      throw new Error(`房间 ${rec.roomId} 的选技开窗时刻损坏`);
     if (
       !Number.isSafeInteger(rec.submissions.decisionRevision) ||
       !Array.isArray(rec.submissions.entries)
@@ -386,7 +356,6 @@ export class RoomRegistry {
       mapId: rec.mapId ?? null,
       engine: engineFromRecord(rec, mapProvider, this.reactionWindowMsOverride),
       submissions: rec.submissions,
-      skillDecisionTiming: rec.skillDecisionTiming,
     };
     this.adoptReactionDeadline(room, deadline);
     return room;
@@ -396,7 +365,7 @@ export class RoomRegistry {
     const e = room.engine;
     if (e?.turnPhase !== "AwaitingReaction") return;
     const pending = e.pendingReaction!;
-    this.watchdogs.syncDecisionTimers(room, onUpdate);
+    this.watchdogs.syncReactionTimers(room, onUpdate);
     if (
       reactionTimingOf(room).remainingMs > 0 &&
       pendingReactionSeats(pending).some((seat) => seatControlled(room, seat))
@@ -606,21 +575,6 @@ export class RoomRegistry {
     return { snapshot, commit: () => engine.logRoomEvent(brief, detail, loggedAt) };
   }
 
-  private commitAutopilot(
-    room: RoomSession,
-    autopilot: AutopilotChange,
-    brief: string,
-    onUpdate?: (room: RoomSession) => void,
-  ): boolean {
-    if (room.autoPilot.has(autopilot.seat) === autopilot.on) return false;
-    this.commit(room, room.submissions, {
-      change: this.stageAutopilot(room, autopilot, brief),
-      autopilot,
-    });
-    this.publishRoomChange(room, onUpdate, autopilot);
-    return true;
-  }
-
   private publishRoomChange(
     room: RoomSession,
     onUpdate?: (room: RoomSession) => void,
@@ -628,7 +582,7 @@ export class RoomRegistry {
   ): void {
     if (autopilot !== undefined) this.observe(room, { ev: "autopilot", ...autopilot });
     this.writeGameLog(room);
-    this.watchdogs.syncDecisionTimers(room, onUpdate);
+    this.watchdogs.syncReactionTimers(room, onUpdate);
     onUpdate?.(room);
   }
 
@@ -644,11 +598,9 @@ export class RoomRegistry {
       this.writeGameLog(room);
     }
     // 解散即撤本房间全部看门狗。已挂起的电脑步进醒来时按房间实例核对。
-    this.watchdogs.stall.clear(id);
     this.watchdogs.stallAbort.clear(id);
     this.watchdogs.autoRoll.clear(id);
     this.watchdogs.reactionWait.clear(id);
-    this.watchdogs.retention.clear(id);
     this.rooms.delete(id);
     return room;
   }
@@ -675,7 +627,7 @@ export class RoomRegistry {
     const rejection = change === undefined ? engine.submitCommand(cmd) : change.result;
     this.persist(room, rejection === undefined, change);
     if (rejection !== undefined) throw new RoomError(400, rejection);
-    this.watchdogs.syncDecisionTimers(room, onUpdate);
+    this.watchdogs.syncReactionTimers(room, onUpdate);
     onUpdate?.(room);
     await this.driveBots(room, onUpdate); // bot/托管座位的连锁,逐步 persist+onUpdate
   }
@@ -796,7 +748,7 @@ export class RoomRegistry {
   }
 
   /** 连接层移除断线座位后传入仍在线的座位。必要时移交房主，保存离线状态，
-   *  按保留窗口规则安排托管，再继续驱动电脑和已托管的座位。 */
+   *  再继续驱动电脑和本人已开启托管的座位。 */
   async markSeatOffline(
     roomId: string,
     seat: number,
@@ -816,10 +768,8 @@ export class RoomRegistry {
     }
     this.transferHostIfNeeded(room, stillOnlineSeats);
     this.persist(room);
-    // #380:座位保留窗武装(窗口判定与豁免归 watchdogs.retention 的 window)
-    if (room.engine) this.watchdogs.retention.arm(room, seat, onUpdate);
     onUpdate?.(room); // 先推"该座离线 + 可能的 host 移交"
-    await this.driveBots(room, onUpdate); // 托管中的座位若轮到,继续;冻结的人类座位不驱动(等重连/托管代开)
+    await this.driveBots(room, onUpdate);
   }
 
   // ──────────────────────────── 鉴权 ────────────────────────────
@@ -832,7 +782,7 @@ export class RoomRegistry {
     return true;
   }
 
-  /** 主动归座先持久化重连身份，再撤本席保留窗。托管开关保持原样。 */
+  /** 归座只更新连接身份，不改变本人的托管选择。 */
   attachSeat(
     roomId: string,
     seat: number,
@@ -846,8 +796,7 @@ export class RoomRegistry {
       seats[seat] = { ...seats[seat], reconnectId };
       this.commit(room, room.submissions, { seats });
     }
-    this.watchdogs.retention.disarm(roomId, seat);
-    this.watchdogs.syncDecisionTimers(room, onUpdate);
+    this.watchdogs.syncReactionTimers(room, onUpdate);
     return room;
   }
 
@@ -907,13 +856,6 @@ export class RoomRegistry {
   ): void {
     const snapshot = change === undefined ? (r.engine?.snapshot() ?? null) : change.snapshot;
     const reactionDeadline = deriveReactionDeadline(r, snapshot, this.now);
-    const skillKey = skillDecisionKey(snapshot, submissions.decisionRevision);
-    let skillDecisionTiming: RoomRecord["skillDecisionTiming"];
-    if (skillKey !== undefined)
-      skillDecisionTiming =
-        r.skillDecisionTiming?.key === skillKey
-          ? r.skillDecisionTiming
-          : { key: skillKey, openedAt: this.now() };
     const autoPilot = autopilot === undefined ? r.autoPilot : new Set(r.autoPilot);
     const revisions = autopilot === undefined ? r.autopilotRevisions : [...r.autopilotRevisions];
     if (autopilot !== undefined) {
@@ -933,7 +875,6 @@ export class RoomRegistry {
       mapId: r.mapId,
       submissions,
       snapshot,
-      skillDecisionTiming,
       ...(reactionDeadline === null ? {} : { reactionDeadline }),
     };
     this.persistence.save(rec);
@@ -942,8 +883,6 @@ export class RoomRegistry {
     r.autoPilot = autoPilot;
     r.autopilotRevisions = revisions;
     r.submissions = submissions;
-    if (r.skillDecisionTiming !== skillDecisionTiming) this.watchdogs.stall.clear(r.roomId);
-    r.skillDecisionTiming = skillDecisionTiming;
     this.adoptReactionDeadline(r, reactionDeadline);
   }
 

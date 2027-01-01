@@ -505,17 +505,6 @@ const SeatCell = memo(function SeatCell({
           </span>
         </div>
       </div>
-      {standing && (
-        <span
-          className="cash-progress"
-          aria-hidden
-          data-lead={standing.lead}
-          data-chasing={standing.chase !== null || undefined}
-          data-reached={standing.reached || undefined}
-        >
-          <span style={{ width: `${100 * standing.ratio}%` }} />
-        </span>
-      )}
       {receiptEdge &&
         edgeAmount === undefined &&
         (standing?.marked || lastShift) &&
@@ -529,14 +518,9 @@ const SeatCell = memo(function SeatCell({
           >
             <span data-crossing={lastShift?.signal}>{p.guohao}</span>
             {standing?.marked && (
-              <>
-                <span className="seat-edge-amount">
-                  <StandingMark standing={standing} />
-                </span>
-                <span data-principal="">
-                  <StandingMark standing={standing} compact />
-                </span>
-              </>
+              <span className="seat-edge-amount">
+                <StandingMark standing={standing} />
+              </span>
             )}
           </span>,
           receiptEdge,
@@ -556,7 +540,7 @@ const SeatCell = memo(function SeatCell({
           >
             <span>{p.guohao}</span>
             <span className="seat-edge-amount">
-              {standing?.marked && <StandingMark standing={standing} compact />}
+              {standing?.marked && <StandingMark standing={standing} />}
               {edgeRows?.length ? (
                 edgeRows.map((row) => <CashFigure key={row.id} row={row} edge />)
               ) : (
@@ -593,14 +577,7 @@ const SeatCell = memo(function SeatCell({
             <path d="M0 1l5 3 3-4 3 4 5-3-2 6H2ZM2 8h12v2H2Z" />
           </svg>
         )}
-        {standing?.marked && (
-          <StandingMark
-            standing={standing}
-            compact={Boolean(
-              draw || supplement || seatSkill || marchOrder || sharpen || confirmed || payment,
-            )}
-          />
-        )}
+        {standing?.marked && <StandingMark standing={standing} />}
         {supplement && (
           <span className="seat-draw" aria-hidden>
             {SUPPLEMENT[supplement.origin].mark}

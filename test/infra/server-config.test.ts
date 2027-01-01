@@ -9,9 +9,6 @@ test("启动拒绝不完整或超出配置项范围的数字，并指出出错�
   for (const [key, value] of [
     ["PORT", "0x50"],
     ["PORT", "65536"],
-    ["DECISION_TIMEOUT_MS", ""],
-    ["DECISION_TIMEOUT_MS", "abc"],
-    ["RETENTION_WINDOW_MS", "-1"],
     ["E2E_REACTION_MS", "123ms"],
     ["E2E_BOT_STEP_MS", "2147483648"],
     ["LOG_TTL_DAYS", "0"],

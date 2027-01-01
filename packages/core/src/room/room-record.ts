@@ -31,7 +31,7 @@ export interface RoomRecord {
   seatCount: number;
   seats: PersistedSeat[];
   hostSeat: number;
-  /** 托管座位集(ADR-0028 单一开关);重连不清除,只有本人收回/看门狗代开。 */
+  /** 托管座位集(ADR-0028 单一开关);仅本人切换，重连不清除。 */
   autoPilot: number[];
   /** 各席托管权限的修订号，与开关和提交回执同一笔保存。 */
   autopilotRevisions: number[];
@@ -42,17 +42,6 @@ export interface RoomRecord {
   snapshot: ReturnType<GameEngine["snapshot"]> | null;
   /** 活窗的权威绝对截止时刻，与局面和提交回执同一笔落盘。 */
   reactionDeadline?: ReactionDeadline;
-  /** 选技开窗时刻随候选和回执保存，重启后按本房间的停摆时长继续计时。 */
-  skillDecisionTiming?: { key: string; openedAt: number };
-}
-
-export function skillDecisionKey(
-  snapshot: RoomRecord["snapshot"],
-  revision: number,
-): string | undefined {
-  if (snapshot?.turnPhase === "AwaitingRoundSkillDraft") return `roundDraft/${snapshot.round}`;
-  if (snapshot?.turnPhase === "AwaitingSkillSwap") return `skillSwap/${revision}`;
-  return undefined;
 }
 
 /** 新局和读档共用地图与房主设置（ADR-0041）。座位由开局或恢复流程分别提供。 */
