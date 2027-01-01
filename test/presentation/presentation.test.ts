@@ -419,7 +419,8 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
     finishSetup(e);
     const p = e.activePlayer;
     const capTile = e.board.at(p.capitalIndex);
-    setCash(e, e.activeIndex, 0);
+    giveTreasure(e, e.activeIndex, [lychee]);
+    setCash(e, e.activeIndex, 40);
     e.payOrLiquidate(p, null, 500);
     const previousPlayers = structuredClone(e.players);
     e.submitCommand({ type: "declareBankruptcy" });
@@ -446,6 +447,7 @@ describe("事件批直译 extractBatchEvents(引擎真实转移)", () => {
       guohao: p.guohao,
       colorIndex: p.colorIndex,
       capitalIndex: capTile.index,
+      bank: { sweptCash: 40, treasureCount: 1 },
       pawn: { tileIndex: p.position, offset: TOKEN_SLOT_OFFSETS[0] },
     });
   });
@@ -597,6 +599,7 @@ describe("事件→动效映射表(合成批)", () => {
       },
       {
         kind: "treasureTraded",
+        mode: "premium",
         seat: 1,
         round: 1,
         turn: 1,
@@ -640,6 +643,7 @@ describe("事件→动效映射表(合成批)", () => {
           turn: 1,
           creditorSeat: null,
           sweptCash: 0,
+          treasureCount: 0,
           discardedCardIds: [],
         },
       ]),
@@ -650,6 +654,7 @@ describe("事件→动效映射表(合成批)", () => {
         guohao: "蜀",
         colorIndex: e.players[1].colorIndex,
         capitalIndex: null,
+        bank: { sweptCash: 0, treasureCount: 0 },
         pawn: { tileIndex: e.players[1].position, offset: TOKEN_SLOT_OFFSETS[1] },
       },
     ]);

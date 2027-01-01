@@ -1,7 +1,9 @@
 import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { BroadcastEvent } from "@dafung/core/engine/broadcast-record";
 import type { GameEvent } from "@dafung/core/engine/game-events";
-import { pursuitTargetOf } from "@dafung/core/engine/world-trend";
+import { JINNANG_TURN_DRAW } from "@dafung/core/engine/jinnang";
+import { pursuitTargetOf, restAttackersOf } from "@dafung/core/engine/world-trend";
+import { restSeatsOf } from "@dafung/core/engine/trend-rest";
 import { foldEventBatch } from "@dafung/core/protocol/event-fold";
 import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { HandDrawEvent, PresentationEvent, SeatChange } from "./presentation";
@@ -64,7 +66,8 @@ export function seatDraw(
   const waiting = next?.hand ? next.hand.skipNextDraw : snapshot.players[seat].skipNextDraw;
   if (!waiting) {
     if (opening?.seat !== seat) return;
-    if (opening.count !== null) return { kind: "draw", count: opening.count } as const;
+    if (opening.count !== null)
+      return { kind: "draw", count: opening.count, extra: opening.extra } as const;
   }
   const source = skipDrawSource(snapshot, groups, seat, waiting ? next?.seq : opening?.seq);
   const { guohao, colorIndex } = snapshot.players[source];
@@ -87,7 +90,8 @@ export function publicDraw(
     return;
   const { seat } = event;
   if (seat === null) throw new Error("摸牌缺少收牌席");
-  if (event.kind === "turnDrawSkipped") return { seq, origin: "turn", seat, count: null } as const;
+  if (event.kind === "turnDrawSkipped")
+    return { seq, origin: "turn", seat, count: null, extra: 0 } as const;
   const count = event.kind === "jinnangDrawn" ? event.count : 0;
   if (event.kind === "jinnangDrawn") {
     if (event.origin === "trend-rest" || event.origin === "trend-trade")
@@ -101,7 +105,14 @@ export function publicDraw(
   } else if (action?.source.kind === "trade") {
     return { seq, origin: "trend-trade", seats: [seat], count } as const;
   }
-  return { seq, origin: "turn", seat, count } as const;
+  // 只有摸牌阶段的实得可以拆出五谷加摸。制衡、起手和补牌各有自己的来源。
+  return {
+    seq,
+    origin: "turn",
+    seat,
+    count,
+    extra: Math.max(0, count - JINNANG_TURN_DRAW),
+  } as const;
 }
 
 /** 只换目标与空堆均没有入手演出，随本次城损归账揭晓。 */
@@ -127,23 +138,81 @@ export function visibleDraw(
   if (!draw) return;
   if (draw.origin === "trend-pursuit")
     return pursuitPending(action, through, pending) ? undefined : draw;
-  if (through !== undefined && draw.seq > through) return;
-  if (
-    draw.origin === "trend-trade" &&
-    pending.some((row) => row.kind === "treasureTraded" && row.payment === trade?.payment)
-  )
-    return;
+  // 货款到账后，轮末守城收益前还会停留一拍。补牌跟着该笔交割，无须等这段停留结束。
+  if (draw.origin === "trend-trade" && trade) {
+    if (pending.some((row) => row.kind === "treasureTraded" && row.payment === trade.payment))
+      return;
+    if (through !== undefined && trade.seq > through) return;
+  } else if (through !== undefined && draw.seq > through) return;
   return draw;
+}
+
+/** 追击补牌只留一手。轮末补给和成交补牌可留到下回合摸牌，摸牌由 seatDraw 单列。 */
+export function seatSupplements(
+  groups: readonly PublicActionGroup[],
+  through: number | undefined,
+  pending: StrikePlayback["pending"],
+) {
+  const supplements = new Map<
+    number,
+    { origin: "trend-rest" | "trend-trade" | "trend-pursuit"; count: number }
+  >();
+  let opening = false;
+  for (const { kind, actions } of groups) {
+    if (kind === "roundStart") continue;
+    for (const action of actions) {
+      if (through !== undefined && action.id > through) continue;
+      const draw = visibleDraw(action, through, pending);
+      if (kind === "turn" && draw?.origin === "turn" && !opening) {
+        opening = true;
+        break;
+      }
+      if (draw?.origin === "trend-pursuit" && !opening && draw.count > 0)
+        supplements.set(draw.seat, { origin: draw.origin, count: draw.count });
+      if (draw?.origin === "trend-rest" || (draw?.origin === "trend-trade" && action.trade)) {
+        if (draw.count > 0)
+          for (const seat of draw.seats)
+            supplements.set(seat, { origin: draw.origin, count: draw.count });
+      }
+      if (kind === "turn") return supplements;
+    }
+    if (supplements.size) break;
+  }
+  return supplements;
 }
 
 /** 只把当场已揭晓的补牌与追击交给活动栏。轮末补给随受益席入手和战报交付。 */
 export function trendDraws(
   groups: readonly PublicActionGroup[],
-  { trend, round, turnNumber: turn }: Pick<SeatSnapshot, "trend" | "round" | "turnNumber">,
+  {
+    trend,
+    round,
+    turnNumber: turn,
+    players,
+  }: Pick<SeatSnapshot, "trend" | "round" | "turnNumber" | "players">,
   through: number | undefined,
   { pending }: StrikePlayback,
 ) {
   if (trend?.phase !== "active") return null;
+  const attackers = restAttackersOf(trend);
+  if (attackers !== null) {
+    // 连续收到多笔行动时，只撤回尚未亮出的首次进攻。归座时直接读取已交付的资格。
+    const hidden = new Set<number>();
+    if (through !== undefined) {
+      for (const group of groups) {
+        if (group.round < trend.startRound) break;
+        for (const { id, restAttack } of group.actions) {
+          if (id <= through) break;
+          if (restAttack !== undefined) hidden.add(restAttack);
+        }
+      }
+    }
+    const restAttackers = attackers.filter((seat) => !hidden.has(seat));
+    return {
+      origin: "trend-rest",
+      seats: restSeatsOf({ ...trend, restAttackers }, players)!,
+    } as const;
+  }
   const current = groups.find((group) => group.kind === "turn" && group.turn === turn);
   const pursuit = pursuitTargetOf(trend);
   if (pursuit !== undefined) {
@@ -180,6 +249,7 @@ export function trendDraws(
           round,
           seats: [opening.seat],
           count: opening.count,
+          extra: opening.extra,
           opening: undefined,
         }
       : null;
@@ -228,7 +298,7 @@ export function recordHandChanges(
   changes: SeatChange[],
   events: readonly GameEvent[],
 ) {
-  // 只在真正拦停、退场时按本席事件前缀读取变化前的局面。合批中可能已有易主、弃牌或洗牌。
+  // 拦停、退场和本席补牌前按事件前缀还原当时局面。合批中可能已有易主、弃牌或洗牌。
   let before = previous;
   let start = 0;
   let hands = previous?.players.map(({ jinnangHandCount: count, skipNextDraw }) => ({
@@ -251,6 +321,21 @@ export function recordHandChanges(
       const hand = seats[seat];
       let interception: SeatChange["interception"];
       let departure: SeatChange["departure"];
+      let beforeBonus: readonly string[] | undefined;
+      if (
+        event.kind === "jinnangDrawn" &&
+        (event.origin === "trend-trade" ||
+          event.origin === "trend-rest" ||
+          event.origin === "trend-pursuit") &&
+        change.kind === "handDraw" &&
+        change.self &&
+        before != null
+      ) {
+        // 同批可能已扣掉旧牌。只截本席入手前的牌列，不能按旧张数截取批末手牌。
+        before = foldEventBatch(before, events.slice(start, index));
+        start = index;
+        beforeBonus = before.players[seat].jinnangHand;
+      }
       if (event.kind === "marchArrived" && before != null) {
         before = foldEventBatch(before, events.slice(start, index));
         start = index;
@@ -289,7 +374,7 @@ export function recordHandChanges(
         seq,
         seat,
         cash: 0,
-        hand: { ...hand, change },
+        hand: { ...hand, change, ...(beforeBonus && { beforeBonus }) },
         ...(interception && { interception }),
         ...(departure && { departure }),
       });

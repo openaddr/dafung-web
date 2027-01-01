@@ -9,6 +9,7 @@ import { readSeatBoard } from "@dafung/core/protocol/seat-queries";
 import { useFxStore } from "@app/fx/fxStore";
 import { resetFxOrchestration } from "@app/fx/orchestrator";
 import { marchInspectionOf } from "@app/fx/presentation";
+import { readPublicActions } from "@app/fx/public-actions";
 import { cardLevy } from "@app/fx/public-cards";
 import {
   cardImpactMs,
@@ -563,6 +564,38 @@ it("连续横征遇途中静音，恢复后只响新交接且换一条录音", a
   expect(last).not.toBe(first);
 });
 
+it("同一席因都城实扣触发渔翁得利，再收即时奖励和分池，减动与归座逐笔顺序相同", async () => {
+  device().prefersReducedMotion = "reduce";
+  const engine = startPlaying();
+  armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  engine.gainSkill(0, "yuli");
+  const city = engine.board.at(engine.players[1].capitalIndex);
+  setDefense(engine, 1, city.propertyId, 1);
+  setCash(engine, 1, 101);
+  giveJinnang(engine, 0, ["投石"]);
+  giveJinnang(engine, 1, []);
+  const read = () => projectSeatSummary(engine, 2);
+  using view = mountPresentation({ board: engine.board, read });
+  const stone = { type: "useJinnang", cardId: "投石" } as const;
+  expect(engine.submitCommand(stone)).toBeUndefined();
+  expect(engine.submitCommand({ ...stone, targets: [city.index] })).toBeUndefined();
+  await view.present(seatEventBatch(engine, 2).events);
+  const snapshot = { ...read(), events: [] };
+  const board = readSeatBoard(snapshot.players, engine);
+  for (const groups of [view.cash(0).groups, readPublicActions(snapshot, engine.board, 1)]) {
+    const rows = groups
+      .filter(({ kind }) => kind === "turn")
+      .flatMap((group) =>
+        group.actions.flatMap((action) => seatCashEntries(0, board, group, action, snapshot.log)),
+      );
+    expect(rows.map(({ reason, amount }) => [reason, amount])).toEqual([
+      ["渔翁得利", 15],
+      ["即时奖励", 5],
+      ["结算分池", 50],
+    ]);
+  }
+});
+
 it.each(modes)("横征只响交接，三席渔翁得利按首次失去银子的对手分列（%s）", async (motion) => {
   device().prefersReducedMotion = motion;
   const engine = makeEngine();
@@ -1061,7 +1094,12 @@ it.each([1, LAG.scaleMax])(
 
 it("处变不惊在等答时独立发声，连续两批识破的收益让出恢复回音", async () => {
   const engine = makeEngine();
-  armPhase(engine, { phase: "Playing", activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armPhase(engine, {
+    phase: "Playing",
+    activeIndex: 0,
+    turnPhase: "AwaitingJinnang",
+    turnNumber: 1,
+  });
   for (const seat of [0, 1]) engine.gainSkill(seat, "chubianbujing");
   giveJinnang(engine, 0, ["兵粮寸断", "识破诡计"]);
   giveJinnang(engine, 1, ["识破诡计"]);
@@ -1088,6 +1126,22 @@ it("处变不惊在等答时独立发声，连续两批识破的收益让出恢�
   await view.advance(PUBLIC_CARDS.enterMs);
   finishCashFly(cashFly(1));
   expect(view.played).toEqual(["coin", "jinnangRestored"]);
+  // 同一原计下，蜀因原计和反识破各得一次，魏只因蜀实际打出的识破得一次。
+  const snapshot = { ...read(), events: [] };
+  const board = readSeatBoard(snapshot.players, engine);
+  for (const groups of [view.cash(1).groups, readPublicActions(snapshot, engine.board, 1)]) {
+    const income = (seat: number) =>
+      groups.flatMap((group) =>
+        group.actions.flatMap((action) =>
+          seatCashEntries(seat, board, group, action, snapshot.log),
+        ),
+      );
+    expect(income(1)).toMatchObject([
+      { detail: "魏 · 兵粮寸断", amount: 15 },
+      { detail: "魏 · 识破诡计", amount: 15 },
+    ]);
+    expect(income(0)).toMatchObject([{ detail: "蜀 · 识破诡计", amount: 15 }]);
+  }
 });
 
 it("放行另批到达，处变不惊正赶上同一座城破防时留白", async () => {

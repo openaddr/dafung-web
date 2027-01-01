@@ -3,7 +3,7 @@ import type { SeatSnapshot } from "@dafung/core/protocol/seat-record";
 import type { CitySettlementReadout } from "./city-settlement";
 import { settlementCash } from "./settlement-reading";
 import type { PublicAction, PublicActionGroup } from "./public-actions";
-import type { PaymentEvent } from "./skill-income";
+import { orderedCashReceipts, skillPayment, type PaymentEvent } from "./skill-income";
 import { activeSkillById } from "@dafung/core/engine/skills";
 
 type Row = CitySettlementReadout[number];
@@ -56,9 +56,14 @@ export function seatCashEntries(
   }
   const paidRows = new Map<PaymentEvent, Row>();
   for (const row of receipts) if (row.payment) paidRows.set(row.payment, row);
-  for (const row of receipts) {
+  const card = source.kind === "jinnang" ? `${actor} · ${source.cardId}` : null;
+  // 识破、反识破与原计共用行动号。处变不惊随各自的宣布触发，原计结算仍归原出牌人。
+  let announced = card;
+  for (const [row, part] of orderedCashReceipts(receipts)) {
     switch (row.kind) {
       case "notice": {
+        if (row.response?.kind === "played")
+          announced = `${name(row.response.seat)} · ${row.response.cardId}`;
         if (group.kind === "opening" && row.seat === seat) {
           // 建都不派发通用改银。开局回执的 id 即公开日志行号，落印前不展示。
           const { amount } = log[row.id];
@@ -71,9 +76,13 @@ export function seatCashEntries(
         const { amount } = row.figure;
         if (row.cashReason === "skill") {
           if (!row.trigger) throw new Error("技能收支缺少同席触发回执");
-          const { name: skill, tileIndex, moment, loss, gain } = row.trigger;
-          const card = source.kind === "jinnang" ? `${actor} · ${source.cardId}` : null;
-          const paid = gain?.transfer?.kind === "treasureTraded" ? gain.transfer : loss?.payment;
+          const { name: skill, tileIndex, moment, gain } = row.trigger;
+          if (moment === "JinnangAnnounced") {
+            if (announced === null) throw new Error(`${skill}缺少指定本席的锦囊`);
+            add(row, amount, skill, announced);
+            break;
+          }
+          const paid = skillPayment(row.trigger);
           const payment = paid && paidRows.get(paid);
           if (paid && !payment) throw new Error(`${skill}缺少本次行动的付款明细`);
           if (payment?.kind === "trade")
@@ -131,6 +140,8 @@ export function seatCashEntries(
         break;
       }
       case "city": {
+        const payment = row.cash[part];
+        if (payment.seat !== seat) break;
         const origin =
           row.origin === "burning" && row.actorSeat !== null
             ? `${name(row.actorSeat)}施火 · 燃烧到期`
@@ -139,27 +150,24 @@ export function seatCashEntries(
               : source.kind === "skill"
                 ? `${actor} · ${activeSkillById(source.skillId).name}`
                 : row.change;
-        for (const [part, payment] of row.cash.entries()) {
-          if (payment.seat !== seat) continue;
-          const label = {
-            purchase: "购地",
-            damage: "即时奖励",
-            conquest: "攻陷奖励",
-            pool: "结算分池",
-            expansion: "开疆拓土",
-            capitalLoss: "都城失银",
-          }[payment.kind];
-          const owner = row.damage?.seat;
-          add(
-            row,
-            payment.amount,
-            label,
-            owner == null ? origin : `${origin} · ${name(owner)}守城`,
-            row.tileIndex,
-            [row],
-            part,
-          );
-        }
+        const label = {
+          purchase: "购地",
+          damage: "即时奖励",
+          conquest: "攻陷奖励",
+          pool: "结算分池",
+          expansion: "开疆拓土",
+          capitalLoss: "都城失银",
+        }[payment.kind];
+        const owner = row.damage?.seat;
+        add(
+          row,
+          payment.amount,
+          label,
+          owner == null ? origin : `${origin} · ${name(owner)}守城`,
+          row.tileIndex,
+          [row],
+          part,
+        );
         break;
       }
       case "landingCash":

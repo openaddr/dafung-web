@@ -86,13 +86,12 @@ export interface LandingCashSettlement extends CityCash {
   readonly arrival: ArrivalContext | null;
 }
 
-export interface TreasureTradeSettlement {
+export interface TreasureTradeSettlement extends Readonly<
+  Pick<TreasureTrade, "buyerSeat" | "sellerSeat" | "mode" | "price" | "fromReserve">
+> {
   readonly kind: "trade";
   readonly arrival: ArrivalContext | null;
-  readonly buyerSeat: number;
-  readonly sellerSeat: number;
   readonly treasure: TreasureRecord;
-  readonly price: number;
   readonly income: readonly { seat: number; skill: string; amount: number }[];
 }
 
@@ -171,7 +170,7 @@ export function recordTreasureTrade(
   payment: TreasureTrade,
   treasure: TreasureRecord,
 ): void {
-  const { buyerSeat, sellerSeat, turn, price } = payment;
+  const { buyerSeat, sellerSeat, turn, mode, price, fromReserve } = payment;
   // 得宝技能在交割之前派发，只将本次付款对应的技能实收随宝交付。
   const income = (cursor.readout ?? []).flatMap((row) => {
     if (row.kind !== "notice" || row.trigger?.gain?.transfer !== payment) return [];
@@ -193,7 +192,9 @@ export function recordTreasureTrade(
     buyerSeat,
     sellerSeat,
     treasure,
+    mode,
     price,
+    fromReserve,
     payment,
     income,
   });

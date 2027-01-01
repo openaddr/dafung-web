@@ -63,11 +63,15 @@ export function useJinnangRack(
     rack.focusCard(handIndex);
     setPendingFocus(null);
   }, [receipt, decisionPoint, hand, pendingFocus, myTurn, snapshot.turnNumber, canSelect]);
+  // 出牌阶段以外也能查本轮机会。只看本席公开的用计记录，同名原牌不计入。
+  const stratagem = snapshot.phase === "Playing" ? snapshot.trend?.stratagem : undefined;
   return {
     cancelJinnang,
     rack: {
       ref: handRack,
       preview: handPreview,
+      stratagemId: stratagem?.cardId,
+      stratagemUsed: stratagem?.usedSeats.includes(selfSeat),
       scope: JSON.stringify([snapshot.gameId, selfSeat, decisionPoint]),
     },
   };

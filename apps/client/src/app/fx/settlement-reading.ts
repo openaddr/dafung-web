@@ -21,19 +21,26 @@ export type StrikeAlignment =
 
 /** 退场、战报和终榜都按本次清算读债主与余银。退宝时只列同一次交涉中已完成的升级。 */
 export function bankruptcySummary(
-  { creditorSeat, sweptCash, returned }: Omit<NonNullable<PublicAction["bankruptcy"]>, "seat">,
+  {
+    creditorSeat,
+    sweptCash,
+    treasureCount,
+    returned,
+  }: Omit<NonNullable<PublicAction["bankruptcy"]>, "seat">,
   players: readonly { guohao: string }[],
   upgrade?: PublicAction["tradeUpgrade"],
 ) {
   const amount = formatMoney(sweptCash);
   const title = returned
-    ? `破产 · ${returned.name}未成交`
+    ? `破产 · ${returned.treasure.name}未成交`
     : creditorSeat === null
       ? `破产 · 余银 ${amount}归银行`
       : "破产";
   const secondary = [];
-  if (creditorSeat !== null && sweptCash > 0)
-    secondary.push(`${players[creditorSeat].guohao}收余银 ${amount}`);
+  if (creditorSeat !== null) {
+    const held = treasureCount > 0 ? `、珍宝 ${treasureCount} 件` : "";
+    secondary.push(`${players[creditorSeat].guohao}收余银 ${amount}${held}`);
+  } else if (treasureCount > 0) secondary.push(`珍宝 ${treasureCount} 件销毁`);
   if (returned && upgrade) secondary.push(upgrade.retained);
   return { title, secondary: secondary.length ? secondary.join(" · ") : undefined };
 }

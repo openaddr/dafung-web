@@ -25,7 +25,7 @@ import type { JinnangTargetChange } from "./jinnang-execution";
 import type { ExchangeDiscard } from "./jinnang-exchange";
 import type { SiegeJinnang } from "./borrow-arrows";
 import type { LandOutcomeSnapshot, PendingLand } from "./movement-flow";
-import type { TreasureVisit } from "./treasure-trade";
+import type { TreasureSaleMode, TreasureVisit } from "./treasure-trade";
 import type { GameMoment, MomentCtx } from "./timing";
 import type { FireWallRange, ReactionCardSpend, ReactionView } from "./reaction-window";
 import type { PindianRoll } from "./pindian";
@@ -309,11 +309,14 @@ export interface TreasureReservedBody {
 /** 买家认破产后，原托管珍宝归入牌堆。 */
 export interface TreasureReturnedToDeckBody {
   kind: "treasureReturnedToDeck";
+  mode: TreasureSaleMode;
   treasure: TreasureRecord;
 }
 /** 珍宝交割(escrow 托管完成:买家付清、珍宝交货——交易的最终事实)。 */
 export interface TreasureTradedBody {
   kind: "treasureTraded";
+  /** 城主获受理的报价方式。满级公道买卖没有升级回执。 */
+  mode: TreasureSaleMode;
   buyerSeat: number;
   sellerSeat: number;
   treasureId: string;
@@ -369,6 +372,8 @@ export interface PlayerBankruptBody {
   creditorSeat: number | null;
   /** 破产前实际扫走的余银，含零。仅作退场回执，余额已由 bankruptcySwept 交接。 */
   sweptCash: number;
+  /** 实际移交或销毁的持有珍宝件数。未成交的托管珍宝单独退堆。 */
+  treasureCount: number;
   discardedCardIds: string[];
 }
 /** 被动技击发(#384):时机技能经 scope/冷却/条件过滤后效果落账成功的瞬间;
@@ -730,6 +735,7 @@ const MOMENT_EVENT_FACTORIES: Partial<Record<GameMoment, MomentEventFactory>> = 
     kind: "playerBankrupt",
     creditorSeat: requireMomentField(ctx.creditorSeat, "PlayerBankrupt.creditorSeat"),
     sweptCash: requireMomentField(ctx.amount, "PlayerBankrupt.amount"),
+    treasureCount: requireMomentField(ctx.treasureCount, "PlayerBankrupt.treasureCount"),
     discardedCardIds: requireMomentField(ctx.discardedCardIds, "PlayerBankrupt.discardedCardIds"),
   }),
   JinnangAnnounced: (_g, ctx) => ({

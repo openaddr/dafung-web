@@ -17,9 +17,10 @@ import { MAP } from "../../scripts/engine-helpers";
 import type { HeadlessPlayer } from "../../scripts/headless-player";
 import { OnlineClient } from "../../scripts/online-client";
 import { createReceiptLoss } from "./receipt-loss";
-import { finishRoomCapitals, startThreeSeatRoom } from "./room-capitals";
+import { finishRoomCapitals, startHumanRoom } from "./room-capitals";
 
 export type TestRoom = Awaited<ReturnType<typeof openHeadlessTestRoom>>;
+type TestSeats = { seatCount?: 3 | 8 };
 
 /** 归座时会同步下发首帧，先让客户端接收，再绑定座位并等玩家读完摘要。 */
 export async function connectMemoryPlayer(
@@ -37,13 +38,18 @@ export async function connectMemoryPlayer(
   return wire;
 }
 
-/** 三席单机房丢回执时断开所有连接，归座仍用原房间。 */
+/** 单机房丢回执时断开所有连接，归座仍用原房间。 */
 export async function openMemoryTestRoom<Scenario>(
   prepare: (engine: GameEngine) => Scenario,
-  options?: Pick<RoomRegistryOptions, "clock">,
+  { seatCount = 3, ...options }: Pick<RoomRegistryOptions, "clock"> & TestSeats = {},
 ) {
   const registry = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, options);
-  const { engine, room, roomId: id, tokens } = await startThreeSeatRoom(registry);
+  const {
+    engine,
+    room,
+    roomId: id,
+    tokens,
+  } = await startHumanRoom(registry, seatCount, { seed: 1 });
   const connections = new SeatConnections(registry);
   const disconnect = () => connections.shutdown(room);
   const { intercept, dropNextReceipt } = createReceiptLoss(disconnect);
@@ -58,11 +64,31 @@ export async function openMemoryTestRoom<Scenario>(
   };
 }
 
+/** 三席沿用指定国号。八席与单机内存房共用国号抽取与选都顺序。 */
+async function startOnlineRoom(registry: RoomRegistry, seatCount: 3 | 8) {
+  if (seatCount === 8) return startHumanRoom(registry, seatCount, { seed: 1 });
+  const { room, token } = registry.createRoom({
+    seatCount,
+    botIdx: new Set(),
+    hostConfig: { seed: 1 },
+    guohao: "蜀",
+  });
+  const id = room.roomId;
+  const tokens = [token, registry.joinSeat(id, "吴").token, registry.joinSeat(id, "魏").token];
+  registry.setMap(id, "guanzhong", token, new Set(["guanzhong"]));
+  await registry.startGame(id, token, undefined, () => MAP);
+  const engine = await finishRoomCapitals(registry, id);
+  return { roomId: id, tokens, engine };
+}
+
 /** 测试房可控制时钟、写盘故障和回执送达，入座、裁决与恢复走房间公共入口。 */
 export async function openHeadlessTestRoom<Scenario = void>(
   guestHand: string[] = [],
   prepare?: (engine: GameEngine) => Scenario,
-  options?: Pick<RoomRegistryOptions, "decisionTimeoutMs" | "retentionWindowMs">,
+  {
+    seatCount = 3,
+    ...options
+  }: Pick<RoomRegistryOptions, "decisionTimeoutMs" | "retentionWindowMs"> & TestSeats = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "dafung-headless-"));
   let time = createClock(10_000);
@@ -90,17 +116,7 @@ export async function openHeadlessTestRoom<Scenario = void>(
     });
   };
   let registry = makeRegistry();
-  const { room, token } = registry.createRoom({
-    seatCount: 3,
-    botIdx: new Set(),
-    hostConfig: { seed: 1 },
-    guohao: "蜀",
-  });
-  const id = room.roomId;
-  const tokens = [token, registry.joinSeat(id, "吴").token, registry.joinSeat(id, "魏").token];
-  registry.setMap(id, "guanzhong", token, new Set(["guanzhong"]));
-  await registry.startGame(id, token, undefined, () => MAP);
-  const engine = await finishRoomCapitals(registry, id);
+  const { roomId: id, tokens, engine } = await startOnlineRoom(registry, seatCount);
   giveJinnang(engine, 0, ["兵粮寸断", "火烧连营", "兵粮寸断"]);
   giveJinnang(engine, 1, guestHand);
   giveJinnang(engine, 2, []);

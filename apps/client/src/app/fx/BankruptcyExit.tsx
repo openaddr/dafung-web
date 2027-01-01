@@ -1,5 +1,6 @@
 import { type CSSProperties, useLayoutEffect } from "react";
 import type { BoardPos } from "@dafung/core/engine/board";
+import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint } from "@dafung/core/engine/theme";
 import {
   CapitalFlag,
@@ -19,39 +20,87 @@ import { TILE_SCALE, cityTransform, type CityScene } from "@app/components/board
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useFxStore } from "./fxStore";
 import { FxViewport } from "./FxViewport";
+import type { BankruptcyExitEvent } from "./presentation";
+
+const BANK_WIDTH = 76;
+
+/** 银两交给银行，划去的宝石只计已销毁的持有珍宝。 */
+function BankReceipt({ sweptCash, treasureCount }: NonNullable<BankruptcyExitEvent["bank"]>) {
+  return (
+    <g fontFamily="var(--font-wenkai)" fontSize={16} dominantBaseline="central">
+      <rect x={1} y={-17} width={BANK_WIDTH - 2} height={34} rx={3} fill="var(--color-bg-deep)" />
+      <text
+        x={BANK_WIDTH / 2}
+        y={treasureCount ? -8 : 0}
+        fill="var(--color-paper)"
+        textLength={BANK_WIDTH - 6}
+        lengthAdjust="spacingAndGlyphs"
+      >
+        银行{formatMoney(sweptCash)}
+      </text>
+      {treasureCount > 0 && (
+        <g transform="translate(6 1)">
+          <path
+            d="M1 6 4 2h8l3 4-7 8zM1 6h14M5 2l3 12 3-12"
+            fill="none"
+            stroke="var(--color-gold)"
+            strokeWidth={1.5}
+          />
+          <path d="M1 15 15 1" stroke="var(--color-danger)" strokeWidth={2.5} />
+          <text x={41} y={7} fill="var(--color-danger)">
+            销毁{treasureCount}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
 
 /** 无主城没有防御条。空出的位置短留原主席印，斜划与左翼的退场印相同。 */
 function ReleasedCity({
   center,
   scale,
+  maxWidth,
+  bank,
   event,
 }: {
   center: BoardPos;
   scale: number;
+  maxWidth: number;
+  bank: BankruptcyExitEvent["bank"];
   event: NonNullable<CityScene["state"]["releasedBy"]>;
 }) {
   const unit = TILE_SCALE * scale;
-  const width = plaqueSealWidth(event.guohao);
-  const x = center.x;
-  const y = center.y + CITY_PLAQUE.y * TILE_SCALE + (CITY_PLAQUE.height + 14) * unit;
+  const seal = plaqueSealWidth(event.guohao);
+  const width = seal + (bank ? BANK_WIDTH : 0);
+  const horizontal = Math.min(1, maxWidth / width) * unit;
+  const x = center.x - (width * horizontal) / 2;
+  const y = center.y + CITY_PLAQUE.y * TILE_SCALE + (CITY_PLAQUE.height + 17) * unit;
   return (
     <FxViewport
       className="fx-released-city"
-      box={{ x: x - (width * unit) / 2, y: y - 12 * unit, width: width * unit, height: 24 * unit }}
+      box={{ x, y: y - 17 * unit, width: width * horizontal, height: 34 * unit }}
     >
-      <g transform={`translate(${x} ${y}) scale(${unit})`} textAnchor="middle">
-        <g className="city-bankrupt-seal">
-          <PlaqueSeal
-            guohao={event.guohao}
-            width={width}
-            seat={playerSealPaint(event.colorIndex)}
+      <g transform={`translate(${x} ${y}) scale(${horizontal} ${unit})`} textAnchor="middle">
+        <g transform={`translate(${seal / 2} 0)`}>
+          <g className="city-bankrupt-seal">
+            <PlaqueSeal
+              guohao={event.guohao}
+              width={seal}
+              seat={playerSealPaint(event.colorIndex)}
+            />
+          </g>
+          <path
+            d={`M${1 - seal / 2} 9L${seal / 2 - 1} -9`}
+            stroke="var(--color-danger)"
+            strokeWidth={3}
           />
         </g>
-        <path
-          d={`M${1 - width / 2} 9L${width / 2 - 1} -9`}
-          stroke="var(--color-danger)"
-          strokeWidth={3}
-        />
+        {bank && (
+          <g transform={`translate(${seal} 0)`}>
+            <BankReceipt {...bank} />
+          </g>
+        )}
       </g>
     </FxViewport>
   );
@@ -107,13 +156,15 @@ export function BankruptcyExit({
   cities: readonly CityScene[];
 }) {
   const exit = useFxStore((s) => s.bankruptcyExit);
+  const released = useFxStore((s) => s.releasedCities);
   const reduced = usePrefersReducedMotion();
   useLayoutEffect(() => {
     if (reduced && exit !== null) exit.finish();
   }, [exit, reduced]);
   if (!layout.projection) return null;
   const { centers, fit: view } = layout;
-  const { scale } = layout.projection.plaque;
+  const { scale, width } = layout.projection.plaque;
+  // 银行清算只在原都城记一次。与退场印共用同一笔事件和截止，减动时也静留。
   const seals = cities.map(
     ({ state: { releasedBy }, tile }) =>
       releasedBy && (
@@ -121,6 +172,11 @@ export function BankruptcyExit({
           key={tile.index}
           center={centers[tile.index]}
           scale={scale}
+          maxWidth={width}
+          bank={
+            released.find(({ event }) => event === releasedBy && event.capitalIndex === tile.index)
+              ?.event.bank
+          }
           event={releasedBy}
         />
       ),

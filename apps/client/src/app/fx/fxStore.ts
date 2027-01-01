@@ -3,7 +3,7 @@
 import type { BoardAnchor } from "@app/components/board/board-viewport";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { HandDraws } from "./hand-draw";
-import { CASH_FEEDBACK_MS, CashReveals, type CashShift } from "./cash-lead";
+import { CASH_FEEDBACK_MS, CashReveals, type SeatCashReceipt } from "./cash-lead";
 import { PlaybackProgress, type PlaybackState } from "./playback-progress";
 import { AttackMotion, siegeFocus, type AttackBeat } from "./attack-motion";
 import {
@@ -335,7 +335,10 @@ function keepSiegeResults(set: StoreApi<FxState>["setState"], frame: StrikeFrame
 interface FxState extends TimedQueues, PlaybackState {
   playback: PlaybackProgress;
   /** 收印后仍记住已交棒的回合，避免读屏换回同一手的国号。 */
-  turnOpening: { event: TurnOpeningEvent; display: "motion" | "still" | "dismissed" } | null;
+  turnOpening: {
+    event: TurnOpeningEvent;
+    display: "motion" | "still" | "dismissed" | "muted";
+  } | null;
   showTurnOpening(event: TurnOpeningEvent): void;
   retireTurnOpening(event: TurnOpeningEvent): void;
   handDraws: HandDraws;
@@ -349,7 +352,7 @@ interface FxState extends TimedQueues, PlaybackState {
   alignCapitals(): void;
   /** 只在追平或恢复时切换。数字补间和增减浮标共用同一笔校准后的起算余额。 */
   cashBaselineId: number;
-  cashShifts: Map<number, CashShift[]>;
+  cashReceipts: Map<number, SeatCashReceipt[]>;
   resetCashBaseline(alignedTurn?: number): void;
   /** 最近一次交接的横征分项。由各席的原位浮标按回执身份消费一次。 */
   levyReceipts: LevyPayment["receipts"];
@@ -571,7 +574,7 @@ function emptyFx() {
     pendingSeatChanges: [],
     handDraws: new HandDraws(),
     cashBaselineId: 0,
-    cashShifts: new Map(),
+    cashReceipts: new Map(),
     levyReceipts: new Map(),
     coinRains: [],
     seals: [],
@@ -616,7 +619,10 @@ export const useFxStore = create<FxState>()(
     },
     retireTurnOpening(event) {
       const { turnOpening } = get();
-      if (turnOpening?.event === event && turnOpening.display !== "dismissed")
+      if (
+        turnOpening?.event === event &&
+        (turnOpening.display === "motion" || turnOpening.display === "still")
+      )
         set({ turnOpening: { event, display: "dismissed" } });
     },
     playback: new PlaybackProgress(get, set, (changed) =>
@@ -639,12 +645,12 @@ export const useFxStore = create<FxState>()(
       set({ capitals: null, seals: seals.filter((seal) => seal.char !== "筑") });
     },
     resetCashBaseline(alignedTurn) {
-      // 摘要恢复没有新到账。吸附则沿用本回合已经按进度揭晓的转折，未收齐的守城收益仍待末城。
+      // 摘要恢复没有新到账。吸附则沿用本回合已经按进度揭晓的收付，未收齐的守城收益仍待末城。
       if (alignedTurn === undefined) cashReveals = new CashReveals();
-      const cashShifts = new Map(
-        [...get().cashShifts].filter(([, entries]) => entries[0].turn === alignedTurn),
+      const cashReceipts = new Map(
+        [...get().cashReceipts].filter(([, entries]) => entries[0].turn === alignedTurn),
       );
-      set({ cashBaselineId: nextId++, levyReceipts: new Map(), cashShifts });
+      set({ cashBaselineId: nextId++, levyReceipts: new Map(), cashReceipts });
     },
     showLevy({ receipts, bonuses }) {
       set({ levyReceipts: receipts });
@@ -870,13 +876,23 @@ export const useFxStore = create<FxState>()(
       if (mode === "input" || mode === "reduce") pendingRestore.finish();
       else pendingRestore.clear();
       strikeAbort.abort();
+      // 亮牌时原牌已经出队。此刻开启减动，仍须指向同一击的公开目标，不重播入叠。
+      const targetCard =
+        mode === "reduce" &&
+        !cue &&
+        !latest &&
+        strike.frame?.stage === "card" &&
+        publicCards?.strike === strike.frame.strike
+          ? publicCards
+          : cue;
       // 守城收益与攻城终判各自留存，掷骰后跟着归账也不能复现前一张作废牌。
       const frame: StrikeFrame | null =
         clear || (snap && !mode.keepStrike) || (cue && directLevy(cue.table))
           ? null
-          : cue?.strike &&
-              (cue.table.stage === "waiting" || confirmedFireWall(cue.table)?.ids.length === 0)
-            ? { strike: cue.strike, stage: "target", loss: null, aligned: true }
+          : targetCard?.strike &&
+              (targetCard.table.stage === "waiting" ||
+                confirmedFireWall(targetCard.table)?.ids.length === 0)
+            ? { strike: targetCard.strike, stage: "target", loss: null, aligned: true }
             : latest
               ? { ...finalStrikeFrame(latest), aligned: true }
               : strike.frame === null
@@ -1380,25 +1396,25 @@ function revealCash(state: FxState) {
     strike: playback,
     pendingSeatChanges: changes,
     pendingSupplies: supplies,
-    cashShifts,
+    cashReceipts,
   } = state;
-  const next = cashReveals.reveal({ progress, playback, changes, supplies }, cashShifts);
-  if (next === cashShifts) return;
-  useFxStore.setState({ cashShifts: next });
+  const next = cashReveals.reveal({ progress, playback, changes, supplies }, cashReceipts);
+  if (next === cashReceipts) return;
+  useFxStore.setState({ cashReceipts: next });
   for (const [seat, entry] of next) {
-    const prior = cashShifts.get(seat);
+    const prior = cashReceipts.get(seat);
     if (entry === prior) continue;
     const arrivals = new Set(entry.filter((item) => !prior?.includes(item)));
     expireAfter(() => {
-      const { cashShifts } = useFxStore.getState();
-      const active = cashShifts.get(seat);
+      const { cashReceipts } = useFxStore.getState();
+      const active = cashReceipts.get(seat);
       if (!active) return;
       const visible = active.filter((item) => !arrivals.has(item));
       if (visible.length === active.length) return;
-      const rest = new Map(cashShifts);
+      const rest = new Map(cashReceipts);
       if (visible.length) rest.set(seat, visible);
       else rest.delete(seat);
-      useFxStore.setState({ cashShifts: rest });
+      useFxStore.setState({ cashReceipts: rest });
     }, CASH_FEEDBACK_MS);
   }
 }

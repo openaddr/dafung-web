@@ -3,10 +3,11 @@ import { visibleActions, visibleStrikeAction } from "@app/fx/action-visibility";
 import { useFxStore } from "@app/fx/fxStore";
 import { liveTurnGroups } from "@app/fx/public-actions";
 import { formatCashChange, formatMoney } from "@dafung/core/engine/money";
+import { TREASURE_TRADE_LABELS } from "@dafung/core/engine/treasure-trade";
 import type { BoardSeat, SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { CityInspectionContext } from "./city-inspection";
 import { MatchSeal } from "./MatchHeading";
-import { tradeResult, type BoardTrade } from "./TreasureTransfer";
+import { TradeModeMark, tradeResult, type BoardTrade } from "./TreasureTransfer";
 
 type CityTrade =
   | BoardTrade
@@ -35,9 +36,9 @@ export function CityTrades({
     for (const action of group.actions) {
       if (action.visit?.tileIndex !== city.tile.index) continue;
       const visible = visibleStrikeAction(action, playback, progress?.seq);
-      const trade = tradeResult(visible);
+      const trade = tradeResult(visible, playback, progress?.seq);
       if (trade) rows.push({ id: action.id, turn: action.visit.turn, trade });
-      // 挂债时由托管行交代升级。清偿后到铜钱抵达前，只保留已揭晓的升级。
+      // 货款起飞前只列已揭晓的升级，挂债时合入托管行。
       else if (visible.tradeUpgrade && !(pendingTrade && action.visit.turn === turn))
         rows.push({
           id: action.id,
@@ -69,6 +70,20 @@ export function CityTrades({
                 <MatchSeal player={seats[trade.buyerSeat]} />
               </span>
             </p>
+            {"mode" in trade && (
+              <p className="trade-mode-title text-gold">
+                <TradeModeMark mode={trade.mode} />
+                {TREASURE_TRADE_LABELS[trade.mode]}
+                {trade.kind === "paid" && !trade.fromReserve && " · 直接付清"}
+              </p>
+            )}
+            {"saleProceeds" in trade && trade.saleProceeds > 0 && (
+              <p>
+                {seats[trade.buyerSeat].guohao}变卖{" "}
+                <span className="text-money">{formatCashChange(trade.saleProceeds)}</span>
+                {trade.kind === "paid" && " · 付清"}
+              </p>
+            )}
             {trade.kind === "waiting" && <p>等待城主答复</p>}
             {trade.kind === "refused" && <p>城主拒售</p>}
             {trade.kind === "reserved" && (
@@ -76,16 +91,26 @@ export function CityTrades({
                 {trade.treasure.name}托管中 · 访客待付 {formatMoney(trade.price)}
               </p>
             )}
+            {trade.kind === "paying" && (
+              <p>
+                货款 {formatMoney(trade.price)} 在途 · {trade.treasure.name}待交割
+              </p>
+            )}
             {trade.kind === "paid" && (
               <>
                 <p>
-                  {trade.fromReserve ? "变卖后付清" : "直接付清"} · {seats[trade.buyerSeat].guohao}
-                  得{trade.treasure.name}
+                  {seats[trade.buyerSeat].guohao}得{trade.treasure.name}
                 </p>
                 <p>
                   {seats[trade.sellerSeat].guohao}收货款{" "}
                   <span className="text-money">{formatCashChange(trade.price)}</span>
                 </p>
+                {[...trade.income, ...trade.lossIncome].map(({ seat, skill, amount }) => (
+                  <p key={`${seat}/${skill}`}>
+                    {seats[seat].guohao}
+                    {skill} <span className="text-money">{formatCashChange(amount)}</span>
+                  </p>
+                ))}
               </>
             )}
             {trade.kind === "returned" && (
@@ -94,12 +119,16 @@ export function CityTrades({
                   {seats[trade.buyerSeat].guohao}破产 · {trade.treasure.name}未成交，退回牌堆
                 </p>
                 <p>
+                  {seats[trade.sellerSeat].guohao}收余银{" "}
                   {trade.sweptCash === 0 ? (
-                    "清算无余银"
+                    formatMoney(0)
                   ) : (
+                    <span className="text-money">{formatCashChange(trade.sweptCash)}</span>
+                  )}
+                  {trade.treasureCount > 0 && (
                     <>
-                      {seats[trade.sellerSeat].guohao}收余银{" "}
-                      <span className="text-money">{formatCashChange(trade.sweptCash)}</span>
+                      {" "}
+                      · 珍宝 <span className="text-money">+{trade.treasureCount} 件</span>
                     </>
                   )}
                 </p>

@@ -491,6 +491,36 @@ it("终榜首触无 click 可进退统计和再战，迟到点击不多退一层
   expect(useGameStore.getState().screen).toBe("setup");
 });
 
+it("富甲天下开赛时，预告轮尚未飞抵的都城补给不算本场净减", async () => {
+  const engine = seedEngine(["魏", "蜀"], 1417);
+  armPhase(engine, { activeIndex: 0, round: 7, turnNumber: 14, turnPhase: "Roll" });
+  armFirstTrend(engine, "富甲天下");
+  placePlayer(
+    engine,
+    0,
+    (engine.players[0].capitalIndex + engine.board.count - 1) % engine.board.count,
+  );
+  pinDice(engine, "march", [1]);
+  const controller = mount(engine);
+  const balance = engine.players[0].cash;
+  await act(async () => {
+    expect(engine.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    controller.playDuelBatch(0);
+  });
+  const score = () => find(TESTIDS.worldTrend)!.getAttribute("aria-label");
+  expect(find(TESTIDS.seatCash(0))!.textContent).toBe(String(balance));
+  expect(score()).toContain("本席第 1 名，现金持平");
+  press(TESTIDS.worldTrend);
+  await clock.settle();
+  const sheet = () => find(TESTIDS.trendStandings, document)!.textContent;
+  expect(sheet()).not.toContain(`${balance + 1000} 两`);
+  changeMotion("reduce");
+  await clock.settle();
+  expect(find(TESTIDS.seatCash(0))!.textContent).toBe(String(balance + 1000));
+  expect(score()).toContain("本席第 1 名，现金持平");
+  expect(sheet()).toContain(`${balance + 1000} 两`);
+});
+
 it("归座终榜保留同轮领奖记录，撤下富甲天下后可直接进退对局统计", () => {
   using back = androidBack();
   const engine = seedEngine(["魏", "蜀"]);
@@ -1058,6 +1088,28 @@ async function arriveLevy(seat: number) {
   await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
 }
 
+it("富甲天下一笔横征按实收同时揭晓三席变分和暂时名次", async () => {
+  const engine = seedEngine(["魏", "蜀", "吴"]);
+  armPhase(engine, { activeIndex: (engine.roundAnchor + 2) % 3, round: 7, turnNumber: 21 });
+  armFirstTrend(engine, "富甲天下");
+  setCash(engine, 0, 6);
+  finishTurn(engine);
+  armPhase(engine, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  for (const seat of engine.players.keys())
+    giveJinnang(engine, seat, seat === 1 ? ["横征暴敛"] : []);
+  const controller = mount(engine);
+  const score = () => find(TESTIDS.worldTrend)!.getAttribute("aria-label");
+  await act(async () => {
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+    controller.playDuelBatch(0);
+  });
+  expect(score()).toContain("本席第 1 名，现金持平");
+  await arriveLevy(1);
+  expect(score()).toContain("蜀+26 两，第 1 名");
+  expect(score()).toContain("魏−6 两，第 2 名");
+  expect(score()).toContain("吴−20 两，第 3 名");
+});
+
 it("横征后回前台立即显示实收，断线期间再出牌只校准余额，不补浮标或起签", async () => {
   const engine = seedEngine(["魏", "蜀"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -1129,7 +1181,7 @@ it("横征实付让出领跑，到账才达标，反向征收跌回线下，实�
   expect(float()).toBe("−20 两+20 两");
 });
 
-it("减动八席横征，第三席停靠时上沿保住决策席的长款方向，下沿先报同额中靠前的大笔实付", async () => {
+it("减动八席横征，狭窄两端保留决策席实收和同端大笔实付，滚回接续原账", async () => {
   changeMotion("reduce");
   const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
@@ -1139,7 +1191,7 @@ it("减动八席横征，第三席停靠时上沿保住决策席的长款方向�
   const controller = mount(engine);
   const rail = find(TESTIDS.seatRail)!;
   Object.defineProperties(rail, { clientHeight: { value: 120 }, scrollHeight: { value: 320 } });
-  // happy-dom 不排版，棋子左侧只够完整显示两位数，底沿有城匾。只核对公开结果的取舍。
+  // happy-dom 不排版，棋子左侧只够每行一席，底沿有城匾。只核对公开结果的取舍。
   host.querySelector("#board-wrap")!.getBoundingClientRect = () => new DOMRect(0, 0, 220, 120);
   host.querySelector(".bv-pawn")!.getBoundingClientRect = () => new DOMRect(55, 0, 165, 120);
   host.querySelector("#bv-tiles [data-tile]")!.getBoundingClientRect = () =>
@@ -1150,7 +1202,8 @@ it("减动八席横征，第三席停靠时上沿保住决策席的长款方向�
   ) {
     const edge = this.closest(".seat-edge-receipts");
     if (!edge) return measure.call(this);
-    const width = Math.max(1, this.textContent.length) * 8;
+    const width =
+      (this.hasAttribute("data-principal") ? this.dataset.principal! : this.textContent).length * 8;
     return new DOMRect(0, edge.classList.contains("below") ? 104 : 0, width, 16);
   });
   const scroll = (top: number) =>
@@ -1167,46 +1220,67 @@ it("减动八席横征，第三席停靠时上沿保住决策席的长款方向�
   const note = (seat: number) => find(TESTIDS.seatEdgeReceipt(seat))!;
   expect(note(0).style.visibility).toBe("visible");
   expect(note(0).dataset.decision).toBe("当前行动");
-  expect(note(0).dataset.signal).toBe("+");
-  expect(note(0).textContent).toBe("魏+126 两");
+  expect(note(1).style.visibility).toBe("visible");
+  expect(note(0).textContent).toBe("魏+126");
+  expect(note(1).textContent).toBe("蜀−20");
   expect(note(6).style.visibility).toBe("visible");
-  expect(note(6).dataset.signal).toBeUndefined();
-  expect(note(6).textContent).toBe("楚−20 两");
-  for (const seat of [5, 7]) expect(note(seat).style.visibility).toBe("hidden");
+  expect(note(6).textContent).toBe("楚−20");
+  expect(note(7).style.visibility).toBe("visible");
+  expect(note(7).textContent).toBe("秦−20");
+  expect(note(5).style.visibility).toBe("hidden");
+  const paid = engine.players.map(({ cash }) => String(cash));
+  // 下一计进入限时待答，不再扣一遍，上一计仍按原席短留。
+  armPhase(engine, { activeIndex: 3, turnPhase: "AwaitingJinnang" });
+  giveJinnang(engine, 0, ["识破诡计"]);
+  giveJinnang(engine, 3, ["横征暴敛"]);
+  act(() => controller.resync());
+  await act(async () => {
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+    controller.playDuelBatch(8000);
+  });
+  expect(note(0).dataset.decision).toBe("待答");
+  expect(note(0).textContent).toBe("魏+126");
+  expect(paid.map((_, seat) => find(TESTIDS.seatCash(seat))!.textContent)).toEqual(paid);
   expect(rail.scrollTop).toBe(80);
   scroll(0);
   expect(find(TESTIDS.seatEdgeReceipt(0)) === null).toBe(true);
   expect(find(TESTIDS.seatSelf)!.querySelector('[role="status"]')!.textContent).toBe("+126 两");
 });
 
-it("减动八席屏外收款并列领跑，归座保留手动阅读位置，总览可查差额", async () => {
+it("减动八席最近两席同额追赶，一席在屏外追平，归座保留原位和另一席的差额", async () => {
   changeMotion("reduce");
   const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"], 1416, 22000);
   armPhase(engine, { activeIndex: 7, turnPhase: "AwaitingJinnang" });
   for (const seat of engine.players.keys())
     giveJinnang(engine, seat, seat === 7 ? ["横征暴敛"] : []);
   setCash(engine, 0, 21920);
+  setCash(engine, 6, 21760);
   setCash(engine, 7, 21760);
   const controller = mount(engine);
   const rail = find(TESTIDS.seatRail)!;
   Object.defineProperties(rail, { clientHeight: { value: 280 }, scrollHeight: { value: 320 } });
   act(() => rail.dispatchEvent(new Event("scroll")));
   const edge = () => find(TESTIDS.seatEdgeLead(7));
-  expect(edge()).toBeNull();
+  const progress = (seat: number) => find(TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
+  for (const seat of [6, 7]) expect(progress(seat)).toContain("距领跑还差 160 两");
+  expect(edge()?.textContent).toBe("秦160");
   await act(async () => {
     engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
     controller.playDuelBatch(0);
   });
   expect(rail.scrollTop).toBe(0);
-  expect(edge()?.textContent).toBe("秦");
-  expect(find(TESTIDS.seatEdgeReceipt(7))?.textContent).toBe("秦+140 两");
+  const payment = find(TESTIDS.seatEdgeReceipt(7))!;
+  expect(payment.textContent).toBe("秦+140");
+  expect(payment.dataset.cashShift).toBe("tie");
+  expect(edge()).toBeNull();
   expect(find(TESTIDS.seatLocate(7))!.getAttribute("aria-description")).toContain(
     "横征暴敛 +140 两，魏、秦并列领跑",
   );
   act(() => controller.resync(true));
+  expect(edge()?.textContent).toBe("秦100");
+  expect(progress(6)).toContain("距领跑还差 160 两");
   for (const seat of [0, 7]) {
-    const reading = find(TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
-    expect(reading).toContain("目标身价 22000 两，还差 100 两，并列领跑");
+    expect(progress(seat)).toContain("目标身价 22000 两，还差 100 两，并列领跑");
   }
   expect(rail.scrollTop).toBe(0);
   act(() => {
@@ -1306,28 +1380,42 @@ it.each([
   },
 );
 
-it("同席补给越线后再领守城收益，减动保留实际越线款，归座不再提示", async () => {
-  changeMotion("reduce");
-  const engine = capitalDuel(0, false);
-  grantIncomeCity(engine, 0, "县");
-  setCash(engine, 1, 15075);
-  const controller = mount(engine);
-  await act(async () => {
-    engine.submitCommand({ type: "rollAndMove" });
-    controller.playDuelBatch(8000);
-  });
-  const note = () => find(TESTIDS.seatLocate(0))!.getAttribute("aria-description");
-  expect(find(TESTIDS.seatCash(0))!.textContent).toBe("15075");
-  expect(find(TESTIDS.seatSelf)!.textContent).toContain("+1000 两+75 两");
-  expect(note()).toContain("都城补给 +1000 两，达标待结算，现金 15000 两");
-  expect(note()).toContain("守城收益 +75 两，魏、蜀并列领跑");
-  const before = note();
-  await act(async () => root!.render(<GameScreen key="重挂" />));
-  expect(note()).toBe(before);
-  act(() => controller.resync(true));
-  expect(note()).not.toContain("都城补给");
-  expect(find(TESTIDS.seatLocate(0))!.getAttribute("aria-label")).toContain("并列领跑");
-});
+it.each(["补给", "守城收益"])(
+  "同席补给与守城收益，%s达标，减动和决胜待答时保留两笔",
+  async (crossing) => {
+    changeMotion("reduce");
+    const engine = capitalDuel(0, false);
+    grantIncomeCity(engine, 0, "县");
+    const total = crossing === "补给" ? 15075 : 15000;
+    setCash(engine, 0, total - 1075);
+    setCash(engine, 1, total);
+    const controller = mount(engine);
+    await act(async () => {
+      engine.submitCommand({ type: "rollAndMove" });
+      controller.playDuelBatch(8000);
+    });
+    const note = () => find(TESTIDS.seatLocate(0))!.getAttribute("aria-description");
+    expect(controller.seatView.snapshot.turnPhase).toBe("AwaitingReaction");
+    expect(find(TESTIDS.seatCash(0))!.textContent).toBe(String(total));
+    expect(find(TESTIDS.seatSelf)!.textContent).toContain("+1000 两+75 两");
+    expect(note()).toContain(
+      crossing === "补给"
+        ? "都城补给 +1000 两，达标待结算，现金 15000 两"
+        : "都城补给 +1000 两，现金 14925 两",
+    );
+    expect(note()).toContain(
+      crossing === "补给"
+        ? "守城收益 +75 两，魏、蜀并列领跑"
+        : "守城收益 +75 两，达标待结算，魏、蜀并列领跑",
+    );
+    const before = note();
+    await act(async () => root!.render(<GameScreen key="重挂" />));
+    expect(note()).toBe(before);
+    act(() => controller.resync(true));
+    expect(note()).not.toContain("都城补给");
+    expect(find(TESTIDS.seatLocate(0))!.getAttribute("aria-label")).toContain("并列领跑");
+  },
+);
 
 it("回都途中可立即应答决胜，零防都城抵达才恢复，补给后再结守城收益", async () => {
   const engine = capitalDuel(0, true);

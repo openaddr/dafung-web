@@ -1,14 +1,54 @@
 // 组件收口：菜单与玩家详情使用 Base UI Button。只有两处完整触区都足够时才移到左缺口两端。
 import { Button } from "@base-ui/react/button";
-import type { ReactElement, ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import type { BoardSeat } from "@dafung/core/protocol/seat-queries";
-import { useDialogAccessoryHost, useGameDialogOpen } from "@app/hooks/dialog-stack";
+import {
+  hasOpenGameDialog,
+  useDialogAccessoryHost,
+  useGameDialogOpen,
+} from "@app/hooks/dialog-stack";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
-import type { NextStep } from "./decision-status";
+import { submissionStatus, type DecisionReceipt, type NextStep } from "./decision-status";
 import { TESTIDS } from "./testids";
+
+export function missingFocus() {
+  const current = document.activeElement;
+  return (
+    current === null ||
+    current === document.body ||
+    current.closest("[hidden], [inert], :disabled") !== null
+  );
+}
+
+/** 原操作已撤下时才回到当前页。保留应答、查阅和有效草选各自恢复的焦点。 */
+export function focusResourceTab(panel: HTMLElement) {
+  if (!panel.isConnected || !missingFocus() || hasOpenGameDialog()) return;
+  const selected = panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  if (selected && !selected.closest("[hidden], [inert]")) selected.focus({ preventScroll: true });
+}
+
+/** 临时抉择接在应答之后时，先读题头。交还操作时先让原查阅处还焦。 */
+export function useDecisionHeading(
+  layout: RefObject<HTMLDivElement | null>,
+  point: string | null,
+  suspended: boolean,
+) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const occupied = useRef(false);
+  useLayoutEffect(() => {
+    if (point !== null && missingFocus() && !hasOpenGameDialog())
+      heading.current!.focus({ preventScroll: true });
+    if (occupied.current && !suspended) {
+      const panel = layout.current!.querySelector<HTMLElement>(".match-panel")!;
+      queueMicrotask(() => focusResourceTab(panel));
+    }
+    occupied.current = suspended;
+  }, [layout, point, suspended]);
+  return heading;
+}
 
 interface MatchHeadingProps {
   children?: ReactNode;
@@ -140,12 +180,26 @@ export function MatchHeading({
   );
 }
 
+/** 应答区、右翼抉择和卷轴的回执原位替换题名，读屏保留后续状态。 */
+export function SubmissionStatus({ receipt }: { receipt: NonNullable<DecisionReceipt> }) {
+  const { label, suffix } = submissionStatus(receipt);
+  return (
+    <span className="decision-receipt" data-receipt={receipt}>
+      {label}
+      <span className="sr-only">{suffix}</span>
+    </span>
+  );
+}
+
 /** 复用题头尚未被操作占用的空间，读屏由常驻沙盘实时区统一负责。 */
 export function DecisionProgress({ step }: { step: NextStep | null }) {
   if (step === null || step.label === null) return null;
   return (
     <span className="match-waiting" data-testid={TESTIDS.decisionProgress}>
-      <span>{step.label}</span>
+      <span className={step.receipt && "decision-receipt"} data-receipt={step.receipt}>
+        {step.confirmation && <span className="sr-only">{step.confirmation}</span>}
+        {step.label}
+      </span>
       {step.detail && <span>{step.detail}</span>}
     </span>
   );

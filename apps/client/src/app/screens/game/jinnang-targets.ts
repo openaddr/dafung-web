@@ -12,7 +12,9 @@ import {
   skillCityTargets,
   type ChoiceOption,
 } from "@dafung/core/engine/choices";
-import { jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
+import { CITY_JINNANG_RANGE, jinnangCardOf, playedCardId } from "@dafung/core/engine/jinnang";
+import { ramRange } from "@dafung/core/engine/trend-range";
+import type { RamApproach } from "@app/components/board/city-scene";
 import { activeSkillById } from "@dafung/core/engine/skills";
 import type { BoardSeat, SeatBoard, SeatBoardMap } from "@dafung/core/protocol/seat-queries";
 import type { SeatView } from "@app/store/gameStore";
@@ -43,6 +45,7 @@ interface JinnangPreview {
   scope?: JinnangScope;
   previewPawns?: ReadonlySet<string>;
   cityReadoutTiles?: ReadonlySet<number>;
+  ramApproaches?: ReadonlyMap<number, RamApproach>;
   fireWallPreview?: {
     sourceTileIndex: number;
     own: ReadonlySet<number>;
@@ -75,7 +78,10 @@ export function jinnangPreview(
       result.cashAfter.every((cash, seat) => cash === seatBoard.seats[seat].cash)
     )
       return;
-    const cityAttacks = cityAttackPreviews(result.cities, seatBoard, seat);
+    const cityAttacks = cityAttackPreviews(result.cities, seatBoard, seat, {
+      ...cityAttackDamage(attack, snapshot.trend),
+      bonus: snapshot.cityDamageBonus,
+    });
     return { sourceTileIndex, seatBoard, result, cityAttacks };
   };
   const cityObject = (id: number) => {
@@ -168,7 +174,24 @@ export function jinnangPreview(
       available === undefined
         ? ownedJinnangCityTargets(publicBoard, seat, effect).map(({ tileIndex }) => tileIndex)
         : available;
-    return cityPreview(ids, effect.kind === "cityDamage" ? effect : undefined);
+    const preview = cityPreview(ids, effect.kind === "cityDamage" ? effect : undefined);
+    if (
+      effect.kind === "cityDamage" &&
+      effect.range === "ram" &&
+      ramRange(snapshot.trend) > CITY_JINNANG_RANGE
+    ) {
+      // 只给本席确实可攻的远城标出额外一段。沿最短路向前或向后绕过首格。
+      const origin = snapshot.players[seat].position;
+      const roads = new Map<number, RamApproach>();
+      for (const id of ids) {
+        const distance = board.distance(origin, id);
+        if (distance <= CITY_JINNANG_RANGE) continue;
+        const direction = board.forwardDistance(origin, id) === distance ? 1 : -1;
+        roads.set(id, { from: board.at(id - direction).index, distance });
+      }
+      preview.ramApproaches = roads;
+    }
+    return preview;
   }
   if (targetDomain === "one" || selectedOption?.levy !== undefined) {
     const levy = selectedOption?.levy;

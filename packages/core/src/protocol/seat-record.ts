@@ -8,7 +8,7 @@ import type { MatchStatistics } from "../engine/match-statistics";
 import type { PendingActiveSkill, PendingJinnang } from "../engine/jinnang-execution";
 import type { LogEvent } from "../engine/model";
 import type { LandOutcomeSnapshot, PendingLand } from "../engine/movement-flow";
-import type { TreasureVisit } from "../engine/treasure-trade";
+import type { TreasureSaleMode, TreasureVisit } from "../engine/treasure-trade";
 import type { PublicPlayerRecord } from "../engine/player-record";
 import type { ReactionAnswer, ReactionView } from "../engine/reaction-window";
 import type { PublicTrend } from "../engine/world-trend";
@@ -42,6 +42,11 @@ export interface SeatDecisionDetails {
   choices: ChoiceOption[];
 }
 
+/** 仅在报价受理、珍宝离开卖家后公开。普通欠款没有交易标的和报价方式。 */
+type ReservedTreasure =
+  | { reservedTreasureId: string; mode: TreasureSaleMode }
+  | { reservedTreasureId: null; mode: null };
+
 /** 权威拍终点的相位、归属和公开抉择上下文，随摘要和事件批推进。 */
 export interface SeatProgress {
   phase: EnginePhase;
@@ -54,12 +59,12 @@ export interface SeatProgress {
   currentDraftIndex: number;
   offeredCapitals: number[];
   pendingLand: PendingLand | null;
-  pendingDebt: {
-    amount: number;
-    creditor: string | null;
-    /** 已公开离开卖家的托管物。普通欠款没有交易标的。 */
-    reservedTreasureId: string | null;
-  } | null;
+  pendingDebt:
+    | (ReservedTreasure & {
+        amount: number;
+        creditor: string | null;
+      })
+    | null;
   treasureVisitor: TreasureVisit | null;
   lastLandOutcome: LandOutcomeSnapshot | null;
 }

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { GameController } from "@app/controllers/controller";
-import { useDialogStackSlot } from "@app/hooks/dialog-stack";
+import { useDialogAccessoryHost, useDialogStackSlot } from "@app/hooks/dialog-stack";
 import { HintBar } from "@app/screens/shared/HintBar";
 import { useGameStore, type SeatAction, type SeatView } from "@app/store/gameStore";
 import { ReactionReading } from "./ActionBar";
@@ -11,6 +12,18 @@ import { ReactionEntry, useReactionExpired } from "./ReactionCountdown";
 import { useReactionPlay } from "./reaction-play";
 import { useReactionRack } from "./reaction-rack";
 import type { DecisionReceipt } from "./decision-status";
+import { SubmissionStatus } from "./MatchHeading";
+
+/** 卷轴展开时把错误交给顶层操作区，暂收后仍在沙盘上可见。 */
+function DecisionError({ reason, hasEntry }: { reason: string; hasEntry: boolean }) {
+  const host = useDialogAccessoryHost();
+  if (host !== null && !hasEntry) return createPortal(<div role="alert">{reason}</div>, host);
+  return (
+    <div role="alert">
+      <HintBar hint={reason} overlayTopClass="top-2 z-10" />
+    </div>
+  );
+}
 
 /** 应答牌架与暂收入口共用同一窗号。提交后继续占用右栏直到回执与局面相符。 */
 export function useReactionResponse(
@@ -100,6 +113,8 @@ export function useReactionResponse(
   const reading = useRef<HTMLDivElement>(null);
   const responsePanel = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  // 题头与查阅入口共用本席的问询标记，暂收、切换查阅与同窗归座不再插话。
+  const announcedScope = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (reactionScope === null && !awaitingReceipt) setResponse(null);
   }, [reactionScope, awaitingReceipt]);
@@ -108,9 +123,11 @@ export function useReactionResponse(
   }, [reactionScope]);
   useLayoutEffect(() => {
     // 同窗暂收后牌架先恢复有效牌位。仅在新窗或没有原牌位时从公告读起。
-    if (!responding || responsePanel.current!.contains(document.activeElement)) return;
+    if (!responding) return;
+    announcedScope.current = reactionScope;
+    if (responsePanel.current!.contains(document.activeElement)) return;
     title.current!.focus({ preventScroll: true });
-  }, [responding, responseKey]);
+  }, [responding, responseKey, reactionScope]);
   useDialogStackSlot(responding && reactionVisible, false, () => {
     if (reactionLocked || !controller.interactive) return;
     minimizeReaction();
@@ -143,6 +160,7 @@ export function useReactionResponse(
     entry: showReactionEntry ? (
       <ReactionEntry
         scope={reactionScope}
+        announcedScope={announcedScope}
         actor={reaction.notice.actor}
         subject={reaction.notice.subject}
         deadlineAt={reaction.deadlineAt}
@@ -152,7 +170,14 @@ export function useReactionResponse(
         onPress={openReaction}
       />
     ) : null,
-    hint: !responding && <HintBar hint={hint} level={hintLevel} overlayTopClass="top-2 z-10" />,
+    hint:
+      !responding &&
+      hint !== null &&
+      (hintLevel === "error" ? (
+        <DecisionError reason={hint} hasEntry={showReactionEntry} />
+      ) : (
+        <HintBar hint={hint} level={hintLevel} overlayTopClass="top-2 z-10" />
+      )),
     actions: responding ? (
       <ReactionBanner
         key={responseKey}
@@ -161,11 +186,12 @@ export function useReactionResponse(
         deadlineAt={reaction.deadlineAt}
         durationMs={reaction.durationMs}
         expired={reactionExpired}
+        closed={controller.decisionClosed}
         error={hintLevel === "error" ? hint : null}
       />
     ) : awaitingReceipt ? (
       <div className="reaction-action-bar" role="status">
-        正在提交…
+        <SubmissionStatus receipt="pending" />
       </div>
     ) : null,
     panel: responding && (
@@ -188,7 +214,7 @@ export function useReactionResponse(
                 ? `${reaction.notice.range} · 第${snapshot.round}轮`
                 : reaction.notice.range
             }
-            pending={awaitingReceipt}
+            pending={awaitingReceipt || controller.decisionClosed}
             onMinimize={minimizeReaction}
           />
           <ReactionReading

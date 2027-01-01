@@ -8,6 +8,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { BoardView } from "@app/components/board/BoardView";
 import { burningRisks } from "@app/components/board/burning-risk";
+import { primaryCityRisk, tradeDebtRisk } from "@app/components/board/city-risk";
 import { heldSkillCardState } from "@app/components/card/held-skill-card-state";
 import { useGameStore, type SeatAction, type SeatView } from "@app/store/gameStore";
 import { useNetStore } from "@app/store/netStore";
@@ -41,8 +42,13 @@ import { useReactionResponse } from "./reaction-response";
 import { HandZone } from "./HandZone";
 import { SkillReading, SkillResourcePanel } from "./SkillResourcePanel";
 import { TreasurePanel } from "./TreasurePanel";
-import { DecisionProgress, MatchHeading } from "./MatchHeading";
-import { landingTitle, nextStep, submissionText } from "./decision-status";
+import {
+  DecisionProgress,
+  MatchHeading,
+  SubmissionStatus,
+  useDecisionHeading,
+} from "./MatchHeading";
+import { landingTitle, nextStep } from "./decision-status";
 import { MatchPanel } from "./MatchPanel";
 import { LandingProgress, ResourceMarch } from "./MarchPanel";
 import { SeatRail } from "./SeatRail";
@@ -234,6 +240,11 @@ function GameScreenLive({
         ? landingTitle(landDecision.decision.landing.kind)
         : null;
   const showPanelDecision = decisionTitle !== null;
+  const decisionHeading = useDecisionHeading(
+    dialogPeek.gameLayout,
+    showPanelDecision && !connectionBlocked && !gameDialogOpen ? priority : null,
+    dialogPeek.readingSuspended || connectionBlocked || response.entry !== null,
+  );
   const panelOccupied = waitForReaction || showPanelDecision;
   const inspection = useMatchInspection(controller, seatView, seats, dialogPeek.resumeMenu, {
     connDown,
@@ -418,12 +429,23 @@ function GameScreenLive({
     ? {
         seat: selfSeat,
         trend,
-        players: snapshot.players,
+        // 进行中的竞赛和休养资格与左翼同时倒旗，锁榜结果仍取权威记录。
+        players: seats.visiblePlayers,
         round: snapshot.round,
         jinnang: seatView.jinnang,
         standings: contestStandings(snapshot, seats),
         expansion: expansionReceipt(groups, seatView, seats),
-        draws: trendDraws(groups, snapshot, seats.progress?.seq, seats.playback),
+        draws: trendDraws(
+          groups,
+          {
+            trend,
+            players: seats.visiblePlayers,
+            round: snapshot.round,
+            turnNumber: snapshot.turnNumber,
+          },
+          seats.progress?.seq,
+          seats.playback,
+        ),
       }
     : null;
   const handEntry = useHandDraws(selfSeat, panelContent, showResources);
@@ -454,6 +476,21 @@ function GameScreenLive({
     },
   );
   const announcedTargets = guiding ? publicCards.announcedTargets : null;
+  const freeToWatch =
+    (emphasis === null || emphasis.kind === "trade") &&
+    roles.turnSeat !== null &&
+    !pending &&
+    !gameDialogOpen &&
+    focus.visibleLocatedSeat === undefined;
+  const { trade } = decisions;
+  const { pendingDebt } = snapshot;
+  const risk = useMemo(() => {
+    if (!freeToWatch) return null;
+    if (trade?.settlingTrade)
+      return tradeDebtRisk(trade.landing.tileIndex, trade.visitor, pendingDebt!.amount);
+    if (trade || pendingDebt) return null;
+    return primaryCityRisk(tokenBoard.cities, standings, fireRisks);
+  }, [freeToWatch, trade, pendingDebt, tokenBoard.cities, standings, fireRisks]);
   useScreenBack(() => {
     if (preparing || gameOver || pending) return;
     const reader = broadcastActive ? broadcastReader.current : null;
@@ -595,6 +632,7 @@ function GameScreenLive({
             seatBoard={tokenBoard}
             income={settledCityIncome(seats.cashGroups, seats.playback.income)}
             fireRisks={fireRisks}
+            risk={risk}
             onFirstPaint={onFirstPaint}
             viewSeat={selfPlayer.id}
             onTileClick={
@@ -602,6 +640,7 @@ function GameScreenLive({
             }
             {...citySelection}
             cityReadoutTiles={jinnangAction?.cityReadoutTiles}
+            ramApproaches={jinnangAction?.ramApproaches}
             cityAttacks={jinnangAction?.cityAttacks}
             cityChangePreview={jinnangAction?.cityChangePreview}
             fireWallPreview={jinnangAction?.fireWallPreview}
@@ -707,13 +746,15 @@ function GameScreenLive({
               ) : opening !== null ? (
                 <>
                   <h2 aria-live="polite" data-submitting={pending || undefined}>
-                    {receipt !== null
-                      ? submissionText(receipt)
-                      : opening.drawing
-                        ? "抽签"
-                        : opening.founding && !opening.decision
-                          ? "建都"
-                          : "选择都城"}
+                    {receipt !== null ? (
+                      <SubmissionStatus receipt={receipt} />
+                    ) : opening.drawing ? (
+                      "抽签"
+                    ) : opening.founding && !opening.decision ? (
+                      "建都"
+                    ) : (
+                      "选择都城"
+                    )}
                   </h2>
                   <span className="capital-pick-progress" role="status">
                     {selectedCapitalTile !== null ? (
@@ -729,8 +770,20 @@ function GameScreenLive({
               ) : decisionTitle !== null ? (
                 <>
                   <div className="match-decision-copy">
-                    <h2 aria-live="polite" data-submitting={pending || undefined}>
-                      {receipt !== null ? submissionText(receipt) : decisionTitle}
+                    <h2
+                      ref={decisionHeading}
+                      tabIndex={-1}
+                      aria-live="polite"
+                      aria-description={
+                        showOwnerTrade
+                          ? `访客${seatBoard.seats[ownerTrade.view.decision.visitorSeat].guohao}到达${seatBoard.cities[ownerTrade.view.decision.tileIndex].tile.name}`
+                          : showLand
+                            ? seatBoard.cities[landDecision.decision.landing.tileIndex].tile.name
+                            : undefined
+                      }
+                      data-submitting={pending || undefined}
+                    >
+                      {receipt !== null ? <SubmissionStatus receipt={receipt} /> : decisionTitle}
                     </h2>
                     {showRoundSkill && !pending && (
                       <span className="sr-only" role="status">

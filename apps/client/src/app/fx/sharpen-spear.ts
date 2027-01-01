@@ -25,12 +25,20 @@ function baseDamage(origin: Hit["origin"], cardId: string | null) {
   return effect.damage;
 }
 
-/** 先计磨枪，再计东风。保城或破防截短实扣时，只标出超出基础伤害的部分。 */
+/** 先计磨枪，再计东风。预览和命中都只标出扣盾、扣防中实际用到的加成。 */
+export function appliedDamageBonus(
+  { shieldLoss, defenseLoss }: Pick<Hit, "shieldLoss" | "defenseLoss">,
+  base: number,
+  bonus: number,
+) {
+  return Math.min(bonus, Math.max(0, shieldLoss + defenseLoss - base));
+}
+
 export function sharpenedHit(spear: SharpenedSpear | null, hit: Hit, cardId: string | null) {
   if (!spear || hit.turn !== spear.turn || hit.sourceSeat !== spear.seat || hit.origin === "normal")
     return;
   const base = baseDamage(hit.origin, cardId);
-  const applied = Math.min(spear.bonus, Math.max(0, hit.shieldLoss + hit.defenseLoss - base));
+  const applied = appliedDamageBonus(hit, base, spear.bonus);
   return { base, bonus: spear.bonus, applied };
 }
 

@@ -130,6 +130,8 @@ export interface PublicAction {
   readonly draw?: ReturnType<typeof publicDraw>;
   /** 首攻为 null。只换目标没有补牌回执。 */
   readonly pursuitFrom?: number | null;
+  /** 仅休养资格实际变化的第一手，时点沿用这次出牌或发动的公开序号。 */
+  readonly restAttack?: number;
   /** 本次公开宣布的目标，火源可以在实扣城池之外。 */
   readonly declaredTargets?: JinnangReactionView["targets"] & { readonly ownerSeat?: number };
   readonly targets?: string;
@@ -143,16 +145,23 @@ export interface PublicAction {
     reading?: AbortSignal;
   };
   readonly strike?: { target: CityStrike; before: CitySettlementReadout; seq: number };
-  readonly trade?: { payment: TreasureDelivery; before: CitySettlementReadout; seq: number };
+  readonly trade?: {
+    payment: TreasureDelivery;
+    before: CitySettlementReadout;
+    seq: number;
+    /** 货款在途时已变卖的实额。清偿回执要等交割与附带收入发完才到。 */
+    saleProceeds: number;
+  };
   readonly visit?: ArrivalContext & { sellerSeat: number };
   readonly refusedBy?: string;
   /** 公道买卖先升级，挂债后仍属于同一次交涉。 */
   readonly tradeUpgrade?: ReturnType<typeof tradeUpgradeReceipt>;
   readonly bankruptcy?: {
     seat: number;
-    returned?: TreasureRecord;
+    returned?: Extract<GameEvent, { kind: "treasureReturnedToDeck" }>;
     creditorSeat: number | null;
     sweptCash: number;
+    treasureCount: number;
   };
   readonly levy?: { first: GameEvent; before: CitySettlementReadout; seq: number };
   readonly march: PublicMarch | null;
@@ -381,6 +390,15 @@ class PublicActionCursor {
         this.seq = batch.events[i].seq;
       }
       this.moveTo(event);
+      // 权威在「攻」宣布前、火攻发动后公布首次进攻。连续出手和到期旧火没有资格变化。
+      const adjacent =
+        event.kind === "jinnangAnnounced"
+          ? events[i - 1]
+          : event.kind === "skillActivated" && event.skillKind === "fireBlast"
+            ? events[i + 1]
+            : undefined;
+      const restAttack =
+        adjacent?.kind === "trendChanged" ? adjacent.trend?.restAttackers?.at(-1) : undefined;
       // 回合摸牌与轮末休养单列。领奖、制衡和补牌都接回本次行动，洗回不另起一笔。
       const draw = publicDraw(event, this.seq, this.action);
       if (draw?.origin === "turn" || draw?.origin === "trend-rest")
@@ -399,7 +417,7 @@ class PublicActionCursor {
       if (event.kind === "treasureTraded") {
         const treasure = trades.get(event)!;
         const { before, seq } = deliveries.get(treasure)!;
-        trade = { payment: event, before, seq };
+        trade = { payment: event, before, seq, saleProceeds: this.city.saleProceeds };
         recordTreasureTrade(this.city, event, treasure);
       }
       const march = this.readMarch(state, event, playback, i);
@@ -453,6 +471,7 @@ class PublicActionCursor {
           playback?.cues.find((cue) => cue.kind === "publicCards" && cue.verdict === verdict);
         this.update({
           ...action,
+          ...(restAttack !== undefined && { restAttack }),
           ...(event.kind === "trendChanged" && { pursuitFrom: event.pursuitFrom }),
           ...(draw && { draw }),
           ...(action.source.kind === "trade" && this.city.visit && { visit: this.city.visit }),
@@ -468,11 +487,12 @@ class PublicActionCursor {
               seat: eventSeat(state.players, event),
               creditorSeat: event.creditorSeat,
               sweptCash: event.sweptCash,
+              treasureCount: event.treasureCount,
             },
           }),
           ...(event.kind === "treasureReturnedToDeck" &&
             action.bankruptcy && {
-              bankruptcy: { ...action.bankruptcy, returned: event.treasure },
+              bankruptcy: { ...action.bankruptcy, returned: event },
             }),
           ...(event.kind === "propertyBought" &&
             first?.kind === "sealStamped" && {
@@ -891,6 +911,7 @@ class PublicActionCursor {
         const merged = {
           ...action,
           ...(prior.rootSeq !== undefined && { rootSeq: prior.rootSeq }),
+          ...(prior.restAttack !== undefined && { restAttack: prior.restAttack }),
           ...(prior.strike && { strike: prior.strike }),
           ...(prior.scoring && { scoring: prior.scoring }),
           ...(prior.verdict && { verdict: prior.verdict }),

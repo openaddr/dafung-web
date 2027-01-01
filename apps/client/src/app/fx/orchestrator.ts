@@ -136,6 +136,7 @@ export async function present(
     alignedSupplies,
     alignedExplorations,
     alignedOpenings,
+    openingAuthorized = false,
     strikeSignal: settlement = useFxStore.getState().strikeAbort.signal,
     queuedAfter,
     publicCardsTiming = { readUntil: 0 },
@@ -155,6 +156,8 @@ export async function present(
     alignedExplorations?: WeakSet<TreasureExplorationEvent>;
     /** 已随本席决策先交棒，或交棒时本席处于托管。 */
     alignedOpenings?: WeakSet<TurnOpeningEvent>;
+    /** 本席刚收到出牌授权，上一席的追帧倍率不适用于本次交棒。 */
+    openingAuthorized?: boolean;
     strikeSignal?: AbortSignal;
     /** 后续批可能已确认拦检结果，或已有直接对齐的城况。 */
     queuedAfter?: (matches: (event: PresentationEvent) => boolean) => boolean;
@@ -316,7 +319,7 @@ export async function present(
         if (
           !forVictory &&
           !alignedOpenings?.has(ev) &&
-          getCatchupScale() === 1 &&
+          (openingAuthorized || getCatchupScale() === 1) &&
           !useFxStore.getState().victoryPresentation
         )
           sink.showTurnOpening(ev);

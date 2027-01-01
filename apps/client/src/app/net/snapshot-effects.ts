@@ -128,15 +128,36 @@ export class SnapshotEffects {
 
   /** 出牌决策可以先于上席行军。只提前交接本次开场，托管或已越过的旧回合不补报。 */
   alignTurnOpening(turn: number, silent: boolean): void {
+    // 轮中交给托管后改读回合方。保留交棒记录，避免回合旗退回还在行军的上一席。
+    const { turnOpening } = useFxStore.getState();
+    if (silent && turnOpening && turnOpening.display !== "muted")
+      useFxStore.setState({ turnOpening: { event: turnOpening.event, display: "muted" } });
     for (const chunk of this.queued) {
       for (let i = chunk.nextEvent; i < chunk.events.length; i++) {
         const cue = chunk.events[i];
         if (cue.kind !== "turnOpening" || this.alignedOpenings.has(cue)) continue;
         this.alignedOpenings.add(cue);
         if (silent || cue.turn !== turn || isSnapPinned()) continue;
-        void present([cue], this.fxSink).catch((error: unknown) =>
-          this.playbackFailed(chunk, cue.gameId, cue.kind, error),
-        );
+        // 授权先交棒。公开进度留给原队列，不能提前揭晓上一席的结算。
+        void present([{ ...cue, progress: undefined }], this.fxSink, {
+          isCurrent: () => this.queued.has(chunk),
+          openingAuthorized: true,
+        }).catch((error: unknown) => this.playbackFailed(chunk, cue.gameId, cue.kind, error));
+      }
+    }
+  }
+
+  /** 成交补牌已经可打时，同笔货款也须交割。其余交易与轮末收入仍按原顺序归账。 */
+  alignTradeDraw(seat: number): void {
+    const { pending } = useFxStore.getState().strike;
+    if (!pending.some((row) => row.kind === "treasureTraded" && row.sellerSeat === seat)) return;
+    for (const { actions } of this.publicActions.store.getState()) {
+      for (const action of actions) {
+        const { draw, trade } = action;
+        if (draw?.origin !== "trend-trade" || draw.count === 0 || !draw.seats.includes(seat))
+          continue;
+        if (pending.some((row) => row.kind === "treasureTraded" && row.payment === trade?.payment))
+          this.alignStrikes({ payments: inspectedPayments(action, pending) });
       }
     }
   }

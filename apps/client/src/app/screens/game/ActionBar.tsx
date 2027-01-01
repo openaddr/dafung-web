@@ -2,6 +2,7 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { useJinnangTrend } from "@app/components/card/JinnangCardFace";
+import { WindGlyph } from "@app/components/board/CityDamageBonus";
 import { SpearTip } from "@app/fx/SpearTip";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Sym } from "@app/screens/shared/Sym";
@@ -178,7 +179,7 @@ function TargetSummary({ scope }: { scope: JinnangScope }) {
 }
 
 function AttackPreview({ base, bonus, wind, perCity }: NonNullable<JinnangScope["attack"]>) {
-  const label = perCity ? "预计每城伤害" : "预计伤害";
+  const label = perCity ? "每城伤害上限" : "伤害上限";
   const total = base + bonus + wind;
   const sources = [
     `基础 ${base}`,
@@ -192,7 +193,7 @@ function AttackPreview({ base, bonus, wind, perCity }: NonNullable<JinnangScope[
       role="math"
       aria-label={`${label}，${sources.join("，")}`}
     >
-      {perCity && "每城 "}
+      {perCity ? "每城上限 " : "上限 "}
       <span>
         {base}
         {bonus > 0 && (
@@ -203,7 +204,7 @@ function AttackPreview({ base, bonus, wind, perCity }: NonNullable<JinnangScope[
         )}
         {wind > 0 && (
           <b className="match-attack-wind">
-            ＋<Sym name="flame" size={11} />
+            ＋<WindGlyph size={13} />
             {wind}
           </b>
         )}

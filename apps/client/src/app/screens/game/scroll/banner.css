@@ -28,6 +28,15 @@
   color: var(--color-paper);
 }
 
+.banner-error {
+  flex: none;
+  max-block-size: 2.5lh;
+  overflow-y: auto;
+  color: var(--color-danger);
+  font: 14px / 1.25 var(--font-wenkai);
+  overflow-wrap: anywhere;
+}
+
 /* ── 正文井:深墨实底(bg-deep)收口深底可读性(小字 ≥4.5:1)——漆金带上直接排
    小字对 danger 仅 ≈4.1,井底加深后纸色正文 ≈16:1、淡纸 ≈9:1、朱砂警示 ≈5.5:1。
    井本体 = ui/scroll-area 根(#846,PileShell 同款底件):keepMounted 漆金轨道 +

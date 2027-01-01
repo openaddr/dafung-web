@@ -18,17 +18,28 @@ export function cashStandings(warlords: readonly WarlordDetails[], target: numbe
   const balances = racingCash(warlords);
   if (!balances) return null;
   const leaders = cashLeaders(balances);
+  const highest = balances[leaders[0]]!;
+  // 并列领跑的下一档也可能有多席。差额始终对照同一拍的领跑额。
+  const nearest = Math.max(
+    ...balances.flatMap((cash) => (cash !== null && cash < highest ? [cash] : [])),
+  );
   return balances.map((cash, seat) => {
     if (cash === null) return null;
     const lead = leaders.includes(seat) ? (leaders.length > 1 ? "并列领跑" : "领跑") : null;
     const reached = cash >= target;
-    const gap = reached ? "" : formatMoney(target - cash);
+    const remaining = Math.max(0, target - cash);
+    const chase = cash === nearest ? highest - cash : null;
+    const gap = formatMoney(remaining);
+    const rank = chase === null ? lead : `最近追赶者，距领跑还差 ${formatMoney(chase)}`;
     return {
       lead,
+      remaining,
+      chase,
       reached,
+      marked: reached || lead !== null || chase !== null,
       caption: reached ? "达标待结算" : `差 ${gap}`,
       ratio: Math.min(cash / target, 1),
-      description: `目标身价 ${formatMoney(target)}，${reached ? "达标，待结算" : "还差 " + gap}${lead ? "，" + lead : ""}`,
+      description: `目标身价 ${formatMoney(target)}，${reached ? "达标，待结算" : "还差 " + gap}${rank ? "，" + rank : ""}`,
     };
   });
 }

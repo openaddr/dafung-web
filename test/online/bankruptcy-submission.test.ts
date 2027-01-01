@@ -327,7 +327,13 @@ it("买家破产后城池回到无主，债主实收余款和珍宝，托管珍�
     for (const [index, { events }] of batches.entries()) {
       expect(seatNotices(events, index)).toMatchObject([{ kind: "bankruptcySwept", seat: 0 }]);
       expect(events).toContainEqual(
-        expect.objectContaining({ kind: "playerBankrupt", seat: 0, creditorSeat: 1 }),
+        expect.objectContaining({
+          kind: "playerBankrupt",
+          seat: 0,
+          creditorSeat: 1,
+          sweptCash: 100,
+          treasureCount: 2,
+        }),
       );
       expect(events.filter(({ kind }) => kind === "assetTransferred")).toEqual([
         expect.objectContaining({

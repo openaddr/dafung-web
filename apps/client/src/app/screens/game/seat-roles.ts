@@ -3,7 +3,7 @@ import type { SeatView } from "@app/store/gameStore";
 import { tileIndexOfProperty, type Board } from "@dafung/core/engine/board";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { cardSourceSeat, useFxStore } from "@app/fx/fxStore";
-import { seatDraw, visibleDraw } from "@app/fx/hand-draw";
+import { seatDraw, seatSupplements, visibleDraw } from "@app/fx/hand-draw";
 import { strikeFrames, type StrikeFrame } from "@app/fx/city-strike";
 import { contestSettling } from "@app/fx/contest-standings";
 import { visibleActions } from "@app/fx/action-visibility";
@@ -40,31 +40,46 @@ function useSeatSources(frame: StrikeFrame | null) {
   return { sources, mover };
 }
 
+export const decisionLabel = {
+  action: "当前行动",
+  inspection: "拦检待答",
+  reply: "待答",
+  trade: "当前行动，珍宝交易",
+  debt: "当前行动，破产清算",
+  prize: "当前行动，竞赛领奖",
+};
+
+type DecisionMark = { seat: number; role: keyof typeof decisionLabel };
+
 /** 只有需要抉择的阶段才有决策签。decisionOwner 在自动结算期间仍指向行动席。 */
-function publicDecisionSeat(
+function publicDecision(
   { snapshot, seat, interactive }: SeatView,
   response: SeatResponse,
   prizePending: boolean,
   choosingSkill: boolean,
-): number | null {
+): DecisionMark | null {
   if (snapshot.phase !== "Playing") return null;
   switch (snapshot.turnPhase) {
     case "AwaitingReaction": {
       // 识破与拼点只标本席可答。拦检城主随行军公告公开。
       const reaction = snapshot.pendingReaction!.view;
-      if (reaction.kind === "march" && reaction.ownerSeat !== seat) return reaction.ownerSeat;
-      return response.reactionVisible && !response.reactionLocked ? seat : null;
+      if (reaction.kind === "march" && reaction.ownerSeat !== seat)
+        return { seat: reaction.ownerSeat, role: "inspection" };
+      if (!response.reactionVisible || response.reactionLocked) return null;
+      return { seat, role: reaction.kind === "march" ? "inspection" : "reply" };
     }
     case "AwaitingRoundSkillDraft":
-      return choosingSkill && interactive ? seat : null;
+      return choosingSkill && interactive ? { seat, role: "action" } : null;
     case "AwaitingContestPrize":
-      return prizePending ? null : snapshot.decisionOwner;
+      return prizePending ? null : { seat: snapshot.decisionOwner, role: "prize" };
+    case "AwaitingTreasureOwner":
+      return { seat: snapshot.decisionOwner, role: "trade" };
+    case "AwaitingBankruptcySettle":
+      return { seat: snapshot.decisionOwner, role: "debt" };
     case "AwaitingJinnang":
     case "AwaitingDecision":
     case "AwaitingSkillSwap":
-    case "AwaitingTreasureOwner":
-    case "AwaitingBankruptcySettle":
-      return snapshot.decisionOwner;
+      return { seat: snapshot.decisionOwner, role: "action" };
     case "Roll":
     case "Land":
     case "EndTurn":
@@ -139,10 +154,10 @@ export function useSeatDecisions(
     turnPhase === "AwaitingDecision" &&
     land === null &&
     (progress?.marching || approaching?.turn === turnNumber);
-  const decisionSeat =
+  const decision =
     (visitTile !== null && trade === null) || waitingForLanding
       ? null
-      : publicDecisionSeat(view, response, prizePending, roundSkill !== null);
+      : publicDecision(view, response, prizePending, roundSkill !== null);
   return {
     scrollDecision,
     priority,
@@ -151,7 +166,7 @@ export function useSeatDecisions(
     ownerTrade,
     roundSkill,
     confirmed,
-    decisionSeat,
+    decision,
     trade,
     waitingTrade(peeking: boolean) {
       if (trade === null || ownerTrade !== null) return null;
@@ -266,26 +281,31 @@ export function useSeatRoles(
   );
   const { sources, mover } = useSeatSources(seats.playback.frame);
   const { handChanges } = seats;
+  const supplements = useMemo(
+    () => seatSupplements(groups, seats.progress?.seq, seats.playback.pending),
+    [groups, seats.progress?.seq, seats.playback.pending],
+  );
   const draws = useMemo(
     () => handChanges.map((next, seat) => seatDraw(snapshot, groups, seat, next, draw)),
     [snapshot, groups, handChanges, draw],
   );
   // 旁观席先看完上回合，不把旧演出的出手者或下一回合的决定标在这一拍。
-  const activeSeat =
+  const active =
     opening !== null ||
     decisions.confirmed !== null ||
     (presenting && turn?.number !== snapshot.turnNumber)
       ? null
-      : decisions.decisionSeat;
-  const actingSeat = opening === null ? activeSeat : opening.activeSeat;
+      : decisions.decision;
+  const acting: DecisionMark | null =
+    opening === null ? active : { seat: opening.activeSeat, role: "action" };
   const current = opening === null ? turn : null;
-  const asking = snapshot.pendingReaction !== null;
   const rows = snapshot.players.map((_, seat) => ({
     self: seat === self,
-    active: seat === actingSeat ? (asking ? "待答" : "当前行动") : null,
+    active: seat === acting?.seat ? acting.role : null,
     confirmed: seat === self ? decisions.confirmed : null,
     turn: current?.seat === seat ? current : null,
     draw: opening === null ? draws[seat] : undefined,
+    supplement: opening === null ? supplements.get(seat) : undefined,
     moving: mover === seat,
     source: sources.get(seat),
     marchOrder: seat === turn?.seat && marchOrder && marchOrder.orderSteps > 0 ? marchOrder : null,
@@ -294,8 +314,8 @@ export function useSeatRoles(
     ...timeline,
     marchOrder,
     rows,
-    actingSeat,
-    actor: activeSeat === null ? null : seats.tokenBoard.seats[activeSeat],
+    actingSeat: acting === null ? null : acting.seat,
+    actor: active === null ? null : seats.tokenBoard.seats[active.seat],
     turnSeat: current === null ? null : current.seat,
     rolling: current !== null && seats.progress === null && snapshot.turnPhase === "Roll",
     turnLabel:

@@ -51,8 +51,11 @@ interface GameStoreState extends HintState {
   // ── UI 态 ──
   screen: Screen;
   hintReaction: string | null;
+  /** 仅房间明确拒绝的提交带决策点。同一步重试不能清掉其他错误。 */
+  hintPoint: string | null;
 
   // ── actions ──
+  pushHint(hint: string | null, level?: HintState["hintLevel"], point?: string): void;
   setScreen: (screen: Screen) => void;
   /** 离局时清空本席局面、操作权和提示，同时切换到首页或解散面板。 */
   reset: (screen?: "setup" | "lobby") => void;
@@ -68,17 +71,21 @@ const EMPTY_GAME = {
   hint: null,
   hintLevel: "error",
   hintReaction: null,
+  hintPoint: null,
 } as const;
 
 export const useGameStore = create<GameStoreState>((set) => ({
   ...EMPTY_GAME,
   screen: "setup",
 
-  pushHint: (hint, level = "error") => {
-    gameHintTimer.replace(hint, UI.hintTtlMs, () => set({ hint: null, hintReaction: null }));
+  pushHint: (hint, level = "error", point: string | null = null) => {
+    gameHintTimer.replace(hint, UI.hintTtlMs, () =>
+      set({ hint: null, hintReaction: null, hintPoint: null }),
+    );
     set(({ seatView }) => ({
       hint,
       hintLevel: level,
+      hintPoint: point,
       hintReaction:
         hint !== null && level === "error" && seatView !== null
           ? reactionScopeOf(seatView).scope

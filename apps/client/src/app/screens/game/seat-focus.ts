@@ -12,14 +12,18 @@ import type { SeatRailHandle } from "./SeatRail";
 import type { useCapitalPick } from "./useCapitalPick";
 
 /** 只在实际交棒时引导一次。查阅期间经过的席位不在返回后补滚，临时无旗也不重置。 */
-function useSeatGuide(seat: number | null, reading: boolean) {
+function useSeatGuide(seat: number | null, reading: boolean, connDown: boolean) {
   const rail = useRef<SeatRailHandle>(null);
   const previous = useRef<number | null>(null);
+  const disconnected = useRef(false);
   useLayoutEffect(() => {
+    // 归座摘要和撤下连接遮罩可以同拍提交。期间的交棒只更新国号，保持原阅读位置。
+    const restoring = connDown || disconnected.current;
+    disconnected.current = connDown;
     if (seat === null || previous.current === seat) return;
     previous.current = seat;
-    if (!reading && !hasOpenGameDialog()) rail.current!.reveal(seat);
-  }, [seat, reading]);
+    if (!restoring && !reading && !hasOpenGameDialog()) rail.current!.reveal(seat);
+  }, [seat, reading, connDown]);
   return rail;
 }
 
@@ -78,7 +82,6 @@ export function useSeatFocus(
   const rail = useSeatGuide(
     opening !== null ? opening.activeSeat : currentTurn ? turnSeat : null,
     gameDialogOpen ||
-      connDown ||
       quickLook !== null ||
       minimized ||
       dialogsSuspended ||
@@ -86,6 +89,7 @@ export function useSeatFocus(
       dragging ||
       view.snapshot.pendingReaction !== null ||
       pages.action?.primaryAction != null,
+    connDown,
   );
   // 快查还焦后按提交后的弹窗栈决定是否进入应答，查阅弹窗保留题头入口。
   useLayoutEffect(() => {

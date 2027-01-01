@@ -708,7 +708,7 @@ it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾�
   const preview = (cardId: string) => {
     const { snapshot } = seatReplicaForTest(engine, 0);
     const city = readSeatBoard(snapshot.players, { board, catalog }).cities[jinyangIndex];
-    return cityChangePreview(cardId, city, snapshot);
+    return cityChangePreview(cardId, city, snapshot)!.reading;
   };
   setDefense(engine, 0, JINYANG, 19);
   expect(preview("修缮")).toContain("19→20");
@@ -720,6 +720,35 @@ it("草选修缮只补本城缺口，连续布防从上一张实际留下的盾�
   engine.submitCommand({ ...card, targets: [jinyangIndex] });
   expect(preview("布防")).toContain("6→12");
   expect(engine.players[0].jinnangHand).toEqual(["布防", "修缮"]);
+});
+
+it("坚壁清野下同批布防再修缮，补满前只剩两点额外恢复，盾不变", () => {
+  const engine = makeEngine();
+  armPhase(engine, { phase: "Playing", round: 8, activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  armFirstTrend(engine, "坚壁清野");
+  grantProperty(engine, 0, JINYANG, 3);
+  setDefense(engine, 0, JINYANG, 9);
+  placePlayer(engine, 0, jinyangIndex);
+  giveJinnang(engine, 0, ["布防", "修缮", "急行令"]);
+  const { submit } = watchJinyang(engine);
+  const shield = { type: "useJinnang", cardId: "布防", handIndex: 0 } as const;
+  const repair = { ...shield, cardId: "修缮" };
+  const events = submit(shield, { ...shield, targets: [jinyangIndex] }, repair, {
+    ...repair,
+    targets: [jinyangIndex],
+  });
+  expect(events.filter((event) => event.kind === "strikeResult")).toMatchObject([
+    { loss: { origin: "fortify", shield: 6 } },
+    {
+      loss: {
+        origin: "restore",
+        recovery: { normal: 9, bonus: 2, full: true },
+        restored: 11,
+        defense: 20,
+        shield: 6,
+      },
+    },
+  ]);
 });
 
 it("同批布防叠加再增援，把净化当布防时也随实增护盾响一次", async () => {

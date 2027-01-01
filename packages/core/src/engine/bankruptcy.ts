@@ -85,6 +85,7 @@ export function deliverEscrow(g: GameEngine, fromReserve: boolean): void {
   }); // 时机·TradeSettled:买家付清、交割完成(主体=城主/卖家)
   emitGameEvent(g, e.sellerIdx, {
     kind: "treasureTraded",
+    mode: e.mode,
     buyerSeat: e.buyerIdx,
     sellerSeat: e.sellerIdx,
     treasureId: e.treasure.id,
@@ -104,6 +105,7 @@ function returnEscrowToDeck(g: GameEngine): void {
   g.treasureDeck.push(e.treasure);
   emitGameEvent(g, e.sellerIdx, {
     kind: "treasureReturnedToDeck",
+    mode: e.mode,
     treasure: treasureRecordOf(e.treasure),
   });
   g.logEvent(
@@ -194,6 +196,7 @@ function finalizeBankruptcy(
   p: Player,
   creditor: Player | null,
   sweptCash: number,
+  treasureCount: number,
 ): void {
   p.heldSkills = [];
   p.skipNextDraw = false;
@@ -206,6 +209,7 @@ function finalizeBankruptcy(
     subject: seat,
     creditorSeat: creditor ? g.players.indexOf(creditor) : null,
     amount: sweptCash,
+    treasureCount,
     discardedCardIds,
   }); // 时机·PlayerBankrupt：破产出局善后完成
   clearBankruptTarget(g, seat);
@@ -388,7 +392,7 @@ export function declareBankruptcy(g: GameEngine): string | void {
   const swept = p.cash;
   const escrow = g.escrowTreasure; // 先于退宝捕获(有债主必在托管:玩家间债唯一入口=resolveTreasureOwner 挂起)
   const { properties, treasures } = seizeBankruptAssetsTraced(g, p, creditor);
-  finalizeBankruptcy(g, p, creditor, swept);
+  finalizeBankruptcy(g, p, creditor, swept, treasures.length);
   returnEscrowToDeck(g);
   const cityIds = properties.map(({ propertyId }) => propertyId);
   const treasureIds = treasures.map(({ id }) => id);

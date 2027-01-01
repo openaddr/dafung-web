@@ -265,7 +265,7 @@ export function assembleGameLogDelta(
 
 /** 拍终权威确定谁在何处抉择。合并拍按最终状态发布这些公开字段。 */
 export function seatProgressOf(e: GameEngine): SeatProgress {
-  const { pendingLand, pendingDebt, treasureVisitor, lastLandOutcome } = e;
+  const { pendingLand, pendingDebt, escrowTreasure, treasureVisitor, lastLandOutcome } = e;
   return {
     phase: e.phase,
     setupPhase: e.setupPhase,
@@ -283,7 +283,9 @@ export function seatProgressOf(e: GameEngine): SeatProgress {
         : {
             amount: pendingDebt.amount,
             creditor: pendingDebt.creditor?.id ?? null,
-            reservedTreasureId: e.escrowTreasure === null ? null : e.escrowTreasure.treasure.id,
+            ...(escrowTreasure === null
+              ? { reservedTreasureId: null, mode: null }
+              : { reservedTreasureId: escrowTreasure.treasure.id, mode: escrowTreasure.mode }),
           },
     treasureVisitor: copyTreasureVisit(treasureVisitor),
     lastLandOutcome: lastLandOutcome === null ? null : publicLandOutcomeOf(lastLandOutcome),

@@ -3,8 +3,16 @@ import { fullDefenseOf } from "@dafung/core/engine/defense";
 import { formatCashChange } from "@dafung/core/engine/money";
 import { Theme, playerSealPaint, rgba } from "@dafung/core/engine/theme";
 import { CityAttackReadout } from "./CityAttackReadout";
-import { CITY_PLAQUE, cityPlaqueSize, plaqueBottom, readoutTop } from "./city-plaque-geometry";
+import {
+  CITY_PLAQUE,
+  cityPlaqueSize,
+  plaqueBottom,
+  readoutTop,
+  WALL_PATH,
+} from "./city-plaque-geometry";
+import type { CityRecovery } from "@app/fx/city-strike";
 import type { CityHighlight, TileVisualState } from "./city-scene";
+import { DEFENSE_TICK, type CityRisk } from "./city-risk";
 
 const colors = Theme.cityArt.nameplate;
 const highlightEdges = {
@@ -229,6 +237,12 @@ export function CityNamePlaque({
               shield={shieldPoints}
               hit={state.attackPreview}
             />
+          ) : state.recovery && (state.recovery.bonus > 0 || state.recovery.full) ? (
+            <RecoveryReadout
+              width={width}
+              reading={state.cityChangePreview}
+              recovery={state.recovery}
+            />
           ) : state.cityChangePreview !== undefined ? (
             <CityDefenseReadout width={width} value={state.cityChangePreview} />
           ) : state.income ? (
@@ -238,6 +252,8 @@ export function CityNamePlaque({
               width={width}
               amount={state.income.amount}
             />
+          ) : state.risk?.kind === "debt" ? (
+            <DebtReadout width={width} debt={state.risk} />
           ) : state.defenseReadout ? (
             <CityDefenseReadout
               width={width}
@@ -245,8 +261,9 @@ export function CityNamePlaque({
               shieldPoints={shieldPoints}
               shieldLoss={state.shieldLoss}
               protection={protectedBy === undefined ? undefined : { guohao: protectedBy, seat }}
-              retainedOwner={
-                lowered && defense > 0 && state.ownerGuohao !== null
+              warning={state.risk !== undefined}
+              owner={
+                (lowered || state.risk) && defense > 0 && state.ownerGuohao !== null
                   ? { guohao: state.ownerGuohao, seat }
                   : undefined
               }
@@ -337,8 +354,8 @@ function CityDefensePaint({
   const range = emptyScale
     ? fullDefenseOf(level)
     : Math.max(before ? before.value : defense, defense);
-  const ticks = Array.from({ length: Math.floor(range / 5) }, (_, i) => {
-    const value = (i + 1) * 5;
+  const ticks = Array.from({ length: Math.floor(range / DEFENSE_TICK) }, (_, i) => {
+    const value = (i + 1) * DEFENSE_TICK;
     const x = (step: number) => fill.x + value * step - 1.5;
     return (
       <rect
@@ -498,6 +515,40 @@ function ReadoutSurface({ width }: { width: number }) {
   );
 }
 
+/** 交易城下只留欠款席和方孔钱。缺口占应付的比例用朱砂弧标出，确数仍在交涉卡。 */
+function DebtReadout({
+  width,
+  debt: { buyer, gap, amount },
+}: {
+  width: number;
+  debt: Extract<CityRisk, { kind: "debt" }>;
+}) {
+  const seal = plaqueSealWidth(buyer.guohao);
+  return (
+    <g pointerEvents="none" aria-hidden="true">
+      <ReadoutSurface width={width} />
+      <g
+        transform={`translate(0 ${CITY_PLAQUE.readoutY - 1}) scale(${Math.min(1, (width - 2) / (seal + 24))} 1)`}
+      >
+        <g transform="translate(-12 0)">
+          <PlaqueSeal guohao={buyer.guohao} seat={playerSealPaint(buyer.colorIndex)} width={seal} />
+        </g>
+        <g transform={`translate(${seal / 2} 0) rotate(-90)`} fill="none">
+          <circle r={8} stroke={rgba(Theme.danger)} strokeWidth={3} strokeDasharray="3 2" />
+          <circle
+            r={8}
+            pathLength={1}
+            strokeDasharray={`${1 - gap / amount} 1`}
+            stroke={rgba(Theme.goldBright)}
+            strokeWidth={4}
+          />
+          <rect x={-2} y={-2} width={4} height={4} stroke={rgba(Theme.paper)} strokeWidth={2} />
+        </g>
+      </g>
+    </g>
+  );
+}
+
 /** 守城实收与席位格同色。国号印对齐等级，窄城格只收字宽，不移动城名和触区。 */
 function CityIncomeReadout({
   guohao,
@@ -530,13 +581,77 @@ function CityIncomeReadout({
   );
 }
 
+/** 金墙只跟实际补入的额外部分，右端挡口表示满防。白盾和原防御条保持各自量程。 */
+function RecoveryReadout({
+  width,
+  reading,
+  recovery: { normal, bonus, full },
+}: {
+  width: number;
+  reading?: string;
+  recovery: CityRecovery;
+}) {
+  const preview = reading !== undefined;
+  const regular = `+${normal}`;
+  const extra = bonus > 0 ? `+${bonus}` : "";
+  const digits = (value: string) => value.length * 11;
+  const first = preview ? digits(reading) + 5 : 0;
+  const wall = first + digits(regular) + 2;
+  const end = wall + (extra ? digits(extra) + 17 : 0);
+  const span = end + (full ? 7 : 0);
+  return (
+    <g
+      fontFamily="var(--font-wenkai)"
+      fontSize={CITY_PLAQUE.readoutSize}
+      style={{ fontVariantNumeric: "tabular-nums" }}
+      dominantBaseline="central"
+      textAnchor="start"
+    >
+      <ReadoutSurface width={width} />
+      <g
+        transform={`translate(0 ${CITY_PLAQUE.readoutY}) scale(${Math.min(1, (width - 4) / span)} 1) translate(${-span / 2} 0)`}
+      >
+        {preview && (
+          <text
+            textLength={digits(reading)}
+            lengthAdjust="spacingAndGlyphs"
+            fill={rgba(Theme.paper)}
+          >
+            {reading}
+          </text>
+        )}
+        <text
+          x={first}
+          textLength={digits(regular)}
+          lengthAdjust="spacingAndGlyphs"
+          fill={rgba(colors.defenseLight)}
+        >
+          {regular}
+        </text>
+        {extra && (
+          <g fill={rgba(Theme.goldBright)}>
+            <path transform={`translate(${wall} -9)`} d={WALL_PATH} />
+            <text x={wall + 17} textLength={digits(extra)} lengthAdjust="spacingAndGlyphs">
+              {extra}
+            </text>
+          </g>
+        )}
+        {full && (
+          <path d={`M${end} -8h5V8h-5`} fill="none" strokeWidth={2.5} stroke={rgba(Theme.paper)} />
+        )}
+      </g>
+    </g>
+  );
+}
+
 export function CityDefenseReadout({
   value,
   shieldPoints = 0,
   shieldLoss = 0,
   highlight,
   protection,
-  retainedOwner,
+  owner,
+  warning,
   width,
 }: {
   value: number | string;
@@ -544,18 +659,19 @@ export function CityDefenseReadout({
   shieldLoss?: number;
   highlight?: "shield" | "defense";
   protection?: OwnerSeal;
-  retainedOwner?: OwnerSeal;
+  owner?: OwnerSeal;
+  warning?: boolean;
   width: number;
 }) {
   // 以命中前的盾位定下防御数字的中心。盾位变短或整段撤下时，防御读数不重新居中。
   const digits = (n: number | string) => String(n).length * 15;
   const beforeShield = shieldPoints + shieldLoss;
-  const seal = protection === undefined ? retainedOwner : protection;
+  const seal = protection === undefined ? owner : protection;
   const sealWidth = seal ? plaqueSealWidth(seal.guohao) : 0;
-  const reserve = Math.max(
-    beforeShield > 0 ? 18 + digits(beforeShield) : 0,
-    retainedOwner ? sealWidth + 2 : 0,
-  );
+  const shieldSlot = beforeShield > 0 ? 18 + digits(beforeShield) : 0;
+  const ownerSlot = owner ? sealWidth + 2 : 0;
+  // 降级时原盾位可交给原主印，风险提示仍需并排保留余盾。
+  const reserve = warning ? shieldSlot + ownerSlot : Math.max(shieldSlot, ownerSlot);
   const scale = Math.min(1, (width - 4) / (digits(value) + reserve));
   const edge = (digits(value) - reserve) / 2;
   const slot = (x: number, size: number) => ({
@@ -594,8 +710,9 @@ export function CityDefenseReadout({
           <g
             transform={`translate(${width / 2 - (sealWidth / 2 + 1) * sealScale} 0) scale(${sealScale} 1)`}
           >
-            <g className={retainedOwner ? "fx-retained-owner" : undefined}>
+            <g className={owner && !warning ? "fx-retained-owner" : undefined}>
               <PlaqueSeal {...seal} width={sealWidth} />
+              {warning && <path d="M-7 8L0 12L7 8" stroke={rgba(Theme.danger)} strokeWidth={3} />}
             </g>
           </g>
         </g>

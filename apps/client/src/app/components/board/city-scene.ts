@@ -10,11 +10,17 @@ import { Theme } from "@dafung/core/engine/theme";
 import type { SeatCity } from "@dafung/core/protocol/seat-queries";
 import type { RoundSettlement } from "@app/fx/city-settlement";
 import type { StrikeReading } from "@app/fx/strike-readout";
-import type { CityStrike, StrikeLoss } from "@app/fx/city-strike";
+import type { CityRecovery, CityStrike, StrikeLoss } from "@app/fx/city-strike";
 import { CITY_REWARD_NAMES } from "@app/fx/settlement-receipt";
 import { spearDescription, type SpearDamage } from "@app/fx/sharpen-spear";
 import { riskDescription, type BurningRisk } from "./burning-risk";
 import type { CityAttackPreview } from "./city-attack-preview";
+import type { CityRisk } from "./city-risk";
+
+export interface RamApproach {
+  from: number;
+  distance: number;
+}
 
 export interface TileVisualState {
   ownerColorIndex: number | null;
@@ -29,7 +35,8 @@ export interface TileVisualState {
   isTaken: boolean;
   /** 当前可点的选都候选或出牌目标。 */
   isCityTarget: boolean;
-  defenseReadout: "preview" | "result" | null;
+  defenseReadout: "preview" | "result" | "risk" | null;
+  risk?: CityRisk;
   income?: RoundSettlement["cash"][number];
   previousStrike?: StrikeReading;
   hitStrike?: CityStrike;
@@ -46,7 +53,9 @@ export interface TileVisualState {
   /** 本击降至的等级。城匾换到这一级才描金，随整次受击的余量一起撤下。 */
   loweredLevel?: number;
   cityChangePreview?: string;
+  recovery?: CityRecovery;
   attackPreview?: CityAttackPreview;
+  ramApproach?: RamApproach;
   capitalCandidateOrder: number | null;
   isCityPicked: boolean;
   isSeatLocation: boolean;
@@ -194,8 +203,9 @@ function previousStrikeDescription({ strike, loss }: StrikeReading) {
   const source = loss.sourceSeat === null ? "" : strike.guohao;
   const action = damageAction(loss.origin, strike);
   const spear = loss.sharpen ? `，${spearDescription(loss.sharpen)}` : "";
+  const wind = loss.trendBonus !== undefined ? `，含东风已至加伤 ${loss.trendBonus} 点` : "";
   const saved = loss.protected ? `，${loss.ownerGuohao}发动空城计` : "";
-  return `${source}${action}，${formatCityDamageLoss(loss)}${spear}${saved}`;
+  return `${source}${action}，${formatCityDamageLoss(loss)}${spear}${wind}${saved}`;
 }
 
 export function cityAccessibleDescription({ tier, state }: CityScene): string {
@@ -217,7 +227,14 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
   if (isSeatLocation) parts.push("当前所选棋子所在城");
   if (isSeatHolding) parts.push("当前所选席位名下城池");
   if (defenseReadout === "preview") parts.push("攻城预览");
+  if (state.ramApproach) parts.push(`兵荒马乱，冲车可攻第 ${state.ramApproach.distance} 格`);
   if (state.cityChangePreview !== undefined) parts.push("预计变化 " + state.cityChangePreview);
+  if (state.recovery) {
+    const { normal, bonus, full } = state.recovery;
+    parts.push(`常规恢复 ${normal} 点`);
+    if (bonus > 0) parts.push(`坚壁清野额外恢复 ${bonus} 点`);
+    if (full) parts.push("已达满防");
+  }
   if (occupants) parts.push("同城" + occupants);
   if (firePreview !== null && isCityPicked) parts.push("火烧连营目标");
   if (firePreview === "range") parts.push("在火烧范围内，免伤");
@@ -273,6 +290,15 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
     "护盾 " + state.shieldPoints,
   );
   if (state.shieldPoints > 0 && state.shieldExpiry !== null) parts.push(state.shieldExpiry);
+  if (state.risk?.kind === "debt") {
+    const { buyer, amount, gap } = state.risk;
+    parts.push(
+      `${buyer.guohao}待付${state.ownerGuohao} ${formatMoney(amount)}，还差 ${formatMoney(gap)}`,
+    );
+  } else if (state.risk) {
+    if (state.risk.rank !== null) parts.push("城主" + state.risk.rank);
+    parts.push(state.risk.kind === "fire" ? "留意旧火" : "防御偏低");
+  }
   const hit = state.attackPreview;
   if (hit) {
     parts.push(
@@ -282,6 +308,8 @@ export function cityAccessibleDescription({ tier, state }: CityScene): string {
       `本席即时奖励 ${formatMoney(hit.immediateReward)}`,
     );
     parts.push(hit.forecast.detail);
+    if (hit.sharpen) parts.push(spearDescription(hit.sharpen));
+    if (hit.trendBonus !== undefined) parts.push(`含东风已至加伤 ${hit.trendBonus} 点`);
   }
   if (state.level === state.loweredLevel) {
     if (state.defense === 0) parts.push("破防降级");

@@ -79,11 +79,15 @@ async function openDebt(
   await buyer.readUntil(eventFrame("treasureReserved"), "公道买卖挂债");
 }
 
-function settle(players: HeadlessPlayer[], { propertyId, hat, seal }: Sales) {
+function settle(players: HeadlessPlayer[], { propertyId, hat, seal, edict }: Sales) {
   for (const player of players) {
     const { snapshot } = player.view;
     expect(snapshot.trend).toMatchObject({ name: "百业兴旺", phase: "active" });
-    expect(snapshot.pendingDebt).toMatchObject({ amount: 800 });
+    expect(snapshot.pendingDebt).toMatchObject({
+      amount: 800,
+      reservedTreasureId: edict.id,
+      mode: "fair",
+    });
     const seats = players.map(({ seat }) => snapshot.players[seat]);
     expect(seats.map((p) => p.cash)).toEqual([3400, 2600, 100]);
     expect(seats.map((p) => p.treasures.map((t) => t.id))).toEqual([[], [hat.id], [seal.id]]);

@@ -6,6 +6,8 @@ import {
 } from "@app/components/board/board-occupancy";
 import { marchStepEnd } from "@app/fx/useMarch";
 import type { StrikeCashReceipt } from "@app/fx/city-strike";
+import type { SeatCashReceipt } from "@app/fx/cash-lead";
+import { CASH_COUNT_LARGE_AT } from "@app/fx/seat-cash";
 
 type CapitalLoss = NonNullable<StrikeCashReceipt["capitalLoss"]>;
 // 扣银浮字可以比城上读数留得更久。保留原回执的显示记录，随最后一处引用一起释放。
@@ -30,6 +32,22 @@ export function seatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
 
 export function useSeatEdgeDelta(receipt: StrikeCashReceipt | null | undefined) {
   return useSyncExternalStore(subscribe, () => seatEdgeDelta(receipt));
+}
+
+/** 同端只够一笔时保住最后一次转折，其次是都城实扣，再取大额。 */
+export function edgePayment(rows: SeatCashReceipt[]) {
+  const parts = rows.flatMap((row) => row.parts);
+  const shift = parts.filter((part) => part.signal).at(-1);
+  const debit = parts.find((part) => part.city === "capitalLoss");
+  const largest = rows.reduce((a, b) => (Math.abs(a.amount) >= Math.abs(b.amount) ? a : b));
+  return {
+    amount: shift ? shift.amount : debit ? debit.amount : largest.amount,
+    signal: shift?.signal,
+    major:
+      debit !== undefined ||
+      rows.some((row) => row.kind === "trade" || row.kind === "bankruptcy") ||
+      Math.abs(largest.amount) >= CASH_COUNT_LARGE_AT,
+  };
 }
 
 const GAP = 2;
@@ -64,12 +82,13 @@ function reserveMarch(board: Element, lines: number[], height: number, obstacles
   }
 }
 
-/** 上下沿独立排序。决策签、转折款、直接相关席的收付、其余收付、领跑提示。同档大额在前。 */
+/** 决策签独占左翼。各端先放决策席、转折款、都城实扣与交割，再放相关席、普通款和领跑提示。 */
 function priority(note: HTMLElement) {
-  if (note.hasAttribute("data-decision")) return 4;
-  if (note.hasAttribute("data-cash-shift")) return 3;
+  if (note.hasAttribute("data-decision")) return 5;
+  if (note.hasAttribute("data-cash-shift")) return 4;
+  if (note.hasAttribute("data-major")) return 3;
   if (note.hasAttribute("data-related")) return 2;
-  if (note.hasAttribute("data-cash-lead")) return 0;
+  if (note.hasAttribute("data-cash-lead")) return note.hasAttribute("data-chasing") ? -1 : 0;
   return 1;
 }
 
@@ -86,34 +105,25 @@ function orderedNotes(edge: HTMLElement) {
 
 interface Reading {
   width: number;
-  plain?: boolean;
-  signal?: string;
+  compact?: boolean;
 }
 
-/** 未采用的明细仍可独立测量。先收奖印，再整笔让位给国号与方向，不拆金额。 */
+/** 未采用的明细仍可独立测量。拥挤时收起次要明细，国号、方向、金额始终一起显示。 */
 function readings(note: HTMLElement): Reading[] {
-  if (!note.hasAttribute("data-amount")) return [{ width: note.getBoundingClientRect().width }];
+  const full = note.querySelector(".seat-edge-amount");
+  if (!full) return [{ width: note.getBoundingClientRect().width }];
   const name = note.firstElementChild!.getBoundingClientRect().width;
-  const amount = name + note.querySelector(".seat-edge-amount")!.getBoundingClientRect().width;
-  const marks = note.querySelector(".city-reward-marks");
-  const direction = note.querySelector<HTMLElement>("[data-direction]")!;
-  const choices: Reading[] = [];
-  if (marks) choices.push({ width: amount + marks.getBoundingClientRect().width });
-  choices.push(
-    { width: amount, plain: true },
-    {
-      width: name + direction.getBoundingClientRect().width,
-      plain: true,
-      signal: direction.dataset.direction,
-    },
-  );
+  const amount = name + full.getBoundingClientRect().width;
+  const principal = note.querySelector("[data-principal]");
+  const choices: Reading[] = [{ width: amount }];
+  if (principal)
+    choices.push({ width: name + principal.getBoundingClientRect().width, compact: true });
   return choices;
 }
 
 function fitReceipt(
   readings: Reading[],
   lines: number[],
-  cursor: number,
   height: number,
   bounds: BoardRect,
   obstacles: BoardRect[],
@@ -121,7 +131,7 @@ function fitReceipt(
   if (height > bounds.height) return null;
   for (const reading of readings) {
     for (const top of lines) {
-      let left = cursor;
+      let left = bounds.left;
       for (const box of obstacles) {
         if (left + reading.width + GAP <= box.left) break;
         if (top + height + GAP <= box.top || top >= box.top + box.height + GAP) continue;
@@ -141,15 +151,21 @@ function place(board: Element, rows: HTMLElement[][]) {
   const plaques = boardReadouts(geometry);
   const obstacles = [...geometry.occupied, ...plaques];
   const bottom = bounds.top + bounds.height - height;
+  // 每端向内借一行，避开末排城匾。两端的收付不越过中线。
+  const step = height + GAP;
+  const middle = bounds.top + bounds.height / 2;
   const lines = [[bounds.top], [bottom]];
-  // 关中图的末排城匾常横贯下沿。只在同侧、贴着这一排城匾上方再试一次。
+  if (bounds.top + step + height <= middle) lines[0].push(bounds.top + step);
+  if (bottom - step >= middle) lines[1].push(bottom - step);
   const abovePlaques = Math.min(
     ...plaques
       .filter((box) => box.top + box.height + GAP > bottom)
       .map((box) => box.top - GAP - height),
   );
-  if (abovePlaques < bottom && abovePlaques >= bounds.top + bounds.height / 2)
+  if (abovePlaques < bottom && abovePlaques >= middle) {
     lines[1].push(abovePlaques);
+    if (abovePlaques - step >= middle) lines[1].push(abovePlaques - step);
+  }
   reserveMarch(board, lines.flat(), height, obstacles);
   for (const mark of board.querySelectorAll(strikeMarks)) {
     if (getComputedStyle(mark).visibility === "visible")
@@ -158,14 +174,12 @@ function place(board: Element, rows: HTMLElement[][]) {
   obstacles.sort((a, b) => a.left - b.left);
   const positions = new Map<HTMLElement, Reading & { left: number; top: number }>();
   for (const [side, row] of rows.entries()) {
-    let choices = lines[side];
-    let cursor = bounds.left;
     for (const note of row) {
-      const position = fitReceipt(readings(note), choices, cursor, height, bounds, obstacles);
-      if (!position) break;
+      const position = fitReceipt(readings(note), lines[side], height, bounds, obstacles);
+      if (!position) continue;
       positions.set(note, position);
-      cursor = position.left + position.width + GAP;
-      choices = [position.top];
+      const index = obstacles.findIndex((box) => box.left > position.left);
+      obstacles.splice(index < 0 ? obstacles.length : index, 0, { ...position, height });
     }
   }
   for (const note of notes) {
@@ -174,9 +188,7 @@ function place(board: Element, rows: HTMLElement[][]) {
     if (!position) continue;
     note.style.left = `${position.left - bounds.left}px`;
     note.style.top = `${position.top - bounds.top}px`;
-    note.toggleAttribute("data-plain", position.plain === true);
-    if (position.signal === undefined) delete note.dataset.signal;
-    else note.dataset.signal = position.signal;
+    note.toggleAttribute("data-compact", position.compact === true);
   }
 }
 
@@ -241,7 +253,14 @@ export function observeSeatEdgeReceipts(above: HTMLElement, below: HTMLElement) 
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-decision", "data-cash-shift", "data-related", "data-amount"],
+      attributeFilter: [
+        "data-decision",
+        "data-cash-shift",
+        "data-chasing",
+        "data-major",
+        "data-related",
+        "data-amount",
+      ],
     });
   refresh();
   return () => {

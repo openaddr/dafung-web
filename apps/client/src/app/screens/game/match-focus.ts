@@ -56,7 +56,7 @@ function useVisibleCues(
   card: PublicCardsFx | null,
   trade: ReturnType<typeof useSeatDecisions>["trade"],
 ) {
-  const shifts = useFxStore((s) => s.cashShifts);
+  const receipts = useFxStore((s) => s.cashReceipts);
   const retained = useFxStore((s) =>
     s.siegeResults.some(({ strike, yielded }) => !yielded && strike === frame?.strike),
   );
@@ -104,9 +104,10 @@ function useVisibleCues(
     }
   }
   // 同一笔导致数席名次变化时一起指引；席位顺序不代表进账顺序。
-  for (const [seat, rows] of shifts) {
+  for (const [seat, rows] of receipts) {
     for (const row of rows)
-      cues.push({ key: row, kind: "lead", seats: [seat], order: row.actionId });
+      if (row.parts.some(({ signal }) => signal))
+        cues.push({ key: row, kind: "lead", seats: [seat], order: row.actionId });
   }
   if (
     card &&

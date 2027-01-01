@@ -94,6 +94,7 @@
   position: absolute;
   inset: 0 0 var(--round-space) auto;
   width: 2px;
+  container-type: size;
   z-index: 4;
   background: var(--color-bg-deep);
   pointer-events: none;
@@ -115,6 +116,72 @@
   background: var(--color-gold);
 }
 
+/* 可滚时在金线内侧留位。从印上起滑仍能翻阅，不会点中相邻席。 */
+.seat-wing:has(.seat-scroll-gauge:not([hidden])) .seat-rail {
+  padding-inline-end: 16px;
+}
+.seat-scroll-gauge > span {
+  position: absolute;
+  inset: 0 2px auto auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  color: var(--color-gold-bright);
+}
+.seat-scroll-gauge > span.below {
+  inset-block: auto 0;
+  flex-direction: column-reverse;
+}
+.seat-scroll-gauge [data-seat-edge]:first-child::before {
+  content: "";
+  width: 12px;
+  height: 6px;
+  background: currentColor;
+  clip-path: polygon(0 72%, 50% 0, 100% 72%, 100% 100%, 50% 45%, 0 100%);
+}
+.seat-scroll-gauge [data-seat-edge="below"]:first-child::before {
+  rotate: 180deg;
+}
+.seat-scroll-gauge [data-seat-edge] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 12px;
+}
+.seat-scroll-gauge [data-seat-edge="below"] {
+  flex-direction: column-reverse;
+}
+.seat-scroll-gauge .match-actor {
+  width: 14px;
+  height: 14px;
+  font-size: 12px;
+  border-radius: 2px;
+}
+.seat-scroll-gauge .match-actor[data-long] {
+  height: 21px;
+}
+.seat-scroll-gauge svg {
+  width: 12px;
+  height: 12px;
+}
+/* 只有一个完整触区的极矮分屏也留全决策印。 */
+@container (height < 80px) {
+  .seat-scroll-gauge:has([data-seat-edge]:not([data-role="turn"])) [data-role="turn"] {
+    display: none;
+  }
+}
+:where(html:not([data-reduced-motion]))
+  .seat-scroll-gauge
+  [data-seat-edge]:first-child:not([data-role="turn"])::before {
+  animation: seat-edge-reveal var(--dur-slow) var(--ease-sine);
+}
+@keyframes seat-edge-reveal {
+  from {
+    opacity: 0.6;
+  }
+}
+
 /* 边缘放不下领跑席的国号时，滑动条仍指向它所在的一端。 */
 .seat-scroll-gauge > i {
   position: absolute;
@@ -129,7 +196,7 @@
   rotate: 180deg;
 }
 
-/* 与沙盘左沿对齐。整笔、去掉奖印和只留收付方向都按原字号实测，量好前不显示。 */
+/* 与沙盘左沿对齐。逐笔与只留关键一笔都按原字号实测，量好前不显示。 */
 .seat-edge-receipts {
   position: absolute;
   inset: 0 auto 0 100%;
@@ -152,31 +219,22 @@
   padding-inline: 4px 3px;
   color: var(--color-gold-bright);
 }
-.seat-edge-receipts > span > :is(.seat-edge-amount, [data-direction], .cash-gap) {
+.seat-edge-receipts > span > :is(.seat-edge-amount, [data-principal], .cash-gap) {
   padding-inline-end: 4px;
 }
-.seat-edge-receipts > span > .city-reward-marks {
-  margin: 0;
-  padding-inline-end: 2px;
+.seat-edge-amount,
+.cash-figure {
+  display: inline-flex;
+  align-items: center;
 }
-.seat-edge-receipts [data-decision] {
-  box-shadow: inset 0 0 0 1px var(--color-gold);
+.seat-edge-amount {
+  gap: 4px;
 }
-.seat-edge-receipts [data-decision]::after {
-  content: "";
-  position: absolute;
-  inset: 4px 0 auto auto;
-  width: 4px;
-  height: 8px;
-  background: var(--color-gold-bright);
-  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+.seat-edge-receipts [data-principal]::after {
+  content: attr(data-principal);
 }
-.seat-edge-receipts [data-direction]::before {
-  content: attr(data-direction);
-}
-.seat-edge-receipts > :not([data-signal]) [data-direction],
-.seat-edge-receipts > [data-signal] .seat-edge-amount,
-.seat-edge-receipts > [data-plain] .city-reward-marks {
+.seat-edge-receipts > :not([data-compact]) [data-principal],
+.seat-edge-receipts > [data-compact] .seat-edge-amount {
   position: absolute;
   visibility: hidden;
   width: max-content;
@@ -263,6 +321,10 @@
   height: 1px;
   background: currentColor;
 }
+.cash-progress[data-chasing] > span {
+  height: 2px;
+  color: var(--color-paper);
+}
 .cash-progress[data-lead] > span {
   height: 100%;
   color: var(--color-gold-bright);
@@ -279,12 +341,6 @@
   color: var(--color-paper-dim);
   font-variant-numeric: tabular-nums;
   word-spacing: -0.2em;
-}
-.seat > .cash-gap {
-  grid-area: note;
-  justify-self: center;
-  font: 11px/10px var(--font-wenkai);
-  font-variant-numeric: tabular-nums;
 }
 .cash-gap[data-lead] {
   color: var(--color-gold-bright);
@@ -307,7 +363,7 @@
     -5px 0 currentColor;
 }
 
-/* 同一笔转折款沿用副行，方孔钱与进度不让位。菱角标记易手，槽尾的上下尖角标记过线。 */
+/* 转折印贴本笔金额。菱形表示独自领跑，等号表示并列，折角表示让出领跑。过线优先用实心三角。 */
 .cash-steps {
   display: inline-flex;
   gap: 3px;
@@ -324,8 +380,7 @@
   font-size: 0.92em;
 }
 .seat[data-cash-shift] .cash-progress::after,
-.seat-edge-receipts [data-cash-shift] > :first-child::before,
-.cash-steps [data-crossing]::before {
+:is(.seat-feedback, .seat-edge-receipts) [data-crossing]::before {
   content: "";
   display: inline-block;
   width: 6px;
@@ -339,20 +394,26 @@
   inset: auto -7px 0 auto;
   margin: 0;
 }
+.seat[data-cash-shift="tie"] .cash-progress::after,
+:is(.seat-feedback, .seat-edge-receipts) [data-crossing="tie"]::before {
+  clip-path: polygon(0 0, 100% 0, 100% 33%, 0 33%, 0 67%, 100% 67%, 100% 100%, 0 100%);
+}
+.seat[data-cash-shift="lost"] .cash-progress::after,
+:is(.seat-feedback, .seat-edge-receipts) [data-crossing="lost"]::before {
+  background: var(--color-danger);
+  clip-path: polygon(0 0, 50% 50%, 100% 0, 100% 50%, 50% 100%, 0 50%);
+}
 .seat[data-cash-shift="up"] .cash-progress::after,
-.seat-edge-receipts [data-cash-shift="up"] > :first-child::before,
-.cash-steps [data-crossing="up"]::before {
+:is(.seat-feedback, .seat-edge-receipts) [data-crossing="up"]::before {
   clip-path: polygon(0 100%, 50% 0, 100% 100%);
 }
 .seat[data-cash-shift="down"] .cash-progress::after,
-.seat-edge-receipts [data-cash-shift="down"] > :first-child::before,
-.cash-steps [data-crossing="down"]::before {
+:is(.seat-feedback, .seat-edge-receipts) [data-crossing="down"]::before {
   background: var(--color-danger);
   clip-path: polygon(0 0, 50% 100%, 100% 0);
 }
-.seat[data-cash-shift]:not([data-shift-skill]) .seat-feedback :is(.game-cash-float, .seat-income),
-.seat[data-shift-skill] .seat-skill .text-money,
-.seat-edge-receipts [data-cash-shift] .seat-edge-amount {
+.seat[data-emphasis="lead"] .seat-feedback [data-crossing],
+.seat-edge-receipts [data-emphasis="lead"] [data-crossing] {
   background: color-mix(in srgb, var(--color-gold-wash) 54%, var(--color-bg-deep));
   box-shadow: inset 0 -1px var(--color-gold);
 }
@@ -422,7 +483,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.game-layout .seat [data-long-cash] .cash {
+.game-layout .seat [data-long-cash] .cash,
+.seat-wing:has(.seat-scroll-gauge:not([hidden])) .seat .cash {
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: clamp(
@@ -531,6 +593,19 @@
 @container (width < 86px) {
   .game-layout .seat .ai {
     gap: 0;
+  }
+}
+
+/* 净宽 74px 的左翼留出方向和国号后，紧排双行，五位现金仍有 32px。 */
+@container (width < 74px) {
+  .game-layout .seat-readout {
+    --seal-width: 19px;
+    --tally-gap: 1px;
+    --tally-inset: 3px;
+    padding-inline: 5px 1px;
+  }
+  .game-layout .seat .pseal[data-long] {
+    letter-spacing: -1px;
   }
 }
 

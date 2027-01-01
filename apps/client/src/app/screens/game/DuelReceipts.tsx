@@ -1,4 +1,6 @@
 import { AwaitingDuel } from "@app/fx/DuelSignsOverlay";
+import { JINNANG_STORY_ART } from "@app/components/card/jinnang-art";
+import { PINDIAN_BONUS_CARD } from "@dafung/core/engine/jinnang";
 import { useFxStore } from "@app/fx/fxStore";
 import { duelTitle, type DuelSignsEvent } from "@app/fx/presentation";
 import { duelTies, type PublicActionGroup } from "@app/fx/public-actions";
@@ -9,7 +11,7 @@ import { useMemo } from "react";
 import { createPortal } from "react-dom";
 import { pindianPoints } from "./TreasureExploration";
 
-/** 活窗及重连按已公开的拼点记录还原留在幕上的签。播报中各次重掷由新到旧排列。 */
+/** 活窗及重连按已公开的拼点记录还原留在幕上的签，重掷由新到旧排列。 */
 export function LiveDuel(
   props: {
     board: SeatBoard;
@@ -21,7 +23,7 @@ export function LiveDuel(
   const { board, groups, turn, contest } = props;
   const pending = useFxStore((s) => s.pendingDuels);
   const ties = useMemo(() => {
-    // 与播报按同一批原骰的身份揭晓，连平时不以点数猜测轮次。
+    // 按同一批原骰的身份揭晓，连平时不以点数猜测轮次。
     const hidden = new Set(pending.map(({ rolls }) => rolls));
     return duelTies(groups, turn, contest).filter((duel) => !hidden.has(duel.sides));
   }, [groups, pending, turn, contest]);
@@ -62,8 +64,19 @@ export function DuelReceipts({
                 : seat === duel.winnerSeat;
               return (
                 <span key={seat} data-leading={leading}>
+                  {bonus !== undefined && (
+                    <img
+                      className="inline-block size-[1em] rounded-xs object-cover align-text-bottom"
+                      src={JINNANG_STORY_ART.get(PINDIAN_BONUS_CARD)!.src}
+                      alt={PINDIAN_BONUS_CARD}
+                    />
+                  )}
                   {board.seats[seat].guohao} {pindianPoints(roll, bonus)}
-                  {leading && <span className="sr-only">{tied ? "，重掷" : "，获胜"}</span>}
+                  {leading && (
+                    <span className="sr-only">
+                      {tied ? "，重掷" : contest === null ? "，获胜" : "，获奖"}
+                    </span>
+                  )}
                 </span>
               );
             })}

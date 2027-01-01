@@ -18,15 +18,21 @@
   pointer-events: none;
 }
 
-.game-layout .seat.active::before {
-  content: "";
+.seat-decision-mark {
   position: absolute;
-  inset: calc(50% - 5px) 2px auto auto;
-  width: 5px;
-  height: 10px;
-  clip-path: polygon(100% 0, 0 50%, 100% 100%);
-  background: var(--color-gold-bright);
+  inset: auto 1px 3px auto;
+  color: var(--color-gold-bright);
+  display: flex;
+  background: var(--color-panel);
+  border-radius: 2px;
   pointer-events: none;
+}
+.seat-decision-mark svg {
+  width: 11px;
+  height: 10px;
+}
+.game-layout .seat[data-acting] > .seat-feedback {
+  margin-inline-end: 13px;
 }
 
 /* 只有本席等到确认后，行动签才换作青色勾。 */

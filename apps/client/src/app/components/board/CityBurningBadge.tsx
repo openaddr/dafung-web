@@ -123,7 +123,7 @@ export function BoardCityBurning({
   ) : null;
 }
 
-/** 焰尖在独立的氛围层轻摆，城匾、数字和整盘 SVG 保持静止。 */
+/** 只让当前提醒的旧火轻摆，其余各城保留静态火纹与数字。 */
 export function BoardFireTips({
   cities,
   layout: { centers, projection },
@@ -131,30 +131,23 @@ export function BoardFireTips({
   cities: readonly CityScene[];
   layout: BoardLayout;
 }) {
-  const lit = cities.filter(
-    ({ state }) => state.fireMarks > 0 && state.capitalCandidateOrder === null,
-  );
-  if (!projection || lit.length === 0) return null;
+  const lit = cities.find(({ state }) => state.risk?.kind === "fire");
+  if (!projection || !lit) return null;
+  const center = centers[lit.tile.index];
   const { width, scale } = projection.plaque;
   const { x, y } = firePosition(width, scale);
   const unit = TILE_SCALE * scale;
   return (
     <div className="bv-ambient" aria-hidden="true">
-      {lit.map(({ tile }) => {
-        const center = centers[tile.index];
-        return (
-          <svg
-            key={tile.index}
-            className="bv-amb-fire-tips"
-            style={{ left: center.x + x * TILE_SCALE, top: center.y + y * TILE_SCALE }}
-            width={22 * unit}
-            height={10 * unit}
-            viewBox="0 0 22 10"
-          >
-            <path d={FIRE_TIPS} fill={rgba(burning.ink)} />
-          </svg>
-        );
-      })}
+      <svg
+        className="bv-amb-fire-tips"
+        style={{ left: center.x + x * TILE_SCALE, top: center.y + y * TILE_SCALE }}
+        width={22 * unit}
+        height={10 * unit}
+        viewBox="0 0 22 10"
+      >
+        <path d={FIRE_TIPS} fill={rgba(burning.ink)} />
+      </svg>
     </div>
   );
 }

@@ -160,6 +160,6 @@ export interface MomentCtx {
   count?: number;
   /** 单一目标座位(PeekApplied 被窥者)。 */
   targetSeat?: number;
-  /** 被收走的珍宝件数(AssetsSeized)。 */
+  /** 被债主收走的珍宝件数(AssetsSeized)，或出局席移交、销毁的珍宝件数(PlayerBankrupt)。 */
   treasureCount?: number;
 }

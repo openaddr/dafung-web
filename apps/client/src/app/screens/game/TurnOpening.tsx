@@ -22,6 +22,7 @@ export function useTurnOpening(
   if (
     !turn ||
     !opening ||
+    opening.display === "muted" ||
     opening.event.gameId !== snapshot.gameId ||
     opening.event.seat !== seat ||
     opening.event.turn !== turn.number

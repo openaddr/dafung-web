@@ -1,6 +1,7 @@
 import { rgba, Theme } from "@dafung/core/engine/theme";
 import { FxViewport } from "@app/fx/FxViewport";
 import { capitalFlagBox } from "./CapitalFlag";
+import { damageBonusMarks } from "./CityDamageBonus";
 import type { BoardLayout } from "./board-viewport";
 import { TILE_SCALE } from "./city-scene";
 import type { CityAttackPreview } from "./city-attack-preview";
@@ -14,12 +15,12 @@ export function CityAttackForecast({
   layout,
   index,
   capital,
-  label,
+  hit,
 }: {
   layout: BoardLayout;
   index: number;
   capital: boolean;
-  label: string;
+  hit: CityAttackPreview;
 }) {
   const { projection, centers, fit } = layout;
   if (projection === null) return null;
@@ -35,7 +36,11 @@ export function CityAttackForecast({
     width: width * scale,
     height: height * scale,
   };
-  const prefix = "预计";
+  const { label } = hit.forecast;
+  const bonus = damageBonusMarks(hit);
+  const prefix = bonus.width > 0 ? "" : "预计";
+  const textWidth = [...(prefix + label)].length * 18;
+  const span = textWidth + bonus.width;
   return (
     <FxViewport box={box}>
       <g transform={`translate(${box.x} ${box.y}) scale(${scale})`}>
@@ -50,20 +55,24 @@ export function CityAttackForecast({
           strokeWidth={1.5}
           strokeDasharray="5 3"
         />
-        <text
-          x={width / 2}
-          y={height / 2}
-          textAnchor="middle"
-          dominantBaseline="central"
+        <g
+          transform={`translate(${width / 2} ${height / 2}) scale(${Math.min(1, (width - 6) / span)} 1) translate(${-span / 2} 0)`}
           fontFamily="var(--font-wenkai)"
           fontSize={18}
-          textLength={Math.min(width - 6, [...(prefix + label)].length * 18)}
-          lengthAdjust="spacingAndGlyphs"
-          fill={rgba(Theme.goldBright)}
+          textAnchor="middle"
         >
-          <tspan fill={rgba(Theme.paperDim)}>{prefix}</tspan>
-          {label}
-        </text>
+          <g transform="translate(0 -9)">{bonus.marks}</g>
+          <text
+            x={bonus.width + textWidth / 2}
+            dominantBaseline="central"
+            textLength={textWidth}
+            lengthAdjust="spacingAndGlyphs"
+            fill={rgba(Theme.goldBright)}
+          >
+            <tspan fill={rgba(Theme.paperDim)}>{prefix}</tspan>
+            {label}
+          </text>
+        </g>
       </g>
     </FxViewport>
   );

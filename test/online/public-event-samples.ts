@@ -122,10 +122,12 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
     { kind: "treasureSold", treasureId: "golden-seal-1", amount: 800 },
     {
       kind: "treasureReturnedToDeck",
+      mode: "fair",
       treasure: { id: "golden-seal-1", name: "传国玉玺", level: 1 },
     },
     {
       kind: "treasureTraded",
+      mode: "premium",
       buyerSeat: 0,
       sellerSeat: 1,
       treasureId: "golden-seal-1",
@@ -168,7 +170,13 @@ export function publicEventBodies(gainedSkillId: string): GameEventBody[] {
       },
     },
     { kind: "skillGained", skillId: gainedSkillId, replacedSkillId: null },
-    { kind: "playerBankrupt", creditorSeat: 1, sweptCash: 40, discardedCardIds: ["投石"] },
+    {
+      kind: "playerBankrupt",
+      creditorSeat: 1,
+      sweptCash: 40,
+      treasureCount: 1,
+      discardedCardIds: ["投石"],
+    },
     { kind: "skillFired", skillId: "wusheng", moment: "TurnStart" },
     {
       kind: "skillActivated",

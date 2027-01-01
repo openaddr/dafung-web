@@ -4,6 +4,7 @@ import { eventSeat } from "@dafung/core/engine/event-tiers";
 import type { GameEvent } from "@dafung/core/engine/game-events";
 import { skillById } from "@dafung/core/engine/skills";
 import type { SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import type { CitySettlementReadout } from "./city-settlement";
 import { nextReceiptIndex } from "./settlement-receipt";
 import type { PassiveSkillCue } from "./presentation";
 import type { treasureTransfers, TreasureGain } from "./treasure-receipts";
@@ -35,6 +36,49 @@ export interface SkillIncome {
 }
 
 export type SkillIncomes = ReadonlyMap<Cash, SkillIncome>;
+
+/** 成交得宝与失银都可触发技能。展示顺序和收支明细须认领同一笔实付。 */
+export function skillPayment({ gain, loss }: Pick<SkillIncome, "gain" | "loss">) {
+  const transfer = gain?.transfer;
+  return transfer?.kind === "treasureTraded" ? transfer : loss?.payment;
+}
+
+/** 席位与收支按同一顺序读账。城损行保留整城详情，分项仍可插入实扣当时触发的技能。 */
+export function* orderedCashReceipts(
+  receipts: CitySettlementReadout,
+): Generator<[CitySettlementReadout[number], number]> {
+  const shown = new Set<CitySettlementReadout[number]>();
+  for (const row of receipts) {
+    if (shown.has(row)) continue;
+    if (row.kind === "city") {
+      for (const [part, item] of row.cash.entries()) {
+        yield [row, part];
+        if (item.kind !== "capitalLoss" || !row.payment) continue;
+        for (const income of receipts) {
+          if (income.kind !== "notice" || income.trigger?.loss?.payment !== row.payment) continue;
+          shown.add(income);
+          yield [income, 0];
+        }
+      }
+      continue;
+    }
+    // 交割与银行清偿可晚于技能发出。只把实付提到关联的第一笔收入之前。
+    if (row.kind === "notice" && row.trigger) {
+      const cause = skillPayment(row.trigger);
+      if (cause?.kind === "treasureTraded" || cause?.kind === "bankruptcySettled") {
+        const payment = receipts.find((item) => item.payment === cause);
+        if (payment?.kind !== "trade" && payment?.kind !== "bankruptcy")
+          throw new Error("技能收入缺少本次实付");
+        if (!shown.has(payment)) {
+          shown.add(payment);
+          yield [payment, 0];
+        }
+      }
+    }
+    if (row.kind === "trade" || row.kind === "bankruptcy") shown.add(row);
+    yield [row, 0];
+  }
+}
 
 interface PendingSale {
   seat: number | null;
