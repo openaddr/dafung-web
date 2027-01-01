@@ -191,6 +191,12 @@ function march(
     get progress() {
       return host.querySelector('[aria-label="行军进度"]')!.textContent;
     },
+    get canceled() {
+      return host.querySelectorAll("#bv-tokens [data-march-step][data-void]").length;
+    },
+    get blocker() {
+      return host.querySelector("#bv-tokens [data-march-step] .match-actor")?.textContent;
+    },
     get snapshot() {
       return replica.snapshot;
     },
@@ -289,6 +295,8 @@ it.each([
     await run.step();
     expect(run.shuCash).toBe(10_030);
     expect(run.progress).toMatch(/魏.*2\/4.*暂驻晋阳.*等待吴/);
+    expect(run.canceled).toBe(0);
+    expect(run.blocker).toBeUndefined();
     if (response === "拦停") {
       await run.submit({ ...answer, seat: 2, targetTileIndex: run.route[2].index });
       expect(run.progress).not.toMatch(/等待|幽州|蜀/);
@@ -312,8 +320,11 @@ it.each([
     const progress = run.progress;
     expect(progress).toContain(`${walked}/4止步${city}`);
     expect(progress).toContain(`余 ${4 - walked} 步作废`);
+    expect(run.canceled).toBe(4 - walked);
+    expect(run.blocker).toBe(run.snapshot.players[seat].guohao);
     expect(progress).toContain(run.snapshot.players[seat].guohao);
     run.reconnect(1);
+    expect(run.canceled).toBe(0);
     expect(run.progress).toBe(progress);
     expect(run.receipt?.arrival).toMatchObject(arrival);
     expect(useFxStore.getState().publicCards).toBeNull();
@@ -414,9 +425,12 @@ it("走完一格收到半路杀出，旁观席看完到首座拦检城的四格�
       totalSteps: 6,
     });
     expect(useFxStore.getState().marchArrival).toBeNull();
+    expect(run.canceled).toBe(0);
+    expect(run.blocker).toBeUndefined();
     await run.step();
   }
   expect(run.location).toBe(`魏在${run.route[4].name} · 城主为蜀`);
+  expect(run.canceled).toBe(2);
   expect(useFxStore.getState().marchArrival).toMatchObject({
     stage: "arrived",
     walked: 4,

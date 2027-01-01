@@ -17,11 +17,13 @@ const stamp = 0.37;
 const stackWidth = (count: number) => (count === 1 ? 1 : 1 + stamp + (count - 1) * pitch(count));
 
 /** 按公开目录预留整链。间距以牌宽为单位，第一张另留作废印的位置。 */
-export function publicCardStack(table: PublicCardTable, count: number) {
+export function publicCardStack(table: PublicCardTable, count: number, previous = false) {
+  // 拦检尚未出牌，沙盘上只留上一次识破的原牌。
+  if (count === 0) return { width: 1, pitch: 0, stamp };
   const capacity =
     table.kind === "jinnang" && table.rootSeq !== null ? Math.max(count, 1 + counterCount) : count;
   return {
-    width: stackWidth(capacity),
+    width: previous ? Math.max(stackWidth(capacity), stackWidth(count) + 1) : stackWidth(capacity),
     pitch: pitch(count),
     stamp,
   };

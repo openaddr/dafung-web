@@ -11,6 +11,18 @@ export type MarchBonus =
   | { kind: "jinnang"; cardId: string; steps: number }
   | { kind: "skill"; seat: number; skillId: string; steps: number };
 
+export type MarchStepSource = "die" | MarchBonus["kind"] | "bonus";
+
+/** 原骰在前，加步按本次实际回合的公开来源排列。拦检和落地都不缩短计划。 */
+export function marchStepSources({ die, totalSteps, bonuses }: MarchRoll): MarchStepSource[] {
+  const steps = Array<MarchStepSource>(die).fill("die");
+  // 只有原骰和计划数的摘要仍能区分加步，不能反推是哪张牌。
+  if (!bonuses) return steps.concat(Array<MarchStepSource>(totalSteps - die).fill("bonus"));
+  for (const bonus of bonuses) for (let i = 0; i < bonus.steps; i++) steps.push(bonus.kind);
+  if (steps.length !== totalSteps) throw new Error("行军原骰与已公开的加步合计不符");
+  return steps;
+}
+
 /** 沙盘和公开行动保留相同的原骰与计划，提前停下也不改写计划。 */
 export function marchPlan(
   { die, totalSteps }: Pick<MarchRoll, "die" | "totalSteps">,

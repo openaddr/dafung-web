@@ -181,6 +181,67 @@
   stroke: var(--color-gold-deep);
 }
 
+/* 方骰、令箭和大势菱纹在驿道留空心，棋子实际进城才填实。 */
+[data-march-step] {
+  --road-space: calc(var(--safe-width) - var(--seat-rail-width) - var(--match-wing-width));
+  position: absolute;
+  translate: -50% -50%;
+  pointer-events: none;
+  font-size: calc(clamp(6px, var(--road-space) * 0.04, 12px) / var(--bv-world-scale));
+  background: var(--color-bg-deep);
+  border-radius: 50%;
+}
+/* 横路贴着相邻城匾上沿。把刻度抬至棋脚，让下缘仍接住驿道。 */
+[data-march-step][data-horizontal] {
+  translate: -50% -90%;
+}
+[data-march-step]:not([data-walked]) .march-mark {
+  fill: none;
+  stroke-width: 1.9;
+}
+[data-march-step]:not([data-next]) {
+  opacity: 0.8;
+}
+[data-march-step][data-next] {
+  scale: 1.15;
+  box-shadow: 0 0 0 calc(1px / var(--bv-world-scale)) var(--color-gold);
+}
+[data-march-step][data-void] .march-mark {
+  opacity: 0.45;
+}
+/* 来路末格留出牌席方印，去路留给交枪。 */
+[data-march-step]:has(.match-actor, .march-supply) {
+  opacity: 1;
+  font-size: calc(clamp(10px, var(--road-space) * 0.04, 12px) / var(--bv-world-scale));
+}
+[data-march-step] .match-actor {
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  font-size: inherit;
+  border-radius: 0.2em;
+  outline: calc(1px / var(--bv-world-scale)) solid var(--color-bg-deep);
+}
+.game-layout [data-march-step] .match-actor[data-long] {
+  inline-size: 2.1em;
+  font-size: calc(10px / var(--bv-world-scale));
+  writing-mode: horizontal-tb;
+}
+.bv-march-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+.bv-march-transfer {
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  translate: -50% -50%;
+  opacity: 0;
+  border-radius: 50%;
+  background: var(--color-bg-deep);
+  font: 16px/1.15 var(--font-wenkai);
+}
+
 /* 棋子外层只按行军会话移动。减动全局会设置极短过渡时长，交还槽位时也禁用过渡。 */
 .bv-token {
   position: absolute;

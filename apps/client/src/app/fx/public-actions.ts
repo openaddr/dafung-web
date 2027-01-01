@@ -19,7 +19,7 @@ import { exchangeDiscard, publicDraw, recordHandChanges } from "./hand-draw";
 import { collectSkillIncomes, type SkillIncomes } from "./skill-income";
 import { marchPlan, recordMarchBonus, type MarchBonus } from "./march-bonuses";
 import { marchLanding } from "./march-extract";
-import type { PublicCardsCue, SkillPublicCard } from "./public-cards";
+import { directLevy, type PublicCardsCue, type SkillPublicCard } from "./public-cards";
 import {
   collectCitySettlement,
   createCitySettlementCursor,
@@ -506,6 +506,8 @@ class PublicActionCursor {
         const { cues, starts, changes } = playback;
         const reveal = (cue: PresentationEvent) => {
           const action = this.action;
+          if (cue.kind === "publicCards" && cue.table.kind === "jinnang" && directLevy(cue.table))
+            cue.table.levyActionId = action!.id;
           if (
             action?.rootSeq !== undefined &&
             cue.kind === "publicCards" &&

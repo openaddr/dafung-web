@@ -185,8 +185,13 @@
 }
 .match-attack-preview b {
   color: var(--color-gold-bright);
+  font-weight: inherit;
 }
-.match-attack-preview b:has(svg) {
+.match-attack-preview b > svg {
+  display: inline-block;
+  vertical-align: -0.15em;
+}
+.match-attack-preview .match-attack-wind {
   color: color-mix(in srgb, var(--color-danger) 45%, var(--color-paper));
 }
 /* 火攻的算式在技能画心旁，比整栏牌文窄。 */

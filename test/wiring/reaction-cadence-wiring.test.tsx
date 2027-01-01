@@ -13,7 +13,7 @@ import { setAudio } from "@app/fx/audio";
 import { TESTIDS } from "@app/screens/game/testids";
 import { useNetStore } from "@app/store/netStore";
 import type { GameEngine } from "@dafung/core/engine/authority";
-import { armPhase, giveJinnang, placePlayer } from "@dafung/core/engine/planter";
+import { armPhase, giveJinnang, placePlayer, setCash } from "@dafung/core/engine/planter";
 import type { PlayerCommand } from "@dafung/core/protocol/wire";
 import { androidBack } from "./android-back";
 import { BoundarySocket } from "./boundary-socket";
@@ -21,7 +21,7 @@ import { installControlledClock } from "./controlled-clock";
 import { changeMotion, ensureGameDom, releaseHappyDom } from "./happy-dom-register";
 import { click, matchScreenHost, q, SEATS, seedPlayingEngine } from "./match-screen";
 import { recordAudio } from "./record-audio";
-import { reactionFrame, seatSummary } from "./seat-summary";
+import { reactionFrame, seatEventBatch, seatSummary } from "./seat-summary";
 import { withIndexedDb } from "../infra/indexed-db";
 
 aroundEach(withIndexedDb);
@@ -67,6 +67,12 @@ async function mountQuestions(engine: GameEngine) {
       const message = seatSummary(engine, 0, reactionFrame(engine, 0));
       this.acceptSeatSummary(message, performance.now());
       this.sync();
+    }
+    receive() {
+      this.receiveSeatEvents(
+        { ...seatEventBatch(engine, 0), ...reactionFrame(engine, 0) },
+        performance.now(),
+      );
     }
   }
   return { ...screen.mountPlaying(engine, new Controller(engine), <GameScreen />), socket };
@@ -114,6 +120,95 @@ async function repeatedQuestions(cardId: "冲车" | "寻宝" = "冲车", reading
     },
   };
 }
+
+it("同名横征再开窗时归座，原牌只留下已采用的识破和全部目标，首触应答新窗", async () => {
+  changeMotion("reduce");
+  const game = seedPlayingEngine([
+    SEATS[0],
+    { name: "座 2", guohao: "吴", isBot: false },
+    { name: "座 3", guohao: "蜀", isBot: false },
+  ]);
+  armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  giveJinnang(game, 0, ["识破诡计", "识破诡计"]);
+  giveJinnang(game, 1, ["横征暴敛", "横征暴敛"]);
+  giveJinnang(game, 2, ["识破诡计"]);
+  const levy = { type: "useJinnang", cardId: "横征暴敛" } as const;
+  expect(game.submitCommand(levy)).toBeUndefined();
+  expect(game.respondReaction(2, true, "识破诡计", 0)).toBeUndefined();
+  expect(game.respondReaction(0, true, "识破诡计", 1)).toBeUndefined();
+  expect(game.submitCommand(levy)).toBeUndefined();
+  const { el, socket } = await mountQuestions(game);
+  const cards = q(el, TESTIDS.noticeBanner)!;
+  const prior = cards.querySelector('[aria-label^="上一计"]')?.getAttribute("aria-label");
+  expect(prior).toMatch(/吴.*横征暴敛.*魏、蜀.*魏用识破诡计.*失效/);
+  expect(prior).not.toContain("蜀用识破诡计");
+  expect(cards.querySelector('[aria-description="等待响应"]')?.getAttribute("aria-label")).toBe(
+    "吴打出横征暴敛",
+  );
+  click(q(el, TESTIDS.reactionConfirm)!);
+  expect(socket.sent[0].submission.cmd).toMatchObject({
+    type: "respondReaction",
+    seat: 0,
+    use: true,
+    handIndex: 0,
+  });
+});
+
+it("全席零额的横征放行后静显实收，紧邻同名牌只给上一计留零额，识破后不再显示", async () => {
+  changeMotion("reduce");
+  const game = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "吴", isBot: false }]);
+  armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  setCash(game, 0, 0);
+  giveJinnang(game, 0, ["识破诡计"]);
+  giveJinnang(game, 1, ["横征暴敛", "横征暴敛"]);
+  const levy = { type: "useJinnang", cardId: "横征暴敛" } as const;
+  expect(game.submitCommand(levy)).toBeUndefined();
+  const { el, controller } = await mountQuestions(game);
+  const cards = q(el, TESTIDS.noticeBanner)!;
+  const result = () => cards.querySelector('[role="status"]')?.getAttribute("aria-label");
+  expect(cards.textContent).not.toContain("0 两");
+  const reply = { type: "respondReaction", seat: 0 } as const;
+  expect(game.submitCommand({ ...reply, use: false })).toBeUndefined();
+  await act(async () => controller.receive());
+  expect(result()).toContain("实收 0 两");
+  expect(game.submitCommand(levy)).toBeUndefined();
+  await act(async () => controller.receive());
+  expect(cards.querySelector('[aria-label^="上一计"]')?.getAttribute("aria-label")).toMatch(
+    /吴.*横征暴敛.*魏.*实收 0 两/,
+  );
+  expect(cards.querySelector('[aria-description="等待响应"]')?.getAttribute("aria-label")).toBe(
+    "吴打出横征暴敛",
+  );
+  expect(
+    game.submitCommand({ ...reply, use: true, cardId: "识破诡计", handIndex: 0 }),
+  ).toBeUndefined();
+  await act(async () => controller.receive());
+  expect(result()).toContain("失效");
+  expect(cards.textContent).not.toContain("0 两");
+});
+
+it("无窗横征连出只留紧邻一笔，换牌后撤下", async () => {
+  changeMotion("reduce");
+  const game = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "吴", isBot: false }]);
+  armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
+  setCash(game, 0, 7);
+  giveJinnang(game, 0, []);
+  giveJinnang(game, 1, ["横征暴敛", "横征暴敛", "急行令"]);
+  const { el, controller } = await mountQuestions(game);
+  const cards = q(el, TESTIDS.noticeBanner)!;
+  const last = () => cards.querySelector('[aria-label^="上一计"]')?.getAttribute("aria-label");
+  const play = async (cardId: string) => {
+    expect(game.submitCommand({ type: "useJinnang", cardId })).toBeUndefined();
+    await act(async () => controller.receive());
+  };
+  await play("横征暴敛");
+  expect(last()).toBeUndefined();
+  await play("横征暴敛");
+  expect(last()).toContain("实收 7 两");
+  expect(cards.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain("实收 0 两");
+  await play("急行令");
+  expect(last()).toBeUndefined();
+});
 
 it("八席局查末席收支时换席，进入识破再按返回或答完仍接着读原笔", async () => {
   using back = androidBack();

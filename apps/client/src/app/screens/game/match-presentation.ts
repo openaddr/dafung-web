@@ -1,7 +1,5 @@
 import { useLayoutEffect } from "react";
-import type { Board } from "@dafung/core/engine/board";
 import { alignOnInput, type GameController } from "@app/controllers/controller";
-import { formatBroadcastNotice } from "@app/fx/broadcast-notice";
 import { finishDuelSigns } from "@app/fx/DuelSignsOverlay";
 import { useFxStore } from "@app/fx/fxStore";
 import { useCardDialogMotion } from "@app/fx/JinnangMotion";
@@ -29,8 +27,7 @@ export function useVictoryPrelude(snapshot: GameSnapshot) {
 export function useMatchPresentation(
   controller: GameController,
   seatView: SeatView,
-  board: Board,
-  { players, playback }: ReturnType<typeof useMatchSeats>,
+  { playback }: ReturnType<typeof useMatchSeats>,
   {
     gameDialogOpen,
     duelPrelude,
@@ -97,9 +94,6 @@ export function useMatchPresentation(
     selfSeat,
     skillSwapPoint,
   );
-  const verdict = publicFrame?.verdict
-    ? formatBroadcastNotice({ gameId: snapshot.gameId, board, players }, publicFrame.verdict)
-    : null;
   const fireWall = confirmedFireWall(publicTable);
   // 全范围免伤时没有城损回执。静摆原牌时沿用公告中的火源和空受击清单。
   const emptyFireWall = publicFrame?.enter === null && fireWall?.ids.length === 0;
@@ -132,7 +126,6 @@ export function useMatchPresentation(
     publicTable,
     publicFrame,
     cardDialogMotion,
-    verdict,
     showingTargets,
     announcedTargets,
     announcedInspectionTile,

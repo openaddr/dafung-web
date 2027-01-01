@@ -1,6 +1,14 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
+import { formatMoney } from "@dafung/core/engine/money";
 import type { Board } from "@dafung/core/engine/board";
 import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { counterLinks, counterLinkText } from "@app/fx/counter-chain";
@@ -22,7 +30,10 @@ import { seatRail, visibleSeatAnchor } from "@app/fx/seat-cash";
 import type { StrikeFrame } from "@app/fx/city-strike";
 import { CITY_STRIKE, FX, PUBLIC_CARDS } from "@app/fx/timings";
 import {
+  cardLevy,
   confirmedFireWall,
+  directLevy,
+  previousCard,
   publicExploration,
   queuedPublicCards,
   type PublicCard,
@@ -33,6 +44,7 @@ import {
 import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import type { GameSnapshot } from "@app/store/gameStore";
 import { publicCardPlacement, publicCardStack } from "./public-card-placement";
+import { CounterTargets, LevyAmount, PreviousCard } from "./CounterTrace";
 import { TESTIDS } from "./testids";
 import { MatchSeal } from "./MatchHeading";
 import { ExchangeCards, exchangeReading, useBorrowedCard, useExchange } from "./SkillTransfer";
@@ -196,9 +208,13 @@ function useCardSlot() {
   return { slot, position, style, setPosition };
 }
 
-function useCardPosition(table: PublicCardTable | Pick<PublicExploration, "kind" | "tileIndex">) {
+function useCardPosition(
+  table: PublicCardTable | Pick<PublicExploration, "kind" | "tileIndex">,
+  width = 0,
+) {
   const { slot, position, style, setPosition } = useCardSlot();
   const [announcement] = useState(table);
+  const lastWidth = useRef(width);
   const targets = useRef(new Set<Element>());
   const place = useCallback(
     (board: Element) => {
@@ -234,7 +250,10 @@ function useCardPosition(table: PublicCardTable | Pick<PublicExploration, "kind"
   useLayoutEffect(() => {
     const node = slot.current!;
     const board = node.closest(".board-area")!;
-    if (!position) {
+    // 新窗先借整链留白放上一计。连拆占满留白时才重测，不重挂牌面。
+    const grew = width > lastWidth.current;
+    lastWidth.current = width;
+    if (!position || grew) {
       place(board);
       return;
     }
@@ -350,8 +369,8 @@ function BorrowedCardFace({
   );
 }
 
-function ExplorationNotice({ table }: { table: PublicExploration }) {
-  const { slot, position, style } = useCardPosition(table);
+function ExplorationNotice({ table, previous }: { table: PublicExploration; previous: ReactNode }) {
+  const { slot, position, style } = useCardPosition(table, previous ? 1 : 0);
   const cue = useFxStore((state) => state.treasureExploration);
   const result = useFxStore((state) => state.explorationStep === "result");
   const reducedMotion = usePrefersReducedMotion();
@@ -385,6 +404,7 @@ function ExplorationNotice({ table }: { table: PublicExploration }) {
       }}
     >
       <TreasureExploration event={table} />
+      {previous}
       {active &&
         table.outcome.kind === "gained" &&
         flight !== null &&
@@ -408,13 +428,18 @@ function PublicCardsNotice({
   table,
   frame,
   snapshot,
+  previous,
+  board,
+  levy,
 }: {
   table: PublicCardTable;
   frame: PublicCardsFx | null;
   snapshot: GameSnapshot;
+  previous: ReactNode;
+  board: Board;
+  levy?: number;
 }) {
   const reducedMotion = usePrefersReducedMotion();
-  const { slot, position, style: placement } = useCardPosition(table);
   const queued = useFxStore(
     (state) =>
       queuedPublicCards(state.pendingPublicCards, snapshot.gameId, table, frame) !== undefined,
@@ -445,12 +470,21 @@ function PublicCardsNotice({
     if (discard) {
       const name = snapshot.players[discard.targetSeat].guohao;
       outcome = `，${name}${discard.discardedCardId === null ? "无牌可弃" : "弃置" + discard.discardedCardId}`;
+    } else if (levy !== undefined) {
+      outcome = `，实收 ${formatMoney(levy)}`;
     } else if (effect === "peek" || effect === "skipDraw") {
       const name = snapshot.players[table.targets.ids[0]].guohao;
       outcome = effect === "peek" ? `，窥探${name}的锦囊` : `，${name}跳过下次摸牌`;
     }
   }
-  const layout = publicCardStack(table, count);
+  // 拆桥与窃玉等候期间已留出被弃锦囊或珍宝的位置。
+  const layout = publicCardStack(
+    table,
+    count,
+    !!previous && effect !== "dismantle" && effect !== "stealTreasure",
+  );
+  const { slot, position, style: placement } = useCardPosition(table, layout.width);
+  const chain = table.kind === "jinnang" && table.rootSeq !== null;
   const style: CSSProperties & Record<`--${string}`, number> = {
     ...placement,
     "--stack-width": layout.width,
@@ -494,11 +528,12 @@ function PublicCardsNotice({
       style={style}
       ref={slot}
       data-exchange={exchange && true}
+      data-counter={chain || undefined}
       data-edge={position?.edge}
       data-theft={effect === "stealTreasure" || undefined}
       data-dismantle={effect === "dismantle" || undefined}
     >
-      {position !== null && (
+      {position !== null && count > 0 && (
         <div
           className="public-card-table"
           // 活窗由应答公告通知。整叠按序可查，只在揭晓后主动报告判词。
@@ -512,7 +547,7 @@ function PublicCardsNotice({
                 : undefined
           }
           data-stage={table.stage}
-          data-chain={(table.kind === "jinnang" && table.rootSeq !== null) || undefined}
+          data-chain={chain || undefined}
           data-aligned={frame?.aligned || undefined}
           data-pending={
             (table.kind === "jinnang" &&
@@ -551,6 +586,10 @@ function PublicCardsNotice({
           )}
         </div>
       )}
+      {position !== null && chain && (
+        <CounterTargets board={board} players={snapshot.players} table={table} levy={levy} />
+      )}
+      {position !== null && !chain && levy !== undefined && <LevyAmount amount={levy} />}
       {position !== null &&
         discard &&
         (discard.discardedCardId === null ? (
@@ -573,6 +612,7 @@ function PublicCardsNotice({
       {table.kind === "jinnang" && table.theft && (
         <StolenTreasure snapshot={snapshot} thiefSeat={table.root.seat} {...table.theft} />
       )}
+      {previous}
     </div>
   );
 }
@@ -594,6 +634,19 @@ export function NoticeBanner({
   const cue = useFxStore((state) => state.treasureExploration);
   const trade = useBoardTrade(snapshot, board, groups);
   const borrowed = useBorrowedCard(groups);
+  const playback = useFxStore((state) => state.strike);
+  const progressSeq = useFxStore((state) => state.progress?.seq);
+  const current =
+    snapshot.pendingReaction !== null
+      ? snapshot.pendingReaction
+      : frame?.turn === snapshot.turnNumber && table?.kind === "jinnang" && directLevy(table)
+        ? table
+        : null;
+  const prior =
+    current && previousCard(groups, snapshot.turnNumber, playback, progressSeq, current);
+  const previous = prior && (
+    <PreviousCard previous={prior} players={snapshot.players} board={board} />
+  );
   // 摘要可能已经含下一张寻宝。只让未读完的识破终判优先，上席仍在行军时可立即静读。
   const readingCounter = useFxStore(
     (state) =>
@@ -613,6 +666,7 @@ export function NoticeBanner({
             cue?.outcome === exploration.outcome ? `exploration-${cue.id}` : exploration.tileIndex
           }
           table={exploration}
+          previous={snapshot.pendingReaction === null ? null : previous}
         />
       </div>
     );
@@ -634,18 +688,23 @@ export function NoticeBanner({
           player={snapshot.players[borrowed.seat]}
         />
       )}
-      {table !== null && (table.kind !== "inspection" || table.response !== null) && (
+      {table !== null && (table.kind !== "inspection" || table.response !== null || previous) && (
         <PublicCardsNotice
           key={
             table.kind === "jinnang" && table.rootSeq !== null
               ? `${snapshot.gameId}:${table.rootSeq}`
-              : frame?.replacement
-                ? `swap-${frame.id}`
-                : frame?.id
+              : table.kind === "inspection" && table.stage === "waiting"
+                ? `inspection-${table.tileIndex}`
+                : frame?.replacement
+                  ? `swap-${frame.id}`
+                  : frame?.id
           }
           table={table}
           frame={frame}
           snapshot={snapshot}
+          previous={previous}
+          board={board}
+          levy={cardLevy(groups, frame, playback, progressSeq)}
         />
       )}
     </div>

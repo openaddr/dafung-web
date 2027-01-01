@@ -13,6 +13,11 @@
 .public-card-face:last-child > .counter-link {
   fill: var(--color-gold-bright);
 }
+.public-card-face:not(:last-child) > .counter-link {
+  fill: var(--color-bg-deep);
+  stroke: var(--color-paper);
+  stroke-width: 1;
+}
 /* 第一枚箭头放在原牌的印位上方，盖印时不吞掉箭尖。 */
 .public-card-face[data-root] + .public-card-face > .counter-link {
   top: 19%;
@@ -33,8 +38,156 @@
     0 0 9px var(--color-gold-wash);
 }
 
+/* 只扩展正在亮出的原牌。箭根始终在原国号下方，未决用虚线，终判才接通或斩断。 */
+.public-card-slot[data-counter] {
+  height: calc(var(--public-card-board-height) + 22px);
+  padding-block-end: 22px;
+}
+.counter-targets {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: max-content;
+  border-radius: 3px;
+  color: var(--color-paper);
+  background: var(--color-bg-deep);
+  font: 12px/1 var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.counter-targets .match-actor,
+.previous-counter .match-actor {
+  inline-size: 16px;
+  block-size: 18px;
+  font-size: 13px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.game-layout :is(.previous-counter, .counter-targets) .match-actor[data-long] {
+  font-size: 9px;
+}
+.public-card-slot > .counter-targets {
+  position: absolute;
+  inset: auto auto 1px 4px;
+  max-width: calc(100% - 4px);
+  height: 19px;
+  padding-inline-end: 2px;
+}
+.counter-targets:has(.levy-amount) .match-actor {
+  flex-shrink: 1;
+  font-size: min(13px, calc(var(--public-card-limit) * 0.2));
+}
+.counter-direction {
+  fill: none;
+  stroke: var(--color-gold-bright);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.public-card-table:is([data-stage="waiting"], [data-stage="settling"])
+  + .counter-targets
+  .counter-path {
+  stroke-dasharray: 2 4;
+}
+.public-card-table:is([data-stage="voided"], [data-stage="failed"])
+  + .counter-targets
+  .counter-direction {
+  stroke: var(--color-danger);
+}
+.public-card-table[data-leaving="true"] + .counter-targets,
+.public-card-table:has([data-root] > .public-card-flight) + .counter-targets {
+  visibility: hidden;
+}
+
+/* 新牌和上一计共同避让，旧牌缩在预留位最右端；拦检没有新牌，只留下旧印。 */
+.previous-counter {
+  --match-card-width: clamp(40px, calc(var(--public-card-limit) * 0.76), 46px);
+  --seal-slot: calc(var(--match-card-width) * 0.4);
+  --seal-start: calc(var(--match-card-width) * 0.3);
+  --stack-pitch: 0.3;
+  position: absolute;
+  inset: 50% 1px auto auto;
+  translate: 0 -50%;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+  isolation: isolate;
+}
+.public-card-slot:has(> .previous-counter:only-child) {
+  min-height: 80px;
+}
+.public-card-slot[data-counter] > .previous-counter {
+  top: 4px;
+  translate: none;
+}
+.previous-counter .match-card-frame-art canvas {
+  filter: saturate(0.5) brightness(0.7);
+}
+.previous-counter .match-card-frame-art {
+  inset-block-end: 1px;
+}
+.levy-amount {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  padding-inline: 2px;
+  white-space: nowrap;
+  font: 12px/16px var(--font-wenkai);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-money);
+  background: var(--color-bg-deep);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.levy-amount[data-zero] {
+  border: 1px dashed var(--color-gold);
+  border-radius: 50%;
+  color: var(--color-paper);
+}
+.public-card-slot > .levy-amount {
+  position: absolute;
+  inset: auto auto calc(var(--match-card-width) * 0.35 + 5px) calc(var(--match-card-width) / 2);
+  translate: -50% 0;
+}
+.previous-counter .levy-amount {
+  position: absolute;
+  inset: auto auto 1px 50%;
+  translate: -50% 0;
+}
+.previous-counter .match-card-frame > .match-actor {
+  position: absolute;
+  inset: -4px auto auto -1px;
+}
+.previous-counter .match-card-frame > .match-actor + .match-actor {
+  inset-inline: auto -1px;
+}
+.previous-counter .counter-targets {
+  min-width: 100%;
+  min-height: 14px;
+}
+/* 给三字火源与受击数留一行。两字城名旁的空位放城形。 */
+.previous-counter .counter-targets:has(.counter-city-count) {
+  width: var(--match-card-width);
+  font-size: calc(var(--match-card-width) * 0.26);
+}
+.previous-counter .counter-targets i {
+  width: 3px;
+  height: 10px;
+}
+.public-card-slot.exploration-slot:has(.previous-counter) {
+  width: calc(min(208px, 100cqw) + var(--public-card-limit));
+  min-height: calc(var(--public-card-board-height) + 6px);
+  padding-inline-end: var(--public-card-limit);
+  pointer-events: none;
+}
+.exploration-slot:has(.previous-counter) .treasure-exploration {
+  pointer-events: auto;
+}
+
 /* 恢复时在同一印位留金勾，减动或扫光退去后仍可辨认。 */
-.public-card-table[data-stage="restored"] [data-root]::after {
+.public-card-table[data-stage="restored"] [data-root]::after,
+.previous-counter[data-verdict="restored"] .match-card-frame-art::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 calc(var(--seal-start) + var(--seal-slot) * 0.3);
@@ -50,7 +203,8 @@
 }
 
 /* 每条识破链都给首张牌留了印位。印和落笔只占这条窄带，避免压住两张牌的题名。 */
-.public-card-table[data-stage="voided"] [data-root]::after {
+.public-card-table[data-stage="voided"] [data-root]::after,
+.previous-counter[data-verdict="voided"] .match-card-frame-art::before {
   position: absolute;
   inset: 0 auto 0 var(--seal-start);
   z-index: 2;
@@ -124,6 +278,18 @@
       transparent 74%
     );
     animation: counter-clear var(--dur-reveal) var(--ease-out) both;
+  }
+  &[data-stage="restored"] + .counter-targets .counter-direction {
+    animation: counter-follow calc(var(--verdict-ms) * 1ms) var(--ease-out) both;
+  }
+}
+
+@keyframes counter-follow {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }
 

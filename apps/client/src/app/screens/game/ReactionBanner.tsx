@@ -4,10 +4,9 @@ import { Button } from "@base-ui/react/button";
 import { DialogControlIcon } from "@app/components/ui/dialog-controls";
 import { getAudio } from "@app/fx/audio";
 import { useFxStore } from "@app/fx/fxStore";
-import { visibleStrikeAction } from "@app/fx/action-visibility";
+import { previousCard } from "@app/fx/public-cards";
 import type { PublicActionGroup } from "@app/fx/public-actions";
 import type { StrikePlayback } from "@app/fx/city-strike";
-import { actionCounterChain } from "@app/fx/counter-chain";
 import { cardMotionMs } from "@app/fx/timings";
 import { useButtonTouch } from "@app/hooks/use-button-touch";
 import { Motion } from "@dafung/core/engine/theme";
@@ -136,15 +135,11 @@ export function previousCounterReceipt(
   playback: StrikePlayback,
   progressSeq?: number,
 ) {
-  const prior = groups.find((group) => group.kind === "turn" && group.turn === turn)?.actions[1];
-  if (!prior?.verdict) return null;
-  const visible = visibleStrikeAction(prior, playback, progressSeq);
-  const { verdict, receipts, targets } = visible;
-  if (!verdict) return null;
-  const result = receipts.find((row) => row.kind === "notice" && row.seq === verdict.seq);
+  const prior = previousCard(groups, turn, playback, progressSeq);
+  if (!prior?.chain?.verdict) return null;
+  const { chain, seq, receipts, targetNames } = prior;
+  const result = receipts.find((row) => row.kind === "notice" && row.seq === seq);
   if (result?.kind !== "notice") throw new Error("识破结算缺少原计判词");
-  const chain = actionCounterChain(visible);
-  if (!chain) throw new Error("识破结算缺少公开牌序");
   const order = chain.links.map(({ card }) => board.seats[card.seat].guohao);
   const damage = receipts.flatMap((row) =>
     row.kind === "city" && row.damageLoss
@@ -154,7 +149,9 @@ export function previousCounterReceipt(
   return (
     <div className="counter-receipt" role="group" aria-label="上次识破结果">
       <div>{result.text}</div>
-      {damage.length ? damage.join("、") : [targets, result.prevented].filter(Boolean).join(" · ")}
+      {damage.length
+        ? damage.join("、")
+        : [targetNames, result.prevented].filter(Boolean).join(" · ")}
       {order.length > 1 && <div>识破顺序 {order.join("→")}</div>}
     </div>
   );

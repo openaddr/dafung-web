@@ -129,18 +129,18 @@ function prepareTwoExplorations(engine: GameEngine) {
   engine.dice.setRngState(45);
 }
 
-function mountScrolls(engine: GameEngine) {
-  return screen.mountPlaying(engine, newWiringController(engine), <GameScreen />);
+function mountScrolls(engine: GameEngine, content = <GameScreen />) {
+  return screen.mountPlaying(engine, newWiringController(engine), content);
 }
 
 function cityTrades() {
   return docQ(T.tileDetailScroll)!.querySelector('[aria-label="本城交涉"]');
 }
 
-function startGame(ops: PlantOp[] = []) {
+function startGame(ops: PlantOp[] = [], content = <GameScreen />) {
   const engine = seedEngine();
   for (const op of ops) applyPlant(engine, op);
-  return mountScrolls(engine);
+  return mountScrolls(engine, content);
 }
 
 function expectActiveDialog(panel: Element) {
@@ -477,7 +477,7 @@ it("两席同批建都按次落印扣款，本席首动可直接选牌且手动�
     roomClock,
   );
   setController(controller);
-  const el = screen.mount(<GameScreen />);
+  const el = screen.mount(<GameScreen withBroadcast />);
   const choice = controller.seatView.capital!.options[0];
   click(q(el, TESTIDS.capitalCandidate(choice.tileIndex))!);
   const confirm = q(el, TESTIDS.confirmCapitalOk)!;
@@ -565,11 +565,17 @@ it("中原争霸八席从旁观选都推进到本席唯一候选，建城后八�
     .seals.filter((seal) => seal.char === "筑" && capitals.includes(seal.tileIndex))
     .map((seal) => seal.tileIndex);
   expect(stamps).toEqual([option.tileIndex]);
-  expect(q(el, TESTIDS.pileBroadcast) === null).toBe(true);
+  expect(q(el, TESTIDS.pileButtons)).toBeNull();
   expect(panel.textContent).toContain(formatMoney(option.cost));
   expect(panel.textContent).toContain(formatMoney(map.startingCash - option.cost));
   await clock.advance(FX.capitalRaiseMs);
-  expect(q(el, TESTIDS.pileBroadcast) !== null).toBe(true);
+  const tabs = q(el, TESTIDS.pileButtons)!.querySelectorAll('[role="tab"]');
+  expect(Array.from(tabs, (tab) => tab.getAttribute("data-testid"))).toEqual([
+    TESTIDS.jinnangToggle,
+    TESTIDS.pileTreasures,
+    TESTIDS.pileSkills,
+  ]);
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
   expect(settled.players[0]).toMatchObject({
     capitalIndex: option.tileIndex,
     position: option.tileIndex,
@@ -814,16 +820,16 @@ it("首按滑出、失焦、遮挡、取消或换代不提交，尾击不穿透�
   await settle();
 });
 
-it("首按珍宝和连切四签只认当前触点，迟到的兼容点击不切回旧签", async () => {
+it("首按珍宝和连切三签只认当前触点，迟到的兼容点击不切回旧签", async () => {
   const { el } = startGame([{ kind: "armPhase", activeIndex: 0, turnPhase: "Roll" }]);
   using hit = spyOn(document, "elementFromPoint");
   const hand = docQ(TESTIDS.jinnangToggle)!;
-  const broadcast = docQ(TESTIDS.pileBroadcast)!;
+  const skills = docQ(TESTIDS.pileSkills)!;
   const treasures = docQ(TESTIDS.pileTreasures)!;
   expect(hand.getAttribute("aria-selected")).toBe("true");
   let previous = hand;
-  for (const tab of [treasures, treasures, docQ(TESTIDS.pileSkills)!, hand, broadcast]) {
-    const target = tab === broadcast ? tab : tab.querySelector("span")!;
+  for (const tab of [treasures, treasures, skills, hand, skills]) {
+    const target = tab === skills ? tab : tab.querySelector("span")!;
     hit.mockReturnValue(target);
     point(target, "pointerdown");
     point(target, "pointerup");
@@ -838,7 +844,7 @@ it("首按珍宝和连切四签只认当前触点，迟到的兼容点击不切�
   click(el.querySelector(TESTIDS.city(1))!);
   click(docQ(T.scrollClose)!);
   point(hand, "pointerup");
-  expect(broadcast.getAttribute("aria-selected")).toBe("true");
+  expect(skills.getAttribute("aria-selected")).toBe("true");
   click(hand);
   expect(hand.getAttribute("aria-selected")).toBe("true");
   await settle();
@@ -855,7 +861,7 @@ it("购地就绪可立即操作，等待时逐格到达县城，恢复同一抉�
     );
     controller.plantForDebug({ kind: "pinDice", channel: "march", values: [6] });
     setController(controller);
-    const el = screen.mount(<GameScreen />);
+    const el = screen.mount(<GameScreen withBroadcast />);
     const { tileIndex: capital } = controller.seatView.capital!.options.find(
       ({ available, tileIndex }) =>
         available && MAP.catalog.get(MAP.board.at(tileIndex + 6).propertyId)!.tier === "县",
@@ -1014,7 +1020,10 @@ it.each([
     engine.submitCommand({ type: "useJinnang", cardId: "布防" });
     engine.submitCommand({ type: "useJinnang", cardId: "布防", targets: [city.index] });
     engine.submitCommand({ type: "rollAndMove" });
-    const { controller, el } = mountScrolls(engine);
+    const { controller, el } = mountScrolls(
+      engine,
+      <GameScreen withBroadcast={action === "upgrade"} />,
+    );
     const decision = q(el, TESTIDS.landDecision)!;
     const before = controller.seatView.snapshot.players[0];
     const shield = before.properties.find((holding) => holding.propertyId === propertyId)!.shield!;
@@ -1190,7 +1199,7 @@ it.each([
   const counter = { type: "respondReaction", use: true, cardId: "识破诡计", handIndex: 0 } as const;
   for (const seat of [1, 0]) expect(game.submitCommand({ ...counter, seat })).toBeUndefined();
 
-  const { el } = mountScrolls(game);
+  const { el } = mountScrolls(game, <GameScreen withBroadcast />);
   click(q(el, TESTIDS.pileBroadcast)!);
   const row = broadcastTrigger(el, "「过河拆桥」恢复生效");
   expect(row.textContent).toContain(game.players[1].guohao + outcome);
@@ -1328,7 +1337,7 @@ it("净化当冲车同时触发空城计和草船借箭，归账才从受击城�
   expect(collection()?.textContent).toContain("净化");
   expect(history()).toContain(`${owner} · 草船借箭收下「净化」`);
   screen.cleanup();
-  const resumed = mountScrolls(game);
+  const resumed = mountScrolls(game, <GameScreen withBroadcast />);
   expect(q(resumed.el, TESTIDS.noticeBanner)!.querySelector('[aria-label*="草船借箭"]')).toBeNull();
   expect(q(resumed.el, TESTIDS.seatAttr(1, "hand"))!.textContent).toBe("1");
   click(q(resumed.el, TESTIDS.pileBroadcast)!);
@@ -1884,7 +1893,7 @@ it("单城燃烧到期，播报区分施火和保城，战报可查火势和再�
     expect(game.submitCommand({ type: "endDecision" })).toBeUndefined();
   }
 
-  const { el } = mountScrolls(game);
+  const { el } = mountScrolls(game, <GameScreen withBroadcast />);
   click(q(el, TESTIDS.pileBroadcast)!);
   const row = broadcastTrigger(el, "触发「空城计」");
   expect(row.querySelector(".broadcast-seat")?.textContent).toBe("蜀");
@@ -1906,7 +1915,7 @@ it("单城燃烧到期，播报区分施火和保城，战报可查火势和再�
 
 it("播报摘要按公开席位、金额与摸牌张数渲染，展开后读完整判词", () => {
   const engine = seedEngine();
-  const { controller, el } = mountScrolls(engine);
+  const { controller, el } = mountScrolls(engine, <GameScreen withBroadcast />);
   const { round, turnNumber: turn } = engine;
   const notices = [
     {
@@ -1974,7 +1983,7 @@ it("展开上一回合的驻跸只交还该笔补给，同席额外回合仍逐�
     { kind: "pinDice", channel: "march", values: [3, 3] },
   ] satisfies PlantOp[])
     applyPlant(engine, op);
-  const { controller, el } = mountScrolls(engine);
+  const { controller, el } = mountScrolls(engine, <GameScreen withBroadcast />);
   click(q(el, TESTIDS.pileBroadcast)!);
   const play = (command: GameCommand) =>
     act(async () => {
@@ -2049,7 +2058,7 @@ describe("右栏珍宝交易", () => {
         roomClock,
       );
       setController(controller);
-      const el = screen.mount(<GameScreen />);
+      const el = screen.mount(<GameScreen withBroadcast />);
       click(el.querySelector(TESTIDS.city(3))!);
       click(docQ(TESTIDS.confirmCapitalOk)!);
       await clock.advance(BOT_STEP_MS);
@@ -2218,7 +2227,7 @@ describe("右栏珍宝交易", () => {
       });
       if (roll) applyPlant(engine, { kind: "pinDice", channel: "march", values: [1] });
       prepareTwoExplorations(engine);
-      const { controller, el } = mountScrolls(engine);
+      const { controller, el } = mountScrolls(engine, <GameScreen withBroadcast />);
       click(q(el, TESTIDS.pileBroadcast)!);
       const sounds = recordAudio();
       const play = () => {
@@ -2313,7 +2322,7 @@ describe("右栏珍宝交易", () => {
     ] satisfies PlantOp[])
       applyPlant(engine, op);
     engine.dice.setRngState(45);
-    const { controller, el } = mountScrolls(engine);
+    const { controller, el } = mountScrolls(engine, <GameScreen withBroadcast />);
     click(q(el, TESTIDS.pileBroadcast)!);
     await act(async () => {
       engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
@@ -2414,7 +2423,7 @@ describe("右栏珍宝交易", () => {
       { kind: "pinDice", channel: "march", values: [2] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const { controller, el } = mountScrolls(engine);
+    const { controller, el } = mountScrolls(engine, <GameScreen withBroadcast />);
     click(q(el, TESTIDS.pileBroadcast)!);
     act(() => {
       engine.submitCommand({ type: "useJinnang", cardId: "寻宝", handIndex: 0 });
@@ -2501,7 +2510,7 @@ describe("右栏珍宝交易", () => {
       { kind: "pinDice", channel: "march", values: [2] },
     ] satisfies PlantOp[])
       applyPlant(engine, op);
-    const { controller, el } = mountScrolls(engine);
+    const { controller, el } = mountScrolls(engine, <GameScreen withBroadcast />);
     click(q(el, TESTIDS.jinnangToggle)!);
     const status = () => el.querySelector('[aria-label="事件播报"]')?.textContent;
     const play = (cmd: GameCommand) =>
@@ -2814,7 +2823,7 @@ describe("右栏珍宝交易", () => {
     ] satisfies PlantOp[])
       applyPlant(engine, op);
     engine.submitCommand({ type: "rollAndMove" });
-    const { el, snap, controller } = mountScrolls(engine);
+    const { el, snap, controller } = mountScrolls(engine, <GameScreen withBroadcast />);
     const [seller, visitor] = snap().players;
     click(docQ(TESTIDS.treasureTradeMode("fair"))!);
     click(docQ(TESTIDS.treasureTradeConfirm)!);
@@ -3056,15 +3065,18 @@ describe("破产清算卷轴", () => {
     const propertyId = "prop-hanzhong";
     const [first, second] = TREASURE_DECK.filter(({ name }) => name === "胡饼");
     const edict = TREASURE_DECK.find(({ name }) => name === "带血的诏书")!;
-    const { plant, snap, writeEngine, engine } = startGame([
-      { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
-      { kind: "giveTreasure", seat: 1, treasures: [edict] },
-      { kind: "grantProperty", seat: 0, propertyId, level: 2 },
-      { kind: "setCash", seat: 0, cash: 1210 },
-      { kind: "giveTreasure", seat: 0, treasures: [first, second] },
-      { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
-      { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
-    ]);
+    const { plant, snap, writeEngine, engine } = startGame(
+      [
+        { kind: "grantProperty", seat: 1, propertyId: "prop-changan", level: 1 },
+        { kind: "giveTreasure", seat: 1, treasures: [edict] },
+        { kind: "grantProperty", seat: 0, propertyId, level: 2 },
+        { kind: "setCash", seat: 0, cash: 1210 },
+        { kind: "giveTreasure", seat: 0, treasures: [first, second] },
+        { kind: "armVisitor", propertyId: "prop-changan", ownerSeat: 1 },
+        { kind: "armPhase", activeIndex: 0, turnPhase: "AwaitingTreasureOwner" },
+      ],
+      <GameScreen withBroadcast />,
+    );
     click(docQ(TESTIDS.pileBroadcast)!);
     const creditorCash = snap().players[1].cash;
     writeEngine((engine) =>
@@ -3250,7 +3262,7 @@ describe("破产清算卷轴", () => {
 
   it("清算到达即接管旧行军，跨分类保留草选，按原顺序一次清偿并查阅实际收付", async () => {
     using back = androidBack();
-    const { el, plant, snap, engine } = startGame();
+    const { el, plant, snap, engine } = mountScrolls(seedEngine(), <GameScreen withBroadcast />);
     const propertyId = "prop-hanzhong";
     const [firstWine, secondWine] = TREASURE_DECK.filter(({ name }) => name === "浊酒");
     const [firstHu, secondHu] = TREASURE_DECK.filter(({ name }) => name === "小斛");

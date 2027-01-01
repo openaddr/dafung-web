@@ -1,6 +1,6 @@
 import type { Board } from "@dafung/core/engine/board";
 import { formatMoney } from "@dafung/core/engine/money";
-import { JINNANG_VERDICT } from "@app/fx/broadcast-notice";
+import { formatBroadcastNotice, JINNANG_VERDICT } from "@app/fx/broadcast-notice";
 import { counterLinks, counterTargetText } from "@app/fx/counter-chain";
 import { useFxStore } from "@app/fx/fxStore";
 import { bankruptcySummary } from "@app/fx/settlement-reading";
@@ -44,7 +44,7 @@ export function BroadcastHeader({
   waitingTrade: ReturnType<typeof useSeatDecisions>["trade"];
 }) {
   const { progress, playback, players, seatBoard, inspectionMarch, capitalBoard } = seats;
-  const { publicTable, publicFrame, verdict, showingTargets } = presentation;
+  const { publicTable, publicFrame, showingTargets } = presentation;
   const { snapshot } = seatView;
   const { visibleTurn, choosingSkills, marchOrder, rolling } = roles;
   const liveWindow = snapshot.pendingReaction?.view;
@@ -177,7 +177,11 @@ export function BroadcastHeader({
         />
       );
     }
-    if (verdict !== null && !publicFrame?.strike)
+    const verdict =
+      publicFrame?.verdict && !publicFrame.strike
+        ? formatBroadcastNotice({ gameId: snapshot.gameId, board, players }, publicFrame.verdict)
+        : null;
+    if (verdict !== null)
       return (
         <BroadcastStatus
           seat={seatBoard.seats[verdict.seat!]}

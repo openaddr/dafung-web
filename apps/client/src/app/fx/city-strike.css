@@ -15,10 +15,6 @@
   color: var(--color-money);
 }
 
-.city-strike-rewards > span + span {
-  margin-inline-start: 0.24em;
-}
-
 .city-strike-rewards .font-brush {
   padding: 0.08em;
   border-radius: 0.12em;
@@ -47,9 +43,63 @@
   filter: grayscale(1);
 }
 
-/* 接城刻度与归账印分栏。领奖印紧跟实际领到攻陷奖励的末击席。 */
-.fx-city-takeover > .city-reward-marks {
+/* 一席一行，同一席的奖印和实收紧随国号。只在放得下该栏时才与交接同排。 */
+.fx-city-delta.fx-city-takeover > .city-strike-rewards {
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: center;
+  gap: 0.15em;
+  margin-inline: 0;
   border-inline-start: calc(1px / var(--bv-world-scale)) solid var(--color-gold-wash);
+}
+
+.fx-city-takeover[data-split] > :not(.city-strike-rewards),
+.fx-city-capital[data-split] > .city-prior-hit {
+  display: flex;
+  position: absolute;
+  width: max-content;
+  visibility: hidden;
+}
+
+.fx-city-takeover[data-split] + .fx-city-compact {
+  visibility: visible;
+}
+
+.fx-city-takeover[data-split] + .fx-city-compact .city-compact-line,
+.fx-city-capital[data-split] + .fx-city-compact .city-compact-line:not([data-pair]) {
+  transform: var(--split-line);
+}
+
+.fx-city-takeover[data-split] + .fx-city-compact .city-compact-rewards,
+.fx-city-capital[data-split]
+  + .fx-city-compact
+  .city-compact-line:not([data-pair])
+  .capital-impact {
+  display: none;
+}
+
+.city-prior-hit > [data-saved] {
+  position: relative;
+  color: var(--color-gold-bright);
+}
+
+.city-prior-hit > [data-saved]::before,
+.city-prior-hit > [data-saved]::after {
+  content: "";
+  position: absolute;
+  width: 0.34em;
+  height: 0.34em;
+  border: solid currentColor;
+}
+
+.city-prior-hit > [data-saved]::before {
+  inset: 0 auto auto 0;
+  border-width: 0.1em 0 0 0.1em;
+}
+
+.city-prior-hit > [data-saved]::after {
+  inset: auto 0 0 auto;
+  border-width: 0 0.1em 0.1em 0;
 }
 
 .fx-city-delta[data-leader]::before {

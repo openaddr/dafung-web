@@ -366,11 +366,7 @@ export const BoardView = memo(function BoardView({
       const reading = siegeResults.find(({ strike }) => strike.tileIndex === tile.index);
       const current = reading?.strike === result?.strike ? reading : undefined;
       const priorHit =
-        result && reading?.strike.turn === result.strike.turn
-          ? current
-            ? current.previous
-            : reading
-          : undefined;
+        result?.shieldLoss === undefined ? undefined : current ? current.previous : reading;
       const former =
         owner && owner.burning === null && current?.loss?.takeover?.toSeat === owner.seat
           ? current.loss
@@ -405,8 +401,13 @@ export const BoardView = memo(function BoardView({
         income: paid,
         voidedStrike: voided?.strike,
         previousStrike: voided ? voided.previous : priorHit,
+        hitStrike: result?.attacker,
+        hitOrigin: result?.origin,
+        takeover: result?.takeover,
+        strikeRewards: result?.rewards,
         shieldLoss: result?.shieldLoss,
         defenseLoss: result?.defenseLoss,
+        sharpen: result?.sharpen,
         trendBonus: result?.trendBonus,
         protectedBy: result?.protectedBy,
         loweredLevel: result?.loweredLevel,

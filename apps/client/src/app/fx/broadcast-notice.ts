@@ -81,6 +81,8 @@ export interface BroadcastNotice {
   readonly figure?: { kind: "money"; amount: number } | { kind: "cards"; count: number };
   /** 金额与触发在播报各占一行。实收行也保留本次触发，查收支无须再配对。 */
   readonly cashReason?: string;
+  /** 横征逐席的实际扣款，含明确为零的回执。零款不进入收支流水。 */
+  readonly payment?: Extract<GameEvent, { kind: "cashChanged" }>;
   readonly trigger?: {
     name: string;
     moment: Extract<GameEvent, { kind: "skillFired" }>["moment"];
@@ -187,7 +189,7 @@ export function formatBroadcastNotice(
       const { delta, reason } = event;
       // 零额只进原计明细，不生成一笔银两变动。
       if (reason === "levyAll" && delta === 0)
-        return { ...notice("未扣款（0 两）", actor()), cashReason: reason };
+        return { ...notice("未扣款（0 两）", actor()), cashReason: reason, payment: event };
       if (
         delta === 0 ||
         reason === "supply" ||

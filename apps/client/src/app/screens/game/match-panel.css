@@ -72,7 +72,7 @@
   min-block-size: 0;
 }
 
-/* 正文占满四签上方的空间，手牌下只有一行提示时四签也贴底。 */
+/* 正文占满页签上方的空间，手牌下只有一行提示时页签也贴底。 */
 .match-panel-body {
   display: flex;
   flex: 1;
@@ -80,8 +80,8 @@
   min-block-size: 0;
 }
 
-/* 题头下不足以同时放下活动、双排手牌、牌文和四签时，前三项一起滚动。
-   净高 171 时，题头 44 和四签 45 仍固定，余下 82 全给滚动区。 */
+/* 题头下不足以同时放下活动、双排手牌、牌文和页签时，前三项一起滚动。
+   净高 171 时，题头 44 和页签 45 仍固定，余下 82 全给滚动区。 */
 .match-panel-body[data-peek-scroll] {
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -102,7 +102,7 @@
   }
 }
 
-/* 山水贴四签上沿，手牌和正文共用一张静止底图。 */
+/* 山水贴页签上沿，手牌和正文共用一张静止底图。 */
 .match-panel:has(.match-panel-content > :not([hidden]) .handzone) {
   isolation: isolate;
 }
@@ -507,10 +507,11 @@ html[data-left-tools] .match-location {
   max-block-size: 35%;
 }
 
-/* 题头 44，四签 44 加一线，320 高的安全区留给正文 231。 */
+/* 题头 44，页签 44 加一线，320 高的安全区留给正文 231。 */
 .match-panel .pilebtns {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   flex: none;
   border-block-start: 1px solid var(--color-match-wood-rim);
   background: linear-gradient(var(--color-panel), var(--color-bg-deep));

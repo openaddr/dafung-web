@@ -165,8 +165,8 @@ export const EVENT_TIERS = {
   },
   cityDamageBonusChanged: {
     fold: "must-fold",
-    fx: "silent",
-    why: "记录行动者本实际回合的城池伤害加成",
+    fx: "presented",
+    why: "记录行动者本实际回合的临阵磨枪加成，逐击核对实际加伤",
   },
   propertyBurningTicked: {
     fold: "declarative",

@@ -79,7 +79,7 @@ export function CityRewardMarks({
             <CitySeal guohao={guohao} color={colorIndex} />
             {parts.map(({ kind, amount }) => (
               <span key={kind}>
-                <CityRewardIcon kind={kind} />+{amount}
+                <CityRewardIcon kind={kind} />+{formatMoney(amount)}
               </span>
             ))}
           </span>

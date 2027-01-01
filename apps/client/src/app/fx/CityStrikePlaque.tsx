@@ -1,4 +1,5 @@
 import type { BoardPos } from "@dafung/core/engine/board";
+import { formatMoney } from "@dafung/core/engine/money";
 import { playerSealPaint, rgba, Theme } from "@dafung/core/engine/theme";
 import { FireGlyph } from "@app/components/board/CityBurningBadge";
 import {
@@ -25,10 +26,59 @@ import {
 import { capitalRecipients, type StrikeFrame, type StrikeLoss } from "./city-strike";
 import { capitalDebitLabel } from "./CityCloseup";
 import { CityRewardIcon } from "./CityRewardMarks";
+import { SpearTip } from "./SpearTip";
 import { CitySuccession } from "./CitySuccession";
 import { FxViewport } from "./FxViewport";
 
 const colors = Theme.cityArt.nameplate;
+
+/** 城旁放不下各笔金额时，按席把本城奖印并在实收者的印后。都城的分池已有专列。 */
+function rewardSeals(rewards: StrikeLoss["rewards"], capital: boolean) {
+  let width = 0;
+  const seals = rewards.map(({ seat, guohao, colorIndex, parts }) => {
+    const shown = capital ? parts.filter(({ kind }) => kind !== "pool") : parts;
+    if (!shown.length) return null;
+    const stamp = plaqueSealWidth(guohao);
+    const start = width;
+    width += stamp;
+    const marks = shown.map(({ kind, amount }) => {
+      const x = width - start;
+      if (kind === "damage") {
+        const label = `+${formatMoney(amount)}`;
+        const length = label.length * 11;
+        width += length + 2;
+        return (
+          <text
+            key={kind}
+            x={x + length / 2}
+            dominantBaseline="central"
+            fill={rgba(Theme.money)}
+            fontFamily="var(--font-wenkai)"
+            textLength={length}
+            lengthAdjust="spacingAndGlyphs"
+          >
+            {label}
+          </text>
+        );
+      }
+      width += 16;
+      return (
+        <g key={kind} transform={`translate(${x} -8)`} fontSize={16}>
+          <CityRewardIcon kind={kind} />
+        </g>
+      );
+    });
+    return (
+      <g key={seat} transform={`translate(${start} 0)`}>
+        <g transform={`translate(${stamp / 2} 0)`}>
+          <PlaqueSeal guohao={guohao} seat={playerSealPaint(colorIndex)} width={stamp} />
+        </g>
+        {marks}
+      </g>
+    );
+  });
+  return { width, seals };
+}
 
 /** 都城见底后，确数行保留 0，原主印和实扣接到分银印。只列本城实际领到分池的席位。 */
 function CapitalPlaque({
@@ -156,7 +206,7 @@ export function CityStrikePlaque({
   const showOwner = closeup || (state.level === state.loweredLevel && defense !== 0);
   const label = ownerGuohao === null ? "无主" : ownerGuohao;
   const sealWidth = showOwner ? plaqueSealWidth(label) : 0;
-  const fire = state.burningDue && !closeup;
+  const fire = state.burningDue;
   const { fireSourceGuohao, fireSourceColorIndex } = state;
   const fireSeal =
     fire && fireSourceGuohao !== undefined && fireSourceColorIndex !== undefined
@@ -197,16 +247,25 @@ export function CityStrikePlaque({
       </g>
     );
   });
-  const debit = loss === null ? 44 : edge + 4;
+  const gain = state.sharpen && state.sharpen.applied > 0 ? `+${state.sharpen.applied}` : "";
+  const gainWidth = gain.length * 10;
+  const comparison = strikeComparison(state, false);
+  const before = comparison ? comparison.before.length * 12 : 0;
+  const prior = comparison ? before + comparison.after.length * 12 : 0;
+  const closing = succession || retained;
+  // 交接时连击实扣、施火国号和本击枪尖仍在原位，不把新主或保旗席当作出手席。
+  const debit =
+    closing && !comparison && !fire && !gain
+      ? 0
+      : loss === null
+        ? 44
+        : edge + (gain ? 18 + gainWidth : 0) + 4;
   const protection =
     state.protectedBy !== undefined && seat ? { guohao: state.protectedBy, seat } : undefined;
-  // 归账拍只从本城的扣防分项取即时奖励，不能带上同席的分池或邻城实收。
-  const reward =
-    stage === "paid" && loss ? capitalRecipients(loss.rewards, "damage")[0] : undefined;
-  const stamp = reward ? plaqueSealWidth(reward.guohao) : 0;
-  const payment = reward ? stamp + `+${reward.amount}`.length * 11 + 2 : 0;
-  const comparison = strikeComparison(state, !!succession || retained);
-  const prior = comparison.length * 12;
+  const { width: payment, seals } = rewardSeals(
+    stage === "paid" && loss ? loss.rewards : [],
+    retained,
+  );
   const remaining =
     defense === null
       ? 0
@@ -214,8 +273,9 @@ export function CityStrikePlaque({
           plaque.width - debit - sealWidth - payment - prior,
           shieldPoints > 0 || protection ? 59 : 26,
         );
-  const content = succession || retained ? plaque.width : debit + remaining + sealWidth;
-  const width = prior + content + payment;
+  const content = closing ? plaque.width : remaining + sealWidth;
+  const base = prior + debit + content;
+  const width = base + payment;
   const { y, readoutY, readoutSize } = CITY_PLAQUE;
   const height = plaqueBottom(1) - readoutTop;
   const unit = TILE_SCALE * plaque.scale;
@@ -232,154 +292,178 @@ export function CityStrikePlaque({
       }}
     >
       <g
-        transform={`${cityTransform(center)} ${plaqueTransform(plaque.scale)} scale(${plaque.width / width} 1) translate(${(prior - payment) / 2} 0)`}
+        transform={`${cityTransform(center)} ${plaqueTransform(plaque.scale)}`}
         textAnchor="middle"
         fontSize={readoutSize}
       >
-        {comparison && (
-          <g transform={`translate(${-content / 2 - prior} 0)`}>
-            <rect y={readoutTop} width={prior} height={height} rx={3.5} fill={rgba(colors.empty)} />
-            <text
-              x={prior / 2}
-              y={readoutY}
-              dominantBaseline="central"
-              fill={rgba(state.previousStrike!.loss?.protected ? Theme.goldBright : Theme.paperDim)}
-              textLength={prior - 2}
-              lengthAdjust="spacingAndGlyphs"
-            >
-              {comparison}
-            </text>
-          </g>
-        )}
-        {retained ? (
-          <CapitalPlaque loss={loss} stage={stage} width={plaque.width} />
-        ) : succession ? (
-          <g transform={`translate(0 ${readoutTop})`}>
-            <rect
-              x={-plaque.width / 2}
-              width={plaque.width}
-              height={height}
-              rx={3.5}
-              fill={rgba(colors.empty)}
-            />
-            <g transform={`translate(${-reserve / 2} 0)`}>
-              <CitySuccession
-                takeover={succession}
-                revealed
-                compactWidth={plaque.width - reserve}
-              />
-            </g>
-            {reserve > 0 && defense !== null && (
-              <g
-                transform={`translate(${(plaque.width - reserve) / 2} ${-readoutTop})`}
-                textAnchor="middle"
-              >
-                <CityDefenseReadout width={reserve} value={defense} />
-                <rect
-                  x={-reserve / 2}
-                  y={readoutY - 9}
-                  width={1.5}
-                  height={16}
-                  fill={rgba(Theme.paperDim)}
+        <g
+          className="city-compact-line"
+          style={{
+            ["--split-line" as string]: retained
+              ? `scaleX(${plaque.width / (content + payment)}) translateX(${-payment / 2}px)`
+              : `scaleX(${plaque.width / base}) translateX(${(prior + debit) / 2}px)`,
+          }}
+          data-pair={comparison ? true : undefined}
+          transform={`scale(${plaque.width / width} 1) translate(${(prior + debit - payment) / 2} 0)`}
+        >
+          <rect
+            x={-content / 2 - prior - debit}
+            y={readoutTop}
+            width={base}
+            height={height}
+            rx={3.5}
+            fill={rgba(colors.empty)}
+          />
+          {comparison && (
+            <g transform={`translate(${-content / 2 - prior - debit} 0)`}>
+              {comparison.saved && (
+                <path
+                  d={`M7 49H1v6M1 64v6h6M${before - 7} 49h6v6M${before - 1} 64v6h-6`}
+                  fill="none"
+                  stroke={rgba(Theme.goldBright)}
+                  strokeWidth={2}
                 />
-              </g>
-            )}
-          </g>
-        ) : (
-          <g transform={`translate(${-content / 2} 0)`}>
-            <rect
-              y={readoutTop}
-              width={content}
-              height={height}
-              rx={3.5}
-              fill={rgba(colors.empty)}
-            />
-            <rect
-              x={debit - 2}
-              y={readoutY - 9}
-              width={1.5}
-              height={16}
-              fill={rgba(Theme.paperDim)}
-            />
-            {lastHit && (
-              <g transform={`translate(${sourceWidth / 2} ${readoutY - 1})`}>
-                <PlaqueSeal guohao={lastHit} seat={null} width={sourceWidth} />
-              </g>
-            )}
-            <g transform={`translate(${sourceWidth + 1} ${readoutY - 9})`}>
-              {fire && (
-                <g transform="scale(0.6)">
-                  <FireGlyph />
-                </g>
               )}
-              {fireSeal && (
-                <g transform={`translate(${13 + fireSeal.width / 2} 8)`}>
-                  <PlaqueSeal {...fireSeal} />
-                </g>
-              )}
-            </g>
-            {loss === null ? (
               <text
-                x={(debit - 2) / 2}
+                x={prior / 2}
                 y={readoutY}
                 dominantBaseline="central"
-                fontFamily="var(--font-wenkai)"
-                fill={rgba(Theme.paper)}
+                fill={rgba(Theme.paperDim)}
+                textLength={prior - 2}
+                lengthAdjust="spacingAndGlyphs"
               >
-                免损
+                <tspan fill={comparison.saved ? rgba(Theme.goldBright) : undefined}>
+                  {comparison.before}
+                </tspan>
+                {comparison.after}
               </text>
-            ) : (
-              deductions
-            )}
-            {defense !== null && (
-              <g transform={`translate(${debit + remaining / 2} 0)`}>
-                <CityDefenseReadout
-                  value={defense}
-                  width={remaining}
-                  shieldPoints={shieldPoints}
-                  protection={protection}
+            </g>
+          )}
+          {debit > 0 && (
+            <g
+              className={retained ? "capital-impact" : undefined}
+              transform={`translate(${-content / 2 - debit} 0)`}
+            >
+              <rect
+                x={debit - 2}
+                y={readoutY - 9}
+                width={1.5}
+                height={16}
+                fill={rgba(Theme.paperDim)}
+              />
+              {lastHit && (
+                <g transform={`translate(${sourceWidth / 2} ${readoutY - 1})`}>
+                  <PlaqueSeal guohao={lastHit} seat={null} width={sourceWidth} />
+                </g>
+              )}
+              <g transform={`translate(${sourceWidth + 1} ${readoutY - 9})`}>
+                {fire && (
+                  <g transform="scale(0.6)">
+                    <FireGlyph />
+                  </g>
+                )}
+                {fireSeal && (
+                  <g transform={`translate(${13 + fireSeal.width / 2} 8)`}>
+                    <PlaqueSeal {...fireSeal} />
+                  </g>
+                )}
+              </g>
+              {loss === null ? (
+                <text
+                  x={(debit - 2) / 2}
+                  y={readoutY}
+                  dominantBaseline="central"
+                  fontFamily="var(--font-wenkai)"
+                  fill={rgba(Theme.paper)}
+                >
+                  免损
+                </text>
+              ) : (
+                deductions
+              )}
+              {gain && (
+                <g transform={`translate(${edge} ${readoutY - 9})`} color={rgba(Theme.goldBright)}>
+                  <SpearTip size={17} />
+                  <text
+                    x={18 + gainWidth / 2}
+                    y={9}
+                    dominantBaseline="central"
+                    fill="currentColor"
+                    textLength={gainWidth}
+                    lengthAdjust="spacingAndGlyphs"
+                  >
+                    {gain}
+                  </text>
+                </g>
+              )}
+            </g>
+          )}
+          {retained ? (
+            <CapitalPlaque loss={loss} stage={stage} width={plaque.width} />
+          ) : succession ? (
+            <g transform={`translate(0 ${readoutTop})`}>
+              <g transform={`translate(${-reserve / 2} 0)`}>
+                <CitySuccession
+                  takeover={succession}
+                  revealed
+                  compactWidth={plaque.width - reserve}
                 />
               </g>
-            )}
-            {showOwner && (
-              <g
-                transform={`translate(${content - sealWidth / 2} ${readoutY - 1})`}
-                stroke={rgba(stage === "vacated" ? Theme.danger : Theme.goldBright)}
-                strokeWidth={2}
-              >
-                <PlaqueSeal guohao={label} seat={seat} width={sealWidth} />
-              </g>
-            )}
-          </g>
-        )}
-        {reward && (
-          <g transform={`translate(${content / 2} ${readoutY - 1})`}>
-            <rect
-              y={readoutTop - readoutY + 1}
-              width={payment}
-              height={height}
-              rx={3.5}
-              fill={rgba(colors.empty)}
-            />
-            <g transform={`translate(${stamp / 2} 0)`}>
-              <PlaqueSeal
-                guohao={reward.guohao}
-                seat={playerSealPaint(reward.colorIndex)}
-                width={stamp}
-              />
+              {reserve > 0 && defense !== null && (
+                <g
+                  transform={`translate(${(plaque.width - reserve) / 2} ${-readoutTop})`}
+                  textAnchor="middle"
+                >
+                  <CityDefenseReadout width={reserve} value={defense} />
+                  <rect
+                    x={-reserve / 2}
+                    y={readoutY - 9}
+                    width={1.5}
+                    height={16}
+                    fill={rgba(Theme.paperDim)}
+                  />
+                </g>
+              )}
             </g>
-            <text
-              x={(payment + stamp) / 2}
-              dominantBaseline="central"
-              fill={rgba(Theme.money)}
-              fontFamily="var(--font-wenkai)"
-              textLength={payment - stamp - 2}
-              lengthAdjust="spacingAndGlyphs"
+          ) : (
+            <g transform={`translate(${-content / 2} 0)`}>
+              {defense !== null && (
+                <g transform={`translate(${remaining / 2} 0)`}>
+                  <CityDefenseReadout
+                    value={defense}
+                    width={remaining}
+                    shieldPoints={shieldPoints}
+                    protection={protection}
+                  />
+                </g>
+              )}
+              {showOwner && (
+                <g
+                  transform={`translate(${content - sealWidth / 2} ${readoutY - 1})`}
+                  stroke={rgba(stage === "vacated" ? Theme.danger : Theme.goldBright)}
+                  strokeWidth={2}
+                >
+                  <PlaqueSeal guohao={label} seat={seat} width={sealWidth} />
+                </g>
+              )}
+            </g>
+          )}
+          {payment > 0 && (
+            <g
+              className="city-compact-rewards"
+              transform={`translate(${content / 2} ${readoutY - 1})`}
             >
-              +{reward.amount}
-            </text>
-          </g>
-        )}
+              <rect
+                y={readoutTop - readoutY + 1}
+                width={payment}
+                height={height}
+                rx={3.5}
+                fill={rgba(colors.empty)}
+              />
+              {seals}
+            </g>
+          )}
+        </g>
       </g>
     </FxViewport>
   );

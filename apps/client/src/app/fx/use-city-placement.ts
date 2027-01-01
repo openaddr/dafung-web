@@ -65,43 +65,49 @@ function positionMarks(board: Element, layer: HTMLElement, frame: StrikeFrame, h
     let delta: Pick<BoardRect, "width" | "height"> | null = node
       ? node.getBoundingClientRect()
       : null;
-    let debit: BoardRect | null = null;
+    // 交接与分银同时出现时，完整一行放不下便只把实收列在城旁，接城印回到城匾。
+    // 都城保留原主实扣，分池印回到城匾。两种分行都只测量已经揭晓的内容。
+    let separate: BoardRect | null = null;
     if (node && loss?.capitalLoss && !loss.capitalLoss.toTreasury) {
       const rewards = node.querySelector(".city-capital-rewards");
       if (rewards) {
-        debit = node.querySelector(".city-capital-debit")!.getBoundingClientRect();
-        // 分行后收款印已离开文档流。换窗重排仍按完整一行试放。
-        if (node.hasAttribute("data-split")) {
-          const extra = rewards.getBoundingClientRect();
-          delta = {
-            width: debit.width + extra.width,
-            height: Math.max(debit.height, extra.height),
-          };
-        }
+        separate = node.querySelector(".city-capital-debit")!.getBoundingClientRect();
       }
+    } else if (node && loss?.takeover) {
+      const rewards = node.querySelector(".city-strike-rewards");
+      if (rewards) separate = rewards.getBoundingClientRect();
     }
-    return { tile, city, strike, loss, node, anchor, debit, delta };
+    if (node?.hasAttribute("data-split") && separate) {
+      // 分行后另一段仅离开文档流。换窗时仍按完整一行试放，包含前击和旧火。
+      const pieces = Array.from(node.children, (piece) => piece.getBoundingClientRect());
+      delta = {
+        width: pieces.reduce((sum, piece) => sum + piece.width, 0),
+        height: Math.max(...pieces.map((piece) => piece.height)),
+      };
+    }
+    return { tile, city, strike, loss, node, anchor, separate, delta };
   });
   const bounds = { ...geometry, occupied: [...geometry.occupied, ...flags] };
   let placement = cityPlacement(bounds, marks);
-  // 分池比实扣宽。仍能保留原位时只把收款印移进城匾，给每席留出可读的宽度。
+  // 分行时仍统一排布，不能遮住相邻城的读数。
   let split = false;
   for (const mark of marks) {
-    if (mark.debit && placement.get(mark.tile) === null) {
-      mark.delta = mark.debit;
+    if (mark.separate && placement.get(mark.tile) === null) {
+      mark.delta = mark.separate;
       split = true;
     }
   }
   if (split) placement = cityPlacement(bounds, marks);
   if (deltas.size > 0) {
     const host = board.querySelector("#bv-fx")!.getBoundingClientRect();
-    for (const { strike, tile, city, node, loss, debit, delta } of marks) {
+    for (const { strike, tile, city, node, loss, separate, delta } of marks) {
       if (!node) continue;
       const spot = placement.get(tile);
       if (spot === undefined) throw new Error(`城况提示缺少占位：${tile}`);
-      node.toggleAttribute("data-split", spot !== null && debit !== null && delta === debit);
+      const divided = spot !== null && separate !== null && delta === separate;
+      node.toggleAttribute("data-split", divided);
       moveMark(node, host, spot);
-      if (spot && !node.classList.contains("fx-city-closeup")) {
+      if (spot && (!node.classList.contains("fx-city-closeup") || (divided && loss?.takeover))) {
         pointToCity(node, spot, city);
         if (loss && (loss.takeover || loss.impact === "capitalBreached"))
           hits.set(strike, { city, hit: spot });

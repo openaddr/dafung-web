@@ -24,7 +24,7 @@ const IVORY = "var(--color-paper)";
 const WOOD = "var(--color-match-wood-rim)";
 
 /** 铁脊、刃口和红缨分层。交枪时两杆互为镜像，磨枪时让光顺着刃口走。 */
-function Spear() {
+export function Spear() {
   return (
     <g stroke={INK} strokeWidth={7}>
       <path d="M-8 98V-32H8V98Z" fill={WOOD} />

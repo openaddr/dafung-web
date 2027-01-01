@@ -11,6 +11,7 @@ import { TILE_SCALE, cityTransform, type CityScene } from "./city-scene";
 const colors = Theme.cityArt.capitalFlag;
 const FLAG_TOP = -54;
 const FLAG_VIEW = { left: 32, top: FLAG_TOP - 7, right: 70, bottom: CITY_GROUND_Y + 3 };
+export const CAPITAL_FLAG_CLOTH = "M0 0Q11 1.8 24 -1.2L17 7L24 15Q11 18 0 17Z";
 
 /** 常驻旗和退场旗共用图稿盒与旗脚。 */
 export function capitalFlagBox({ x, y }: BoardPos) {
@@ -100,7 +101,7 @@ export const CapitalFlag = memo(function CapitalFlag({
       <g transform={`translate(${poleX} ${FLAG_TOP})`}>
         <path
           transform={`scale(${scaleX} ${narrow ? 1 : 1.3})`}
-          d="M0 0Q11 1.8 24 -1.2L17 7L24 15Q11 18 0 17Z"
+          d={CAPITAL_FLAG_CLOTH}
           fill={`url(#${cloth})`}
           stroke={rgba(colors.clothEdge)}
           strokeWidth={narrow ? 3.5 : 2.5}

@@ -7,7 +7,12 @@ import { tileIndexOfProperty } from "@dafung/core/engine/board";
 import type { CityDamageImpact, CityDamageOrigin } from "@dafung/core/engine/city-damage";
 import { jinnangCardOf } from "@dafung/core/engine/jinnang";
 import { eventSeat, eventSeatPlayer, type FxPresentedKind } from "@dafung/core/engine/event-tiers";
-import type { SeatReaction, SeatPresentationState } from "@dafung/core/protocol/seat-record";
+import type {
+  SeatReaction,
+  SeatPresentationState,
+  SeatSnapshot,
+} from "@dafung/core/protocol/seat-record";
+import type { SharpenedSpear } from "./sharpen-spear";
 import { createCashExtractor, type CashCursors, type BatchState } from "./cash-extract";
 import { nextReceiptIndex } from "./settlement-receipt";
 import { collectSkillIncomes, type SkillIncomes } from "./skill-income";
@@ -68,6 +73,7 @@ interface ExtractCursors extends MarchCursors, CashCursors {
   skillIncomes: SkillIncomes;
   /** 合批时最后一个实际回合从哪条表现事件开始。 */
   lastTurnStart: number;
+  spear: SharpenedSpear | null;
   strike: CityStrike | null;
   jinnang: (JinnangSettlement & { aim: CardAim; reading?: AbortController }) | null;
 }
@@ -78,6 +84,7 @@ export function createExtractCursors(): ExtractCursors {
     trades: new Map(),
     skillIncomes: new Map(),
     lastTurnStart: 0,
+    spear: null,
     strike: null,
     jinnang: null,
     marchRoll: null,
@@ -180,7 +187,9 @@ function departingCities(
  * @param selfSeat     当前客户端座位；无本座时只提取公开表现
  */
 export function extractBatchEvents(
-  state: BatchState,
+  state: BatchState & {
+    previousTurn?: Pick<SeatSnapshot, "turnNumber" | "activeIndex" | "cityDamageBonus"> | null;
+  },
   events: readonly GameEvent[],
   prePositions?: ReadonlyArray<number | null>,
   selfSeat: number | null = null,
@@ -193,6 +202,12 @@ export function extractBatchEvents(
   const events_: PresentationEvent[] = [];
   cursors.cueStarts = [];
   cursors.lastTurnStart = 0;
+  // 归座后可从出牌、应答或收尾续接。批末可能已经进入同席的额外回合。
+  if (state.previousTurn) {
+    const { turnNumber, activeIndex, cityDamageBonus } = state.previousTurn;
+    cursors.spear =
+      cityDamageBonus > 0 ? { turn: turnNumber, seat: activeIndex, bonus: cityDamageBonus } : null;
+  }
   const transfers = treasureTransfers(events);
   cursors.trades = transfers.trades;
   cursors.skillIncomes = collectSkillIncomes(state, events, transfers);
@@ -306,6 +321,7 @@ export function extractBatchEvents(
       const tileIndex = cardCue.table.targets.fireWall.sourceTileIndex;
       fireSource = {
         turn: ev.turn,
+        cardId: cardCue.table.root.cardId,
         tileIndex,
         cityName: board.at(tileIndex).name,
         aim: cardCue.aim,
@@ -371,6 +387,12 @@ export function extractBatchEvents(
         events_.push(result);
         break;
       }
+      case "cityDamageBonusChanged":
+        cursors.spear =
+          ev.bonus === 0
+            ? null
+            : { seat: eventSeat(state.players, ev), turn: ev.turn, bonus: ev.bonus };
+        break;
       case "propertyDamaged": {
         // 实时批多一条燃烧计时，历史直接相邻的两条公开事实是保城与城损。
         const prior = events[i - 1];
@@ -400,7 +422,7 @@ export function extractBatchEvents(
             : cityDamageSound(ev.impact, ev.origin, action);
         // 攻陷的播报条目由易主回执创建，其余城损即时报出。
         const eventIndex = ev.impact === "conquest" ? nextReceiptIndex(events, i) : i;
-        const loss = strikeLoss(state, action, hit, events, eventIndex, sound);
+        const loss = strikeLoss(state, action, hit, events, eventIndex, sound, cursors.spear);
         if (fromCard && ev.shieldLoss > 0 && ev.defenseLoss === 0) loss.sound = "shieldHit";
         const before = beforeCity(i, ev.propertyId);
         loss.beforeHolding = before.beforeHolding;

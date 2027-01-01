@@ -859,7 +859,7 @@ function playingAuthority(seed: number, names: string[]) {
   return authority;
 }
 
-async function mountSettlement(authority: GameEngine) {
+async function mountSettlement(authority: GameEngine, { withBroadcast = false } = {}) {
   const { GameScreen } = await import("@app/screens/game/GameScreen");
   await controller.joinRoom(ROOM.roomId);
   connectionClock = installControlledClock({ monotonic: true });
@@ -879,7 +879,7 @@ async function mountSettlement(authority: GameEngine) {
     socket.open();
     socket.receive(summary());
     root = createRoot(container);
-    root.render(<GameScreen />);
+    root.render(<GameScreen withBroadcast={withBroadcast} />);
   });
   const deliver = async (events: GameEvent[]) => {
     await act(async () => socket.receive(seatEventBatch(authority, 1, events)));
@@ -1375,7 +1375,7 @@ it.each(["合批", "跨批切页", "减动", "追平"])(
     }
     setJinnangPiles(game, Array(12).fill("急行令"), []);
     armPhase(game, { turnPhase: "AwaitingJinnang" });
-    const { deliver, clock, sounds } = await mountSettlement(game);
+    const { deliver, clock, sounds } = await mountSettlement(game, { withBroadcast: true });
     await click(TESTIDS.pileBroadcast);
     const weiHand = control(TESTIDS.seatAttr(0, "hand"));
     const cast = (tile: number) => {
@@ -1599,7 +1599,7 @@ function burnedCities() {
 }
 
 it("燃烧到期逐城列出实扣，展开原火烧连营仍是当时的防御和奖励", async () => {
-  await mountSettlement(burnedCities());
+  await mountSettlement(burnedCities(), { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   const tick = container.querySelector('[data-broadcast-turn="4"] button')!.textContent;
   for (const name of ["幽州", "临淄", "辽东"]) expect(tick).toContain(`${name} · 扣防 1 点`);
@@ -1618,7 +1618,7 @@ it("翻到幽州明细时跨回合被询问，暂收和答完都回到同一行�
   giveJinnang(game, 0, ["横征暴敛"]);
   giveJinnang(game, 1, ["识破诡计"]);
   giveJinnang(game, 3, []); // 移除第 2 回合摸到的识破，只询问本席。
-  const { socket, summary } = await mountSettlement(game);
+  const { socket, summary } = await mountSettlement(game, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   const viewport = container.querySelector<HTMLElement>("[data-broadcast-scroll]")!;
   using feed = measureBroadcast(viewport, () => (game.pendingReaction ? 139 : 0));
@@ -1684,7 +1684,7 @@ it("留在珍宝页看同城两击，逐笔收款后查播报、翻页和战报�
   grantProperty(game, 2, city.propertyId, 1);
   for (const seat of game.players.keys())
     giveJinnang(game, seat, seat === 0 ? ["投石", "冲车"] : []);
-  const { deliver, clock, socket, summary } = await mountSettlement(game);
+  const { deliver, clock, socket, summary } = await mountSettlement(game, { withBroadcast: true });
   await click(TESTIDS.pileTreasures);
   const offset = summary().log.length;
   const cash = game.players[0].cash;
@@ -1760,7 +1760,7 @@ it("留在珍宝页看同城两击，逐笔收款后查播报、翻页和战报�
 });
 
 it("播报每次接上五个实际回合，尾页接至开局，回到最新收起明细与历史", async () => {
-  await mountSettlement(elevenTurns());
+  await mountSettlement(elevenTurns(), { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   using feed = measureBroadcast(container.querySelector<HTMLElement>("[data-broadcast-scroll]")!);
   const anchor = feed.rows().at(-1)!;
@@ -1793,7 +1793,7 @@ it("播报每次接上五个实际回合，尾页接至开局，回到最新收�
 
 it("实时新回合把明细移入历史，切页与短断校准后保留原行动，前后不漏不重", async () => {
   const authority = elevenTurns();
-  const { socket, summary, deliver } = await mountSettlement(authority);
+  const { socket, summary, deliver } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   await click(TESTIDS.broadcastEarlier);
   const row = container.querySelector<HTMLElement>(
@@ -1830,7 +1830,7 @@ it("实时新回合把明细移入历史，切页与短断校准后保留原行�
 
 it("先到事件等公开日志，旧页缺回合时原位报错，归座补齐后重试同一页", async () => {
   const authority = playingAuthority(2, ["甲", "乙", "丙", "丁", "戊", "己"]);
-  const { deliver, summary } = await mountSettlement(authority);
+  const { deliver, summary } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   beginGameEventBatch(authority);
   for (let i = 0; i < 5; i++) authority.endTurn();
@@ -1967,7 +1967,7 @@ it("军情密探只在本次授权内显示暗牌，短断即撤，原座校准�
 it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦囊可用", async () => {
   const authority = playingAuthority(1, ["甲", "乙"]);
   giveJinnang(authority, 1, ["急行令"]);
-  const { socket, summary } = await mountSettlement(authority);
+  const { socket, summary } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   act(() => socket.disconnect());
   authority.endTurn();
@@ -1990,7 +1990,7 @@ it("断线期间轮到本席出牌，重连校准保留播报，手动打开锦�
   expect(control(TESTIDS.actionbarPlay).disabled).toBe(false);
 });
 
-async function mountRoundIncome() {
+async function mountRoundIncome({ withBroadcast = false } = {}) {
   const authority = playingAuthority(5, ["甲", "乙", "丙"]);
   for (const seat of [0, 1, 2]) setCash(authority, seat, 10000);
   const counties = [grantIncomeCity(authority, 0, "县"), grantIncomeCity(authority, 0, "县")];
@@ -2000,7 +2000,7 @@ async function mountRoundIncome() {
   const count = authority.players.length;
   const activeIndex = (authority.roundAnchor + count - 1) % count;
   armPhase(authority, { activeIndex, turnPhase: "EndTurn" });
-  const { summary, deliver, sounds, clock } = await mountSettlement(authority);
+  const { summary, deliver, sounds, clock } = await mountSettlement(authority, { withBroadcast });
   const closeRound = () => {
     return finishTurn(authority).filter(
       (event) => event.kind === "cashChanged" && event.reason === "city-income",
@@ -2037,7 +2037,7 @@ it.each(["reduce", "no-preference", "snap"])(
       balances,
       coins,
       advance,
-    } = await mountRoundIncome();
+    } = await mountRoundIncome({ withBroadcast: true });
     expect(balances()).toEqual([10000, 10000, 10000]);
     const incomes = closeRound();
     setSnapPin(motion === "snap");
@@ -2461,7 +2461,13 @@ it.each(["玩家详情", "战报", "收支"])(
   },
 );
 
-async function mountTreasureSale(seller: number, otherRecipient?: number) {
+async function mountTreasureSale(
+  seller: number,
+  {
+    otherRecipient,
+    withBroadcast = false,
+  }: { otherRecipient?: number; withBroadcast?: boolean } = {},
+) {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁"]);
   const buyer = 3;
   const city = grantIncomeCity(game, seller, "郡", 3);
@@ -2475,7 +2481,7 @@ async function mountTreasureSale(seller: number, otherRecipient?: number) {
   placePlayer(game, buyer, (city.index + game.board.count - 1) % game.board.count);
   pinDice(game, "march", [1]);
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
-  const session = await mountSettlement(game);
+  const session = await mountSettlement(game, { withBroadcast });
   const sell = async () => {
     expect(
       game.submitCommand({
@@ -2548,10 +2554,10 @@ it("减动清偿时变卖与货款相抵，席位仍分列原额与交易两项�
 });
 
 it("同笔实付触发多席渔翁得利，各自抵达才显示技能实收，最后一笔后留足核账时间", async () => {
-  const { game, city, sell, arrive, sounds, clock, socket, summary } = await mountTreasureSale(
-    1,
-    2,
-  );
+  const { game, city, sell, arrive, sounds, clock, socket, summary } = await mountTreasureSale(1, {
+    otherRecipient: 2,
+    withBroadcast: true,
+  });
   const bystander = game.players[2].guohao;
   const seller = game.players[1].guohao;
   const reading = () => control(TESTIDS.treasureTransfer).getAttribute("aria-label");
@@ -2614,7 +2620,9 @@ it("旁观席停在战报，卖家货款到账后仍要等渔翁得利的铜钱�
 });
 
 it("旁观席在卖家渔翁得利途中展开成交，本笔技能随余额一起揭晓，旧铜钱不补响", async () => {
-  const { sell, balances, arrive, sounds, clock } = await mountTreasureSale(2);
+  const { sell, balances, arrive, sounds, clock } = await mountTreasureSale(2, {
+    withBroadcast: true,
+  });
   await click(TESTIDS.pileBroadcast);
   await sell();
   await arrive();
@@ -2954,7 +2962,7 @@ it("跨环到满级己城后下一席也掷六，六六大顺的两笔奖励分�
   placePlayer(game, next, 5);
   pinDice(game, "march", [6, 6]);
   armPhase(game, { turnPhase: "Roll" });
-  const { deliver } = await mountSettlement(game);
+  const { deliver } = await mountSettlement(game, { withBroadcast: true });
   const events: GameEvent[] = [];
   for (const seat of [owner, next]) {
     expect(game.activeIndex).toBe(seat);
@@ -3026,7 +3034,7 @@ it.each(["确认领奖", "自动发奖", "轮首选技"])(
 it("六席跨轮等待选技时上轮末席已收尾，收齐后仅新轮首席标为当前回合", async () => {
   const game = playingAuthority(7, ["甲", "乙", "丙", "丁", "戊", "己"]);
   for (let i = 0; i < 5; i++) game.endTurn();
-  const { deliver, socket, summary } = await mountSettlement(game);
+  const { deliver, socket, summary } = await mountSettlement(game, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   const history = () => container.querySelector('[aria-label="最近回合播报"]')!;
   const currentTurns = () =>
@@ -3308,7 +3316,7 @@ it.each([
     authority.submitCommand({ type: "rollAndMove" });
     expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
     const treasureId = authority.players[seller].treasures[0].id;
-    const { socket, sounds, clock } = await mountSettlement(authority);
+    const { socket, sounds, clock } = await mountSettlement(authority, { withBroadcast: true });
     await click(TESTIDS.pileBroadcast);
     authority.submitCommand({ type: "resolveTreasureOwner", action: { type: mode, treasureId } });
     const draft = await deliverRoundDraft(authority, authority.gameEvents);
@@ -3382,7 +3390,9 @@ it.each([
     );
   }
   setCash(authority, 2, 10);
-  const { clock, sounds, deliver } = await mountSettlement(authority);
+  const { clock, sounds, deliver } = await mountSettlement(authority, {
+    withBroadcast: mode.includes("展开"),
+  });
   if (mode.includes("展开")) await click(TESTIDS.pileBroadcast);
   const levy = () => {
     expect(authority.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
@@ -3515,7 +3525,7 @@ it("访客在途收到公道买卖，双方收付和新宝等落地后的同一�
   setCash(authority, 0, 6380);
   setCash(authority, 1, 5270);
   giveTreasure(authority, 1, []);
-  const { deliver, clock, sounds } = await mountSettlement(authority);
+  const { deliver, clock, sounds } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.pileTreasures);
   const shown = () => ({
     cash: [1, 0].map((seat) => control(TESTIDS.seatCash(seat)).textContent),
@@ -3583,7 +3593,7 @@ async function settleEdictBeforeNextVisit() {
     action: { type: "premium", treasureId: edict.id },
   });
   expect(game.turnPhase).toBe("AwaitingBankruptcySettle");
-  const { deliver, clock } = await mountSettlement(game);
+  const { deliver, clock } = await mountSettlement(game, { withBroadcast: true });
   await click(TESTIDS.jinnangToggle);
   game.submitCommand({
     type: "confirmBankruptcySettle",
@@ -3673,7 +3683,7 @@ it("卖城付清玉玺时，已开总览与播报按笔交接，重收旧抵达�
     action: { type: "premium", treasureId: seal.id },
   });
   expect(authority.turnPhase).toBe("AwaitingBankruptcySettle");
-  const { deliver, sounds, clock } = await mountSettlement(authority);
+  const { deliver, sounds, clock } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   await click(TESTIDS.topbarOverview);
   authority.submitCommand({
@@ -3736,7 +3746,9 @@ it.each(["旁观", "已开战报", "旁观后续横征", "交割后展开横征"
     authority.submitCommand({ type: "rollAndMove" });
     expect(authority.turnPhase).toBe("AwaitingTreasureOwner");
     const treasure = authority.players[seller].treasures[0];
-    const { deliver, sounds, clock, socket, summary } = await mountSettlement(authority);
+    const { deliver, sounds, clock, socket, summary } = await mountSettlement(authority, {
+      withBroadcast: mode !== "已开战报",
+    });
     if (mode !== "已开战报") await click(TESTIDS.pileBroadcast);
     if (mode === "已开战报") {
       await click(TESTIDS.settingsButton);
@@ -3834,7 +3846,7 @@ it.each(["起飞前", "飞行中", "合批"])("回都后开放珍宝交易时只
   placePlayer(authority, visitor, capital - 1);
   setCash(authority, owner, 3500);
   pinDice(authority, "march", [1, 1, 1]);
-  const { socket, clock, sounds } = await mountSettlement(authority);
+  const { socket, clock, sounds } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.pileBroadcast);
   const march = () => {
     const events = [];
@@ -3975,7 +3987,7 @@ async function observeInterception(finalTurn: "合批" | "拒售后" | false) {
   setJinnangPiles(game, ["冲车"], ["半路杀出"]);
   pinDice(game, "march", [4]);
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
-  const { clock, deliver } = await mountSettlement(game);
+  const { clock, deliver } = await mountSettlement(game, { withBroadcast: finalTurn === false });
   async function stop() {
     expect(game.submitCommand({ type: "respondReaction", seat: 2, use: false })).toBeUndefined();
     await deliver(game.gameEvents);
@@ -4076,7 +4088,7 @@ it("拦检时展开行军，放行后续行经过己城，原明细到达时才�
   grantProperty(authority, 0, own.propertyId, 1);
   giveJinnang(authority, 2, ["半路杀出"]);
   pinDice(authority, "march", [6]);
-  const { clock, deliver } = await mountSettlement(authority);
+  const { clock, deliver } = await mountSettlement(authority, { withBroadcast: true });
   authority.submitCommand({ type: "rollAndMove" });
   await deliver(authority.gameEvents);
   await click(TESTIDS.pileBroadcast);
@@ -4117,7 +4129,7 @@ it("访客翻查三类资源时原骰和急行令随棋子计步，落地后在�
   playMarchOrder(authority, visitor);
   placePlayer(authority, visitor, authority.board.at(capital.index - 6).index);
   pinDice(authority, "march", [4]);
-  const { deliver, clock } = await mountSettlement(authority);
+  const { deliver, clock } = await mountSettlement(authority, { withBroadcast: true });
   await click(TESTIDS.jinnangToggle);
   authority.submitCommand({ type: "rollAndMove" });
   await deliver(authority.gameEvents);
@@ -4181,7 +4193,7 @@ it("第三席在掷骰前断线，城主尚未应答时归座恢复本次原骰�
   playMarchOrder(authority, visitor);
   placePlayer(authority, visitor, owner.capitalIndex - 6);
   pinDice(authority, "march", [4]);
-  const { socket, summary } = await mountSettlement(authority);
+  const { socket, summary } = await mountSettlement(authority, { withBroadcast: true });
   act(() => socket.disconnect());
   authority.submitCommand({ type: "rollAndMove" });
   await click(TESTIDS.connectionRetry);
@@ -4216,7 +4228,9 @@ it.each(["合批", "途中报价"])("第三席看完访客行军，归座留住�
   placePlayer(authority, visitor, owner.capitalIndex - 6);
   setCash(authority, visitor, 40);
   pinDice(authority, "march", [6]);
-  const { deliver, clock, socket, summary } = await mountSettlement(authority);
+  const { deliver, clock, socket, summary } = await mountSettlement(authority, {
+    withBroadcast: true,
+  });
   await click(TESTIDS.pileBroadcast);
   const waiting = () => control(TESTIDS.treasureTradeWaiting).textContent;
   authority.submitCommand({ type: "rollAndMove" });
