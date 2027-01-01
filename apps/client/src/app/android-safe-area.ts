@@ -213,7 +213,6 @@ function watchAndroidSafeArea(host: AndroidWindow, ready: () => void) {
     for (const edge of ["top", "right", "bottom", "left"] as const)
       style.setProperty(`--safe-${edge}`, `${safe[edge]}px`);
     style.setProperty("--visible-bottom", `${safe.visibleBottom}px`);
-    style.setProperty("--seat-bottom", `${safe.seatBottom}px`);
     setMatchWingWidths(safe);
     style.setProperty("--left-tools-start", `${safe.toolsStart}px`);
     style.setProperty("--left-tools-overlap", `${safe.toolsOverlap}px`);

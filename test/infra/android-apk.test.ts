@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   assertMobileSource,
   syncMobileSource,
@@ -98,16 +98,29 @@ test("同一构建缓存独占锁,失败也释放,拒绝者不能删除持有者
   expect(existsSync(`${f.cache}.lock`)).toBe(false);
 });
 
-test("固定提交之外的环境和 public 输入不能进入 APK", () => {
+test("移动端缓存允许客户端生成件，拒绝旧目录生成件和未提交的环境、public 文件", () => {
   const f = fixture();
   mkdirSync(join(f.repo, "public"));
   writeFileSync(join(f.repo, "public/known.txt"), "known");
   const commit = f.commit();
   syncMobileSource(commit, f.cache, f.repo);
-  for (const name of [".env.production", "public/untracked.txt"]) {
-    writeFileSync(join(f.cache, name), "injected");
+  const generated = [
+    "dist/index.html",
+    "src-tauri/target/artifact",
+    "src-tauri/gen/android/local.properties",
+  ];
+  const writeCache = (name: string) => {
+    const file = join(f.cache, name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "generated");
+    return file;
+  };
+  for (const name of generated) writeCache(`apps/client/${name}`);
+  assertMobileSource(commit, f.cache, f.repo);
+  for (const name of [".env.production", "public/untracked.txt", ...generated]) {
+    const file = writeCache(name);
     expect(() => assertMobileSource(commit, f.cache, f.repo)).toThrow("非提交输入");
-    rmSync(join(f.cache, name));
+    rmSync(file);
   }
 });
 

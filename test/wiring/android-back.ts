@@ -5,8 +5,6 @@ import * as tauriCore from "@tauri-apps/api/core";
 
 /** 从 Tauri 的实际返回事件进入，只投递给仍在监听的页面。 */
 export function androidBack() {
-  const userAgent = Object.getOwnPropertyDescriptor(navigator, "userAgent");
-  Object.defineProperty(navigator, "userAgent", { configurable: true, value: "Android" });
   const native = spyOn(tauriCore, "isTauri").mockReturnValue(true);
   type Listener = Parameters<typeof tauriApp.onBackButtonPress>[0];
   const active = new Set<Listener>();
@@ -32,8 +30,6 @@ export function androidBack() {
     [Symbol.dispose]() {
       register.mockRestore();
       native.mockRestore();
-      if (userAgent === undefined) Reflect.deleteProperty(navigator, "userAgent");
-      else Object.defineProperty(navigator, "userAgent", userAgent);
     },
   };
 }

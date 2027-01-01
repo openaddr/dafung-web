@@ -198,14 +198,10 @@ it("起兵默认六席，字盘回填国号并在起兵成功后记为预设", a
   expect(guohaoInput().value).toBe("巴");
 });
 
-it("安卓返回先收字盘并保留国号，再回首页，离屏后清理已注册和在途监听", async () => {
+it("UA 不含 Android 时，安卓返回仍先收字盘再回首页，离屏后清理已注册和在途监听", async () => {
   const { SoloSetupScreen } = setup;
   const onBack = mock(() => {});
   const isTauri = spyOn(tauriCore, "isTauri").mockReturnValue(true);
-  Object.defineProperty(navigator, "userAgent", {
-    configurable: true,
-    value: "Mozilla/5.0 (Linux; Android 15)",
-  });
   const listener = new tauriCore.PluginListener("app", "back-button", 0);
   const unregister = spyOn(listener, "unregister").mockResolvedValue(undefined);
   const lateListener = new tauriCore.PluginListener("app", "back-button", 1);
@@ -254,7 +250,6 @@ it("安卓返回先收字盘并保留国号，再回首页，离屏后清理已�
     await act(async () => late.resolve(lateListener));
     expect(unregisterLate).toHaveBeenCalledTimes(1);
   } finally {
-    Reflect.deleteProperty(navigator, "userAgent");
     register.mockRestore();
     isTauri.mockRestore();
   }
