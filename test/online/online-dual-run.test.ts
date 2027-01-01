@@ -320,8 +320,6 @@ describe("双端对跑(#1283):双客户端栈 × 真 WS × 进程内引擎服务
     setEnv("EXTENSIONS_DIR", join(tmpDir, "extensions"));
     setEnv("E2E_BOT_STEP_MS", "0");
     setEnv("E2E_REACTION_MS", undefined); // 实测生产默认,清除外部覆盖并在 afterAll 还原
-    setEnv("DECISION_TIMEOUT_MS", "0");
-    setEnv("RETENTION_WINDOW_MS", "0");
     serverMod = await import("../../apps/server/src/server");
     serverBase = `http://127.0.0.1:${serverMod.engineServer.port}`;
   }, 15_000);

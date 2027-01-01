@@ -221,7 +221,7 @@ function prepareSelection(host: DeploymentHost, activations: string, selection: 
 function ensureConfig(config: string) {
   mkdirSync(dirname(config), { recursive: true, mode: 0o750 });
   if (!existsSync(config)) {
-    writeFileSync(config, "# Dafung: LOG_TTL_DAYS, DECISION_TIMEOUT_MS\n", {
+    writeFileSync(config, "# Dafung: LOG_TTL_DAYS\n", {
       flag: "wx",
       mode: 0o600,
     });

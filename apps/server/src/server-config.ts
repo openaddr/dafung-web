@@ -31,11 +31,11 @@ export function readServerConfig(env: Record<string, string | undefined>, conten
     EXTENSIONS_DIR: resolve(text("EXTENSIONS_DIR", join(contentDir, "extensions"))),
     PORT: integer("PORT", 3000, 0, 65_535),
     LOG_TTL_DAYS: integer("LOG_TTL_DAYS", 30, 1, MAX_LOG_TTL_DAYS),
-    // 停摆与掉线看门狗分别计时，0 关闭对应计时器。
-    DECISION_TIMEOUT_MS: integer("DECISION_TIMEOUT_MS", 120_000, 0, MAX_TIMER_MS),
-    RETENTION_WINDOW_MS: integer("RETENTION_WINDOW_MS", 600_000, 0, MAX_TIMER_MS),
-    // 协议测试的两个 0 含义有别。响应窗沿用引擎时长，电脑取消步进等待。
-    E2E_REACTION_MS: integer("E2E_REACTION_MS", 0, 0, MAX_TIMER_MS),
-    E2E_BOT_STEP_MS: integer("E2E_BOT_STEP_MS", BOT_STEP_MS, 0, MAX_TIMER_MS),
+    ROOM_OPTIONS: {
+      // 只在电脑或手动托管的决策驱动出错、无法推进时作废对局。
+      stallAbortMs: 120_000,
+      reactionWindowMs: integer("E2E_REACTION_MS", 0, 0, MAX_TIMER_MS),
+      botStepMs: integer("E2E_BOT_STEP_MS", BOT_STEP_MS, 0, MAX_TIMER_MS),
+    },
   };
 }

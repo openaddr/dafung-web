@@ -1,5 +1,5 @@
-// bot/托管驱动(#580 代打行为单源;ADR-0028 接管即自动托管)——从 room.ts 拆出(模块治理 10/11 #327)。
-// 连续驱动服务器控制的决策点:bot 座位走 botAct,托管代驾(含看门狗代开)同一裸调入口(bot 同款),
+// bot 与本人开启托管的座位共用驱动策略（#580、ADR-0028）。
+// 连续驱动服务器控制的决策点。两类座位都走 botAct，
 // 冻结真人座位不驱动。registry 经 DriveBotsHost 注入 observe/persist/applyCommand 与
 // 看门狗组;本模块零 WS/fs。
 import { botAct, botReactionDecision, BOT_ATTENDED_PHASES } from "../engine/bot";
@@ -34,13 +34,7 @@ function stepDelayMs(r: RoomSession, seat: number, botStepMs: number): number {
 
 export interface DriveBotsHost extends Pick<
   WatchdogHost,
-  | "isCurrentRoom"
-  | "observe"
-  | "applyCommand"
-  | "abortGame"
-  | "decisionTimeoutMs"
-  | "stallAbortMs"
-  | "clock"
+  "isCurrentRoom" | "observe" | "applyCommand" | "abortGame" | "stallAbortMs" | "clock"
 > {
   persist(r: RoomSession): void;
   readonly botStepMs: number;
@@ -56,7 +50,7 @@ const driving = new WeakSet<RoomSession>();
 /** 连续驱动服务器控制的决策点,直到轮到人类(在线或冻结)/ 游戏结束 / 无进展。
  *  Setup·PickCapital 期决策点=当前选都座位(currentSetupPlayerIndex,真人等 WS
  *  pickCapital);Playing 期=decisionOwner。关键:冻结的人类座位不被驱动
- *  (seatControlled=false)→ 游戏等其重连或保留窗看门狗代开托管(ADR-0028)。
+ *  (seatControlled=false)→ 游戏等本人归座(ADR-0028)。
  *  托管每步间 2s(单节拍,#580),bot 座位按注入 botStepMs 配速(#730 产出端配速),
  *  经注入时钟异步步进(步间让出宏任务);
  *  每步 persist + onUpdate:客户端能逐步看到动作。
@@ -73,9 +67,8 @@ export async function driveBots(
 ): Promise<void> {
   const e = r.engine;
   if (!e || !host.isCurrentRoom(r)) return;
-  if (r.skillDecisionTiming === undefined) host.watchdogs.stall.clear(r.roomId);
   host.watchdogs.autoRoll.clear(r.roomId); // #188:同撤自动起摇(链尾按停点重武装)
-  host.watchdogs.syncDecisionTimers(r, onUpdate); // 链重开沿用当前窗的截止时刻。
+  host.watchdogs.syncReactionTimers(r, onUpdate); // 链重开沿用当前窗的截止时刻。
   if (driving.has(r)) return; // 已有链在跑:它会把新进展接走
   driving.add(r);
   try {
@@ -104,7 +97,7 @@ export async function driveBots(
           continue;
         }
         // 反应窗(#281,ADR-0017):bot 座位引擎开窗时已即席代答,这里只等人类座位——
-        // 托管/接管代驾按 botReactionDecision 策略答案立即代发(与 bot 同款口径,#580;
+        // 托管座位按 botReactionDecision 策略答案立即代发(与 bot 同款口径,#580;
         // 在线/离线真人共用本窗截止时刻，归零代发 respondReaction{use:false})。
         // 决策方天然多属主,decisionOwner/botAct 都不适用,故先于通用路径特判。
         if (e.phase === "Playing" && e.turnPhase === "AwaitingReaction") {
@@ -139,7 +132,7 @@ export async function driveBots(
           }
           continue; // 窗已收/无待应答:回循环头按新相位续推
         }
-        // Setup 期(bot/接管/托管代选 aiSetupStepFor)与 Playing 期(botAct)统一到
+        // Setup 期(bot/托管代选 aiSetupStepFor)与 Playing 期(botAct)统一到
         // 同一步进骨架:决策点归属与可驱动相位不同,observe/persist/直播/进展检查共用。
         const setup = e.phase === "Setup";
         const owner = decisionSeatOf(e);
@@ -157,7 +150,7 @@ export async function driveBots(
         const delay = stepDelayMs(r, owner, host.botStepMs);
         const before = fingerprint(e);
         if (setup) e.aiSetupStepFor(owner);
-        else botAct(e); // bot/托管/接管同款裸调(#580 行为单源)
+        else botAct(e); // bot/托管同款裸调(#580 行为单源)
         host.observe(r, {
           ev: "bot-step",
           seat: owner,
@@ -165,7 +158,7 @@ export async function driveBots(
           active: e.activeIndex,
         });
         host.persist(r);
-        host.watchdogs.syncDecisionTimers(r, onUpdate);
+        host.watchdogs.syncReactionTimers(r, onUpdate);
         onUpdate?.(r); // 每步直播
         if (e.isOver) {
           reason = "game-over";
@@ -216,10 +209,7 @@ export async function driveBots(
       );
     }
     // 出口②(#642):no-progress 断链且决策座位属服务器驱动(bot/托管)= 链死无人再拉,
-    // 武装停摆作废看门狗(窗口=stallAbortMs:联机随 decisionTimeoutMs,单机 STALL_ABORT_MS),
-    // 到点 abortGame 响亮终局(见 watchdogs.stallAbort)。0=关;人类可决策的断链不在此列
-    //(链只在座位被驱动后才可能 no-progress,守卫式照写防御归属漂移:不可驱动即维持
-    // 现状等玩家)。human-turn 既有 stall 武装一行不动(票面红线)。
+    // 仅电脑和已主动托管的决策遇驱动故障时才计时。
     if (
       reason === "no-progress" &&
       host.stallAbortMs > 0 &&
@@ -227,16 +217,14 @@ export async function driveBots(
       seatControlled(r, guardOwner)
     )
       host.watchdogs.stallAbort.arm(r, guardOwner, onUpdate);
-    // #118/#188 出口评估:链停在未接管的真人座位，反应窗已在发布时武装。
-    // Roll 相位(无决策内容)武装自动起摇(1s 后代发 rollAndMove);
-    // 其余决策相位(等待真人抉择)= 该端拖节奏,武装 #118 看门狗超时接管。
-    // not-input-phase/game-over/guard 续链:服务器仍在掌控,不武装。
-    if (reason === "human-turn" && guardOwner >= 0) {
-      if (e.turnPhase === "AwaitingRoundSkillDraft" || e.turnPhase === "AwaitingReaction") return;
-      if (e.phase === "Playing" && e.turnPhase === "Roll")
-        host.watchdogs.autoRoll.arm(r, guardOwner, onUpdate);
-      else if (host.decisionTimeoutMs > 0) host.watchdogs.stall.arm(r, guardOwner, onUpdate);
-    }
+    // 真人只在无须选择的 Roll 相位自动掷骰。限时应答由发布时的反应窗处理。
+    if (
+      reason === "human-turn" &&
+      guardOwner >= 0 &&
+      e.phase === "Playing" &&
+      e.turnPhase === "Roll"
+    )
+      host.watchdogs.autoRoll.arm(r, guardOwner, onUpdate);
   } finally {
     driving.delete(r);
   }

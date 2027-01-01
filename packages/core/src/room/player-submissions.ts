@@ -27,7 +27,7 @@ export interface RoomSubmissions {
   }[];
 }
 
-/** 该座位当前是否由服务器驱动(原生 bot,或托管中——ADR-0028 单一开关,含看门狗代开)。 */
+/** 该座位当前是否由服务器驱动(电脑或本人主动托管，ADR-0028)。 */
 export function seatControlled(r: RoomSession, seat: number): boolean {
   return r.engine != null && (r.engine.players[seat]?.isBot || r.autoPilot.has(seat));
 }

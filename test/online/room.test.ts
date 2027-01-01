@@ -660,7 +660,7 @@ describe("RoomRegistry · 自助托管", () => {
       }
       expect(e.phase).toBe("Playing"); // 推进几拍仍在对局中(步进保证)
       // 收回 seat0(误触切回)→ 泵到时钟排空:链在 seat0 的决策点停(human-turn 出口,
-      // decisionTimeoutMs=0 无看门狗定时),对局不直落终局
+      // 等待本人决定),对局不直落终局
       await submitAutopilot(reg, roomId, 0, false);
       for (let i = 0; i < 20_000 && clock.size > 0; i++) {
         clock.fireAll();
@@ -955,61 +955,6 @@ describe("RoomRegistry · 持久化恢复(restoreAll)", () => {
   });
 });
 
-describe("RoomRegistry · 决策停摆看门狗(#118)", () => {
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-  it("人类座位停摆超时 → 看门狗代开托管(by:watchdog 观测行+对局日志行+对局继续)", async () => {
-    // 手泵时钟:代开托管后链 2s/步全经注入时钟(接管时代 0ms 直推的旧泵法不再适用)
-    const clock = new ManualRoomClock();
-    const { reg, roomId, events } = await startObservedRoom(twoHumansAndBot, {
-      decisionTimeoutMs: 25,
-      clock,
-    });
-    const e = reg.get(roomId)!.engine!;
-    expect(e.phase).toBe("Setup"); // 选都阶段即停 seat0(human)
-    // 泵送:25ms 停摆窗到点 → 代开托管 → 链推进到下一真人又停 → 再代开 → 直至出 Setup
-    for (let i = 0; i < 4000 && e.phase === "Setup"; i++) {
-      clock.fireAll();
-      await macroTick();
-    }
-    const aps = events.filter((ev) => ev.ev === "autopilot");
-    expect(aps.length).toBeGreaterThanOrEqual(1);
-    expect(aps.every((ev) => ev.by === "watchdog" && ev.on === true)).toBe(true); // 只开不关,出处=看门狗
-    // 开关确实拨了(单一状态域:不再有第二套接管集合)
-    const stalledSeat = aps[0].seat;
-    expect(reg.get(roomId)!.autoPilot.has(stalledSeat)).toBe(true);
-    // 对局日志行(ADR-0014):机读 autopilot(by:watchdog)+ brief 记停摆代开
-    expect(
-      e.log.some(
-        (l) =>
-          l.category === "room" &&
-          l.detail.includes('"type":"autopilot"') &&
-          l.detail.includes('"by":"watchdog"') &&
-          l.brief.includes("决策停摆"),
-      ),
-    ).toBe(true);
-    // 对局确有进展(托管后 driveBots 续推:选都走完进 Playing,不再永久挂)
-    expect(["Playing", "GameOver"]).toContain(e.phase);
-  });
-
-  it("decisionTimeoutMs=0(缺省)→ 永不代开托管(真人座位正常等待,历史行为)", async () => {
-    const { reg, roomId, events } = await startObservedRoom(hostVsBot());
-    await sleep(120);
-    expect(events.some((ev) => ev.ev === "autopilot")).toBe(false);
-    expect(reg.get(roomId)!.autoPilot.size).toBe(0);
-  });
-
-  it("解散房间撤看门狗:超时窗口内 dismiss → 无迟到托管、无未处理拒绝", async () => {
-    const { reg, roomId, hostToken, events } = await startObservedRoom(hostVsBot(), {
-      decisionTimeoutMs: 400,
-    });
-    reg.dismissRoom(roomId, hostToken); // 窗口内解散 → clearStall
-    await sleep(500);
-    expect(reg.get(roomId)).toBeUndefined();
-    expect(events.some((ev) => ev.ev === "autopilot")).toBe(false);
-  });
-});
-
 describe("座位摘要的锦囊暗牌投影", () => {
   /** 开一局已发手牌的房:发牌在选都完成时(finishSetup),故须走到 Playing。 */
   async function roomWithHands() {
@@ -1109,7 +1054,7 @@ describe("窥探投影(ADR-0016 · #575 即时窥探)", () => {
   });
 });
 
-describe("代打行为单源(#580):托管(含看门狗代开)同款 bot 策略", () => {
+describe("代打行为单源(#580):主动托管同款 bot 策略", () => {
   it("托管接手出牌阶段时按策略打出横征暴敛", async () => {
     const { reg, roomId, engine: e } = await playingRoomWithClock(new ManualRoomClock());
     armPhase(e, { activeIndex: 0, turnPhase: "AwaitingJinnang" });

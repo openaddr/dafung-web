@@ -33,12 +33,10 @@ export function cashStandings(warlords: readonly WarlordDetails[], target: numbe
     const rank = chase === null ? lead : `最近追赶者，距领跑还差 ${formatMoney(chase)}`;
     return {
       lead,
-      remaining,
       chase,
       reached,
       marked: reached || lead !== null || chase !== null,
       caption: reached ? "达标待结算" : `差 ${gap}`,
-      ratio: Math.min(cash / target, 1),
       description: `目标身价 ${formatMoney(target)}，${reached ? "达标，待结算" : "还差 " + gap}${rank ? "，" + rank : ""}`,
     };
   });

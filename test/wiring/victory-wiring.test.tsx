@@ -1247,7 +1247,7 @@ it("减动八席横征，狭窄两端保留决策席实收和同端大笔实付�
   expect(find(TESTIDS.seatSelf)!.querySelector('[role="status"]')!.textContent).toBe("+126 两");
 });
 
-it("减动八席最近两席同额追赶，一席在屏外追平，归座保留原位和另一席的差额", async () => {
+it("减动八席最近两席同额追赶，一席在屏外追平，归座保留原位，屏外不重复显示差额", async () => {
   changeMotion("reduce");
   const engine = seedEngine(["魏", "蜀", "吴", "燕", "赵", "齐", "楚", "秦"], 1416, 22000);
   armPhase(engine, { activeIndex: 7, turnPhase: "AwaitingJinnang" });
@@ -1262,8 +1262,11 @@ it("减动八席最近两席同额追赶，一席在屏外追平，归座保留�
   act(() => rail.dispatchEvent(new Event("scroll")));
   const edge = () => find(TESTIDS.seatEdgeLead(7));
   const progress = (seat: number) => find(TESTIDS.seatLocate(seat))!.getAttribute("aria-label");
-  for (const seat of [6, 7]) expect(progress(seat)).toContain("距领跑还差 160 两");
-  expect(edge()?.textContent).toBe("秦160");
+  for (const seat of [6, 7]) {
+    expect(progress(seat)).toContain("距领跑还差 160 两");
+    expect(find(TESTIDS.seatLocate(seat))!.parentElement!.textContent).not.toContain("160");
+  }
+  expect(edge()?.textContent).toBe("秦");
   await act(async () => {
     engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" });
     controller.playDuelBatch(0);
@@ -1277,7 +1280,7 @@ it("减动八席最近两席同额追赶，一席在屏外追平，归座保留�
     "横征暴敛 +140 两，魏、秦并列领跑",
   );
   act(() => controller.resync(true));
-  expect(edge()?.textContent).toBe("秦100");
+  expect(edge()?.textContent).toBe("秦");
   expect(progress(6)).toContain("距领跑还差 160 两");
   for (const seat of [0, 7]) {
     expect(progress(seat)).toContain("目标身价 22000 两，还差 100 两，并列领跑");

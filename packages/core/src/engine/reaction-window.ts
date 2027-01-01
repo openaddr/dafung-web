@@ -191,7 +191,7 @@ export function counterResponders(
 // 结算中段停相位先例:AwaitingTreasureOwner(落他人城→城主三选)。挂起点存 pendingReaction
 // (公告+应答+续结算载荷,全序列化)→ AwaitingReaction → 应答齐 → 续结算。被询问的
 // isBot 座位在开窗同一调用内即席代答(botReactionDecision，按确定性策略应答);
-// 人类座位(含托管/看门狗代驾)等 respondReaction 命令——权威侧超时代发的也是这条普通
+// 人类座位(含主动托管)等 respondReaction 命令——权威侧超时代发的也是这条普通
 // 命令。一个响应窗内，被询问座位各应答一次。
 
 /** 单调流水号取号(#284):响应窗实例号写入 PendingReaction.seq，由快照保留上一次编号。 */
@@ -268,7 +268,7 @@ function reactionAllAnswered(pr: PendingReaction): boolean {
 }
 
 /** bot 即席代答(ADR-0017 §3「bot 持牌即时代答不等满」):被询问的 isBot 座位按策略
- *  即席应答。人类座位(含托管/看门狗代驾)也不在此代答——代驾应答由权威侧驱动链按
+ *  即席应答。人类座位(含主动托管)也不在此代答——代驾应答由权威侧驱动链按
  *  同一决策(botReactionDecision,#580 行为单源)代发;超时兜底命令由传输层代发。 */
 function autoAnswerBots(g: GameEngine, pr: PendingReaction): void {
   for (const seat of reactionQueriedOf(pr.view)) {

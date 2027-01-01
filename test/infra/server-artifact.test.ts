@@ -29,8 +29,6 @@ async function startServer(unpacked: string, cwd: string) {
       MAPS_DIR: undefined,
       STATIC_DIR: unpacked,
       E2E_BOT_STEP_MS: "0",
-      DECISION_TIMEOUT_MS: "0",
-      RETENTION_WINDOW_MS: "0",
     },
     stdout: "pipe",
     stderr: "pipe",

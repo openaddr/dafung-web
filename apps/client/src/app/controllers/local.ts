@@ -62,8 +62,7 @@ export class LocalController extends GameController {
     const botStepMs = config.botStepMs ?? e2eBotStepMs() ?? BOT_STEP_MS;
     this.registry = new RoomRegistry(new MemoryRoomPersistence(), undefined, undefined, {
       clock: this.clock,
-      // #642 出口②:驱动链停摆作废窗口(单机 30s,core/timings 单源)。不经
-      // decisionTimeoutMs——后者单机保持缺省关,#118 human-turn 既有 stall 零变化。
+      // 仅处理电脑或主动托管的决策驱动故障。
       stallAbortMs: STALL_ABORT_MS,
       botStepMs,
       ...(reactionWindowMs > 0 ? { reactionWindowMs } : {}),

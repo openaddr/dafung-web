@@ -52,8 +52,6 @@ async function listen(data: ServerData, options: ServerOptions) {
       LOGS_DIR: data.logsDir,
       EXTENSIONS_DIR: data.extensionsDir,
       MAPS_DIR: join(root, "packages", "core", "maps"),
-      DECISION_TIMEOUT_MS: "0",
-      RETENTION_WINDOW_MS: "0",
       ...(options.botStepMs === undefined ? {} : { E2E_BOT_STEP_MS: String(options.botStepMs) }),
       ...(options.logTtlDays === undefined ? {} : { LOG_TTL_DAYS: String(options.logTtlDays) }),
       ...(options.reactionMs === undefined ? {} : { E2E_REACTION_MS: String(options.reactionMs) }),
