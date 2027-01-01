@@ -97,7 +97,7 @@ export const WORLD_TRENDS = {
     announce: true,
     bonus: MARCH_BONUS,
     effect: `每次行军多走 ${MARCH_BONUS} 步`,
-    description: `每次行军自动多走 ${MARCH_BONUS} 步，与疾行和本回合的急行令叠加。额外回合也有效，拦停和回都必停照常`,
+    description: `每次行军自动多走 ${MARCH_BONUS} 步，与本回合的急行令叠加。额外回合也有效，拦停和回都必停照常`,
   },
   文和乱武: {
     duration: 2,

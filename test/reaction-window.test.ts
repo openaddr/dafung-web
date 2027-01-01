@@ -522,7 +522,7 @@ describe("半路杀出(MarchPassedCity 响应窗)", () => {
 it.each([
   { route: "原定落点", steps: 1, stop: false, arrival: "checkpoint", payout: 0 },
   { route: "拦停落点", steps: 2, stop: true, arrival: "checkpoint", payout: 0 },
-  { route: "拦检后通过", steps: 2, stop: false, arrival: "destination", payout: 20 },
+  { route: "拦检后通过", steps: 2, stop: false, arrival: "destination", payout: 30 },
 ])("$route 只在真正离开敌城时结算深沟高垒", ({ steps, stop, arrival, payout }) => {
   const { e, mover, ownerSeat, owner, checkpoint, destination } = marchUp({
     ownerCards: ["半路杀出"],

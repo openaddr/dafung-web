@@ -79,7 +79,7 @@ it("兵粮寸断不拦领奖，确认后才将牌库两张和弃牌五张摸进�
 });
 
 it("锦囊差一张不可选，珍宝指导价 600、300、100 恰好可领，得陇望蜀逐件触发后同轮胜出", () => {
-  const g = beforeSettlement(14940);
+  const g = beforeSettlement(14775);
   g.gainSkill(1, "delongwangshu");
   setJinnangPiles(g, ["投石", "冲车"], Array(4).fill("布防"));
   const deck = createTreasureDeck();
@@ -104,7 +104,7 @@ it("锦囊差一张不可选，珍宝指导价 600、300、100 恰好可领，�
   expect(g.treasureDeck).toHaveLength(0);
   expect(g.snapshot().players[1].treasures).toEqual(treasures);
   expect(g.gameEvents.filter((e) => e.kind === "skillFired")).toHaveLength(3);
-  expect(g.trendContest?.scores).toEqual([0, 4940, 0]);
+  expect(g.trendContest?.scores).toEqual([0, 4775, 0]);
   expect(g.winner).toBe(g.players[1]);
   expect(g.players[1].cash).toBe(15000);
   expect(g.round).toBe(9);

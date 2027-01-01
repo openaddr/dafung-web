@@ -96,10 +96,10 @@ it("先付横征再因对手向银行清偿触发渔利，入账与归座均指�
     }),
   ).toBeUndefined();
   const gains = compareIncome(game, actions, 1, {
-    amount: 20,
+    amount: 15,
     receipts: [{ kind: "bankruptcy", seat: 0, amountPaid: 100 }],
   });
-  expect(gains).toMatchObject([{ seat: 1, cash: 20, source: { guohao: "魏", amount: 100 } }]);
+  expect(gains).toMatchObject([{ seat: 1, cash: 15, source: { guohao: "魏", amount: 100 } }]);
 });
 
 it.each(["洗回", "无牌"])("公道买卖后百业兴旺补牌遇%s，渔利仍指回本次成交", (mode) => {
@@ -123,10 +123,10 @@ it.each(["洗回", "无牌"])("公道买卖后百业兴旺补牌遇%s，渔利�
   ).toBeUndefined();
   const gains = compareIncome(game, actions, 2, {
     city: city.index,
-    amount: 20,
+    amount: 15,
     receipts: [{ kind: "trade", buyerSeat: 0, sellerSeat: 1, price: 100 }],
   });
-  expect(gains).toMatchObject([{ seat: 2, cash: 20, source: { guohao: "魏", amount: 100 } }]);
+  expect(gains).toMatchObject([{ seat: 2, cash: 15, source: { guohao: "魏", amount: 100 } }]);
 });
 
 it("投石攻陷都城只按城主实扣触发渔利，查账仍能打开原城", () => {
@@ -143,7 +143,7 @@ it("投石攻陷都城只按城主实扣触发渔利，查账仍能打开原城"
   expect(game.submitCommand({ ...card, targets: [city.index] })).toBeUndefined();
   const gains = compareIncome(game, new PublicActions(), 2, {
     city: city.index,
-    amount: 20,
+    amount: 15,
     receipts: [
       {
         kind: "city",
@@ -154,6 +154,6 @@ it("投石攻陷都城只按城主实扣触发渔利，查账仍能打开原城"
     ],
   });
   expect(gains).toMatchObject([
-    { seat: 2, cash: 20, source: { guohao: "蜀", amount: 5, capital: city.name } },
+    { seat: 2, cash: 15, source: { guohao: "蜀", amount: 5, capital: city.name } },
   ]);
 });

@@ -477,7 +477,7 @@ it("魏在首城超时，吴放行后魏在下一座己城重新计时，归座�
   expect(wei.view.decisionPoint).toBeNull();
   for (const [i, peer] of peers.entries()) {
     expect(peer.view.snapshot.trendContest?.scores).toEqual([0, 0, 0]);
-    expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 20, jinnangHandCount: 3 });
+    expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 30, jinnangHandCount: 3 });
     const answer = frames[i].events.find((event) => event.kind === "reactionAnswered");
     expect(answer).toMatchObject({ spentCards: [] });
     if (peer !== wei) {
@@ -527,7 +527,7 @@ it("魏在首城超时，吴放行后魏在下一座己城重新计时，归座�
       scores: [0, 0, 1],
       scoredCards: peer === wei ? [{ seat: 2, cardId: "半路杀出" }] : [],
     });
-    expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 20, jinnangHandCount: 2 });
+    expect(peer.view.snapshot.players[2]).toMatchObject({ cash: cash + 30, jinnangHandCount: 2 });
     expect(peer.view.snapshot.players[0].position).toBe(last.index);
   }
   expect(wei.view.snapshot.players[2].jinnangHand).toEqual(["半路杀出", "火烧连营"]);

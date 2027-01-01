@@ -12,7 +12,7 @@ import type { GameEngine } from "@dafung/core/engine/authority";
 import { TOKEN_SLOT_OFFSETS } from "@dafung/core/engine/constants";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { TREASURES } from "@dafung/core/engine/treasures";
-import { placeForUnownedLanding, unownedRoute } from "../city-route";
+import { unownedRoute } from "../city-route";
 import {
   anchorMarches,
   createExtractCursors,
@@ -751,7 +751,7 @@ describe("事件→动效映射表(合成批)", () => {
         seat: 0,
         round: 1,
         turn: 1,
-        skillId: "jixing",
+        skillId: "zhijin",
         replacedSkillId: null,
       },
       { kind: "turnDrawSkipped", seat: 1, round: 1, turn: 2 },
@@ -771,7 +771,7 @@ describe("事件→动效映射表(合成批)", () => {
     const [empty, current, prior] = publicActions.store.getState();
     expect(empty.actions[0].receipts).toMatchObject([{ title: "锦囊已空" }]);
     expect(current.actions[0].receipts).toMatchObject([{ seat: 1, title: "跳过摸牌阶段" }]);
-    expect(prior.actions[0].source).toMatchObject({ kind: "skill", seat: 0, skillId: "jixing" });
+    expect(prior.actions[0].source).toMatchObject({ kind: "skill", seat: 0, skillId: "zhijin" });
     expect(prior.actions[1].receipts).toMatchObject([
       { seat: 0, figure: { kind: "cards", count } },
     ]);
@@ -1976,7 +1976,7 @@ describe("技能演出", () => {
         const { cashFlies } = useFxStore.getState();
         expect(cashFlies).toHaveLength(2);
         const skill = cashFlies.find(({ playerId }) => playerId === e.players[1].id)!;
-        expect(skill.amount).toBe(10);
+        expect(skill.amount).toBe(15);
         const levy = cashFlies.find(({ playerId }) => playerId === e.players[0].id)!;
         return { skill, levy };
       };
@@ -1985,7 +1985,7 @@ describe("技能演出", () => {
       useFxStore.getState().removeCashFly(first.skill.id)!.onArrival!();
       expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
         skillId: "chubianbujing",
-        cash: 10,
+        cash: 15,
       });
       expect(sounds).toEqual([]);
       useFxStore.getState().removeCashFly(first.levy.id)!.onArrival!();
@@ -2005,7 +2005,7 @@ describe("技能演出", () => {
     }
   });
 
-  it("两张急行令叠加疾行，疾行只标自身增步，拦停仍读实走两格和原计划六格", async () => {
+  it("两张急行令叠加，拦停仍读实走两格和原计划六格", async () => {
     const e = makeEngine(42, undefined, 99999);
     finishSetup(e);
     const mover = e.activeIndex;
@@ -2015,9 +2015,8 @@ describe("技能演出", () => {
     grantProperty(e, owner, checkpoint.propertyId, 1);
     giveJinnang(e, owner, ["半路杀出"]);
     giveJinnang(e, mover, ["急行令", "急行令"]);
-    e.gainSkill(mover, "jixing");
     armPhase(e, { turnPhase: "AwaitingJinnang" });
-    pinDice(e, "march", [1]);
+    pinDice(e, "march", [2]);
     const cursors = createExtractCursors();
     const step = (command: Parameters<GameEngine["submitCommand"]>[0]) => {
       const pre = e.players.map(({ position }) => position);
@@ -2028,10 +2027,7 @@ describe("技能演出", () => {
     const opening = step({ type: "rollAndMove" });
     const sink = createMemorySink();
     await present(opening, sink);
-    expect(useFxStore.getState().seatSkills.get(mover)).toMatchObject({
-      skillId: "jixing",
-      steps: 1,
-    });
+    expect(useFxStore.getState().seatSkills.get(mover)).toBeUndefined();
     const frames = opening.find((event) => event.kind === "tokenMoved")!.keyframes;
     expect(frames.map((frame) => frame.marchOrder)).toEqual([true, undefined]);
     const stopped = step({
@@ -2048,12 +2044,9 @@ describe("技能演出", () => {
       stage: "arrived",
       cityName: checkpoint.name,
       walked: 2,
-      die: 1,
+      die: 2,
       totalSteps: 6,
-      bonuses: [
-        { kind: "jinnang", cardId: "急行令", steps: 4 },
-        { kind: "skill", skillId: "jixing", steps: 1 },
-      ],
+      bonuses: [{ kind: "jinnang", cardId: "急行令", steps: 4 }],
     });
   });
 
@@ -2080,25 +2073,25 @@ describe("技能演出", () => {
     expect(moved.keyframes[0].marchOrder).toBeUndefined();
   });
 
-  it("疾行随实际行军骰亮出，原骰和计划步数沿用同一笔结果", async () => {
+  it("掷金随实际行军骰亮出，原骰和计划步数沿用同一笔结果", async () => {
     const e = makeEngine(11);
     finishSetup(e);
     const mover = e.activePlayer;
-    e.gainSkill(e.activeIndex, "jixing"); // 疾行在行军前增加步数
-    const { die, steps } = placeForUnownedLanding(e, 1);
+    e.gainSkill(e.activeIndex, "zhijin");
+    placePlayer(e, e.activeIndex, unownedRoute(e, 7)[0].index);
+    pinDice(e, "march", [6]);
     const seat = e.activeIndex;
     const out = stepEvents(e, () => e.submitCommand({ type: "rollAndMove" }));
     const sink = createMemorySink();
     await present(out, sink);
-    expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
-      skillId: "jixing",
-      steps: 1,
+    expect(out.find((event) => event.kind === "cashDelta")).toMatchObject({
+      sound: { skill: { seat, skillId: "zhijin", cash: 50 } },
     });
     expect(sink.calls.find((call) => call.op === "marchReadout")?.readout).toMatchObject({
-      die,
-      totalSteps: steps,
+      die: 6,
+      totalSteps: 6,
     });
-    const fired = `${mover.guohao} 触发「疾行」`;
+    const fired = `${mover.guohao} 触发「掷金」`;
     const publicActions = new PublicActions();
     publicActions.accept(e, e.gameEvents);
     const action = publicActions.store

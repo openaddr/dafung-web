@@ -647,10 +647,10 @@ test("摘要注明整段音效统计，并在一长串近期事件之前交代�
     if (index >= 26 && index < 32)
       return {
         ...base,
-        brief: "蜀 因【岁俸】获得 2 两",
+        brief: "蜀 因【岁俸】获得 8 两",
         player: "蜀",
         category: "skill",
-        amount: 2,
+        amount: 8,
         detail: "skillFire owner=p1 skill=suifeng",
       };
     return {
@@ -669,7 +669,7 @@ test("摘要注明整段音效统计，并在一长串近期事件之前交代�
   expect(focus).toContain("#15 吴升级街亭");
   expect(focus).toContain("#0–9");
   expect(focus).toContain("#10–19");
-  expect(focus).toMatch(/蜀 因【岁俸】获得 2 两[^\n]*×6[^\n]*合计\+12[^\n]*#26[^\n]*#31/u);
+  expect(focus).toMatch(/蜀 因【岁俸】获得 8 两[^\n]*×6[^\n]*合计\+48[^\n]*#26[^\n]*#31/u);
   expect(focus).toContain("#1184–1199 ×16 吴得守城收入");
   expect(focus.match(/首播解码中断/gu)).toHaveLength(1);
   expect(focus).toContain("另有 7 次异常未留明细");

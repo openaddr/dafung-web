@@ -31,7 +31,7 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
   const room = await openHeadlessTestRoom([], (g) => {
     const last = prepareContestDuel(g);
     g.gainSkill(1, "yingzi");
-    pinDice(g, "duel", [5, 7, 4, 2, 5]);
+    pinDice(g, "duel", [6, 8, 4, 2, 8]);
     giveJinnang(g, 0, ["略胜一筹"]);
     giveJinnang(g, 1, ["略胜一筹"]);
     giveJinnang(g, 2, []);
@@ -56,8 +56,8 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
       kind: "contest",
       name: "猛攻时刻",
       rolls: [
-        { seat: 0, roll: 5 },
-        { seat: 1, roll: 7 },
+        { seat: 0, roll: 6 },
+        { seat: 1, roll: 8 },
         { seat: 2, roll: 4 },
       ],
     };
@@ -81,7 +81,7 @@ it("竞赛拼点同点后只让最高两席重掷，归座保留回答和领奖�
       ...preview,
       rolls: [
         { seat: 0, roll: 2 },
-        { seat: 1, roll: 5 },
+        { seat: 1, roll: 8 },
       ],
     };
     expect(wu.view.snapshot.pendingReaction?.view).toMatchObject({ preview: reroll });

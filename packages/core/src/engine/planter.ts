@@ -11,7 +11,7 @@ import {
 } from "./authority";
 import { pinDiceValues, type DiceChannel } from "./dice";
 import { createPropertyHolding, resetToFull } from "./defense";
-import { heldSkillOf, type HeldSkill } from "./held-skills";
+import { availableSkillIds, heldSkillOf, type HeldSkill } from "./held-skills";
 import { jinnangCardOf } from "./jinnang";
 import { finalizeMatchStatistics } from "./match-statistics";
 import { LOG_CATEGORIES } from "./model";
@@ -304,6 +304,24 @@ export function armHeldSkill(
 ): void {
   e.gainSkill(seat, skillId);
   if (state !== undefined) Object.assign(heldSkillOf(e.players[seat], skillId), state);
+}
+
+/** 保留原有持技，用一个新位置依次习得和替换，最后持有 heldSkillId，只余指定候选。 */
+export function leaveSkillCandidates(
+  e: GameEngine,
+  seat: number,
+  heldSkillId: string,
+  remaining: readonly string[],
+): void {
+  const available = availableSkillIds(e, seat);
+  for (const id of remaining) {
+    if (id === heldSkillId || !available.includes(id))
+      throw new Error(`座位 ${seat} 无法保留候选技能 ${id}`);
+  }
+  const history = available.filter((id) => id !== heldSkillId && !remaining.includes(id));
+  history.push(heldSkillId);
+  e.gainSkill(seat, history[0]);
+  for (let i = 1; i < history.length; i++) e.replaceSkill(seat, history[i - 1], history[i]);
 }
 
 /** 用牌堆前 count 件真实珍宝替换持有清单。保留牌堆和骰流，避免改变后续探宝。 */

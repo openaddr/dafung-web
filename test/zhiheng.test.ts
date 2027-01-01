@@ -2,7 +2,12 @@ import { expect, it } from "bun:test";
 import { visibleStrikeAction, visibleWarReport } from "@app/fx/action-visibility";
 import { readPublicActions } from "@app/fx/public-actions";
 import { JINNANG_DECK_LIST } from "@dafung/core/engine/jinnang";
-import { armPhase, giveJinnang, setJinnangPiles } from "@dafung/core/engine/planter";
+import {
+  armPhase,
+  giveJinnang,
+  leaveSkillCandidates,
+  setJinnangPiles,
+} from "@dafung/core/engine/planter";
 import { readWarReport } from "@dafung/core/protocol/seat-queries";
 import { makeEngine } from "./guanzhong-opening";
 import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
@@ -176,16 +181,11 @@ it("空手无法制衡；被断粮后仍能换走即时牌，换来的识破诡�
   expect(game.players[1].skipNextDraw).toBe(false);
 });
 
-it("第 4 轮随机应变换入后立刻制衡，额外回合不重置，第 6 轮恢复，另一持有人独立冷却", () => {
+it("第 4 轮随机应变换入后立刻制衡，额外回合不重置，第 5 轮恢复，另一持有人独立冷却", () => {
   const game = table(2);
   // 甲两次轮首都能选择别的技能，乙第 2 轮一定有制衡可选。
-  for (const [seat, remaining] of [["suifeng", "yingzi"], ["suifeng"]].entries()) {
-    const learned = game.skillPoolIds.filter(
-      (id) => id !== exchange.skillId && !remaining.includes(id),
-    );
-    game.gainSkill(seat, learned[0]);
-    for (let i = 1; i < learned.length; i++) game.replaceSkill(seat, learned[i - 1], learned[i]);
-  }
+  leaveSkillCandidates(game, 0, "huogong", [exchange.skillId, "suifeng", "yingzi"]);
+  leaveSkillCandidates(game, 1, "huogong", [exchange.skillId, "suifeng"]);
   const nextRound = () => {
     armPhase(game, { activeIndex: 1, turnPhase: "AwaitingDecision" });
     game.submitCommand({ type: "endDecision" });
@@ -219,13 +219,11 @@ it("第 4 轮随机应变换入后立刻制衡，额外回合不重置，第 6 �
   game.endTurn();
   expect(game.activeIndex).toBe(0);
   expect(game.round).toBe(4);
-  expect(choice()).toMatchObject({ available: false, skillCooldownLeft: 2 });
+  expect(choice()).toMatchObject({ available: false, skillCooldownLeft: 1 });
   game.endTurn();
   expect(game.activeIndex).toBe(1);
   expect(choice()).toMatchObject({ available: true, skillCooldownLeft: 0 });
   nextRound();
-  expect(choice()).toMatchObject({ available: false, skillCooldownLeft: 1 });
-  nextRound();
-  expect(game.round).toBe(6);
+  expect(game.round).toBe(5);
   expect(choice()).toMatchObject({ available: true, skillCooldownLeft: 0 });
 });

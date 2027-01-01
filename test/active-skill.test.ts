@@ -44,7 +44,7 @@ function grantCityNear(
   seat: number,
   level: number,
   anchorTileIndex: number,
-  maxDist = 5,
+  maxDist = 3,
 ): { propertyId: string; tileIndex: number } {
   const taken = new Set(e.players.flatMap((p) => p.properties.map((h) => h.propertyId)));
   const tile = e.board.tiles.find(
@@ -97,36 +97,40 @@ describe("出牌阶段 bot 决策(#188 档 3)", () => {
 
 // ── 火攻定向化(#1388 T2 城目标域,规格 #1386)──
 describe("火攻定向化(#1388 T2 城目标域)", () => {
-  it("射程门(#1386 双向距离):5 格内城入候选(携城名/城主/距离/城 id),6 格外拒;段内改位后越权提交被引擎复验拒绝", () => {
-    const e = prepared();
-    armSkill(e, "huogong");
-    const me = e.activeIndex;
-    const foeSeat = 1 - me;
-    const { propertyId, tileIndex } = grantCityNear(e, foeSeat, 2, e.players[me].position);
-    const n = e.board.count;
-    placePlayer(e, me, (tileIndex - 5 + n) % n); // 距离恰 5(布景距离用 placePlayer,#1295)
-    expect(skillOpt(e, "huogong")?.available).toBe(true);
-    e.resolveSkill("huogong"); // 入目标段
-    const cand = cityOpt(e, tileIndex);
-    expect(cand?.id).toBe(`c${tileIndex}`); // 候选 id 拼接单源 choices.cityTargetOptionId
-    expect(cand?.label).toBe(e.board.at(tileIndex).name);
-    expect(cand).toMatchObject({
-      targetPropertyId: propertyId,
-      targetOwnerSeat: foeSeat,
-      targetDistance: 5,
-      targetTileIndex: tileIndex,
-    });
-    // 段内攻方改位到 6 格外(客户端陈旧载荷场景):提交越权目标被选项集复验拒绝——不结算不记冷却
-    placePlayer(e, me, (tileIndex - 6 + n) % n);
-    e.resolveSkill("huogong", [tileIndex]);
-    expect(e.pendingSkill).toEqual({ skillId: "huogong" }); // 段未消费
-    expect(e.activePlayer.heldSkills[0].lastFiredRound).toBeNull();
-    expect(e.players[foeSeat].properties.find((h) => h.propertyId === propertyId)?.defense).toBe(
-      fullDefenseOf(2),
-    ); // 满值未动
-    e.resolveSkill("huogong", undefined, true); // 作罢出段(不记冷却)
-    expect(e.pendingSkill).toBe(null);
-  });
+  it.each([1, -1])(
+    "火攻射程门，沿环路方向 %i 恰好 3 格可选，改位到 4 格后拒绝提交",
+    (direction) => {
+      const e = prepared();
+      armSkill(e, "huogong");
+      const me = e.activeIndex;
+      const foeSeat = 1 - me;
+      const { propertyId, tileIndex } = grantCityNear(e, foeSeat, 2, e.players[me].position);
+      const n = e.board.count;
+      placePlayer(e, me, (tileIndex - direction * 3 + n) % n); // 距离恰 3(布景距离用 placePlayer,#1295)
+      expect(skillOpt(e, "huogong")?.available).toBe(true);
+      e.resolveSkill("huogong"); // 入目标段
+      const cand = cityOpt(e, tileIndex);
+      expect(cand?.id).toBe(`c${tileIndex}`); // 候选 id 拼接单源 choices.cityTargetOptionId
+      expect(cand?.label).toBe(e.board.at(tileIndex).name);
+      expect(cand).toMatchObject({
+        targetPropertyId: propertyId,
+        targetOwnerSeat: foeSeat,
+        targetDistance: 3,
+        targetTileIndex: tileIndex,
+      });
+      // 段内攻方改位到 4 格(客户端陈旧载荷场景):提交越权目标被选项集复验拒绝——不结算不记冷却
+      placePlayer(e, me, (tileIndex - direction * 4 + n) % n);
+      expect(cityOpt(e, tileIndex)).toBeUndefined();
+      e.resolveSkill("huogong", [tileIndex]);
+      expect(e.pendingSkill).toEqual({ skillId: "huogong" }); // 段未消费
+      expect(e.activePlayer.heldSkills[0].lastFiredRound).toBeNull();
+      expect(e.players[foeSeat].properties.find((h) => h.propertyId === propertyId)?.defense).toBe(
+        fullDefenseOf(2),
+      ); // 满值未动
+      e.resolveSkill("huogong", undefined, true); // 作罢出段(不记冷却)
+      expect(e.pendingSkill).toBe(null);
+    },
+  );
 
   it("目标门:1 级敌城与都城可选,己城与无主城不可选;都城可降级", () => {
     const e = prepared();
@@ -144,11 +148,11 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     const nearTile = e.board.tiles.find(
       (t) =>
         t.propertyId != null &&
-        e.board.distance(myCapTile, t.index) <= 5 &&
+        e.board.distance(myCapTile, t.index) <= 3 &&
         e.findOwner(t.propertyId) == null,
     );
     if (nearTile == null || nearTile.propertyId == null)
-      throw new Error("测试布场:己都城 5 格内无无主城(换种子)"); // 零兜底
+      throw new Error("测试布场:己都城 3 格内无无主城(换种子)"); // 零兜底
     grantProperty(e, foeSeat, nearTile.propertyId, 1);
     placePlayer(e, me, myCapTile);
     e.resolveSkill("huogong"); // 入目标段:候选=合法城清单(#1388 城目标段形制)
@@ -252,7 +256,7 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     const me = e.activeIndex;
     const foeSeat = 1 - me;
     const { propertyId, tileIndex } = grantCityNear(e, foeSeat, 2, e.players[me].position);
-    placePlayer(e, me, tileIndex); // 站上目标城格(距离 0 ≤ 5)
+    placePlayer(e, me, tileIndex); // 站上目标城格(距离 0 ≤ 3)
     // 作罢不记冷却
     e.resolveSkill("huogong");
     expect(e.pendingSkill).toEqual({ skillId: "huogong" });
@@ -353,8 +357,8 @@ describe("火攻定向化(#1388 T2 城目标域)", () => {
     const me = e.activeIndex;
     const foeSeat = 1 - me;
     const anchor = e.players[me].position;
-    const low = grantCityNear(e, foeSeat, 2, anchor, 4);
-    const high = grantCityNear(e, foeSeat, 3, anchor, 5);
+    const low = grantCityNear(e, foeSeat, 2, anchor, 3);
+    const high = grantCityNear(e, foeSeat, 3, anchor, 3);
     botAct(e);
     expect(
       e.players[foeSeat].properties.find((h) => h.propertyId === high.propertyId)?.defense,

@@ -8,6 +8,7 @@ import {
   armGameOver,
   giveJinnang,
   grantProperty,
+  leaveSkillCandidates,
   setJinnangPiles,
   armPhase,
   armFirstTrend,
@@ -162,7 +163,7 @@ it("十三种大势抽尽才洗回，刚结束的猛攻只避开洗回后第一�
 
 it("五谷丰登时兵粮只跳过一次摸牌，同轮额外回合仍摸三张，恢复后按原轮次结束并轮换", () => {
   // 双席按种子抽到第 15、16 轮丰登，第二轮恰逢选择技能。空四轮后第 21 轮揭晓妙计。
-  const game = makeGame(2, createDice(1732));
+  const game = makeGame(2, createDice(1032));
   armPhase(game, { round: 9, phase: "Playing" });
   armFirstTrend(game, "东风已至");
   setJinnangPiles(game, Array(40).fill("急行令"), []);
@@ -264,21 +265,12 @@ it("六席和八席仅在指定的五轮等齐所有选择后同时习得，其�
   }
 });
 
-/** 通过实际习得与替换用尽历史，仍只占一个持技位。 */
-function leaveCandidates(game: GameEngine, seat: number, remaining: string[]) {
-  const learned = [
-    ...game.skillPoolIds.filter((id) => !remaining.includes(id) && id !== "jixing"),
-    "jixing",
-  ];
-  game.gainSkill(seat, learned[0]);
-  for (let i = 1; i < learned.length; i++) game.replaceSkill(seat, learned[i - 1], learned[i]);
-}
-
 it("随机应变后只剩自动选定或无候选，本席不再预告下次选择技能", () => {
   const game = makeGame(3);
   armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
-  leaveCandidates(game, 0, ["suifeng", "yingzi"]);
-  leaveCandidates(game, 1, []);
+  leaveSkillCandidates(game, 0, "kongchengji", ["suifeng", "yingzi"]);
+  expect(game.players[0].learnedSkillIds).toHaveLength(9);
+  leaveSkillCandidates(game, 1, "kongchengji", []);
   giveJinnang(game, 0, ["随机应变"]);
   const replica = seatReplicaForTest(game, 0);
   expect(replica.snapshot.nextSkillDraftRound).toBe(2);
@@ -286,11 +278,12 @@ it("随机应变后只剩自动选定或无候选，本席不再预告下次选�
 
   game.submitCommand({ type: "useJinnang", cardId: "随机应变", handIndex: 0 });
   applySeatEventsForTest(replica, game, 0);
+  expect([...game.pendingSkillSwap!.candidates].sort()).toEqual(["suifeng", "yingzi"]);
   expect(replica.snapshot.nextSkillDraftRound).toBe(2);
   game.submitCommand({
     type: "resolveSkillSwap",
     action: "replace",
-    oldSkillId: "jixing",
+    oldSkillId: "kongchengji",
     newSkillId: "suifeng",
   });
   applySeatEventsForTest(replica, game, 0);
@@ -300,8 +293,8 @@ it("随机应变后只剩自动选定或无候选，本席不再预告下次选�
 
 it("确认后等待其他玩家时，预告已计入本轮待习得的技能", () => {
   const game = makeGame(3);
-  leaveCandidates(game, 0, ["suifeng", "yingzi"]);
-  for (const id of ["jixing", "yuli", "zhijin", "delongwangshu"]) game.gainSkill(1, id);
+  leaveSkillCandidates(game, 0, "kongchengji", ["suifeng", "yingzi"]);
+  for (const id of ["kongchengji", "yuli", "zhijin", "delongwangshu"]) game.gainSkill(1, id);
   endLastTurn(game);
   for (const seat of [0, 1]) {
     const skillId = seatReplicaForTest(game, seat).snapshot.roundSkillDraft!.candidates[0].id;
@@ -326,11 +319,11 @@ it("额外回合仍属原轮，自动选定席等齐二选一后共同习得，�
   const last = 5;
   armPhase(game, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: last });
   armBankrupt(game, 4);
-  leaveCandidates(game, 0, ["suifeng", "yingzi"]);
-  leaveCandidates(game, 1, ["suifeng"]);
-  leaveCandidates(game, 2, []);
+  leaveSkillCandidates(game, 0, "kongchengji", ["suifeng", "yingzi"]);
+  leaveSkillCandidates(game, 1, "kongchengji", ["suifeng"]);
+  leaveSkillCandidates(game, 2, "kongchengji", []);
   for (const seat of [3, 5]) {
-    for (const id of ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"])
+    for (const id of ["kongchengji", "yuli", "zhijin", "delongwangshu", "shengougolei"])
       game.gainSkill(seat, id);
   }
   setJinnangPiles(game, ["识破诡计", "临阵磨枪", "急行令"], []);
@@ -361,7 +354,7 @@ it("额外回合仍属原轮，自动选定席等齐二选一后共同习得，�
   expect(turnStart).toBeGreaterThan(roundStart);
   expect(fired).toBeGreaterThan(turnStart);
   expect(draw).toBeGreaterThan(fired);
-  expect(game.players[1].cash).toBe(earlyCash + 2);
+  expect(game.players[1].cash).toBe(earlyCash + 8);
   expect(game.activeIndex).toBe(0);
 });
 
@@ -381,8 +374,8 @@ it("轮首选技恢复后先结轮首技能，再开启第一个在场席的回�
   try {
     const game = makeGame(3);
     armBankrupt(game, game.roundAnchor);
-    leaveCandidates(game, 1, [id]);
-    leaveCandidates(game, 2, ["huogong", "yingzi"]);
+    leaveSkillCandidates(game, 1, "kongchengji", [id]);
+    leaveSkillCandidates(game, 2, "kongchengji", ["huogong", "yingzi"]);
     endLastTurn(game);
     expect(game.turnPhase).toBe("AwaitingRoundSkillDraft");
     const saved = game.snapshot();

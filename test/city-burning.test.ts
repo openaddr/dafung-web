@@ -219,7 +219,7 @@ it("净化他人满防城被识破不补牌，反识破后只给出牌人摸一�
       ),
   ).toEqual([TILE]);
   submit(authority, replica, { ...purify, targets: [TILE] });
-  expect(authority.players[1].cash).toBe(cash + 10);
+  expect(authority.players[1].cash).toBe(cash + 15);
   submit(authority, replica, { type: "respondReaction", seat: 1, use: true, cardId: "识破诡计" });
 
   const cancelled = makeEngine();

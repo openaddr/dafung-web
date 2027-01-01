@@ -12,28 +12,35 @@ import {
 } from "@dafung/core/engine/planter";
 import { beginGameEventBatch, type GameEvent } from "@dafung/core/engine/game-events";
 import { makeEngine, finishSetupWithoutJinnang as finishSetup } from "./guanzhong-opening";
-import { freeProperty, landActiveAt, placeForUnownedLanding } from "./city-route";
+import { freeProperty, landActiveAt, placeForUnownedLanding, unownedRoute } from "./city-route";
 
 /** 事件 kind 序列速读。 */
 const kinds = (events: GameEvent[]) => events.map((ev) => ev.kind);
 
 describe("事件流(#384):诸侯被动技击发 skillFired", () => {
-  it("疾行:rollAndMove 产出 [skillFired, diceRolled, marchArrived],座位=技属主", () => {
+  it("掷金在行军掷出 6 点后、落格前入账，座位为持技者", () => {
     const e = makeEngine(11);
     finishSetup(e);
     const mover = e.activePlayer;
     const seat = e.players.indexOf(mover);
-    e.gainSkill(seat, "jixing"); // 疾行在行军前增加步数
-    placeForUnownedLanding(e, 1);
+    e.gainSkill(seat, "zhijin");
+    placePlayer(e, seat, unownedRoute(e, 7)[0].index);
+    pinDice(e, "march", [6]);
     beginGameEventBatch(e);
     e.rollAndMove();
     const events = e.snapshot().events;
-    expect(kinds(events)).toEqual(["skillFired", "diceRolled", "marchArrived", "landingResolved"]);
-    expect(events[0]).toMatchObject({
+    expect(kinds(events)).toEqual([
+      "diceRolled",
+      "cashChanged",
+      "skillFired",
+      "marchArrived",
+      "landingResolved",
+    ]);
+    expect(events[2]).toMatchObject({
       kind: "skillFired",
       seat,
-      skillId: "jixing",
-      moment: "BeforeMarch",
+      skillId: "zhijin",
+      moment: "DieRolled",
     });
     expect(mover.heldSkills[0].lastFiredRound).toBe(e.round); // 击发=落账+记冷却
   });
@@ -50,7 +57,7 @@ describe("事件流(#384):诸侯主动技发动 skillActivated", () => {
     // 布场(#1388 城目标域):射程内给对手授一座 Lv>0 城(placePlayer 布距离 + grantProperty)
     const victim = e.players[otherSeat];
     const spare = e.board.tiles.find(
-      (t) => t.propertyId != null && e.board.distance(user.position, t.index) <= 5,
+      (t) => t.propertyId != null && e.board.distance(user.position, t.index) <= 3,
     )!;
     grantProperty(e, otherSeat, spare.propertyId!, 2);
     armPhase(e, { turnPhase: "AwaitingJinnang" });

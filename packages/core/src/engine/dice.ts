@@ -1,10 +1,11 @@
 // 骰子:可注入随机种子以便测试。单骰 1–面数(面数参数化,#1390):缺省六面;持英姿者
-// 七面，面数由 skills.ts 的 skillDieFaces 按本席持技推导，
+// 八面，面数由 skills.ts 的 skillDieFaces 按本席持技推导，
 // 掷骰调用方显式传参,本文件不查技能(叶子模块零反向依赖)。钉骰契约(planter.ts
-// pinDice):钉值 > 本次掷骰面数 = 消费点响亮炸点名(7 仅持英姿可达)。
+// pinDice):钉值 > 本次掷骰面数 = 消费点响亮炸点名(7、8 仅持英姿可达)。
 
 /** 缺省骰面数（六面）。 */
 export const DEFAULT_DIE_FACES = 6;
+export const YINGZI_DIE_FACES = 8;
 
 /** 单骰掷骰结果(移动步数 = die)。 */
 export interface DiceRoll {
@@ -36,7 +37,7 @@ function mulberry32(seed: number): {
 
 export interface Dice {
   /** 掷骰:faces 缺省 = DEFAULT_DIE_FACES(六面);掷骰调用方按 skills.skillDieFaces
-   *  显式传参(持英姿者 7,#1390)。 */
+   *  显式传参(持英姿者 8,#1390)。 */
   roll(faces?: number): DiceRoll;
   /** 返回 1–面数，供拼点等单骰结算复用（faces 语义同 roll）。 */
   rollDie(faces?: number): number;
@@ -79,8 +80,8 @@ function readPinnedDie(queue: number[], channel: DiceChannel, faces = DEFAULT_DI
 export function pinDiceValues(dice: Dice, channel: DiceChannel, values: readonly number[]): void {
   if (values.length === 0) throw new Error("pinDice:空值队列(至少钉一个骰值)");
   for (const value of values) {
-    if (!Number.isInteger(value) || value < 1 || value > DEFAULT_DIE_FACES + 1) {
-      throw new Error(`pinDice:骰值 ${value} 出 1..${DEFAULT_DIE_FACES + 1} 契约`);
+    if (!Number.isInteger(value) || value < 1 || value > YINGZI_DIE_FACES) {
+      throw new Error(`pinDice:骰值 ${value} 出 1..${YINGZI_DIE_FACES} 契约`);
     }
   }
   let queues = pinnedRolls.get(dice);

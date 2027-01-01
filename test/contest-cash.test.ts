@@ -14,20 +14,20 @@ import {
 } from "@dafung/core/engine/planter";
 import { createTreasureDeck } from "@dafung/core/engine/treasures";
 import { finishSetupWithoutJinnang, makeThreeSeatGame } from "./guanzhong-opening";
-import { answerRoundSkillDraft } from "./round-skill-answers";
 import { finishTurn } from "./turn-end";
 
 it("富甲天下不计预告轮补给，购城、两次交易和两轮守城后净减 270 两，全桌无人可领奖", () => {
   const g = makeThreeSeatGame();
   finishSetupWithoutJinnang(g);
-  g.dice.setRngState(1); // 第 7 轮三席均可选主动技，避免岁俸改变竞赛现金。
+  g.dice.setRngState(1); // 第 7 轮前两席选火攻、末席选空城计，避免技能改变竞赛现金。
   armPhase(g, { activeIndex: 2, round: 6, turnNumber: 18 });
   armFirstTrend(g, "富甲天下");
   setJinnangPiles(g, Array(24).fill("投石"), []);
   setCash(g, 0, 4000);
   finishTurn(g);
   expect(g.snapshot().trend).toMatchObject({ name: "富甲天下", phase: "announced" });
-  answerRoundSkillDraft(g);
+  for (const [seat, skillId] of ["huogong", "huogong", "kongchengji"].entries())
+    expect(g.submitCommand({ type: "chooseRoundSkill", seat, skillId })).toBeUndefined();
   placePlayer(g, 0, g.players[0].capitalIndex - 1);
   pinDice(g, "march", [1]);
   armPhase(g, { turnPhase: "Roll" });

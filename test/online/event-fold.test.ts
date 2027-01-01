@@ -82,9 +82,31 @@ function marchParty() {
   return game;
 }
 
+it("横征时各席渔利按对手分领，读档和归座后再征同一批人不重领", () => {
+  const game = marchParty();
+  for (const seat of game.players.keys()) {
+    game.gainSkill(seat, "yuli");
+    setCash(game, seat, 100);
+  }
+  giveJinnang(game, 0, ["横征暴敛", "横征暴敛", "投石"]);
+  const replica = seatReplicaForTest(game, 2);
+  const levy = { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 } as const;
+  submitAndFold(game, replica, 2, levy);
+  // 魏征得 40 两，两名对手各触发一次。蜀、吴各付 20 两，只能领对方的 15 两。
+  expect(game.players.map((p) => p.cash)).toEqual([170, 95, 95]);
+  const restored = marchParty();
+  restored.restoreFromSnapshot(JSON.parse(JSON.stringify(game.snapshot())));
+  const rejoined = seatReplicaForTest(restored, 2);
+  expect(replica.snapshot.players).toEqual(rejoined.snapshot.players);
+  expect(rejoined.snapshot.players[0].jinnangHand).toEqual([]);
+  submitAndFold(restored, rejoined, 2, levy);
+  expect(restored.players.map((p) => p.cash)).toEqual([210, 75, 75]);
+  expect(rejoined.snapshot.players).toEqual(seatReplicaForTest(restored, 2).snapshot.players);
+});
+
 it.each([
   { die: 1, totalSteps: 1 },
-  { die: 6, totalSteps: 11 },
+  { die: 6, totalSteps: 10 },
 ])("同城行军 $totalSteps 格，掷骰和落位分开，末段沿真实驿道静留", async ({ die, totalSteps }) => {
   const game = marchParty();
   const route = unownedRoute(game, totalSteps + 1);
@@ -92,7 +114,6 @@ it.each([
   const destination = route[totalSteps].index;
   for (const seat of game.players.keys()) placePlayer(game, seat, start.index);
   if (die === 6) {
-    game.gainSkill(0, "jixing");
     giveJinnang(game, 0, ["急行令", "急行令"]);
     for (const handIndex of [1, 0])
       game.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex });
@@ -177,7 +198,7 @@ it("另一城主拦停，三席只看见实际出牌，首城城主保留手牌�
     const arrival = events.find((event) => event.kind === "marchArrived")!;
     expect(arrival.path.traversed).toEqual([first.index, middle.index]);
     expect(arrival.interceptedBy).toMatchObject({ seat: 2, cardId: "半路杀出" });
-    expect(players[1]).toMatchObject({ cash: cash + 20, jinnangHandCount: 1 });
+    expect(players[1]).toMatchObject({ cash: cash + 30, jinnangHandCount: 1 });
     expect(players[2].jinnangHandCount).toBe(0);
     const restored = seatReplicaForTest(game, seat).snapshot;
     expect(replica.snapshot.pendingReaction).toBeNull();
@@ -188,7 +209,7 @@ it("另一城主拦停，三席只看见实际出牌，首城城主保留手牌�
   expect(replicas[1].snapshot.players[1].jinnangHand).toEqual(["半路杀出"]);
 });
 
-it("同城启程，疾行掷五，三席在拦检城只见已走两格，重连放行到己都仍为三格共六格", async () => {
+it("同城启程，急行令后掷四，三席在拦检城只见已走两格，重连放行到己都仍为三格共六格", async () => {
   const game = marchParty();
   const capital = game.activePlayer.capitalIndex;
   const start = game.board.at(capital - 3);
@@ -198,12 +219,12 @@ it("同城启程，疾行掷五，三席在拦检城只见已走两格，重连�
   expect(game.players[1].capitalIndex).toBe(unreachable.index);
   for (const city of [passed, checkpoint]) expect(game.findOwner(city.propertyId)).toBeNull();
   for (const seat of game.players.keys()) placePlayer(game, seat, start.index);
-  game.gainSkill(0, "jixing");
+  giveJinnang(game, 0, ["急行令"]);
   grantProperty(game, 0, passed.propertyId, 1);
   grantProperty(game, 1, checkpoint.propertyId, 1);
   giveJinnang(game, 1, ["半路杀出"]);
-  game.submitCommand({ type: "useJinnang", cardId: null });
-  pinDice(game, "march", [5]);
+  expect(game.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
+  pinDice(game, "march", [4]);
   const replicas = game.players.map((_, seat) => seatReplicaForTest(game, seat));
   expect(game.submitCommand({ type: "rollAndMove" })).toBeUndefined();
   for (const [seat, replica] of replicas.entries()) {
@@ -212,7 +233,7 @@ it("同城启程，疾行掷五，三席在拦检城只见已走两格，重连�
     for (const { snapshot } of [replica, restored]) {
       expect(snapshot.lastMove?.traversed).toEqual([passed.index, checkpoint.index]);
       expect(marchInspectionOf(snapshot)).toMatchObject({
-        die: 5,
+        die: 4,
         walked: 2,
         totalSteps: 6,
         tileIndex: checkpoint.index,
@@ -251,7 +272,7 @@ it("同城启程，疾行掷五，三席在拦检城只见已走两格，重连�
     expect(sink.calls.find((c) => c.op === "march")?.keyframes).toHaveLength(1);
     expect(sink.calls.filter((c) => c.op === "marchReadout").at(-1)?.readout).toMatchObject({
       stage: "arrived",
-      die: 5,
+      die: 4,
       walked: 3,
       totalSteps: 6,
       tileIndex: capital,
@@ -386,7 +407,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     expect(
       extractBatchEvents(fxView(replica), announce).find((event) => event.kind === "jinnangPlayed"),
     ).toMatchObject({ lines: [{ from, to }] });
-    expect(replica.snapshot.players[1].cash).toBe(10010);
+    expect(replica.snapshot.players[1].cash).toBe(10015);
 
     const settled = apply(authority, replica, {
       type: "respondReaction",
@@ -451,7 +472,7 @@ describe("反应窗与出牌宣布的联机契约", () => {
     expect(presentation.find(({ kind }) => kind === "jinnangPlayed")).toMatchObject({
       lines: [{ to: { tileIndex: center } }],
     });
-    expect(replica.snapshot.players[1].cash).toBe(before + 10);
+    expect(replica.snapshot.players[1].cash).toBe(before + 15);
     expect(replica.snapshot.players[1].jinnangHand).toEqual(["识破诡计"]);
     expect(replica.snapshot.jinnangDiscard.at(-1)).toBe("火烧连营");
     expect(replica.snapshot.pendingReaction).toBeNull();

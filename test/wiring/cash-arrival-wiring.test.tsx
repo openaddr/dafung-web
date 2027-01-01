@@ -278,7 +278,7 @@ it.each(modes)(
     for (const seat of [0, 1, 2])
       expect(receipt(seat)).toMatchObject({
         skillId: "zhijin",
-        cash: 20,
+        cash: 50,
         source: { kind: "die", die: 6, guohao: "魏" },
       });
     if (motion === "no-preference") {
@@ -297,7 +297,7 @@ it.each(modes)(
     }
     expect(receipt(0)).toBeUndefined();
     for (const seat of [1, 2])
-      expect(receipt(seat)).toMatchObject({ skillId: "shengougolei", cash: 20 });
+      expect(receipt(seat)).toMatchObject({ skillId: "shengougolei", cash: 30 });
     expect(coins()).toHaveLength(1);
     view.disconnect();
     await view.advance(CITY_STRIKE.feedbackMs);
@@ -309,7 +309,7 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
   device().prefersReducedMotion = "reduce";
   const engine = makeEngine(["魏", "蜀", "吴", "晋"]);
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "Roll" });
-  engine.gainSkill(0, "jixing");
+  engine.gainSkill(0, "yingzi");
   for (const owner of [1, 2]) engine.gainSkill(owner, "shengougolei");
   for (const owner of [1, 2, 3]) giveJinnang(engine, owner, ["半路杀出"]);
   // 蜀先连放三城，吴、晋放行后再遇蜀。晋没有深沟高垒。
@@ -317,7 +317,7 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
   for (const [index, owner] of owners.entries()) {
     grantProperty(engine, owner, engine.board.at(index + 1).propertyId, 1);
   }
-  pinDice(engine, "march", [6, 5]);
+  pinDice(engine, "march", [7, 5]);
   using view = mountPresentation({
     board: engine.board,
     read: () => projectSeatSummary(engine, 0),
@@ -343,29 +343,29 @@ it.each([false, true])("深沟高垒逐城入账，每次行军每位城主只�
   const expectReceipt = (seat: number) =>
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "shengougolei",
-      cash: 20,
+      cash: 30,
     });
   await step({ type: "rollAndMove" });
   // 追平时首城照常入账，但不占用蜀本次行军的首声。
   setSnapPin(snap);
   try {
-    await pass(1, 20);
+    await pass(1, 30);
     if (!snap) expectReceipt(1);
   } finally {
     setSnapPin(false);
   }
-  await pass(1, 20);
-  await pass(1, 20);
-  await pass(2, 20);
+  await pass(1, 30);
+  await pass(1, 30);
+  await pass(2, 30);
   expectReceipt(2);
   await view.advance(CITY_STRIKE.feedbackMs * 3);
   await pass(3, 0);
-  await pass(1, 20);
+  await pass(1, 30);
   expectReceipt(1);
   expect(engine.pendingReaction).toBeNull();
   await step({ type: "endDecision" });
   await step({ type: "rollAndMove" });
-  await pass(2, 20);
+  await pass(2, 30);
   expectReceipt(2);
   expect(cues).toEqual([snap ? 0 : 1, 1, 1, 2, 2, 2, 3]);
 });
@@ -391,17 +391,17 @@ it.each(modes)("紧邻两次岁俸合计供席位读屏，逐回合实收仍能�
   const board = readSeatBoard(players, engine);
   for (const seat of holders) {
     const { balance, groups } = view.cash(seat);
-    expect(balance).toBe(10004);
+    expect(balance).toBe(10016);
     const entries = groups.flatMap((group) =>
       group.actions.flatMap((action) => seatCashEntries(seat, board, group, action, log)),
     );
     expect(entries).toMatchObject([
-      { turn: 2, reason: "岁俸", amount: 2 },
-      { turn: 1, reason: "岁俸", amount: 2 },
+      { turn: 2, reason: "岁俸", amount: 8 },
+      { turn: 1, reason: "岁俸", amount: 8 },
     ]);
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "suifeng",
-      cash: 4,
+      cash: 16,
       pending: [],
     });
   }
@@ -430,11 +430,11 @@ it("岁俸之间触发掷金，原骰与实收立即可见，后续岁俸不排�
   await view.present(seatEventBatch(engine, 0).events);
   expect(useFxStore.getState().seatSkills.get(0)).toMatchObject({
     skillId: "zhijin",
-    cash: 20,
+    cash: 50,
     source: { kind: "die", die: 6 },
   });
   await advanceTurn();
-  expect(view.cash(0).balance).toBe(10024);
+  expect(view.cash(0).balance).toBe(10066);
   await view.advance(CITY_STRIKE.feedbackMs);
   expect(useFxStore.getState().seatSkills.get(0)).toBeUndefined();
 });
@@ -465,7 +465,7 @@ it.each(["在途", "撤回"])("回都补给与下席岁俸同拨，补给%s时�
   expect(view.played).toEqual(mode === "在途" ? ["coin"] : []);
 });
 
-it("跨回合的攻陷分银和岁俸各 2 两，岁俸原位更新，分银抵达时才响", async () => {
+it("跨回合的攻陷分银和岁俸各 8 两，岁俸原位更新，分银抵达时才响", async () => {
   const engine = makeEngine();
   using view = mountPresentation({
     board: engine.board,
@@ -478,14 +478,14 @@ it("跨回合的攻陷分银和岁俸各 2 两，岁俸原位更新，分银抵�
       seat: 0,
       round: 1,
       turn: 1,
-      delta: 2,
+      delta: 8,
       reason: "city-conquest-pool",
-      cityReward: { propertyId: "prop-jieting", cashAfter: 10002 },
+      cityReward: { propertyId: "prop-jieting", cashAfter: 10008 },
     },
-    { kind: "cashChanged", ...salary, delta: 2, reason: "skill" },
+    { kind: "cashChanged", ...salary, delta: 8, reason: "skill" },
     { kind: "skillFired", ...salary, skillId: "suifeng", moment: "TurnStart" },
   ]);
-  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({ skillId: "suifeng", cash: 2 });
+  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({ skillId: "suifeng", cash: 8 });
   expect(view.played).toEqual([]);
   finishCashFly(cashFly(0));
   expect(view.played).toEqual(["coin"]);
@@ -543,7 +543,7 @@ it("连续横征遇途中静音，恢复后只响新交接且换一条录音", a
   expect(last).not.toBe(first);
 });
 
-it.each(modes)("横征只响交接，三席渔利各指回首次他人失银（%s）", async (motion) => {
+it.each(modes)("横征只响交接，三席渔利按首次失去银子的对手分列（%s）", async (motion) => {
   device().prefersReducedMotion = motion;
   const engine = makeEngine();
   armPhase(engine, { activeIndex: 0, phase: "Playing", turnPhase: "AwaitingJinnang" });
@@ -572,9 +572,12 @@ it.each(modes)("横征只响交接，三席渔利各指回首次他人失银（%
     expect(useFxStore.getState().seatSkills.get(seat)).toMatchObject({
       skillId: "yuli",
       source: { kind: "loss", guohao, amount: 20 },
-      cash: 20,
+      cash: 15,
     });
   }
+  expect(useFxStore.getState().seatSkills.get(0)!.pending).toMatchObject([
+    { skillId: "yuli", source: { kind: "loss", guohao: "吴", amount: 20 }, cash: 15 },
+  ]);
   expect(view.played).toEqual(["cashTransfer"]);
 });
 
@@ -614,7 +617,7 @@ it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途�
   expect(waiting).toBe(false);
   expect(document.documentElement.hasAttribute("data-reduced-motion")).toBe(true);
   expect(useFxStore.getState().cashFlies).toHaveLength(0);
-  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 20 });
+  expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({ skillId: "yuli", cash: 15 });
   expect(view.played).toEqual(["cashTransfer"]);
   // 后台期间漏过系统通知。页面恢复时先重读，再交还下一次动作。
   reduced = false;
@@ -883,7 +886,8 @@ it.each<[string, SoundEvent[], SoundEvent[]]>([
     setDefense(engine, owner, city.propertyId, 4);
     placePlayer(engine, seat, city.index);
     giveJinnang(engine, seat, ["火烧连营"]);
-    armPhase(engine, { turnPhase: "AwaitingJinnang" });
+    // 从第 2 轮开始，避免跨轮选技学会空城计而改变燃烧结果。
+    armPhase(engine, { round: 2, turnPhase: "AwaitingJinnang" });
     castFireWall(engine, city.index);
     for (let i = 0; i < 3; i++) finishTurnAndDraft(engine);
     const { capitalIndex } = engine.players[seat];
@@ -1029,7 +1033,7 @@ it.each([1, LAG.scaleMax])(
     finishCashFly(cashFly(1));
     expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
       skillId: "chubianbujing",
-      cash: 10,
+      cash: 15,
     });
     expect(view.played).toEqual(expected);
   },
@@ -1209,12 +1213,12 @@ it.each(["起飞前", "飞行中"])("成交卖家%s滚出左翼，立即交接�
   expect(view.cash(seller).balance).toBe(engine.players[seller].cash);
   expect(view.cash(buyer).balance).toBe(engine.players[buyer].cash);
   expect(entries().find(({ reason }) => reason === "得陇望蜀")).toMatchObject({
-    amount: 20,
+    amount: 75,
     receipts: [{ kind: "trade", buyerSeat: buyer, sellerSeat: seller }],
   });
   expect(useFxStore.getState().seatSkills.get(buyer)).toMatchObject({
     skillId: "delongwangshu",
-    cash: 20,
+    cash: 75,
     source: { kind: "treasure", treasure: { id: "hat" } },
   });
   expect(rail.scrollTop).toBe(40);

@@ -2,7 +2,7 @@ import type { GameEngine } from "./authority";
 import { bankruptcySaleOptions } from "./bankruptcy";
 import { incomePerLap, lapsToTarget } from "./bot-city-outlook";
 import type { Player } from "./model";
-import { skillIncome } from "./skills";
+import { skillIncome } from "./held-skills";
 import { guidePriceOf, premiumPriceOf } from "./treasures";
 import { quoteTreasureTrade, tradeCityOf, type TreasureOwnerAction } from "./treasure-trade";
 
@@ -22,7 +22,7 @@ export function botTreasureSale(engine: GameEngine): TreasureOwnerAction {
   const weight = engine.alivePlayers().every((p) => p.cash <= buyer.cash) ? 1 : 0.5;
   const laps = Math.min(1, lapsToTarget(engine));
   const funds = bankruptcySaleOptions(engine).reduce((sum, asset) => sum + asset.price, buyer.cash);
-  const sellerBonus = skillIncome(engine, ownerIdx, "yuli");
+  const sellerBonus = skillIncome(engine, ownerIdx, "yuli", engine.activeIndex);
   const buyerBonus = skillIncome(engine, engine.activeIndex, "delongwangshu");
   const growth = quote.fairUpgradesCity
     ? incomePerLap(engine, ownerIdx, def.id, holding.level + 1) -

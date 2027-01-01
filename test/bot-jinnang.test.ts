@@ -204,7 +204,7 @@ describe("锦囊 bot 策略(#148)", () => {
 
   it("电脑用随机应变从本席候选换掉一项技能，继续本回合", () => {
     const e = prepared();
-    e.gainSkill(e.activeIndex, "jixing");
+    e.gainSkill(e.activeIndex, "zhijin");
     const user = armJinnang(e, ["随机应变"]);
     const turn = e.turnNumber;
     botAct(e);

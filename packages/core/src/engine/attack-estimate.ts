@@ -6,7 +6,8 @@ import { CITY_BURN_DAMAGE, estimateCityDamageLoss, planCityDamage } from "./defe
 import type { JinnangEffect } from "./jinnang";
 import { cashAfterGain } from "./money";
 import type { PublicPlayerRecord } from "./player-record";
-import { skillIncome, type ActiveSkillDef } from "./skills";
+import { skillIncome } from "./held-skills";
+import type { ActiveSkillDef } from "./skills";
 import { expansionRewardOf } from "./trend-expansion";
 import { trendDamageBonus, type PublicTrend, type WorldTrend } from "./world-trend";
 
@@ -109,7 +110,6 @@ function estimateHits(
     if (seat !== activeIndex) players[seat].cash += skillIncome(g, seat, "chubianbujing");
   }
   const protectedSeats = new Set<number>();
-  const profitSeats = new Set<number>();
   const expandedSeats = new Set<number>();
   const cities = targets.map(({ index, city, ownerSeat, sourceSeat }) => {
     const loss = estimateCityDamageLoss(
@@ -135,9 +135,8 @@ function estimateHits(
     if (settlement.capitalCashLoss !== null) {
       players[ownerSeat].cash -= settlement.capitalCashLoss.amount;
       for (const [seat, player] of players.entries()) {
-        if (player.isBankrupt || seat === ownerSeat || profitSeats.has(seat)) continue;
-        player.cash += skillIncome(g, seat, "yuli");
-        profitSeats.add(seat);
+        // 每批逐城结算，每名对手只有一座都城，是否领过只需查本击前的持技。
+        if (!player.isBankrupt) player.cash += skillIncome(g, seat, "yuli", ownerSeat);
       }
     }
     for (const { seat, amount, description } of settlement.rewards) {

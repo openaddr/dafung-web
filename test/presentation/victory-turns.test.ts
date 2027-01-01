@@ -91,8 +91,8 @@ it("公道买卖先结货款，再结得宝和失银触发的技能，蜀靠渔�
   expect(review.turns[0].cash).toMatchObject([
     { seat: 0, before: 8500, amount: -100, after: 8400 },
     { seat: 1, before: 8500, amount: 100, after: 8600 },
-    { seat: 0, before: 8400, amount: 20, after: 8420 },
-    { seat: 1, before: 8600, amount: 20, after: 8620 },
+    { seat: 0, before: 8400, amount: 75, after: 8475 },
+    { seat: 1, before: 8600, amount: 15, after: 8615 },
   ]);
   expect(review.targetReceipt).toBe(review.turns[0].cash[3]);
 });
@@ -119,7 +119,7 @@ it("清偿时先变卖旧藏，再交割和结算渔利", () => {
     { seat: 0, before: 50, amount: 100, after: 150 },
     { seat: 0, before: 150, amount: -100, after: 50 },
     { seat: 1, before: 50, amount: 100, after: 150 },
-    { seat: 1, before: 150, amount: 20, after: 170 },
+    { seat: 1, before: 150, amount: 15, after: 165 },
   ]);
   expect(review.targetReceipt).toBe(review.turns[0].cash[3]);
 });

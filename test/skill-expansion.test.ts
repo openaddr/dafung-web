@@ -53,10 +53,10 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
       return [s.id, s.when, s.effect, s.params, s.scope ?? "self"];
     });
     expect(rows).toEqual([
-      ["delongwangshu", "TreasureGained", "gainCash", { amount: 20 }, "self"],
-      ["shengougolei", "MarchPassedCity", "cashOnOwnCityPassed", { amount: 20 }, "any"],
-      ["chubianbujing", "JinnangAnnounced", "cashIfTargetedByJinnang", { amount: 10 }, "others"],
-      ["suifeng", "TurnStart", "gainCash", { amount: 2 }, "any"],
+      ["delongwangshu", "TreasureGained", "gainCash", { amount: 75 }, "self"],
+      ["shengougolei", "MarchPassedCity", "cashOnOwnCityPassed", { amount: 30 }, "any"],
+      ["chubianbujing", "JinnangAnnounced", "cashIfTargetedByJinnang", { amount: 15 }, "others"],
+      ["suifeng", "TurnStart", "gainCash", { amount: 8 }, "any"],
     ]);
   });
 
@@ -82,7 +82,7 @@ describe("技能扩展内容包:数据形制(#1145)", () => {
 });
 
 describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)", () => {
-  it("得陇望蜀:得宝 +20 两;他人得宝不触发(scope self)", () => {
+  it("得陇望蜀:得宝 +75 两;他人得宝不触发(scope self)", () => {
     const e = prepared();
     const meSeat = e.players.indexOf(e.activePlayer);
     const otherSeat = (meSeat + 1) % e.players.length;
@@ -91,13 +91,13 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const [myTreasure, otherTreasure] = TREASURES;
     giveTreasure(e, meSeat, [myTreasure]);
     e.dispatchMoment("TreasureGained", { subject: meSeat, treasureId: myTreasure.id });
-    expect(e.players[meSeat].cash).toBe(cash0 + 20);
+    expect(e.players[meSeat].cash).toBe(cash0 + 75);
     giveTreasure(e, otherSeat, [otherTreasure]);
     e.dispatchMoment("TreasureGained", {
       subject: otherSeat,
       treasureId: otherTreasure.id,
     });
-    expect(e.players[meSeat].cash).toBe(cash0 + 20);
+    expect(e.players[meSeat].cash).toBe(cash0 + 75);
   });
 
   it("清偿交割在公开战报逐席记录技能入账，渔利的触发款与实得金额各自可读", () => {
@@ -127,15 +127,15 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       assets: [{ kind: "treasure", id: liquidation.id }],
     });
 
-    expect(e.players.map((player) => player.cash)).toEqual([20, 10100, 9020]);
+    expect(e.players.map((player) => player.cash)).toEqual([75, 10100, 9015]);
     expect(e.gameEvents).toContainEqual(
       expect.objectContaining({ kind: "treasureTraded", price: 1100, fromReserve: true }),
     );
     expect(
       e.gameEvents.filter((event) => event.kind === "cashChanged" && event.reason === "skill"),
     ).toMatchObject([
-      { seat: 0, delta: 20 },
-      { seat: 2, delta: 20 },
+      { seat: 0, delta: 75 },
+      { seat: 2, delta: 15 },
     ]);
     const publicLog = projectGameLog(e.log, logOffset);
     const trigger = publicLog.find((line) => line.detail.startsWith("skillFire owner=p2 "));
@@ -146,13 +146,13 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
       {
         player: "魏",
         detail:
-          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=20 cashAfter=20",
-        amount: 20,
+          "skillCash owner=p0 seat=0 skill=delongwangshu moment=TreasureGained delta=75 cashAfter=75",
+        amount: 75,
       },
       {
         player: "吴",
-        detail: "skillCash owner=p2 seat=2 skill=yuli moment=CashLost delta=20 cashAfter=9020",
-        amount: 20,
+        detail: "skillCash owner=p2 seat=2 skill=yuli moment=CashLost delta=15 cashAfter=9015",
+        amount: 15,
       },
     ]);
     const cashBySeat = e.players.map(({ guohao }) =>
@@ -161,16 +161,16 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
         0,
       ),
     );
-    expect(cashBySeat).toEqual([-480, 1100, 20]);
+    expect(cashBySeat).toEqual([-425, 1100, 15]);
     expect(readWarReport(publicLog).map((entry) => entry.brief)).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/得陇望蜀.*获得 20 两/),
-        expect.stringMatching(/渔利.*获得 20 两/),
+        expect.stringMatching(/得陇望蜀.*获得 75 两/),
+        expect.stringMatching(/渔利.*获得 15 两/),
       ]),
     );
   });
 
-  it("深沟高垒:他人途经你城不停留 +20 两(受益人=城主);落点即你城不算;途经他人城不触发", () => {
+  it("深沟高垒:他人途经你城不停留 +30 两(受益人=城主);落点即你城不算;途经他人城不触发", () => {
     // 掷两步经过技能持有者的城，再停在无主城。
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
@@ -180,7 +180,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     const cash0 = e.players[holderSeat].cash;
     e.rollAndMove();
     expect(e.players[moverSeat].position).toBe(destination); // 不停留
-    expect(e.players[holderSeat].cash).toBe(cash0 + 20);
+    expect(e.players[holderSeat].cash).toBe(cash0 + 30);
     // 不命中一:落点即城主城(骰 1)——落点格引擎不派 MarchPassedCity
     const e2 = prepared();
     const mover2 = e2.players.indexOf(e2.activePlayer);
@@ -211,7 +211,7 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     e.resolveJinnang("兵粮寸断"); // 入目标段
     e.resolveJinnang("兵粮寸断", [victimSeat]); // 宣布 + 结算
     expect(e.players[victimSeat].skipNextDraw).toBe(true);
-    expect(e.players[victimSeat].cash).toBe(cash0 + 10);
+    expect(e.players[victimSeat].cash).toBe(cash0 + 15);
     // 不命中:同计指向第三人(无人持技)
     const e3 = prepared(42, SEATS3);
     const holder3 = (e3.activeIndex + 1) % 3;
@@ -224,17 +224,17 @@ describe("技能扩展内容包:引擎行为(命中/不命中/数值/受益人)"
     expect(e3.players[holder3].cash).toBe(cash3); // 未被指向(scope others+targetSeats 双条件)
   });
 
-  it("岁俸在全场每个实际回合开始时获得 2 两", () => {
+  it("岁俸在全场每个实际回合开始时获得 8 两", () => {
     const e = prepared();
     const activeSeat = e.players.indexOf(e.activePlayer);
     const holderSeat = (activeSeat + 1) % e.players.length;
     e.gainSkill(holderSeat, "suifeng");
     const cash0 = e.players[holderSeat].cash;
     e.endTurn(); // 活跃(他人)回合收尾 → 下一位 TurnStart
-    expect(e.players[holderSeat].cash).toBe(cash0 + 2);
+    expect(e.players[holderSeat].cash).toBe(cash0 + 8);
     const cash1 = e.players[holderSeat].cash;
     e.endTurn(); // 本轮末席让过，新轮全员选技后才触发下次 TurnStart
     answerRoundSkillDraft(e);
-    expect(e.players[holderSeat].cash).toBe(cash1 + 2);
+    expect(e.players[holderSeat].cash).toBe(cash1 + 8);
   });
 });

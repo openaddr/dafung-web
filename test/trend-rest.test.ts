@@ -104,7 +104,7 @@ it("预告轮的进攻和活动轮的旧燃烧不影响补给，额外回合首�
   });
   armFirstTrend(g, "休养生息");
   grantProperty(g, 0, g.board.at(0).propertyId, 1);
-  grantProperty(g, 1, g.board.at(4).propertyId, 1);
+  grantProperty(g, 1, g.board.at(3).propertyId, 1);
   giveJinnang(g, 1, ["火烧连营"]);
   giveJinnang(g, 0, ["挟天子以令诸侯"]);
   g.gainSkill(0, "huogong");
@@ -123,7 +123,7 @@ it("预告轮的进攻和活动轮的旧燃烧不影响补给，额外回合首�
   expect(g.activeIndex).toBe(0);
   const fire = { type: "useSkill", skillId: "huogong" } as const;
   expect(g.submitCommand(fire)).toBeUndefined();
-  expect(g.submitCommand({ ...fire, targets: [4] })).toBeUndefined();
+  expect(g.submitCommand({ ...fire, targets: [3] })).toBeUndefined();
   finishTurn();
   finishTurn();
 
