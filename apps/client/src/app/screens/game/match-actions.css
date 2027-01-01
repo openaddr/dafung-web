@@ -336,7 +336,7 @@
   white-space: nowrap;
 }
 
-/* 双排后最少余高 45px，首行保留城主印，次行提示可能达标者和下方收支。 */
+/* 多排选读时最少余高 45px，首行保留城主印，次行提示可能达标者和下方收支。 */
 .match-target-summary:has(+ .match-attack-summary) {
   padding-block: 0;
   justify-content: space-between;

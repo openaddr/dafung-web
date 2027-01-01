@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { GameController } from "@app/controllers/controller";
 import type { SeatView } from "@app/store/gameStore";
-import type { HandRackHandle, HandRackPosition } from "./HandRack";
+import type { HandRackHandle } from "./HandRack";
 import type { useJinnangPlay } from "./jinnang-play";
 import { createRackPreview } from "./use-hand-rack-gesture";
 
-/** 普通牌架按局和席位记忆牌位。取消目标时记录提交所用的决策点与整手牌。 */
+/** 取消目标时记录提交所用的决策点与整手牌，回到原牌位。 */
 export function useJinnangRack(
   controller: GameController,
   { snapshot, seat: selfSeat, decisionPoint }: SeatView,
@@ -15,7 +15,6 @@ export function useJinnangRack(
 ) {
   const handRack = useRef<HandRackHandle>(null);
   const [handPreview] = useState(createRackPreview);
-  const handPosition = useRef<HandRackPosition | null>(null);
   const [pendingFocus, setPendingFocus] = useState<{
     turn: number;
     point: string;
@@ -69,8 +68,6 @@ export function useJinnangRack(
     rack: {
       ref: handRack,
       preview: handPreview,
-      memory: handPosition,
-      memoryScope: JSON.stringify([snapshot.gameId, selfSeat]),
       scope: JSON.stringify([snapshot.gameId, selfSeat, decisionPoint]),
     },
   };

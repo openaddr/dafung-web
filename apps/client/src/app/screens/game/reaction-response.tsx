@@ -66,14 +66,20 @@ export function useReactionResponse(
   const reactionVisible = reaction !== null && !connDown && !preparing;
   const reactionExpired = useReactionExpired(reaction === null ? null : reaction.deadlineAt);
   const reactionLocked = reactionExpired || reaction?.action.locked === true;
-  const { responseInspection, setResponseInspection, saveResponse, onResponseFocus, responseRack } =
-    useReactionRack({
-      panelContent,
-      responseKey,
-      responding,
-      connDown,
-      activeHand: responding && reactionVisible && !reactionLocked ? reaction.hand : null,
-    });
+  const {
+    responseInspection,
+    setResponseInspection,
+    saveResponse,
+    onResponseFocus,
+    rackViewport,
+    responseRack,
+  } = useReactionRack({
+    panelContent,
+    responseKey,
+    responding,
+    connDown,
+    activeHand: responding && reactionVisible && !reactionLocked ? reaction.hand : null,
+  });
   const showReactionEntry = reactionVisible && (!responding || responseInspection !== null);
   useReactionReminder(identity, interactive && reactionVisible ? reaction.deadlineAt : null, {
     lastAnswer,
@@ -191,19 +197,20 @@ export function useReactionResponse(
             selected={reaction.hand.selection?.cardId}
           />
         </div>
-        <fieldset
-          key={responseKey}
-          className="m-0 min-w-0 border-0 p-0"
-          disabled={reactionLocked}
-          onFocus={onResponseFocus}
-        >
-          <HandRack
-            {...responseRack}
-            suspended={reactionLocked || gameDialogOpen || connDown}
-            hand={hand}
-            reaction={reaction.hand}
-          />
-        </fieldset>
+        <div key={responseKey} className="reaction-rack" ref={rackViewport} data-peek-scroll="">
+          <fieldset
+            className="m-0 min-w-0 border-0 p-0"
+            disabled={reactionLocked}
+            onFocus={onResponseFocus}
+          >
+            <HandRack
+              {...responseRack}
+              suspended={reactionLocked || gameDialogOpen || connDown}
+              hand={hand}
+              reaction={reaction.hand}
+            />
+          </fieldset>
+        </div>
       </div>
     ),
     detail: responding && responseInspection !== null && (

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, expect, it, spyOn } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import type { HandRackPosition } from "@app/screens/game/HandRack";
 import { createRackPreview } from "@app/screens/game/use-hand-rack-gesture";
 import { TESTIDS } from "@app/screens/game/testids";
 import { installControlledClock } from "./controlled-clock";
@@ -110,80 +109,58 @@ it("火烧连营可点末字撤选、滑到冲车换选，松手事件迟到也�
   }
 });
 
-it("第二组冲车扣除后，暂收应答和作废都留在第二组，再选用扣牌后的牌位", async () => {
+it("第三排竖滑不改选，同排横滑仍按实际牌位出牌，扣牌后同步重排", async () => {
   const { HandRack } = await import("@app/screens/game/HandRack");
   const host = document.createElement("div");
-  const style = document.createElement("style");
-  style.textContent = `[data-testid="${TESTIDS.jinnangHand}"] { width: 202px; }
-    [data-hand-index] { width: 49.5px; }`;
-  document.head.append(style);
   document.body.append(host);
   const root = createRoot(host);
-  const memory = { current: null as HandRackPosition | null };
   const preview = createRackPreview();
   const picks: number[] = [];
-  const render = (hand: string[], scope: string, memoryScope = "本局本席") =>
+  const render = (hand: string[]) =>
     act(() => {
       root.render(
         <HandRack
           preview={preview}
-          memory={memory}
-          scope={scope}
-          memoryScope={memoryScope}
           hand={hand}
           detailKey={null}
           onInspect={() => {
-            throw new Error("草选不应打开查阅");
+            throw new Error("滑动不应打开查阅");
           }}
-          playWindow={
-            scope === "应答"
-              ? undefined
-              : {
-                  options: hand.map((id, handIndex) => ({
-                    id,
-                    handIndex,
-                    label: id,
-                    available: true,
-                  })),
-                  targeting: false,
-                  selected: null,
-                  selectedHandIndex: null,
-                  canSelect: true,
-                  onSelect: (choice) => picks.push(choice!.handIndex!),
-                }
-          }
+          playWindow={{
+            options: hand.map((id, handIndex) => ({ id, handIndex, label: id, available: true })),
+            targeting: false,
+            selected: null,
+            selectedHandIndex: null,
+            canSelect: true,
+            onSelect: (choice) => picks.push(choice!.handIndex!),
+          }}
         />,
       );
     });
-  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!;
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 202 });
   try {
-    const rest = [
-      ...Array(9).fill("投石"),
-      ...Array(13).fill("冲车"),
-      ...Array(5).fill("识破诡计"),
-    ];
-    render(["冲车", ...rest], "出牌");
-    const next = Array.from(host.querySelectorAll("button")).find(
-      (b) => b.textContent === "下一组锦囊",
-    )!;
-    act(() => next.click());
-    const ram = () => host.querySelector<HTMLButtonElement>('[aria-label="冲车，第 10 张"]');
-    act(() => ram()!.click());
+    const rest = [...Array(9).fill("投石"), "冲车"];
+    render(["冲车", ...rest]);
+    const rows = host.querySelector(`[data-testid="${TESTIDS.jinnangHand}"]`)!.children;
+    expect(Array.from(rows, (row) => row.childElementCount)).toEqual([4, 4, 3]);
+    const [stone, first, second] = rows[2].querySelectorAll("button");
+    [stone, first, second].forEach((card, i) => {
+      card.getBoundingClientRect = () => new DOMRect(i * 50, 160, 50, 70);
+    });
+    point(first, "pointerdown", 72, 194);
+    point(first, "pointermove", 73, 144);
+    expect(preview.getState().card).toBeNull();
+    point(first, "pointerup", 73, 144);
+    expect(picks).toEqual([]);
+    point(stone, "pointerdown", 20, 194);
+    point(stone, "pointerup", 72, 194);
     expect(picks).toEqual([0]);
-    act(() => root.render(null)); // 进入选目标，普通牌架卸载。
-    render(rest, "应答");
-    expect(ram()).not.toBeNull();
-    render(rest, "作废后继续出牌");
-    act(() => ram()!.click());
+    expect(document.activeElement === first).toBe(true);
+    render(rest);
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="冲车，第 10 张"]')!.click());
     expect(picks).toEqual([0, 9]);
-    render(rest, "出牌", "另一局");
-    expect(ram()).toBeNull();
   } finally {
     act(() => root.unmount());
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
     host.remove();
-    style.remove();
   }
 });
 

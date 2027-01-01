@@ -29,7 +29,7 @@
   --match-card-width: var(--match-card-detail-width);
 }
 
-/* 画心与横题各有独立位置。顺叠只改变外层按钮的间距。 */
+/* 画心与横题各有独立位置。 */
 .match-card-frame-art {
   position: absolute;
   inset: 1px 1px var(--card-legend);
@@ -57,43 +57,13 @@
   white-space: nowrap;
 }
 
-/* 牌与触区不动。横题按两侧未被邻牌挡住的纸边居中，左邻抬起时角印一同让位。 */
-.stacked-hand-card {
-  --hand-overlap: max(0px, var(--match-card-width) - var(--hand-pitch));
-  --covered-start: 0px;
-  --covered-end: 0px;
-}
-
-/* 同排相邻的两张制衡选牌，右牌盖住左牌，指下牌始终居前。 */
-.stacked-hand-card:not(:last-child, [data-raised]),
-.stacked-hand-card[data-raised]:not([data-exchange-preview]):has(+ [data-raised]) {
-  --covered-end: var(--hand-overlap);
-}
-
-.stacked-hand-card[data-raised] + .stacked-hand-card:not([data-raised]),
-.stacked-hand-card[data-exchange-preview] + .stacked-hand-card {
-  --covered-start: var(--hand-overlap);
-}
-
-.stacked-hand-card .match-card-frame-corner {
-  inset-inline-start: calc(1px + var(--covered-start));
-}
-
 .stacked-hand-card .match-card-frame-name {
-  --visible-name: calc(var(--match-card-width) - var(--covered-start) - var(--covered-end) - 4px);
-  padding-inline: var(--covered-start) var(--covered-end);
-  /* 矮题签上的两三字牌名也要给上沿墨线留白。 */
+  --visible-name: calc(var(--match-card-width) - 4px);
   font-size: min(16px, var(--card-legend) - 1px, var(--visible-name) / var(--characters));
 }
 
-.stacked-hand-card + .stacked-hand-card:not([data-raised]) > .match-card-frame {
-  border-inline-start-color: var(--card-ink);
-}
-
-/* 密探的月轮贴右边。以未被遮住的画幅取景，缩窄时让出左肩，保留城楼和月轮。 */
+/* 密探的月轮贴右边，保留城楼和月轮。 */
 .stacked-hand-card [data-jinnang="军情密探"] .match-card-frame-art > canvas {
-  width: calc(100% - var(--covered-start) - var(--covered-end));
-  margin-inline-start: var(--covered-start);
   object-position: right center;
 }
 

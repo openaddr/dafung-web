@@ -80,7 +80,7 @@
   min-block-size: 0;
 }
 
-/* 题头下不足以同时放下活动、双排手牌、牌文和页签时，前三项一起滚动。
+/* 题头下不足以同时放下活动、手牌、牌文和页签时，前三项一起滚动。
    净高 171 时，题头 44 和页签 45 仍固定，余下 82 全给滚动区。 */
 .match-panel-body[data-peek-scroll] {
   overflow: hidden auto;
@@ -94,11 +94,6 @@
 
   .match-trend {
     max-block-size: none;
-  }
-
-  /* 多组牌的竖滑用于翻组，牌列外另留一条可上下滚动的空白。 */
-  .match-panel-content:has(.stacked-hand[data-dense]) {
-    padding-inline-end: calc(var(--touch-target) + 4px);
   }
 }
 
