@@ -158,8 +158,8 @@ describe("扩展注册面(#378)", () => {
         makeModule({
           skills: [
             {
-              id: "jixing",
-              name: "撞疾行",
+              id: "zhijin",
+              name: "撞掷金",
               desc: "技效",
               when: "DieRolled",
               stage: "during",

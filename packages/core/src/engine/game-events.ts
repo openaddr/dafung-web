@@ -376,6 +376,8 @@ export interface SkillFiredBody {
   kind: "skillFired";
   skillId: string;
   moment: GameMoment;
+  /** 渔利按此付款席分别计次。 */
+  payerSeat?: number;
   propertyId?: string;
   /** 草船借箭公开攻城方式、原牌和弃牌位置，只有收牌席得到入手位置。 */
   borrowed?: SiegeJinnang;

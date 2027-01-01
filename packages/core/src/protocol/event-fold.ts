@@ -14,7 +14,7 @@ import { borrowedCardOf, collectSiegeCard } from "../engine/borrow-arrows";
 import { netWorth } from "../engine/networth";
 import { recordContestCards } from "../engine/contest-scoring";
 import { spendStratagem } from "../engine/trend-stratagem";
-import { applySkillGain, heldSkillOf } from "../engine/held-skills";
+import { applySkillFire, applySkillGain, heldSkillOf } from "../engine/held-skills";
 import { applyExchangeDiscard } from "../engine/jinnang-exchange";
 import type { HoldingRecord } from "../engine/player-record";
 import type { SeatPlayer, SeatSnapshot } from "./seat-record";
@@ -233,7 +233,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
           collectSiegeCard(next.jinnangDiscard, player, borrowed, event.handIndex);
           player.jinnangHandCount++;
         }
-        heldSkillOf(player, event.skillId).lastFiredRound = event.round;
+        applySkillFire(heldSkillOf(player, event.skillId), event.round, event.payerSeat);
         break;
       }
       case "skillActivated": {

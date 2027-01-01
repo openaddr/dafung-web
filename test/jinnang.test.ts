@@ -467,7 +467,7 @@ describe("锦囊使用回路(T2)", () => {
   it("异类标签同回合可用，横征后还能使用随机应变", () => {
     const e = makeEngine(42);
     finishSetup(e);
-    e.gainSkill(e.activeIndex, "jixing");
+    e.gainSkill(e.activeIndex, "zhijin");
     armJinnang(e, ["横征暴敛", "随机应变"]);
     e.resolveJinnang("横征暴敛");
     expect(e.turnPhase).toBe("AwaitingJinnang");

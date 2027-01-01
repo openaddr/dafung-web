@@ -287,7 +287,7 @@ it.each([
     expect(run.progress).not.toMatch(/等待蜀|幽州|半路杀出/);
     expect(run.receipt?.arrival).toBeNull();
     await run.step();
-    expect(run.shuCash).toBe(10_020);
+    expect(run.shuCash).toBe(10_030);
     expect(run.progress).toMatch(/魏.*2\/4.*暂驻晋阳.*等待吴/);
     if (response === "拦停") {
       await run.submit({ ...answer, seat: 2, targetTileIndex: run.route[2].index });
@@ -305,7 +305,7 @@ it.each([
     expect(run.receipt).toMatchObject({ die: 4, totalSteps: 4, arrival });
     expect(run.snapshot.players[1].jinnangHandCount).toBe(seat === 1 ? 0 : 1);
     expect(run.snapshot.players[2].jinnangHandCount).toBe(seat === 2 ? 0 : 1);
-    expect(run.shuCash).toBe(10_020);
+    expect(run.shuCash).toBe(10_030);
     expect(run.snapshot.turnPhase).toBe("AwaitingTreasureOwner");
     expect(run.snapshot.decisionOwner).toBe(seat);
     expect(useFxStore.getState().publicCards?.table).toMatchObject({ response: { seat } });
@@ -317,7 +317,7 @@ it.each([
     expect(run.progress).toBe(progress);
     expect(run.receipt?.arrival).toMatchObject(arrival);
     expect(useFxStore.getState().publicCards).toBeNull();
-    expect(run.shuCash).toBe(10_020);
+    expect(run.shuCash).toBe(10_030);
   },
 );
 
@@ -455,10 +455,10 @@ it("吴在第一城放行，蜀放行后吴再拦停，旁观席在落点同时�
   expect(run.shuCash).toBe(10_000);
   expect(useFxStore.getState().seatSkills.size).toBe(0);
   await run.step(MARCH.minSegMs / 2);
-  expect(run.shuCash).toBe(10_020);
+  expect(run.shuCash).toBe(10_030);
   expect(useFxStore.getState().seatSkills.get(1)).toMatchObject({
     skillId: "shengougolei",
-    cash: 20,
+    cash: 30,
     source: { tileIndex: run.route[4].index, name: run.route[4].name },
   });
   expect(run.location).toBe(`魏经过${run.route[4].name}`);
@@ -491,7 +491,7 @@ it("查阅交还行军时只静显已确认的离城收入，同城主待拦检�
   run.align();
   expect(useFxStore.getState().seatSkills.get(2)).toMatchObject({
     source: { tileIndex: run.route[2].index },
-    cash: 20,
+    cash: 30,
   });
   await run.step();
   expect(useFxStore.getState().seatSkills.get(2)?.pending).toEqual([]);

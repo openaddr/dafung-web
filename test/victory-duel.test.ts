@@ -28,7 +28,7 @@ function atTurnEnd(cash: number[]): GameEngine {
 it("最高现金并列者拼点，只有最高同点者重掷并公开全部签面", () => {
   const engine = atTurnEnd([31000, 32000, 32000, 32000]);
   engine.gainSkill(3, "yingzi");
-  pinDice(engine, "duel", [6, 4, 6, 5, 7]);
+  pinDice(engine, "duel", [6, 4, 6, 5, 8]);
 
   engine.endTurn();
   expect(engine.winner).toBe(engine.players[3]);
@@ -53,7 +53,7 @@ it("最高现金并列者拼点，只有最高同点者重掷并公开全部签�
     {
       sides: [
         [1, 5],
-        [3, 7],
+        [3, 8],
       ],
       winnerSeat: 3,
     },

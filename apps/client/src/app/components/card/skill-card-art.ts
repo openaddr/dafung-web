@@ -1,6 +1,5 @@
 /** 画心随技能 ID 登记，各自用于常态和详情牌框。 */
 const SKILL_ART: ReadonlyMap<string, string> = new Map([
-  ["jixing", "战马疾驰扬起尘土"],
   ["yuli", "渔网从水中兜起一枚银锭"],
   ["zhijin", "六点骰子掷落在铜钱上方"],
   ["delongwangshu", "打开的宝匣里放着玉坠"],

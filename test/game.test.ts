@@ -7,8 +7,10 @@ import { freeProperty, landActiveAt } from "./city-route";
 import {
   armPhase,
   armVisitor,
+  giveJinnang,
   giveTreasure,
   grantProperty,
+  leaveSkillCandidates,
   pinDice,
   placePlayer,
   setJinnangPiles,
@@ -153,47 +155,78 @@ describe("回合与胜负", () => {
 });
 
 describe("诸侯技能", () => {
-  it("疾行令本席行军步数加一", () => {
+  it("急行令把行军加到六步，原骰四点不触发掷金", () => {
     const e = makeEngine(7);
     finishSetup(e);
-    e.gainSkill(e.activeIndex, "jixing");
-    passJinnang(e).rollAndMove();
-    const rollLog = e.log.filter((ev) => ev.category === "roll").pop()!;
-    expect(rollLog.detail).toContain("bonus=1");
+    const seat = e.activeIndex;
+    e.gainSkill(seat, "zhijin");
+    armPhase(e, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(e, seat, ["急行令"]);
+    expect(e.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
+    pinDice(e, "march", [4]);
+    expect(e.submitCommand({ type: "rollAndMove" })).toBeUndefined();
+    expect(e.gameEvents.find((event) => event.kind === "diceRolled")).toMatchObject({
+      die: 4,
+      totalSteps: 6,
+    });
+    expect(e.gameEvents.some((event) => event.kind === "skillFired")).toBe(false);
   });
 
-  it("掷金在掷出 6 时令持有者得 20 两", () => {
+  it("掷金在掷出 6 时令持有者得 50 两", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const holder = e.players[1];
     e.gainSkill(1, "zhijin");
     const cash0 = holder.cash;
     e.dispatchMoment("DieRolled", { subject: 0, die: 6, totalSteps: 6 });
-    expect(holder.cash).toBe(cash0 + 20);
+    expect(holder.cash).toBe(cash0 + 50);
     const cash1 = holder.cash;
     e.dispatchMoment("DieRolled", { subject: 0, die: 3, totalSteps: 3 });
     expect(holder.cash).toBe(cash1); // 非 6 不加
   });
 
-  it("渔利每轮在其他玩家首次失去银子时获得 20 两", () => {
-    const e = makeEngine(1);
-    finishSetup(e);
-    const holder = e.players[1];
-    e.gainSkill(1, "yuli");
-    const cash0 = holder.cash;
-    e.dispatchMoment("CashLost", { subject: 1, amount: 20 });
-    expect(holder.cash).toBe(cash0);
-    e.dispatchMoment("CashLost", { subject: 0, amount: 20 });
-    e.dispatchMoment("CashLost", { subject: 0, amount: 20 });
-    expect(holder.cash).toBe(cash0 + 20);
-
-    e.endTurn();
-    e.endTurn();
-    expect(e.round).toBe(2);
-    answerRoundSkillDraft(e);
-    const cash1 = holder.cash;
-    e.dispatchMoment("CashLost", { subject: 0, amount: 20 });
-    expect(holder.cash).toBe(cash1 + 20);
+  it("轮中换入渔利只看此后的付款，同轮额外回合不重领，次轮恢复", () => {
+    const game = makeEngine(1);
+    finishSetup(game);
+    const seat = game.activeIndex;
+    const payer = 1 - seat;
+    const held = game.activePlayer;
+    game.gainSkill(payer, "suifeng");
+    leaveSkillCandidates(game, seat, "zhiheng", ["yuli"]);
+    armPhase(game, { turnPhase: "AwaitingJinnang" });
+    giveJinnang(game, seat, ["横征暴敛", "随机应变", "横征暴敛", "挟天子以令诸侯"]);
+    setJinnangPiles(game, Array(8).fill("横征暴敛"), []);
+    const play = (cardId: string) =>
+      expect(game.submitCommand({ type: "useJinnang", cardId, handIndex: 0 })).toBeUndefined();
+    const start = held.cash;
+    play("横征暴敛");
+    play("随机应变");
+    expect(
+      game.submitCommand({
+        type: "resolveSkillSwap",
+        action: "replace",
+        oldSkillId: held.heldSkills[0].skillId,
+        newSkillId: "yuli",
+      }),
+    ).toBeUndefined();
+    expect(held.cash).toBe(start + 20);
+    play("横征暴敛");
+    expect(held.cash).toBe(start + 55);
+    play("挟天子以令诸侯");
+    const beforeExtra = game.players[payer].cash;
+    game.endTurn();
+    expect(game.players[payer].cash).toBe(beforeExtra + 8);
+    expect(game.activeIndex).toBe(seat);
+    expect(game.round).toBe(1);
+    play("横征暴敛");
+    expect(held.cash).toBe(start + 75);
+    game.endTurn();
+    game.endTurn();
+    answerRoundSkillDraft(game);
+    expect(game.round).toBe(2);
+    const next = held.cash;
+    play("横征暴敛");
+    expect(held.cash).toBe(next + 35);
   });
 
   it.each([6, 8])("%i 席由首位选都者先行，再按座次走完整轮", (seatCount) => {

@@ -31,7 +31,6 @@ function prepareMarch(game: GameEngine) {
   grantProperty(game, 1, checkpoint.propertyId, 1);
   giveJinnang(game, 0, ["急行令", "寻宝"]);
   giveJinnang(game, 1, ["半路杀出"]);
-  game.gainSkill(0, "jixing");
   pinDice(game, "march", [1]);
   return {
     capital,
@@ -78,7 +77,7 @@ it.each(["单机", "联机"])(
       for (const player of players) {
         const { events } = await player.readUntil(eventFrame("reactionOpened"), "抵达拦检城");
         expect(events.filter((event) => event.kind === "diceRolled")).toMatchObject([
-          { seat: 0, die: 1, trendBonus: 1, totalSteps: 5 },
+          { seat: 0, die: 1, trendBonus: 1, totalSteps: 4 },
         ]);
       }
       disconnect();
@@ -88,7 +87,7 @@ it.each(["单机", "联机"])(
         expect(pendingReaction!.view).toMatchObject({
           kind: "march",
           die: 1,
-          totalSteps: 5,
+          totalSteps: 4,
           tileIndex: checkpoint,
         });
         expect(lastMove!.traversed).toEqual([passed, checkpoint]);
@@ -121,11 +120,10 @@ it.each(["单机", "联机"])(
         expect(marches).toMatchObject([
           {
             die: 1,
-            totalSteps: 5,
+            totalSteps: 4,
             arrival: { tileIndex: capital, walked: 3, capitalHalt: true },
             bonuses: [
               { kind: "jinnang", steps: 2 },
-              { kind: "skill", steps: 1 },
               { kind: "trend", steps: 1 },
             ],
           },

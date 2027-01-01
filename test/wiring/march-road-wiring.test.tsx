@@ -391,22 +391,21 @@ function prepareMarchBonuses() {
     turnNumber: 22,
   });
   armFirstTrend(engine, "急行千里");
-  engine.gainSkill(0, "jixing");
   placePlayer(engine, 0, 4);
   return { map, engine };
 }
 
-it("急行令出牌后归座，临淄至汉中仍列三项加成，读数和棋子同时换格", async () => {
+it("急行令出牌后归座，临淄至汉中仍列两项加成，读数和棋子同时换格", async () => {
   const { map, engine } = prepareMarchBonuses();
   giveJinnang(engine, 0, ["急行令"]);
-  pinDice(engine, "march", [3]);
+  pinDice(engine, "march", [4]);
   expect(
     engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 }),
   ).toBeUndefined();
   using view = mountMarch(map, engine);
   await view.submit({ type: "rollAndMove" });
   await act(nextFrame);
-  expect(view.host.textContent).toMatch(/骰 3\+4.*急行令\+2.*疾行\+1.*急行千里\+1/);
+  expect(view.host.textContent).toMatch(/骰 4\+3.*急行令\+2.*急行千里\+1/);
   const pawn = view.host.querySelector<HTMLElement>(".bv-token-marching")!;
   const [travel] = pawn.getAnimations();
   const route = travel.effect as KeyframeEffect;
@@ -447,11 +446,10 @@ it("急行令出牌后归座，临淄至汉中仍列三项加成，读数和棋�
     .flatMap(({ actions }) => actions)
     .find(({ march }) => march !== null);
   expect(action?.march).toMatchObject({
-    die: 3,
+    die: 4,
     totalSteps: 7,
     bonuses: [
       { kind: "jinnang", cardId: "急行令", steps: 2 },
-      { kind: "skill", skillId: "jixing", steps: 1 },
       { kind: "trend", steps: 1 },
     ],
     arrival: { cityName: "汉中", walked: 7, passed: [5, 6, 7, 8, 9, 10] },
@@ -474,7 +472,7 @@ it.each([
       setTreasureDeck(engine, createTreasureDeck());
       giveJinnang(engine, 0, ["急行令", cardId, response]);
     }
-    pinDice(engine, "march", [1]);
+    pinDice(engine, "march", [2]);
     expect(engine.submitCommand({ type: "useJinnang", cardId: "急行令" })).toBeUndefined();
     const play = { type: "useJinnang", cardId } as const;
     expect(engine.submitCommand(play)).toBeUndefined();
@@ -485,7 +483,7 @@ it.each([
     await view.clock.frames(3000);
     await view.submit({ type: "rollAndMove" });
     await act(nextFrame);
-    expect(view.host.textContent).toMatch(/骰 1\+4.*急行令\+2.*疾行\+1.*急行千里\+1/);
+    expect(view.host.textContent).toMatch(/骰 2\+3.*急行令\+2.*急行千里\+1/);
     expect(view.host.querySelector('[aria-label="已走 0 格，计划 5 格"]')).not.toBeNull();
     expect(view.host.querySelector("#bv-flow svg:first-child .road-flow-order")).not.toBeNull();
   },

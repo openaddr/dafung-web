@@ -41,6 +41,7 @@ import {
   giveJinnang,
   giveTreasure,
   grantProperty,
+  leaveSkillCandidates,
   pinDice,
   placePlayer,
   setBot,
@@ -1896,28 +1897,14 @@ it.each([
   },
 );
 
-/** 本席只剩两项带冷却的候选，抽取的次序仍由权威决定。 */
-function leaveCooldownCandidates(game: GameEngine, seat: number) {
-  const history = game.skillPoolIds.filter((id) => !["huogong", "yuli", "jixing"].includes(id));
-  history.push("jixing");
-  game.gainSkill(seat, history[0]);
-  for (let i = 1; i < history.length; i++) game.replaceSkill(seat, history[i - 1], history[i]);
-}
-
 it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，确认后才替换或保留", async () => {
   using back = androidBack();
   const room = await openJinnangRoom([], (engine) => {
-    armHeldSkill(engine, 0, "yuli", { lastFiredRound: engine.round });
+    armHeldSkill(engine, 0, "zhiheng", { lastFiredRound: engine.round });
     armHeldSkill(engine, 0, "zhijin", { lastFiredRound: null });
     engine.gainSkill(0, "delongwangshu");
     engine.gainSkill(0, "shengougolei");
-    const retained = engine.players[0].heldSkills.map(({ skillId }) => skillId);
-    const history = engine.skillPoolIds.filter(
-      (id) => ![...retained, "huogong", "yingzi", "jixing"].includes(id),
-    );
-    history.push("jixing");
-    engine.gainSkill(0, history[0]);
-    for (let i = 1; i < history.length; i++) engine.replaceSkill(0, history[i - 1], history[i]);
+    leaveSkillCandidates(engine, 0, "suifeng", ["huogong", "yingzi"]);
     giveJinnang(engine, 0, ["随机应变", "随机应变", "随机应变", "横征暴敛"]);
   });
   const el = await mountOnlineJinnang(room);
@@ -1949,28 +1936,31 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
   const fire = candidates.find(({ id }) => id === "huogong")!;
   const other = candidates.find(({ id }) => id === "yingzi")!;
   for (const { skillId } of before) expect(card(compare, skillId)).not.toBeNull();
-  click(card(compare, "yuli"));
-  expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
+  click(card(compare, "zhiheng"));
+  expect(card(compare, "zhiheng").getAttribute("aria-pressed")).toBe("true");
   expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: null, oldSkillId: null });
   expect(button(compare, "确认替换").disabled).toBe(true);
   click(card(compare, other.id));
-  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: other.id, oldSkillId: "yuli" });
+  expect(state().seatView!.skillSwap).toMatchObject({
+    newSkillId: other.id,
+    oldSkillId: "zhiheng",
+  });
   click(card(compare, fire.id));
-  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: "yuli" });
+  expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: "zhiheng" });
   expect(button(compare, "确认替换").disabled).toBe(false);
   expect(reading(compare, fire.name)).toContain(fire.desc);
   expect(reading(compare, fire.name)).toContain("冷却周期 5 轮");
-  expect(card(compare, "yuli").textContent).toContain("冷却剩 1 轮");
+  expect(card(compare, "zhiheng").textContent).toContain("冷却剩 1 轮");
   click(card(compare, fire.id));
   expect(button(compare, "确认替换").disabled).toBe(true);
-  expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
-  expect(card(compare, "yuli").getAttribute("aria-label")).toContain("冷却剩 1 轮");
+  expect(card(compare, "zhiheng").getAttribute("aria-pressed")).toBe("true");
+  expect(card(compare, "zhiheng").getAttribute("aria-label")).toContain("冷却剩 1 轮");
   click(card(compare, other.id));
   back.press();
   expect(card(compare, other.id).getAttribute("aria-pressed")).toBe("false");
-  expect(card(compare, "yuli").getAttribute("aria-pressed")).toBe("true");
+  expect(card(compare, "zhiheng").getAttribute("aria-pressed")).toBe("true");
   click(card(compare, fire.id));
-  click(card(compare, "yuli"));
+  click(card(compare, "zhiheng"));
   expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: fire.id, oldSkillId: null });
   expect(button(compare, "确认替换").disabled).toBe(true);
   click(button(compare, "不替换"));
@@ -1979,7 +1969,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
 
   const swap = await openSwap("已减动");
   click(card(swap, other.id));
-  click(card(swap, "yuli"));
+  click(card(swap, "zhiheng"));
   const offered = state().seatView!.skillSwap!.candidates;
   back.press();
   expect(state().seatView!.skillSwap).toMatchObject({ newSkillId: other.id, oldSkillId: null });
@@ -1993,9 +1983,9 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
   click(card(swap, fire.id));
   const confirm = button(swap, "确认替换");
   expect(confirm.disabled).toBe(true);
-  click(card(swap, "yuli"));
-  click(card(swap, "jixing"));
-  expect(swap.querySelector('[role="status"]')!.textContent).toBe("疾行 → 火攻");
+  click(card(swap, "zhiheng"));
+  click(card(swap, "suifeng"));
+  expect(swap.querySelector('[role="status"]')!.textContent).toBe("岁俸 → 火攻");
   expect(heldSkills()).toEqual(before);
   expect(confirm.disabled).toBe(false);
   click(confirm);
@@ -2015,7 +2005,7 @@ it("安卓从牌架打出随机应变，两侧均可先选、改选和撤回，�
   const { jinnangDiscard, log } = state().snapshot!;
   expect(jinnangDiscard).toEqual(["随机应变", "随机应变", "随机应变"]);
   expect(log.filter(({ brief }) => brief === "蜀 保留原有技能")).toHaveLength(2);
-  expect(log.map(({ brief }) => brief)).toContain("蜀 以【火攻】换下【疾行】");
+  expect(log.map(({ brief }) => brief)).toContain("蜀 以【火攻】换下【岁俸】");
 });
 
 it("安卓结束出牌后与同房无界面座位观察同一次行军落格、购城及原座恢复", async () => {
@@ -2793,8 +2783,8 @@ it("东风中磨枪后火烧连营跨页，安卓返回先还原目标再回牌�
   expect(q(el, TESTIDS.jinnangRack)).toBeNull();
   viewport.scrollTop = 29;
   click(skill());
-  // 咸阳和射程边缘的敌都可选，另一座相距六格的敌都不显数。
-  const candidates = [city, engine.players[3].capitalIndex];
+  // 只有当前格的咸阳在射程内，相距五格的辽东不可选。
+  const candidates = [city];
   expect(attackPreviews(el)).toEqual(candidates);
   expect(engine.pendingSkill).toBeNull();
   expect(el.querySelector('[aria-label="可攻击城池"]')!.textContent).toContain(
@@ -2821,7 +2811,7 @@ it("东风中磨枪后火烧连营跨页，安卓返回先还原目标再回牌�
   );
   expect(wind()).toContain("生效中");
   click(el.querySelector(TESTIDS.city(engine.players[2].capitalIndex))!); // 咸阳向后绕过首格，距柴桑八格
-  expect(reading.textContent).toContain("柴桑距你 8 格，超出射程 3 格。可改攻辽东");
+  expect(reading.textContent).toContain("柴桑距你 8 格，超出射程 5 格。仍可攻咸阳");
   expect(reading.textContent).toContain("预计伤害 10＋2＋1＝13");
   expect(read()).toContain("扣防 13 点，余防 17 点，本席即时奖励 65 两");
   click(q(el, TESTIDS.actionbarCancel)!);
@@ -2885,7 +2875,7 @@ it("长按另一张候选技能牌保留草选，关闭后恢复滚动和焦点"
     import("@app/screens/game/scroll/SkillCandidateCards"),
     import("@app/components/ui/scroll-area"),
   ]);
-  const selected = skillById("jixing");
+  const selected = skillById("suifeng");
   const marked = skillById("zhijin");
   const selections: string[] = [];
   function Draft() {
@@ -3761,7 +3751,7 @@ it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢�
   using back = androidBack();
   const reader = 2;
   const room = await openJinnangRoom(["急行令"], (game) => {
-    leaveCooldownCandidates(game, reader);
+    leaveSkillCandidates(game, reader, "suifeng", ["huogong", "zhiheng"]);
     // 座位 0 是固定座次的末席，结束城防抉择后直接结算轮末。
     armPhase(game, { phase: "Playing", round: 6, activeIndex: 0, turnPhase: "AwaitingDecision" });
     armFirstTrend(game, "东风已至");
@@ -3804,7 +3794,9 @@ it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢�
       (s) => s.interactive && s.seatView?.roundSkillDraft != null,
     );
     const state = () => useGameStore.getState();
-    const chosen = state().seatView!.roundSkillDraft!.candidates.find(({ id }) => id === "yuli")!;
+    const chosen = state().seatView!.roundSkillDraft!.candidates.find(
+      ({ id }) => id === "zhiheng",
+    )!;
     const readerSeat = state().snapshot!.players[reader];
     const actingPawn = () =>
       el.querySelector("[data-pawn-active]")?.getAttribute("data-token-player");
@@ -3851,10 +3843,10 @@ it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢�
     click(heldEntry);
     await settle();
     const held = document.querySelector('[role="dialog"][aria-label="已有技能"]')!;
-    click(q(held, TESTIDS.skillCard("jixing"))!);
+    click(q(held, TESTIDS.skillCard("suifeng"))!);
     await settle();
     const heldReading = modalQ(TESTIDS.skillReading)!;
-    expect(heldReading.textContent).toContain(skillById("jixing").desc);
+    expect(heldReading.textContent).toContain(skillById("suifeng").desc);
     click(heldReading.querySelector('[aria-label="关闭"]')!);
     await settle();
     click(q(held, TESTIDS.modalClose)!);
@@ -3894,7 +3886,7 @@ it("安卓查阅战报时优先查看预告并确认轮首候选，随后可恢�
     expect(q(el, TESTIDS.seatRail)!.querySelector("[aria-current]")).toBeNull();
     expect(actingPawn()).toBeUndefined();
     expect(state().snapshot!.players[reader].heldSkills.map(({ skillId }) => skillId)).toEqual([
-      "jixing",
+      "suifeng",
     ]);
     for (const peer of [next, mover]) {
       const skillId = peer.view.roundSkillDraft!.candidates[0].id;

@@ -163,14 +163,13 @@ it("恢复妙计拒绝缺失牌名、重复计次或与本轮机会不符的目�
 it.each([
   { original: "急行令", asCardId: undefined },
   { original: "半路杀出", asCardId: "急行令" },
-] as const)("$original 作急行令，重连后与同名牌、疾行叠加", ({ original, asCardId }) => {
+] as const)("$original 作急行令，重连后与同名牌叠加", ({ original, asCardId }) => {
   const engine = prepareHand(["急行令", original]);
   const seat = engine.activeIndex;
   if (asCardId !== undefined) {
     armPhase(engine, { round: 13 });
     armStratagem(engine, asCardId);
   }
-  engine.gainSkill(seat, "jixing");
   giveJinnang(engine, 1 - seat, []);
   engine.submitCommand({ type: "useJinnang", cardId: original, handIndex: 1, asCardId });
   engine.submitCommand({ type: "useJinnang", cardId: "急行令", handIndex: 0 });
@@ -185,7 +184,7 @@ it.each([
   applySeatEventsForTest(replica, restored, seat);
 
   expect(replica.snapshot.lastRoll).toEqual({ die: 2 });
-  expect(replica.snapshot.lastMove?.traversed).toHaveLength(7);
+  expect(replica.snapshot.lastMove?.traversed).toHaveLength(6);
   expect(replica.snapshot.players[seat].position).toBe(restored.players[seat].position);
 });
 

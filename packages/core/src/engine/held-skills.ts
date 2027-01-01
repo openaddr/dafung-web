@@ -3,12 +3,53 @@ import { SKILL_CANDIDATE_LIMIT } from "./constants";
 import { shuffle } from "./dice";
 import { emitGameEvent } from "./game-events";
 import type { Player } from "./model";
-import { skillById } from "./skills";
+import { isTriggerSkill, skillById, skillCooldownLeft } from "./skills";
 
 /** 玩家当前持有的一项技能。上次发动轮次为空表示尚未发动。 */
 export interface HeldSkill {
   skillId: string;
   lastFiredRound: number | null;
+  /** 渔利在上次触发轮已领过的对手，按座位逐位记录。 */
+  yuliPayers?: number;
+}
+
+function yuliPayers(held: HeldSkill, round: number): number {
+  if (held.lastFiredRound !== round) return 0;
+  if (held.yuliPayers === undefined) throw new Error("渔利缺少本轮已领过的对手");
+  return held.yuliPayers;
+}
+
+export function canCollectYuli(held: HeldSkill, round: number, payerSeat: number): boolean {
+  return (yuliPayers(held, round) & (1 << payerSeat)) === 0;
+}
+
+/** 权威结算和座位副本都只在实际触发时登记。 */
+export function applySkillFire(held: HeldSkill, round: number, payerSeat?: number): void {
+  if (held.skillId === "yuli") {
+    if (payerSeat === undefined) throw new Error("渔利缺少付款席");
+    held.yuliPayers = yuliPayers(held, round) | (1 << payerSeat);
+  }
+  held.lastFiredRound = round;
+}
+
+/** 只估算当下可触发的公开技能收入，不派发时机或修改持技。 */
+export function skillIncome(
+  g: { readonly round: number; readonly players: readonly Pick<Player, "heldSkills">[] },
+  seat: number,
+  ...[id, payerSeat]: ["yuli", number] | ["chubianbujing" | "delongwangshu"]
+) {
+  const held = g.players[seat].heldSkills.find((skill) => skill.skillId === id);
+  if (held === undefined) return 0;
+  if (id === "yuli" && (payerSeat === seat || !canCollectYuli(held, g.round, payerSeat))) return 0;
+  const skill = skillById(id);
+  if (!isTriggerSkill(skill) || skill.params?.amount === undefined)
+    throw new Error(`预估收入：技能 ${id} 缺少收入参数`);
+  if (
+    skill.cooldown !== undefined &&
+    skillCooldownLeft(g.round, held.lastFiredRound, skill.cooldown) > 0
+  )
+    return 0;
+  return skill.params.amount;
 }
 
 export const HELD_SKILL_LIMIT = 5;

@@ -325,7 +325,7 @@ it("火攻由技能属主选择、取消和确认，拒绝越席及无效目标�
       ["无效火攻目标", { ...fire, targets: [99] }],
       ["火攻混入手牌", { ...confirm, cards: [{ handIndex: 0, cardId: "兵粮寸断" }] }],
       ["作罢附带目标", { ...confirm, cancel: true }],
-      ["目标段改换技能", { ...confirm, skillId: "jixing" }],
+      ["目标段改换技能", { ...confirm, skillId: "zhijin" }],
     ];
     for (const [submissionId, cmd] of invalid) {
       resumedSocket.sendRaw(skillSubmission(room, 0, targetPoint, submissionId, cmd));

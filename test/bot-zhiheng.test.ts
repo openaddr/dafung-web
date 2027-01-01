@@ -41,7 +41,7 @@ it("单张磨枪仍会让对手领先，制衡保留投石，连用两张磨枪�
   const { game, city } = attackOpportunity(1);
   game.gainSkill(0, "chubianbujing");
   setDefense(game, 0, city, 5);
-  setCash(game, 0, 29991);
+  setCash(game, 0, 29986);
   setCash(game, 1, 29979);
   giveJinnang(game, 1, ["投石", "临阵磨枪", "临阵磨枪"]);
   setJinnangPiles(game, ["急行令"], []);

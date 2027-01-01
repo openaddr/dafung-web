@@ -64,8 +64,8 @@ async function seedRoom(persistence: FileRoomPersistence) {
   setJinnangPiles(engine, ["兵粮寸断", "随机应变"], []);
   expect(engine.activeIndex).toBe(0);
   armPhase(engine, { turnPhase: "AwaitingJinnang" });
-  // 续局首摇在七面骰上得五，六面骰只得四。
-  engine.dice.setRngState(1);
+  // 续局首摇在八面骰上得五，六面骰只得四。
+  engine.dice.setRngState(6);
   persistence.save({ ...persistence.load(roomId)!, snapshot: engine.snapshot() });
   return { registry, roomId, tokens, start, passed, end };
 }

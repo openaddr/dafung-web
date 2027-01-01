@@ -25,7 +25,7 @@ const roundStarted = eventFrame("roundStarted");
 
 function prepareLastLanding(game: GameEngine, fullSeat: number | null = 2) {
   for (const seat of [0, 1, 2])
-    for (const id of ["jixing", "yuli", "zhijin"]) game.gainSkill(seat, id);
+    for (const id of ["kongchengji", "yuli", "zhijin"]) game.gainSkill(seat, id);
   if (fullSeat !== null) {
     game.gainSkill(fullSeat, "yingzi");
     game.gainSkill(fullSeat, "shengougolei");
@@ -162,7 +162,9 @@ it.each(["原房停摆", "重启停摆", "重启手答"])(
       });
       expect(
         witness.view.snapshot.players.slice(0, 2).map((p) => p.heldSkills.map((s) => s.skillId)),
-      ).toEqual([privateIds[0], lastSkill].map((skill) => ["jixing", "yuli", "zhijin", skill]));
+      ).toEqual(
+        [privateIds[0], lastSkill].map((skill) => ["kongchengji", "yuli", "zhijin", skill]),
+      );
       expect([first.view.autopilotOn, last.view.autopilotOn]).toEqual([false, !manual]);
     } finally {
       await room.close();
@@ -395,7 +397,7 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
     const room = await openHeadlessTestRoom(
       [],
       (game) => {
-        armHeldSkill(game, 0, "jixing");
+        armHeldSkill(game, 0, "kongchengji");
         giveJinnang(game, 0, ["随机应变", "横征暴敛"]);
       },
       { decisionTimeoutMs: 1000 },
@@ -437,7 +439,7 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
       expect(actor.view.snapshot.players[0].jinnangHand).toEqual(["横征暴敛"]);
       expect(actor.view.snapshot.jinnangDiscard).toEqual(["随机应变"]);
 
-      let expectedSkill = "jixing";
+      let expectedSkill = "kongchengji";
       if (answer === "停摆代换") {
         await room.advance(599);
         await room.connect(actor);
@@ -449,7 +451,7 @@ it.each(["本人换技", "本人不换", "停摆代换"])(
         if (answer === "本人换技") {
           expectedSkill = candidates[1].id;
           actor.act({ type: "selectSkillSwapCandidate", skillId: expectedSkill });
-          actor.act({ type: "selectSkillToReplace", skillId: "jixing" });
+          actor.act({ type: "selectSkillToReplace", skillId: "kongchengji" });
         }
         const saved = await loseAcceptedReceipt(room, restored, () =>
           actor.act({ type: answer === "本人换技" ? "confirm" : "keepSkills" }),

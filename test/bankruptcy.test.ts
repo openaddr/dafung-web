@@ -33,7 +33,7 @@ describe("破产清算", () => {
       const e = makeEngine(1);
       finishSetup(e);
       const p = e.activePlayer;
-      e.gainSkill(e.activeIndex, "jixing");
+      e.gainSkill(e.activeIndex, "zhijin");
       setCash(e, e.activeIndex, 0);
       giveTreasure(
         e,
@@ -47,7 +47,7 @@ describe("破产清算", () => {
       expect(p.isBankrupt).toBe(scenario.bankrupt);
       expect(p.cash).toBe(scenario.cash);
       expect(p.heldSkills.map(({ skillId }) => skillId)).toEqual(
-        scenario.bankrupt ? [] : ["jixing"],
+        scenario.bankrupt ? [] : ["zhijin"],
       );
       expect(e.pendingDebt).toBeNull();
       expect(e.turnPhase).not.toBe("AwaitingBankruptcySettle");
@@ -263,6 +263,8 @@ describe("破产清算", () => {
     giveJinnang(e, nextSeat, []);
     setJinnangPiles(e, ["横征暴敛"], []);
     e.gainSkill(debtorSeat, "huogong");
+    e.gainSkill(nextSeat, "yuli");
+    const before = e.players[nextSeat].cash;
     setCash(e, debtorSeat, 50);
     e.dice.setRngState(1); // 商市首个随机值超过 0.5，固定为下跌。
     expect(e.settleMarketSwing()).toBe("liquidating");
@@ -271,6 +273,7 @@ describe("破产清算", () => {
 
     e.submitCommand({ type: "declareBankruptcy" });
     expect(debtor).toMatchObject({ isBankrupt: true, capitalIndex: -1, heldSkills: [] });
+    expect(e.players[nextSeat].cash).toBe(before); // 破产转移没有渔利
     expect(e.pendingDebt).toBeNull();
     expect(e.findOwner(capital.propertyId)).toBeNull();
     expect(e.findOwner(propId)).toBeNull();
@@ -303,7 +306,7 @@ it("卖一座城恰好清债，按城价的一半入账", () => {
 });
 
 describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现金派发,实付 0 不派发", () => {
-  it("清算自救后清偿:实付现金派 CashLost,渔利恰得 20", () => {
+  it("清算自救后清偿:实付现金派 CashLost,渔利恰得 15", () => {
     const e = makeEngine(1);
     finishSetup(e);
     const p = e.activePlayer;
@@ -314,10 +317,11 @@ describe("清算路径 CashLost 口径(#452):非自愿现金支出按实付现�
     p.treasures.push({ id: "t1", name: "宝", level: 5, count: 1, desc: "" }); // 指导价 600
     const r = e.payOrLiquidate(p, null, 200);
     expect(r).toBe("liquidating");
+    expect(skillOwner.cash).toBe(skillOwnerCash); // 挂账尚未实付
     e.confirmBankruptcySettle([{ kind: "treasure", id: "t1" }]); // 实付 200 清偿
     expect(p.cash).toBe(500);
     expect(p.isBankrupt).toBe(false);
-    expect(skillOwner.cash).toBe(skillOwnerCash + 20); // 与现金直付同口径:渔利恰一次
+    expect(skillOwner.cash).toBe(skillOwnerCash + 15); // 与现金直付同口径:渔利恰一次
   });
 });
 

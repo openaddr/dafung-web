@@ -2,6 +2,7 @@ import type { GameEngine } from "./authority";
 import { formatBorrowedCard } from "./borrow-arrows";
 import { EFFECTS, type EffectCtx } from "./effects";
 import { emitGameEvent, noteMomentEvent } from "./game-events";
+import { applySkillFire, canCollectYuli } from "./held-skills";
 import { isTriggerSkill, skillById, skillCooldownLeft, type TriggerSkill } from "./skills";
 import { MOMENT_STAGES, type GameMoment, type MomentCtx, type MomentStage } from "./timing";
 
@@ -50,6 +51,7 @@ function fireMomentSkill(
   const skill = skillById(skillId);
   if (!isTriggerSkill(skill)) throw new Error(`时机 ${moment} 的技能 ${skillId} 未声明触发时机`);
   if (!scopePasses(g, skill.scope, ctx.subject, ownerSeat)) return;
+  if (skillId === "yuli" && !canCollectYuli(held, g.round, ctx.subject)) return;
   if (
     skill.cooldown !== undefined &&
     skillCooldownLeft(g.round, held.lastFiredRound, skill.cooldown) > 0
@@ -64,7 +66,8 @@ function fireMomentSkill(
   const fired = effect(g, effectCtx, params);
   if (typeof fired !== "boolean") throw new Error(`同步效果 ${skill.effect} 须返回布尔值`);
   if (!fired) return;
-  held.lastFiredRound = g.round;
+  const payerSeat = skillId === "yuli" ? ctx.subject : undefined;
+  applySkillFire(held, g.round, payerSeat);
   const { protectedCity: city, collected } = effectCtx;
   if (moment === "MarchPassedCity" && ctx.tileIndex === undefined)
     throw new Error("途经城池的技能缺少离城位置");
@@ -72,6 +75,7 @@ function fireMomentSkill(
     kind: "skillFired",
     skillId,
     moment,
+    ...(payerSeat !== undefined && { payerSeat }),
     ...(city !== undefined && { propertyId: city.propertyId }),
     ...(moment === "MarchPassedCity" && { propertyId: g.board.at(ctx.tileIndex!).propertyId }),
     ...collected,

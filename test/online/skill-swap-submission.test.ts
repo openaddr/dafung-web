@@ -73,7 +73,7 @@ it.each([
 it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一次交换后继续出牌", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["随机应变", "横征暴敛", "随机应变"]);
-    armHeldSkill(engine, 0, "jixing");
+    armHeldSkill(engine, 0, "zhijin");
   });
   const mover = new HeadlessPlayer(room.id, 0);
   const peer = new HeadlessPlayer(room.id, 1);
@@ -96,7 +96,7 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
     expect(peer.view.skillSwap).toBeNull();
     const publicFrames = JSON.stringify(peerWire.frames);
     for (const { id, name, desc } of swap.candidates) {
-      expect(id).not.toBe("jixing");
+      expect(id).not.toBe("zhijin");
       expect(publicFrames).not.toContain(id);
       expect(name).toBe(skillById(id).name);
       expect(desc).toBe(skillById(id).desc);
@@ -105,7 +105,7 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
     const cmd = {
       type: "resolveSkillSwap",
       action: "replace",
-      oldSkillId: "jixing",
+      oldSkillId: "zhijin",
       newSkillId: next,
     } as const;
     const point = mover.view.decisionPoint!;
@@ -121,7 +121,7 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
       outcome: "rejected",
       reasonCode: "wrongSeat",
     });
-    actorWire.sendRaw(submissionMsg({ ...request, cmd: { ...cmd, newSkillId: "jixing" } }));
+    actorWire.sendRaw(submissionMsg({ ...request, cmd: { ...cmd, newSkillId: "zhijin" } }));
     expect(await mover.readUntil(isReceipt, "候选以外的技能")).toMatchObject({
       outcome: "rejected",
       reasonCode: "invalidCandidate",
@@ -138,7 +138,7 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
       status: "draft",
     });
     expect(mover.view.skillSwap!.canConfirm).toBe(false);
-    expect(mover.act({ type: "selectSkillToReplace", skillId: "jixing" })).toEqual({
+    expect(mover.act({ type: "selectSkillToReplace", skillId: "zhijin" })).toEqual({
       status: "draft",
     });
     expect(mover.act({ type: "confirm" })).toEqual({ status: "submitted" });
@@ -167,8 +167,8 @@ it("确认实牌即入弃堆，三项候选只随本席下行，新旧技能一�
 it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的技能", async () => {
   const room = await openHeadlessTestRoom([], (engine) => {
     giveJinnang(engine, 0, ["随机应变", "随机应变", "横征暴敛"]);
-    const pool = engine.skillPoolIds.filter((id) => id !== "huogong" && id !== "jixing");
-    armHeldSkill(engine, 0, "jixing", { lastFiredRound: 1 });
+    const pool = engine.skillPoolIds.filter((id) => id !== "huogong" && id !== "zhijin");
+    armHeldSkill(engine, 0, "zhijin", { lastFiredRound: 1 });
     for (const id of pool.slice(0, 4)) engine.gainSkill(0, id);
     for (const id of pool.slice(4))
       engine.replaceSkill(0, engine.players[0].heldSkills[4].skillId, id);
@@ -183,9 +183,9 @@ it("五技只余一个候选也能不换，第二张牌仍可换入仅看过的�
       await acceptedAt(mover, room, "AwaitingSkillSwap");
       const swap = mover.view.skillSwap!;
       expect(swap.candidates).toMatchObject([{ id: "huogong", category: "主动技" }]);
-      expect(swap.held.find(({ id }) => id === "jixing")).toMatchObject({
+      expect(swap.held.find(({ id }) => id === "zhijin")).toMatchObject({
         category: "被动技",
-        when: "BeforeMarch",
+        when: "DieRolled",
       });
       if (action === "keep") {
         expect(mover.act({ type: "keepSkills" })).toEqual({ status: "submitted" });

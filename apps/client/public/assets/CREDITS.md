@@ -231,7 +231,6 @@ Remove the small sign-like light marks from the wooden facing directly below the
 | 技能 | 取图位置 | 文件 | 字节 |
 | --- | --- | --- | --- |
 | 火攻 | 新增图集第一行第一格 | [huogong.webp](skills/huogong.webp) | 29596 |
-| 疾行 | 原型图集第二行第三格 | [jixing.webp](skills/jixing.webp) | 26020 |
 | 渔利 | 新增图集第一行第二格 | [yuli.webp](skills/yuli.webp) | 32936 |
 | 掷金 | 新增图集第一行第三格 | [zhijin.webp](skills/zhijin.webp) | 24894 |
 | 得陇望蜀 | 新增图集第二行第一格 | [delongwangshu.webp](skills/delongwangshu.webp) | 29414 |

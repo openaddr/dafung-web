@@ -14,7 +14,7 @@ import {
   setDefense,
 } from "@dafung/core/engine/planter";
 import { finishSetupWithoutJinnang, makeFactionGame } from "./guanzhong-opening";
-import { seatReplicaForTest } from "./online/seat-replica-fixture";
+import { applySeatEventsForTest, seatReplicaForTest } from "./online/seat-replica-fixture";
 
 function siege(cardId: string) {
   const { effect } = jinnangCardOf(cardId);
@@ -141,6 +141,47 @@ it("关中都城末击按 118 与 3 分池，公开座位预估与逐席实收�
   expect(e.winner).toBeNull();
 });
 
+it("连营攻破两座都城，渔利预估按各持有人已领过的对手扣除，归座后仍与实收一致", () => {
+  const game = capitalAtRisk();
+  const source = game.players[3].capitalIndex;
+  setDefense(game, 3, game.board.at(source).propertyId, 1);
+  placePlayer(game, 0, source);
+  giveJinnang(game, 0, ["火烧连营"]);
+  armPhase(game, { activeIndex: 1 });
+  giveJinnang(game, 1, ["横征暴敛"]);
+  game.gainSkill(0, "yuli");
+  const viewer = seatReplicaForTest(game, 2);
+  expect(game.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+  applySeatEventsForTest(viewer, game, 2);
+  // 魏已领过汉的渔利，吴此时才学会。本击魏应领一笔、吴两笔。
+  game.gainSkill(2, "yuli");
+  armPhase(game, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
+  const before = game.snapshot();
+  const estimate = estimateAttack(game, siege("火烧连营"), source);
+  const rejoined = seatReplicaForTest(game, 2);
+  expect(rejoined.snapshot.players[0]).toEqual(viewer.snapshot.players[0]);
+  expect(
+    estimateAttack(
+      { ...rejoined.snapshot, board: game.board, catalog: game.catalog },
+      siege("火烧连营"),
+      source,
+    ),
+  ).toEqual(estimate);
+  expect(game.snapshot()).toEqual(before);
+  const card = { type: "useJinnang", cardId: "火烧连营" } as const;
+  expect(game.submitCommand(card)).toBeUndefined();
+  expect(game.submitCommand({ ...card, targets: [source] })).toBeUndefined();
+  const paid = game.gameEvents.flatMap((event) =>
+    event.kind === "cashChanged" && event.reason === "skill" ? [[event.seat, event.delta]] : [],
+  );
+  expect(paid).toEqual([
+    [2, 15],
+    [0, 15],
+    [2, 15],
+  ]);
+  expect(estimate.cashAfter).toEqual(game.players.map((p) => p.cash));
+});
+
 it("连营依次扣盾、空城计保首城、次城由他席接手，所得计入末城都城的分池", () => {
   const e = capitalAtRisk();
   const source = e.players[3].capitalIndex;
@@ -185,8 +226,8 @@ it("连营依次扣盾、空城计保首城、次城由他席接手，所得计�
         { seat: 1, amount: 192 },
       ],
     },
-    // 蜀先得处变不惊的 10 两和接城分池的 192 两，失守时扣 5054 两。
-    { capitalCashLoss: { amount: 5054 } },
+    // 蜀先得处变不惊的 15 两和接城分池的 192 两，失守时扣 5057 两。
+    { capitalCashLoss: { amount: 5057 } },
   ]);
   e.resolveJinnang("火烧连营");
   e.resolveJinnang("火烧连营", [source]);

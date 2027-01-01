@@ -802,9 +802,9 @@ it.each([
     expect(attacker.textContent).toContain(reward);
     if (cash === 101) {
       expect(q(el, TESTIDS.seatLocate(0))!.getAttribute("aria-description")).toContain(
-        "渔利 +20 两，达标待结算，现金 15010 两",
+        "渔利 +15 两，达标待结算，现金 15005 两",
       );
-      expect(attacker.textContent).toContain("渔利+20");
+      expect(attacker.textContent).toContain("渔利+15");
       await clock.advance(CITY_STRIKE.feedbackMs / 2);
       expect(attacker.textContent).toContain("辽东失守");
       expect(attacker.textContent).not.toContain("蜀−50");
@@ -872,7 +872,7 @@ function openRoundWithIncome(ops: PlantOp[] = []) {
   const engine = seedPlayingEngine([SEATS[0], { name: "座 2", guohao: "蜀", isBot: false }]);
   // 已满五技，轮末归账后直接进入本席出牌阶段。
   for (const seat of engine.players.keys())
-    for (const skill of ["jixing", "yuli", "zhijin", "delongwangshu", "shengougolei"])
+    for (const skill of ["yingzi", "yuli", "zhijin", "delongwangshu", "shengougolei"])
       engine.gainSkill(seat, skill);
   const [start, target] = unownedRoute(engine, 2);
   for (const op of [

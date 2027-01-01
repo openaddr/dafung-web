@@ -1,10 +1,9 @@
-// 英姿七面骰:经引擎公共面验证面数推导、三路掷骰与钉骰契约。
+// 英姿八面骰:经引擎公共面验证面数推导、三路掷骰与钉骰契约。
 // 签面字符共用 constants.SIGN_FACES;场景由 planter 构造(ADR-0065)。
-// 行军走廊从街亭 P14 起步,骰 7 落赤壁。
 import { describe, it, expect } from "bun:test";
 import type { GameEngine } from "@dafung/core/engine/authority";
 import type { SeatConfig } from "@dafung/core/engine/authority";
-import { DEFAULT_DIE_FACES } from "@dafung/core/engine/dice";
+import { YINGZI_DIE_FACES } from "@dafung/core/engine/dice";
 import { SIGN_FACES } from "@dafung/core/engine/constants";
 import {
   YINGZI_SKILL_ID,
@@ -27,7 +26,7 @@ const SEATS2: SeatConfig[] = [
 ];
 
 function marchCorridor(e: GameEngine, moverSeat: number) {
-  const route = unownedRoute(e, 8);
+  const route = unownedRoute(e, 9);
   placePlayer(e, moverSeat, route[0].index);
   armPhase(e, { turnPhase: "Roll" });
   return route;
@@ -49,9 +48,9 @@ describe("英姿:数据形制与面数查询口(#1390)", () => {
     expect(isActiveSkill(s)).toBe(false);
   });
 
-  it("签面字表钉(呈现面单源):「一」~「七」七面,#1390 扩七", () => {
-    expect(SIGN_FACES).toEqual(["一", "二", "三", "四", "五", "六", "七"]);
-    expect(SIGN_FACES).toHaveLength(DEFAULT_DIE_FACES + 1);
+  it("签面字表钉(呈现面单源):「一」至「八」", () => {
+    expect(SIGN_FACES).toEqual(["一", "二", "三", "四", "五", "六", "七", "八"]);
+    expect(SIGN_FACES).toHaveLength(YINGZI_DIE_FACES);
   });
 
   it("两席从零技能起步，同得英姿后，一席换下英姿只令自己的骰子恢复六面", () => {
@@ -59,33 +58,33 @@ describe("英姿:数据形制与面数查询口(#1390)", () => {
     expect(e.players.map((player) => player.heldSkills)).toEqual([[], []]);
     e.gainSkill(0, "yingzi");
     e.gainSkill(1, "yingzi");
-    expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([7, 7]);
+    expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([8, 8]);
     e.replaceSkill(0, "yingzi", "huogong");
-    expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([6, 7]);
+    expect([skillDieFaces(e, 0), skillDieFaces(e, 1)]).toEqual([6, 8]);
     expect(e.players[0].learnedSkillIds).toEqual(["yingzi", "huogong"]);
   });
 });
 
-describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
-  it("行军:持英姿掷出 7 可达——按 7 步落格、签面「七」、无加成括注", () => {
+describe("英姿:掷骰三路八面(可达且按 8 结算)", () => {
+  it("行军:持英姿掷出 8 可达——按 8 步落格、签面「八」、无加成括注", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     e.gainSkill(moverSeat, YINGZI_SKILL_ID);
     const route = marchCorridor(e, moverSeat);
-    pinDice(e, "march", [7]); // 契约合法面:持英姿钉 7
+    pinDice(e, "march", [8]);
     e.rollAndMove();
-    expect(e.players[moverSeat].position).toBe(route[7].index);
+    expect(e.players[moverSeat].position).toBe(route[8].index);
     const roll = e.log.filter((l) => l.category === "roll").pop()!;
-    expect(roll.brief).toContain("七"); // 签面字表随域(SIGN_FACES 单源)
-    expect(roll.detail).toContain("die=7");
-    expect(roll.detail).toContain("bonus=0"); // 面数非步数加成:零加成(七面 ≠ +N 步)
+    expect(roll.brief).toContain("八"); // 签面字表随域(SIGN_FACES 单源)
+    expect(roll.detail).toContain("die=8");
+    expect(roll.detail).toContain("bonus=0"); // 面数非步数加成:零加成(八面 ≠ +N 步)
   });
 
   it("行军对照:无英姿者仍六面——钉 7 在消费点响亮炸(点名场景),掷 6 照常", () => {
     const e = prepared();
     const moverSeat = e.players.indexOf(e.activePlayer);
     const route = marchCorridor(e, moverSeat);
-    pinDice(e, "march", [7]); // 种植点放行 1..7;无英姿消费时炸
+    pinDice(e, "march", [7]); // 种植点放行 1..8;无英姿消费时炸
     expect(() => e.rollAndMove()).toThrow(/钉值 7 超本次掷骰面数 6/);
     // 同一场换钉 6:六面世界行军照常(替身消费炸前已耗尽自还原,可重钉)
     pinDice(e, "march", [6]);
@@ -93,7 +92,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
     expect(e.players[moverSeat].position).toBe(route[6].index);
   });
 
-  it("拼点:持英姿方掷出 7 可达且按 7 结算(胜过 5);无英姿方消费 7 炸", () => {
+  it("拼点:持英姿方掷出 8 可达且按 8 结算(胜过 5);无英姿方消费 7 炸", () => {
     const seats = [...SEATS2, { name: "C", isBot: false, guohao: "吴" }];
     const rollDuel = (e: GameEngine, dice: number[]) => {
       armPhase(e, { phase: "Playing", activeIndex: 2, turnPhase: "EndTurn" });
@@ -106,11 +105,11 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
     };
     const e = prepared(42, seats);
     e.gainSkill(1, YINGZI_SKILL_ID);
-    rollDuel(e, [5, 7]);
+    rollDuel(e, [5, 8]);
     expect(duelEventsOf(e)[0]).toMatchObject({
       sides: [
         { seat: 0, roll: 5 },
-        { seat: 1, roll: 7 },
+        { seat: 1, roll: 8 },
       ],
       winnerSeat: 1,
     });
@@ -118,7 +117,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
     expect(() => rollDuel(prepared(42, seats), [7, 1])).toThrow(/钉值 7 超本次掷骰面数 6/);
   });
 
-  it("探宝抽中传国玉玺后，英姿掷出七点得宝，普通骰掷出六点则归堆", () => {
+  it("探宝抽中传国玉玺后，英姿掷出八点得宝，普通骰掷出六点则归堆", () => {
     const withYingzi = prepared();
     const withoutYingzi = prepared();
     const [seal, kept] = setSealPair(withYingzi);
@@ -130,7 +129,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
       engine.drawTreasureAt(engine.activePlayer, "探宝测试城");
     }
     expect(withYingzi.gameEvents.find((event) => event.kind === "treasureExplored")).toMatchObject({
-      outcome: { kind: "gained", treasure: { id: seal.id, level: 7 }, die: 7 },
+      outcome: { kind: "gained", treasure: { id: seal.id, level: 7 }, die: 8 },
     });
     expect(withYingzi.activePlayer.treasures).toEqual([seal]);
     expect(withYingzi.treasureDeck).toEqual([kept]);
@@ -145,7 +144,7 @@ describe("英姿:掷骰三路七面(可达且按 7 结算)", () => {
 });
 
 describe("英姿与掷金", () => {
-  it("英姿掷出七点时，掷金只对六点发动", () => {
+  it("英姿掷出八点时，掷金只对六点发动", () => {
     const holderSetup = (seed: number) => {
       const eng = prepared(seed);
       const moverSeat = eng.players.indexOf(eng.activePlayer);
@@ -155,17 +154,17 @@ describe("英姿与掷金", () => {
       marchCorridor(eng, moverSeat);
       return { eng, holderSeat };
     };
-    // 掷 7(英姿第七面):掷金条件 face=6 不满足,+0
+    // 掷 8(英姿第八面):掷金条件 face=6 不满足,+0
     const a = holderSetup(42);
     const cash0 = a.eng.players[a.holderSeat].cash;
-    pinDice(a.eng, "march", [7]);
+    pinDice(a.eng, "march", [8]);
     a.eng.rollAndMove();
     expect(a.eng.players[a.holderSeat].cash).toBe(cash0);
-    // 对照掷 6:掷金 +20(布场自证)
+    // 对照掷 6:掷金 +50(布场自证)
     const b = holderSetup(42);
     const cashB = b.eng.players[b.holderSeat].cash;
     pinDice(b.eng, "march", [6]);
     b.eng.rollAndMove();
-    expect(b.eng.players[b.holderSeat].cash).toBe(cashB + 20);
+    expect(b.eng.players[b.holderSeat].cash).toBe(cashB + 50);
   });
 });

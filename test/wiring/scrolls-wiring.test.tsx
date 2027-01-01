@@ -1199,7 +1199,7 @@ it.each([
 it("旁观席只在随机应变确认替换后看到交接的新旧技能，保留原技不揭晓候选", async () => {
   const game = fourHumanSeats();
   armPhase(game, { activeIndex: 1, turnPhase: "AwaitingJinnang" });
-  game.gainSkill(1, "jixing");
+  game.gainSkill(1, "yingzi");
   giveJinnang(game, 1, ["随机应变", "随机应变", "投石"]);
   const { el, controller } = mountScrolls(game);
   click(q(el, TESTIDS.pileSkills)!);
@@ -1214,17 +1214,17 @@ it("旁观席只在随机应变确认替换后看到交接的新旧技能，保�
     await play(card);
     const first = game.pendingSkillSwap!.candidates;
     await play({ type: "resolveSkillSwap", action: "keep" });
-    for (const id of ["jixing", ...first]) expect(table()).not.toContain(skillById(id).name);
+    for (const id of ["yingzi", ...first]) expect(table()).not.toContain(skillById(id).name);
     await play(card);
     const [chosen, ...other] = game.pendingSkillSwap!.candidates;
     expect(table()).not.toContain(skillById(chosen).name);
     await play({
       type: "resolveSkillSwap",
       action: "replace",
-      oldSkillId: "jixing",
+      oldSkillId: "yingzi",
       newSkillId: chosen,
     });
-    expect(table()).toContain("疾行");
+    expect(table()).toContain("英姿");
     expect(table()).toContain(skillById(chosen).name);
     for (const id of other) expect(table()).not.toContain(skillById(id).name);
   } finally {
@@ -2480,7 +2480,7 @@ describe("右栏珍宝交易", () => {
     expect(docQ(TESTIDS.seatSelf)?.textContent).toContain(`+${SMALL_HU_PRICE}`);
     const skill = docQ(TESTIDS.cashFly(0))!;
     await act(async () => skill.dispatchEvent(new Event("animationend", { bubbles: true })));
-    expect(docQ(TESTIDS.seatSelf)?.textContent).toContain("渔利+20");
+    expect(docQ(TESTIDS.seatSelf)?.textContent).toContain("渔利+15");
     const trade = broadcastTrigger(el, "珍宝成交");
     expect(trade.textContent).toContain(city.name);
     click(trade);
@@ -2785,11 +2785,11 @@ describe("右栏珍宝交易", () => {
     await act(async () =>
       docQ(TESTIDS.cashFly(0))!.dispatchEvent(new Event("animationend", { bubbles: true })),
     );
-    expect(buyer().getAttribute("aria-label")).toContain("现金 14910 两");
+    expect(buyer().getAttribute("aria-label")).toContain("现金 14965 两");
     expect(docQ(TESTIDS.seat(1))!.querySelector(".game-cash-float")?.textContent).toBe("−100 两");
     const changes = buyer().getAttribute("aria-description");
     expect(changes).toMatch(
-      /胡饼成交 −100 两，魏领跑，现金 14890 两。得陇望蜀 \+20 两，.+领跑，现金 14910 两/,
+      /胡饼成交 −100 两，魏领跑，现金 14890 两。得陇望蜀 \+75 两，.+领跑，现金 14965 两/,
     );
     expect(changes).not.toMatch(/达标|跌回/);
   });
@@ -2873,7 +2873,7 @@ describe("右栏珍宝交易", () => {
         ({ reason }) => reason === "得陇望蜀",
       );
       const entries = visibleWarReport(readWarReport(log), log, groups, strike, progress).filter(
-        ({ brief }) => brief.includes("得陇望蜀") && brief.includes("20 两"),
+        ({ brief }) => brief.includes("得陇望蜀") && brief.includes("75 两"),
       );
       return { income, reports: entries.length };
     };
@@ -2884,7 +2884,7 @@ describe("右栏珍宝交易", () => {
     expect(gains()).toMatchObject({
       income: [
         {
-          amount: 20,
+          amount: 75,
           city: engine.tileIndexOfProperty(propertyId),
           receipts: [
             {
@@ -2899,10 +2899,10 @@ describe("右栏珍宝交易", () => {
       ],
       reports: 1,
     });
-    expect(docQ(TESTIDS.seatCash(1))?.textContent).toBe("60");
-    expect(snap().players[1].cash).toBe(60);
+    expect(docQ(TESTIDS.seatCash(1))?.textContent).toBe("115");
+    expect(snap().players[1].cash).toBe(115);
     expect(snap().players[1].treasures.map(({ id }) => id)).toEqual([HU_BING.id]);
-    expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两，魏得陇望蜀 +20 两");
+    expect(transfer()).toBe("汉中已升至三级，蜀交付胡饼给魏，实收魏 100 两，魏得陇望蜀 +75 两");
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(transfer()).toBeUndefined();
     expect(cityTrades()?.textContent).toMatch(/第 29 回合.*变卖后付清.*魏得胡饼.*蜀收.*100 两/);

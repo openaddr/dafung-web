@@ -329,7 +329,7 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   setCash(engine, 0, 30480);
   setCash(engine, 1, 32000);
   engine.gainSkill(0, "huogong");
-  for (const id of ["jixing", "yingzi", "huogong"]) engine.gainSkill(1, id);
+  for (const id of ["zhijin", "yingzi", "huogong"]) engine.gainSkill(1, id);
   const controller = mount(engine);
   const sounds = observeSounds();
   expect(find(T.victoryScreen) === null).toBe(true);
@@ -359,7 +359,7 @@ it("正常胜局立即开放终榜和统计，再战回到首页后交还安卓�
   expect(find(TESTIDS.cityLedgerThumb(capital.propertyId!), victory) !== null).toBe(true);
   const skills = victory.querySelector('[aria-label="胜者技能"]');
   expect(Array.from(skills!.querySelectorAll("li"), (item) => item.textContent)).toEqual([
-    "疾行",
+    "掷金",
     "英姿",
     "火攻",
   ]);
@@ -1587,12 +1587,12 @@ it("竞赛判词前不剧透，归座保留领奖草选，可返回改选且确�
     return seatCashEntries(0, readSeatBoard(players, engine), end, end.actions[0], log);
   };
   const expected = [
-    { reason: "得陇望蜀", amount: 20, detail: "魏领取竞赛珍宝 · 第 1 件青囊书残卷" },
-    { reason: "得陇望蜀", amount: 20, detail: "魏领取竞赛珍宝 · 第 2 件小斛" },
-    { reason: "得陇望蜀", amount: 20, detail: "魏领取竞赛珍宝 · 第 3 件青囊书残卷" },
+    { reason: "得陇望蜀", amount: 75, detail: "魏领取竞赛珍宝 · 第 1 件青囊书残卷" },
+    { reason: "得陇望蜀", amount: 75, detail: "魏领取竞赛珍宝 · 第 2 件小斛" },
+    { reason: "得陇望蜀", amount: 75, detail: "魏领取竞赛珍宝 · 第 3 件青囊书残卷" },
   ];
   expect(payments()).toMatchObject(expected);
-  expect(controller.seatView.snapshot.players[0].cash).toBe(balance + 60);
+  expect(controller.seatView.snapshot.players[0].cash).toBe(balance + 225);
   expect(useFxStore.getState().seals.filter(({ char }) => char === "得")).toHaveLength(1);
   expect(find(T.contestPrizeConfirm)).toBeNull();
   await act(async () => controller.resync(true));
@@ -1610,7 +1610,7 @@ it("得陇望蜀逐件到账达标，归座终榜按实收判胜", () => {
   const engine = seedEngine(["魏", "蜀", "吴"]);
   prepareContestDuel(engine);
   pinDice(engine, "duel", [6, 5, 4]);
-  setCash(engine, 0, engine.targetNetWorth - 60);
+  setCash(engine, 0, engine.targetNetWorth - 225);
   engine.gainSkill(0, "delongwangshu");
   engine.submitCommand({ type: "endDecision" });
   engine.submitCommand({ type: "chooseContestPrize", index: 2 });
@@ -1649,7 +1649,7 @@ it("旁观席在竞赛拼点时收到三件珍宝，判词退场后才揭晓件�
   await readDuel(DUEL.holdMs);
   await clock.advance(DUEL.fadeOutMs);
   expect(count()).toBe(String(before + 3));
-  expect(cash()).toBe(String(Number(prior) + 60));
+  expect(cash()).toBe(String(Number(prior) + 225));
 });
 
 it("仅剩银两自动领奖，拼点判词前余额不提前揭晓获奖席", async () => {

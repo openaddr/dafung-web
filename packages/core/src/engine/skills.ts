@@ -4,14 +4,14 @@
 // docs/explanation/时机框架.md);新时机/新效果才需要动 timing.ts / effects.ts,
 // 本文件永远只是纯数据 + 按 id 的读口。
 import type { Player } from "./model";
-import { DEFAULT_DIE_FACES } from "./dice";
+import { DEFAULT_DIE_FACES, YINGZI_DIE_FACES } from "./dice";
 import type { GameMoment, MomentStage } from "./timing";
 
 // ── 技能系统:技能即数据(时机框架)。技能 = 「什么时机(when)触发什么效果(effect,查
 // packages/core/src/engine/effects.ts 注册表)+ 纯数据参数(params)」;派发器统一在 authority.ts dispatchMoment。
 export interface TriggerSkill {
-  id: string; // 唯一 id(如 "jixing";同时是玩家持技的冷却键)
-  name: string; // 技名(如 "疾行";UI 技名 chips 与规则页用,#358;纯展示,不参与判定)
+  id: string; // 唯一 id(如 "zhijin";同时是玩家持技的冷却键)
+  name: string; // 技名(如 "掷金";UI 技名 chips 与规则页用,#358;纯展示,不参与判定)
   desc: string; // 技效说明(玩家可见;卡面技能区和技能全览消费;#604 每技自带)
   stage: MomentStage;
   when: GameMoment; // 触发时机(查 packages/core/src/engine/timing.ts)
@@ -78,65 +78,54 @@ export function skillCooldownLeft(
 export const SKILLS: SkillDef[] = [
   // ── 被动技(时机驱动)──
   {
-    id: "jixing",
-    name: "疾行",
-    desc: "行军掷骰前，你的步数 +1。",
-    when: "BeforeMarch",
-    stage: "during",
-    effect: "moveBonus",
-    params: { steps: 1 },
-    scope: "self",
-  },
-  {
     id: "yuli",
     name: "渔利",
-    desc: "每轮首次有对手失去银子时，你获得 20 两。主动支出不计。",
+    desc: "每轮每名对手首次失去银子时，你获得 15 两。主动支出不计。",
     when: "CashLost",
     stage: "during",
     effect: "gainCash",
-    params: { amount: 20 },
-    cooldown: 1,
+    params: { amount: 15 },
     scope: "others",
   },
   {
     id: "zhijin",
     name: "掷金",
-    desc: "任一玩家行军掷出 6 点时，你获得 20 两。",
+    desc: "任一玩家行军掷出 6 点时，你获得 50 两。",
     when: "DieRolled",
     stage: "during",
     effect: "gainIfFace",
-    params: { face: 6, amount: 20 },
+    params: { face: 6, amount: 50 },
     scope: "any",
   },
   {
     id: "delongwangshu",
     name: "得陇望蜀",
-    desc: "每得一件珍宝，你获得 20 两。",
+    desc: "每得一件珍宝，你获得 75 两。",
     when: "TreasureGained",
     stage: "during",
     effect: "gainCash",
-    params: { amount: 20 },
+    params: { amount: 75 },
     scope: "self",
   },
   {
     id: "shengougolei",
     name: "深沟高垒",
-    desc: "对手每经过你的一座城池，你获得 20 两。",
+    desc: "对手每经过你的一座城池，你获得 30 两。",
     when: "MarchPassedCity",
     stage: "during",
     effect: "cashOnOwnCityPassed",
-    params: { amount: 20 },
+    params: { amount: 30 },
     // scope="any":主体=行人,受益人=城主(ctx.ownerSeat);落点格不派、拦停即止皆框架语义。
     scope: "any",
   },
   {
     id: "chubianbujing",
     name: "处变不惊",
-    desc: "你或己城成为对手锦囊的目标时，你立即获得 10 两。每张锦囊限一次。",
+    desc: "你或己城成为对手锦囊的目标时，你立即获得 15 两。每张锦囊限一次。",
     when: "JinnangAnnounced",
     stage: "during",
     effect: "cashIfTargetedByJinnang",
-    params: { amount: 10 },
+    params: { amount: 15 },
     // scope="others":主体=用计者,自己用计不触发;「属主 ∈ targetSeats」在效果内判。
     scope: "others",
   },
@@ -163,18 +152,18 @@ export const SKILLS: SkillDef[] = [
   {
     id: "suifeng",
     name: "岁俸",
-    desc: "任一玩家的回合开始时，你获得 2 两。",
+    desc: "任一玩家的回合开始时，你获得 8 两。",
     when: "TurnStart",
     stage: "during",
     effect: "gainCash",
-    params: { amount: 2 },
+    params: { amount: 8 },
     scope: "any",
   },
   // ── 被动技(常驻)：skillDieFaces 按持有状态推导骰面数。 ──
   {
     id: "yingzi",
     name: "英姿",
-    desc: "你行军、拼点或探宝时，改掷七面骰。",
+    desc: "你的骰子改为八面骰。",
   },
   // ── 主动技(出牌阶段手动,#188 档 3)──
   {
@@ -182,15 +171,15 @@ export const SKILLS: SkillDef[] = [
     name: "火攻",
     cooldown: 5,
     // 目标由 choices.skillCityTargets 校验，结算走统一城池伤害。
-    desc: "出牌阶段，你可对 5 格内的一座敌城造成 10 点火焰伤害。若该城未破防，令其燃烧。",
+    desc: "出牌阶段，你可对 3 格内的一座敌城造成 10 点火焰伤害。若该城未破防，令其燃烧。",
     target: "city",
     kind: "fireBlast",
-    params: { range: 5, damage: 10 },
+    params: { range: 3, damage: 10 },
   },
   {
     id: "zhiheng",
     name: "制衡",
-    cooldown: 2,
+    cooldown: 1,
     desc: "出牌阶段，你可弃置至少一张锦囊，再摸等量锦囊。",
     target: "hand",
     kind: "exchange",
@@ -203,25 +192,6 @@ export function skillById(id: string): SkillDef {
   if (skill == null)
     throw new Error(`技能目录外 id:${id}（见 packages/core/src/engine/skills.ts 的 SKILLS）`);
   return skill;
-}
-
-/** 只估算当下可触发的公开技能收入，不派发时机或修改持技。 */
-export function skillIncome(
-  g: { readonly round: number; readonly players: readonly Pick<Player, "heldSkills">[] },
-  seat: number,
-  id: "chubianbujing" | "yuli" | "delongwangshu",
-) {
-  const held = g.players[seat].heldSkills.find((skill) => skill.skillId === id);
-  if (held === undefined) return 0;
-  const skill = skillById(id);
-  if (!isTriggerSkill(skill) || skill.params?.amount === undefined)
-    throw new Error(`预估收入：技能 ${id} 缺少收入参数`);
-  if (
-    skill.cooldown !== undefined &&
-    skillCooldownLeft(g.round, held.lastFiredRound, skill.cooldown) > 0
-  )
-    return 0;
-  return skill.params.amount;
 }
 
 /** 按技 id 查主动技(技 id 同时是玩家持技的冷却键,与 TriggerSkill.id 同口径);
@@ -237,7 +207,7 @@ export function activeSkillById(id: string): ActiveSkillDef {
 /** 英姿技 id(面数推导的持有判据;与 SKILLS 表条目同源,常量供查询口与测试引用)。 */
 export const YINGZI_SKILL_ID = "yingzi";
 
-/** 持有英姿的玩家在行军、拼点和探宝时使用七面骰。 */
+/** 持有英姿的玩家在行军、拼点和探宝时使用八面骰。 */
 export function skillDieFaces(
   e: { readonly players: readonly Pick<Player, "heldSkills">[] },
   seat: number,
@@ -245,5 +215,5 @@ export function skillDieFaces(
   const p = e.players[seat];
   if (p == null) throw new Error(`skillDieFaces:座位 ${seat} 不存在(共 ${e.players.length} 席)`);
   const hasYingzi = p.heldSkills.some(({ skillId }) => skillId === YINGZI_SKILL_ID);
-  return hasYingzi ? DEFAULT_DIE_FACES + 1 : DEFAULT_DIE_FACES;
+  return hasYingzi ? YINGZI_DIE_FACES : DEFAULT_DIE_FACES;
 }
