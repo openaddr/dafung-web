@@ -39,7 +39,7 @@
 
 ## AppTest 邀请测试
 
-GitHub 发版不会触发华为分发。获授权后取同一 Release 的 `v<发版号>-harmony.app`，对照 `report.json` 中的 `harmony.sha256`，在对应提交上用 `bun scripts/harmony-version.ts <文件路径>` 核对版本。使用已发布的原包，不另打包。
+GitHub 发版不会触发华为分发。获授权后按[发版回执](../../../docs/how-to/开发与测试.md#发版)核对同一 Release 的鸿蒙 ZIP，解压一次取得唯一的签名 `.app`。核对原包摘要，在对应版本上用 `bun scripts/harmony-version.ts <文件路径>` 核对版本。AppTest 只接收原包，脚本会逐字节核对本机原包与归档内容。
 
 1. 分发前都对照联机服 `GET /health` 的 `version` 与[客户端版本](../../../package.json)。[服务端的 `rejectVersion`](../../server/src/server.ts) 要求发版号完全一致。单机验证可以独立进行。
 2. 先打开本应用的「应用测试 → 测试版本列表」，展开各个版本。2026-12-31 实测，旧的 AppGallery 外部邀请测试仍在等待审核时，新的 AppTest 纯内部邀请测试可以保存草稿，但发布时也会被拦截。保留原审核，除非已获授权撤销。切换到 AppTest 后按[华为邀请测试常见问题](https://developer.huawei.com/consumer/cn/doc/App/agc-help-invite-test-faq-0000002363660365/)新建测试版本。

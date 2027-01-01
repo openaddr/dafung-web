@@ -25,7 +25,7 @@ async function main(args: string[]) {
   const dir = join(homedir(), ".local/state/dafung-web/apptest");
   const receipt = join(dir, tag + ".json");
   if (existsSync(receipt)) throw new Error(`已记录过 ${tag}，请先核对华为后台与 ${receipt}`);
-  const app = publishedHarmonyApp(version);
+  const app = await publishedHarmonyApp(version);
   const file = { ...app, ...checkHarmonyVersion(app.path) };
   await verifyPublicRelease(version, app.apkSize);
   const api = localConnect();

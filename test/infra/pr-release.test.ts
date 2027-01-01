@@ -225,7 +225,8 @@ if (endpoint === releases && method === "GET") {
   const apk = name === tag + "-aarch64.apk";
   if (!remote.draft || remote.assets.some((asset) => asset.name === name))
     throw new Error("重复上传资产");
-  const harmony = name === tag + "-harmony.app";
+  if (name.endsWith(".app")) throw new Error("HTTP 422: name has a file extension that is not allowed");
+  const harmony = name === tag + "-harmony.zip";
   if (!apk && !harmony && !existsSync("tmp/fixture-upload-interrupted")) {
     writeFileSync("tmp/fixture-upload-interrupted", "");
     throw new Error("模拟服务端包上传中断");
@@ -335,7 +336,7 @@ if (endpoint === releases && method === "GET") {
       expect(resumed).toContain("2026.11.78 已核验");
       expect(JSON.parse(readFileSync(receipt, "utf8"))).toMatchObject({
         version: "2026.11.78",
-        harmony: { version: "2026.11.78", downloadUrl: "https://example.invalid/app" },
+        harmony: { version: "2026.11.78", archive: { downloadUrl: "https://example.invalid/app" } },
         publicServer: { version: "2026.11.78", downloadUrl: "https://dafung.o-app.cn/download" },
       });
       expect(run(delivery, ...flow)).toContain("https://example.invalid/server");
@@ -350,6 +351,30 @@ if (endpoint === releases && method === "GET") {
       const mismatch = spawn(delivery, ...flow);
       expect(mismatch.exitCode).not.toBe(0);
       expect(mismatch.stderr.toString()).toContain("远端 Release 资产与本地文件不一致");
+
+      // 已有同版标签与两份上传回执。修复归档脚本后只能续交原包，不能把新源码放进原标签。
+      const advance = (file: string) => {
+        writeFileSync(join(main, file), "\n// 新提交\n", { flag: "a" });
+        run(main, "jj", "describe", "-m", "修改 " + file);
+        run(main, "jj", "bookmark", "move", "master", "--to", "@");
+        run(main, "jj", "git", "push", "--bookmark", "master");
+        run(main, "jj", "new", "master");
+      };
+      remote.draft = true;
+      remote.published_at = null;
+      remote.assets.splice(1, 1);
+      writeFileSync(remotePath, JSON.stringify(remote));
+      rmSync(receipt);
+      rmSync(join(main, "tmp/release", release, "v2026.11.78-harmony.zip"));
+      advance("scripts/release.ts");
+      const retry = [process.execPath, "run", "release", "--resume", release];
+      expect(run(main, ...retry)).toContain("发布于 2026-11-06T10:45:00Z");
+      expect(JSON.parse(readFileSync(receipt, "utf8")).commit).toBe(release);
+      expect(run(main, "git", "rev-parse", "v2026.11.78")).toBe(release);
+      advance("game.ts");
+      const unsafe = spawn(main, ...retry);
+      expect(unsafe.exitCode).not.toBe(0);
+      expect(unsafe.stderr.toString()).toContain("game.ts");
     } finally {
       rmSync(temp, { recursive: true });
     }
