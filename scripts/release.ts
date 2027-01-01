@@ -129,15 +129,14 @@ function releaseTarget(tag: string, commit: string, execute: Execute, reusePubli
   return { ref, local, remoteCommit, release };
 }
 
-export async function publishReleaseAssets(
+type ApkReport = Pick<ReturnType<typeof buildApk>, "apk" | "size" | "sha256" | "version">;
+
+function releaseAssets(
   tag: string,
-  apkReport: Pick<ReturnType<typeof buildApk>, "apk" | "size" | "sha256" | "version">,
+  apkReport: ApkReport,
   harmony: HarmonyAsset,
   serverArchive: ReleaseAsset,
-  execute: Execute,
-  commit: string,
-  publication: Publication,
-): Promise<ReleaseDelivery> {
+) {
   const apk = { path: apkReport.apk, size: apkReport.size, sha256: apkReport.sha256 };
   if (
     basename(apk.path) !== `${tag}-aarch64.apk` ||
@@ -194,6 +193,61 @@ export async function publishReleaseAssets(
     };
   };
 
+  return { expectedAssets, verifyAssets, reportFor };
+}
+
+// AppTest 只使用本机已正式交付的原包。复用双端发布核验，再把同一份字节交给上传接口。
+export function publishedHarmonyApp(version: string, execute: Execute = run) {
+  const tag = "v" + version;
+  if (execute(["git", "tag", "--list", tag]) !== tag)
+    throw new Error(`本机尚无正式发版标签 ${tag}`);
+  const commit = execute(["git", "rev-parse", "--verify", `refs/tags/${tag}^{commit}`]);
+  const { release } = releaseTarget(tag, commit, execute, true);
+  if (!release || release.draft) throw new Error(`${tag} 未正式发布`);
+  const fileName = tag + "-harmony.app";
+  if (!release.assets.some((asset) => asset.name === fileName))
+    throw new Error(`${tag} 缺少鸿蒙发布包 ${fileName}`);
+  const root = execute(["jj", "workspace", "root", "--name", "default"]);
+  const out = join(root, "tmp/release", commit);
+  const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8")) as ReturnType<
+    typeof buildApk
+  > &
+    ReleaseDelivery;
+  const remote = releaseAssets(tag, report, report.harmony, report.serverArchive).reportFor(
+    release,
+  );
+  const path = join(out, fileName);
+  if (
+    report.commit !== commit ||
+    report.publicServer?.version !== version ||
+    report.releaseUrl !== remote.releaseUrl ||
+    report.publishedAt !== remote.publishedAt ||
+    report.harmony.path !== path ||
+    report.harmony.downloadUrl !== remote.harmony.downloadUrl
+  )
+    throw new Error(`${tag} 与本机正式发布回执不一致`);
+  const bytes = readFileSync(path);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  if (report.harmony.sha256 !== sha256 || report.harmony.size !== bytes.length)
+    throw new Error(`${fileName} 与本机正式发布回执不一致`);
+  return { path, fileName, bytes, sha256, apkSize: report.size };
+}
+
+export async function publishReleaseAssets(
+  tag: string,
+  apkReport: ApkReport,
+  harmony: HarmonyAsset,
+  serverArchive: ReleaseAsset,
+  execute: Execute,
+  commit: string,
+  publication: Publication,
+): Promise<ReleaseDelivery> {
+  const { expectedAssets, verifyAssets, reportFor } = releaseAssets(
+    tag,
+    apkReport,
+    harmony,
+    serverArchive,
+  );
   for (const asset of expectedAssets.values()) assertAssetUnchanged(asset.path, asset);
   const target = releaseTarget(
     tag,

@@ -49,13 +49,23 @@ GitHub 发版不会触发华为分发。获授权后取同一 Release 的 `v<发
 
 [内部群组](https://developer.huawei.com/consumer/cn/doc/App/agc-help-apptest-create-internalgroup-0000002486254204/)限拥有该应用权限的开发者中心成员。先核实成员的[后台角色权限](https://developer.huawei.com/consumer/cn/doc/app/agc-help-rolepermission-admin-0000002735960450/)，仅需试玩的朋友优先使用外部邀请。
 
-### 自动化可行性
+### 通过 API 分发内部测试
 
-[华为 Testing API](https://developer.huawei.com/consumer/cn/doc/app/agc-help-test-api-guide-0000002236015562/)支持创建测试版本、绑定上传包、更新测试信息和提交审核。当前仓库没有启用自动提审。后续接入需准备有该应用权限的 [Connect API 服务端授权](https://developer.huawei.com/consumer/cn/doc/App/agc-help-connect-api-introduction-0000002270974725/)，与本机签名材料分开保管。
+本机的 [AppTest 命令](../../../scripts/apptest.ts)使用[华为 Testing API](https://developer.huawei.com/consumer/cn/doc/app/agc-help-test-api-guide-0000002236015562/)。GitHub 发版和华为分发分开授权。以下命令在仓库根目录运行，标签取当前发版号。
 
-建议采用独立的手动工作流，输入已发布标签，校验上述原包与摘要。先[查询内部群组](https://developer.huawei.com/consumer/cn/doc/app/agc-help-test-api-get-test-grouplist-0000002271000717/)，核对固定应用、群组 ID 以及 `groupType=1`。遇到缺组、同版已上传、审核在途或状态不明时停止。确认范围后才上传并绑定测试版本，记录测试版本 ID，按群组实际可用状态核验。不要自动建组、发码或扩大受邀范围。
+| 命令                                | 作用                                                                                                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run apptest check`             | 只读核对包名、应用、[内部群组](https://developer.huawei.com/consumer/cn/doc/app/agc-help-test-api-get-test-grouplist-0000002271000717/)、人数和测试版本，列出群组绑定与审核意见。 |
+| `bun run apptest plan v<发版号>`    | 只读核对正式标签、已公开的三项资产、主树本机回执与 APP 原包，检查线上服、安卓公共下载和华为在途版本。                                                                             |
+| `bun run apptest publish v<发版号>` | 仅获明确授权后使用。重新预检，新建邀请测试并上传原包，等待解析，核对包内版本后绑定指定内部组 30 天。不建组、不发通知、不生成分享链接。                                            |
 
-[Deploy to AGC Testing](https://github.com/Eilgnaw/deploy-to-agc-testing/blob/main/src/main.ts) 会按组名查找或创建群组，默认生成邀请码。[华为建组接口](https://developer.huawei.com/consumer/cn/doc/app/agc-help-test-api-add-test-group-0000002271160661/)默认创建外部群组。接入前须解决内部群组选择问题。
+使用[开发者级 Service Account](https://developer.huawei.com/consumer/cn/doc/app/agc-help-connect-api-obtain-server-auth-0000002271134661/) 和 APP 管理员角色。此权限覆盖开发者名下其他项目。命令按鸿蒙壳的包名和应用名核对 APP ID，并限定已配置的群组 ID、名称和内部类型。项目级客户端即便能取得令牌，查询也可能返回 403。
+
+在本机 `~/.config/dafung-web/apptest/` 保存华为下载的 `service.json` 和 `target.json`。后者的 `appId`、`groupId`、`groupName` 均为字符串，长 ID 不要用数字。目录权限 700、文件 600。不要把密钥、令牌、华为原始响应或回执放入仓库、聊天和构建日志。
+
+- 先看 `plan` 的目标组与人数。保存后会再读版本、包、群组、通知和分享配置。仅当本次新建的版本仍为「准备提交」且没有审核意见时请求提审。预审、审核或生效中不重复提交。最终可用性按上文的群组页面核实。
+- 首次华为写入前独占创建 `~/.local/state/dafung-web/apptest/v<发版号>.json`，记录阶段、摘要与华为返回的 ID。中断、超时或校验失败后用 `check` 和后台核对。若已有草稿，保留现场在后台处理。仅确认没有产生远端版本且获准重试后，才移走该回执并重新预检。
+- 接入时已用现有内部构建实测只读接口。上传、保存和提交用模拟响应验证，首次真实分发后需要核对群组状态及手机更新。
 
 ## 后续维护
 
