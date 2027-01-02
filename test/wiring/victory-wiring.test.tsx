@@ -66,6 +66,7 @@ const map = loadMap(rawMap);
 type WiringController = import("@app/controllers/controller").GameController & {
   resync(reconnect?: boolean): void;
   playCurrentBatch(): void;
+  receiveCalibrationBatch(): void;
   playDuelBatch(remainingMs: number): void;
 };
 let createController: (engine: GameEngine) => WiringController;
@@ -150,6 +151,13 @@ beforeAll(async () => {
     playCurrentBatch(): void {
       useNetStore.getState().pushEventBatch(this.authority.gameEvents);
       this.resync();
+    }
+
+    receiveCalibrationBatch(): void {
+      this.receiveSeatEvents(
+        { ...seatEventBatch(this.authority, this.mySeat), calibration: true },
+        performance.now(),
+      );
     }
   }
   createController = (engine) => new TerminalController(engine);
@@ -1081,9 +1089,10 @@ it("断线期间跨批决胜，重开终局存档静显轮末实收和每轮签�
   expect(sounds).toEqual([]);
 });
 
-async function arriveLevy(seat: number) {
+async function arriveLevy(seat: number, inFlight?: () => void) {
   await clock.advance(cardImpactMs(false));
   const coin = find(TESTIDS.cashFly(seat), document.body)!;
+  inFlight?.();
   await clock.advance(FX.cashFlyMs);
   await act(async () => coin.dispatchEvent(new Event("animationend", { bubbles: true })));
 }
@@ -1110,31 +1119,36 @@ it("富甲天下一笔横征按实收同时揭晓三席变分和暂时名次", a
   expect(score()).toContain("吴−20 两，第 3 名");
 });
 
-it("横征后回前台立即显示实收，断线期间再出牌只校准余额，不补浮标或起签", async () => {
+it("横征分帧校准不倒扣余额，铜钱抵达只归账一次，恢复不补浮标或起签", async () => {
   const engine = seedEngine(["魏", "蜀"]);
   armPhase(engine, { activeIndex: 0, turnPhase: "AwaitingJinnang" });
   giveJinnang(engine, 0, ["横征暴敛", "横征暴敛"]);
   giveJinnang(engine, 1, []);
   const controller = mount(engine);
   const sounds = observeSounds();
-  const cash = () => find(TESTIDS.seatCash(0))?.textContent;
+  const balances = () => [0, 1].map((seat) => Number(find(TESTIDS.seatCash(seat))!.textContent));
+  const before = balances();
   const delta = () => find(TESTIDS.seatSelf)?.querySelector(".game-cash-float")?.textContent;
   const levy = () =>
     expect(engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
   levy();
-  await act(async () => controller.playDuelBatch(0));
+  await act(async () => controller.receiveCalibrationBatch());
+  expect(balances()).toEqual(before);
+  await act(async () => controller.resync());
+  expect(balances()).toEqual(before);
   expect(delta()).toBeUndefined();
-  await arriveLevy(0);
+  await arriveLevy(0, () => expect(balances()).toEqual(before));
+  expect(balances()).toEqual([before[0] + 20, before[1] - 20]);
   expect(delta()).toBe("+20 两");
   simulateBackgroundReturn();
-  expect(cash()).toBe(String(engine.players[0].cash));
+  expect(balances()).toEqual([before[0] + 20, before[1] - 20]);
   expect(delta()).toBeUndefined();
 
   sounds.length = 0;
   levy();
   expect(engine.turnPhase).toBe("Roll");
   act(() => controller.resync(true));
-  expect(cash()).toBe(String(engine.players[0].cash));
+  expect(balances()).toEqual(engine.players.map(({ cash }) => cash));
   expect(delta()).toBeUndefined();
   expect(sounds).toEqual([]);
 });

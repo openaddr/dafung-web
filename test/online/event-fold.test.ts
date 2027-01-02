@@ -346,8 +346,13 @@ describe("反应窗与出牌宣布的联机契约", () => {
     authority.submitCommand(right);
     const replica = seatReplicaForTest(authority, 1);
     expect(replica.snapshot.pendingJinnang).toEqual({ cardId: "兵粮寸断", handIndex: 2 });
+    const before = replica.snapshot.players;
     const events = apply(authority, replica, { ...right, targets: [2] });
 
+    expect(replica.snapshot.players[0]).toBe(before[0]);
+    expect(before[1].jinnangHand).toEqual(["兵粮寸断", "火烧连营", "兵粮寸断"]);
+    expect(before[2].skipNextDraw).toBe(false);
+    expect(replica.snapshot.players[2].skipNextDraw).toBe(true);
     for (const engine of [authority, replica.snapshot]) {
       expect(engine.players[1].jinnangHand).toEqual(["兵粮寸断", "火烧连营"]);
       expect(engine.players[1].jinnangHandCount).toBe(2);
@@ -359,7 +364,9 @@ describe("反应窗与出牌宣布的联机契约", () => {
       expect.objectContaining({ kind: "jinnangAnnounced", handIndex: 2, targetSeats: [2] }),
     );
     const left = { ...right, handIndex: 0 };
+    const after = replica.snapshot.players;
     apply(authority, replica, left);
+    expect(replica.snapshot.players).toBe(after);
     expect(replica.snapshot.choices.filter((o) => o.targetSeat !== undefined)).toMatchObject([
       { targetSeat: 0, available: true },
       { targetSeat: 1, available: false, reason: "不能指定自己" },

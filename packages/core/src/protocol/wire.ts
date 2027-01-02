@@ -123,6 +123,8 @@ export interface SeatDecision {
 export interface EventBatchMsg extends SeatDecision {
   type: "events";
   events: GameEvent[];
+  /** 本席同拍随后收到校准摘要。独立的公开日志不算校准。 */
+  calibration?: true;
   progress: SeatProgress;
   decisionDetails: SeatDecisionDetails;
   reactionTiming?: ReactionTiming;

@@ -58,14 +58,20 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
   if (events.length === 0) return snapshot;
   const next: SeatSnapshot = {
     ...snapshot,
-    players: structuredClone(snapshot.players),
     takenCapitalIndices: [...snapshot.takenCapitalIndices],
     jinnangDiscard: [...snapshot.jinnangDiscard],
     pendingReaction: structuredClone(snapshot.pendingReaction),
     events: [],
   };
-  const { players } = next;
-  const actor = (event: GameEvent) => players[eventSeat(players, event)];
+  // 同一批只在每席首次写入时复制，嵌套的城池、持技和手牌也与旧副本隔离。
+  const editPlayer = (seat: number, label: string) => {
+    const player = eventSeatPlayer(next.players, seat, label);
+    if (player !== snapshot.players[seat]) return player;
+    if (next.players === snapshot.players) next.players = [...snapshot.players];
+    next.players[seat] = structuredClone(player);
+    return next.players[seat];
+  };
+  const editActor = (event: GameEvent) => editPlayer(eventSeat(next.players, event), event.kind);
   for (const event of events) {
     if (!Object.hasOwn(EVENT_TIERS, event.kind)) continue;
     next.round = event.round;
@@ -77,20 +83,20 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
     next.events.push(event.kind === "peekApplied" ? { ...event, hand: [] } : event);
     switch (event.kind) {
       case "gameStarted":
-        next.activeIndex = eventSeat(players, event);
+        next.activeIndex = eventSeat(next.players, event);
         next.roundAnchor = next.activeIndex;
         next.jinnangDeckCount = event.jinnangDeckCount;
-        if (event.openingAssets.length !== players.length)
+        if (event.openingAssets.length !== next.players.length)
           throw new Error("事件消费:开局资产数量与座位数不符");
         for (const [seat, starting] of event.openingAssets.entries()) {
-          players[seat].jinnangHandCount = starting.jinnangHandCount;
-          players[seat].jinnangHand =
-            starting.jinnangHand === undefined ? [] : [...starting.jinnangHand];
-          players[seat].treasures = [...starting.treasures];
+          const player = editPlayer(seat, event.kind);
+          player.jinnangHandCount = starting.jinnangHandCount;
+          player.jinnangHand = starting.jinnangHand === undefined ? [] : [...starting.jinnangHand];
+          player.treasures = [...starting.treasures];
         }
         break;
       case "turnStarted":
-        next.activeIndex = eventSeat(players, event);
+        next.activeIndex = eventSeat(next.players, event);
         next.pendingJinnang = null;
         next.pendingSkill = null;
         next.pendingReaction = null;
@@ -101,7 +107,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       case "roundStarted":
         next.activeIndex = event.activeIndex;
-        next.roundAnchor = eventSeat(players, event);
+        next.roundAnchor = eventSeat(next.players, event);
         break;
       case "trendChanged":
         next.trend = event.trend;
@@ -116,16 +122,17 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       case "contestPrizeGranted":
         // 回执由 nextContestPrize 更新，银两、锦囊和珍宝各随对应事件入账。
-        eventSeat(players, event);
+        eventSeat(next.players, event);
         break;
       case "roundSkillDraftOpened":
       case "roundEnded":
-        next.roundAnchor = eventSeat(players, event);
+        next.roundAnchor = eventSeat(next.players, event);
         break;
       case "gameOver":
         next.isOver = true;
         next.winReason = event.reason;
-        next.winner = event.reason === "aborted" ? null : actor(event).id;
+        next.winner =
+          event.reason === "aborted" ? null : next.players[eventSeat(next.players, event)].id;
         next.statistics = event.statistics;
         next.pendingReaction = null;
         break;
@@ -136,16 +143,16 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "capitalHalt":
         if (event.kind === "marchArrived" && event.interceptedBy !== undefined) {
           const { seat, cardId, handIndex } = event.interceptedBy;
-          consumeCard(next, eventSeatPlayer(players, seat, event.kind), cardId, handIndex);
+          consumeCard(next, editPlayer(seat, event.kind), cardId, handIndex);
         }
-        actor(event).position = event.tileIndex;
+        editActor(event).position = event.tileIndex;
         next.lastMove = event.path;
         break;
       case "landingResolved":
-        eventSeat(players, event);
+        eventSeat(next.players, event);
         break;
       case "capitalSelected": {
-        const player = actor(event);
+        const player = editActor(event);
         player.cash -= event.cost;
         player.capitalIndex = event.tileIndex;
         player.position = event.tileIndex;
@@ -154,17 +161,20 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "propertyBought": {
-        const player = actor(event);
+        const player = editActor(event);
         player.cash -= event.price;
         player.properties.push(structuredClone(event.holding));
         break;
       }
       case "propertyUpgraded":
-        Object.assign(holdingOf(actor(event), event.propertyId), structuredClone(event.holding));
+        Object.assign(
+          holdingOf(editActor(event), event.propertyId),
+          structuredClone(event.holding),
+        );
         break;
       case "propertyDamaged":
       case "propertyShieldChanged": {
-        const holding = holdingOf(actor(event), event.propertyId);
+        const holding = holdingOf(editActor(event), event.propertyId);
         if (event.kind === "propertyDamaged") {
           holding.level = event.level;
           holding.defense = event.defense;
@@ -176,58 +186,56 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "propertyDefenseRestored": {
-        const holding = holdingOf(actor(event), event.propertyId);
+        const holding = holdingOf(editActor(event), event.propertyId);
         holding.defense = event.defense;
         if (event.damageRanking !== undefined) holding.damageRanking = event.damageRanking;
         break;
       }
       case "propertyBurningChanged":
-        holdingOf(actor(event), event.propertyId).burning = event.burning;
+        holdingOf(editActor(event), event.propertyId).burning = event.burning;
         break;
       case "cityDamageBonusChanged":
-        eventSeat(players, event);
+        eventSeat(next.players, event);
         next.cityDamageBonus = event.bonus;
         break;
       case "assetTransferred": {
-        removeHolding(actor(event), event.propertyId);
+        removeHolding(editActor(event), event.propertyId);
         if (event.toSeat !== null) {
           if (event.holding === null) throw new Error("事件消费:城池易主缺少新持有记录");
-          eventSeatPlayer(players, event.toSeat, event.kind).properties.push(
-            structuredClone(event.holding),
-          );
+          editPlayer(event.toSeat, event.kind).properties.push(structuredClone(event.holding));
         }
         break;
       }
       case "treasureGained":
-        actor(event).treasures.push(event.treasure);
+        editActor(event).treasures.push(event.treasure);
         break;
       case "treasureSold":
         break;
       case "treasureReserved":
-        removeTreasure(actor(event), event.treasureId);
+        removeTreasure(editActor(event), event.treasureId);
         break;
       case "treasureTraded": {
-        const buyer = eventSeatPlayer(players, event.buyerSeat, "treasureTraded.buyerSeat");
-        const seller = eventSeatPlayer(players, event.sellerSeat, "treasureTraded.sellerSeat");
+        const buyer = editPlayer(event.buyerSeat, "treasureTraded.buyerSeat");
+        const seller = editPlayer(event.sellerSeat, "treasureTraded.sellerSeat");
         if (!event.fromReserve) removeTreasure(seller, event.treasureId);
         buyer.cash -= event.price;
         seller.cash += event.price;
         break;
       }
       case "treasureStolen":
-        removeTreasure(eventSeatPlayer(players, event.victimSeat, event.kind), event.treasureId);
+        removeTreasure(editPlayer(event.victimSeat, event.kind), event.treasureId);
         break;
       case "cashChanged": {
-        const player = actor(event);
+        const player = editActor(event);
         player.cash += event.delta;
         if (player.cash < 0) throw new Error(`事件消费:${player.guohao} 的现金变更后小于零`);
         break;
       }
       case "skillGained":
-        applySkillGain(actor(event).heldSkills, event.skillId, event.replacedSkillId);
+        applySkillGain(editActor(event).heldSkills, event.skillId, event.replacedSkillId);
         break;
       case "skillFired": {
-        const player = actor(event);
+        const player = editActor(event);
         const borrowed = borrowedCardOf(event);
         if (borrowed !== undefined) {
           collectSiegeCard(next.jinnangDiscard, player, borrowed, event.handIndex);
@@ -237,7 +245,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "skillActivated": {
-        const player = actor(event);
+        const player = editActor(event);
         next.pendingSkill = null;
         heldSkillOf(player, event.skillId).lastFiredRound = event.round;
         if (event.skillKind === "exchange") {
@@ -247,7 +255,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "jinnangDrawn": {
-        const player = actor(event);
+        const player = editActor(event);
         player.jinnangHandCount += event.count;
         if (event.cardIds !== undefined) player.jinnangHand.push(...event.cardIds);
         next.jinnangDeckCount -= event.count;
@@ -258,7 +266,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         next.jinnangDiscard = [];
         break;
       case "jinnangTargetStepChanged": {
-        const player = actor(event);
+        const player = next.players[eventSeat(next.players, event)];
         if (event.seat !== next.activeIndex)
           throw new Error("事件消费:出牌目标段不属于当前行动座位");
         if ("pendingSkill" in event) {
@@ -275,10 +283,10 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       case "jinnangAnnounced":
         if (event.reaction !== true) {
           if (event.originalCardId !== undefined)
-            next.trend = spendStratagem(next.trend, eventSeat(players, event), event.cardId);
+            next.trend = spendStratagem(next.trend, eventSeat(next.players, event), event.cardId);
           consumeCard(
             next,
-            actor(event),
+            editActor(event),
             event.originalCardId === undefined ? event.cardId : event.originalCardId,
             event.handIndex,
           );
@@ -293,7 +301,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         next.pendingSkill = null;
         break;
       case "reactionOpened":
-        eventSeat(players, event);
+        eventSeat(next.players, event);
         if (event.view.kind === "march") next.lastMove = event.view.path;
         next.pendingReaction = { seq: event.seq, view: event.view, answers: [] };
         break;
@@ -303,7 +311,7 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         if ("use" in event) {
           const { use, cardId, handIndex } = event;
           pending.answers.push({
-            seat: eventSeat(players, event),
+            seat: eventSeat(next.players, event),
             use,
             ...(cardId === undefined ? {} : { cardId }),
             ...(handIndex === undefined ? {} : { handIndex }),
@@ -311,33 +319,28 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         }
         if (event.spentCards !== undefined) {
           for (const card of event.spentCards)
-            consumeCard(
-              next,
-              eventSeatPlayer(players, card.seat, event.kind),
-              card.cardId,
-              card.handIndex,
-            );
+            consumeCard(next, editPlayer(card.seat, event.kind), card.cardId, card.handIndex);
           next.pendingReaction = null;
         }
         break;
       }
       case "jinnangInflicted":
-        eventSeatPlayer(players, event.targetSeat, event.kind).skipNextDraw = true;
+        editPlayer(event.targetSeat, event.kind).skipNextDraw = true;
         break;
       case "dismantleResolved":
         if (event.discardedCardId !== null)
           consumeCard(
             next,
-            eventSeatPlayer(players, event.targetSeat, event.kind),
+            editPlayer(event.targetSeat, event.kind),
             event.discardedCardId,
             event.handIndex,
           );
         break;
       case "turnDrawSkipped":
-        actor(event).skipNextDraw = false;
+        editActor(event).skipNextDraw = false;
         break;
       case "playerBankrupt": {
-        const player = actor(event);
+        const player = editActor(event);
         player.isBankrupt = true;
         player.capitalIndex = -1;
         player.skipNextDraw = false;
@@ -354,23 +357,23 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
         break;
       }
       case "assetLiquidated": {
-        const player = actor(event);
+        const player = editActor(event);
         player.cash += event.amount;
         if (event.asset.kind === "property") removeHolding(player, event.asset.id);
         else removeTreasure(player, event.asset.id);
         break;
       }
       case "bankruptcySettled":
-        actor(event).cash = event.cashAfter;
+        editActor(event).cash = event.cashAfter;
         if (event.creditor !== null)
-          eventSeatPlayer(players, event.creditor.seat, event.kind).cash = event.creditor.cashAfter;
+          editPlayer(event.creditor.seat, event.kind).cash = event.creditor.cashAfter;
         break;
       case "bankruptcySwept": {
-        const player = actor(event);
+        const player = editActor(event);
         player.cash = 0;
         player.treasures = [];
         if (event.creditor !== null) {
-          const creditor = eventSeatPlayer(players, event.creditor.seat, event.kind);
+          const creditor = editPlayer(event.creditor.seat, event.kind);
           creditor.cash = event.creditor.cashAfter;
           creditor.treasures.push(...event.creditor.treasures);
         }
@@ -382,6 +385,11 @@ export function foldEventBatch(snapshot: SeatSnapshot, events: readonly GameEven
       }
     }
   }
-  for (const player of players) player.netWorth = netWorth(player);
+  if (next.players !== snapshot.players) {
+    for (let seat = 0; seat < next.players.length; seat++) {
+      const player = next.players[seat];
+      if (player !== snapshot.players[seat]) player.netWorth = netWorth(player);
+    }
+  }
   return next;
 }

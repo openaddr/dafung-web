@@ -152,7 +152,7 @@ export class SeatReplica {
     if (added.length === 0) return null;
     this.state = {
       ...this.state,
-      log: [...this.state.log, ...added],
+      log: this.state.log.concat(added),
       logCount: expected + added.length,
     };
     return { offset: expected, lines: added };

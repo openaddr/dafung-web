@@ -5,14 +5,11 @@
 // 进账铜钱经 body portal 从来源棋子格飞向席位格，避开沙盘裁切。
 // 重排时只更新飞行弧线，保持原铜钱和归账回调。
 import { Fragment, memo, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
 import { playerColor, rgba, Theme } from "@dafung/core/engine/theme";
-import { usePrefersReducedMotion } from "@app/hooks/use-media-query";
 import { useGameStore } from "@app/store/gameStore";
 import { TESTIDS } from "@app/screens/game/testids";
 import {
   anchorPosition,
-  observeBoardViewport,
   type BoardLayout,
   type CityCenters,
 } from "@app/components/board/board-viewport";
@@ -42,7 +39,7 @@ import { CityRangeRejection } from "./CityRangeRejection";
 import type { CityRangeRejection as RangeRejection } from "./city-range-rejection";
 import { AmbushMotion, PawnCardMotion } from "./JinnangMotion";
 import { pawnEffect, queuedPublicCards, visiblePublicCards } from "./public-cards";
-import { useFxStore, type CashFlyFx, type SealFx, type PublicCardsFx } from "./fxStore";
+import { useFxStore, type SealFx, type PublicCardsFx } from "./fxStore";
 import { FxViewport } from "./FxViewport";
 import { BankruptcyExit } from "./BankruptcyExit";
 import {
@@ -50,8 +47,6 @@ import {
   LINE_PAINT,
   CITY_RING_RADIUS,
   JINNANG_FEATHER_D,
-  cashArc,
-  cashRadius,
   expandEffectBox,
   jinnangRoute,
   jinnangStroke,
@@ -61,19 +56,11 @@ import {
   type EffectBox,
 } from "./effect-viewport";
 import { DuelSignsOverlay } from "./DuelSignsOverlay";
-import { highlightSeatCash, seatRail, visibleSeatAnchor } from "./seat-cash";
+import { CashFlightLayer, COIN_STYLE } from "./cash-flight";
 import { CITY_STRIKE, FX, siegeWeapon } from "./timings";
 
 /** 破产撒币枚数上限(每枚随机落点;超过不再加密度)。 */
 const COIN_BURST_MAX = 12;
-
-/** 铜钱画笔与包络共用参数;飞行归账沿用同一素材。 */
-const COIN_STYLE = {
-  "--fx-coin-halo-stroke": POINT_MOTION.coin.haloStroke,
-  "--fx-coin-core-stroke": POINT_MOTION.coin.coreStroke,
-  "--fx-coin-font-size": POINT_MOTION.coin.fontSize,
-  "--fx-coin-spin": POINT_MOTION.coin.spin + "deg",
-} as CSSProperties;
 
 /** 铜钱一枚(泉字金币):补给雨与撒币共用同一视觉件(金圆底+墨字)。
  *  x/y=锚点(SVG 逻辑单位,transform attribute 定位),dx/dy=落点(spawn 拍烤死,
@@ -850,117 +837,12 @@ export const BoardFxLayer = memo(function BoardFxLayer({
   );
 });
 
-/** 显示城心 → 屏幕像素(起飞与重排时换算):
- *  矩阵换算自带 preserveAspectRatio letterboxing 与现行取景,比手拆 viewBox 稳。 */
-function boardToScreen(svg: SVGSVGElement, x: number, y: number): { x: number; y: number } {
-  const ctm = svg.getScreenCTM();
-  if (!ctm) throw new Error("cash-fly:#board getScreenCTM 不可用");
-  const p = new DOMPoint(x, y).matrixTransform(ctm);
-  return { x: p.x, y: p.y };
-}
-
-/** 屏外和减动都直接交接，只有真飞抵的铜钱点亮余额。旧动画结束时不能重复认领。 */
-function settleCashFly(id: number, visibleSeat?: number): void {
-  const arrived = useFxStore.getState().removeCashFly(id);
-  if (!arrived) return;
-  if (visibleSeat !== undefined) highlightSeatCash(visibleSeat);
-  arrived.onArrival?.();
-}
-
-/** 从发生城飞到收款席旁。提前收起与重排沿用同一笔归账。 */
-function FlyCoin({ fly, centers }: { fly: CashFlyFx; centers: CityCenters }) {
-  const snap = useGameStore((s) => s.snapshot);
-  // 快照缺位 = 对局屏接线 bug(本件只在对局屏挂载),炸出不兜底(零兜底)。
-  if (snap == null) throw new Error("cash-fly:快照缺位(接线 bug)");
-  const seat = snap.players.findIndex((p) => p.id === fly.playerId);
-  // 收账玩家不在快照 = 提取/投影接线 bug,炸出不兜底(零兜底)。
-  if (seat < 0) throw new Error(`cash-fly:收账玩家 ${fly.playerId} 不在快照(接线 bug)`);
-  const [duration] = useState(() => FX.cashFlyMs);
-  const [path, setPath] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    const svg = document.getElementById("board") as SVGSVGElement | null;
-    if (!svg) throw new Error("cash-fly:#board 不在文档(对局屏接线 bug)");
-    const rail = seatRail();
-    const city = anchorPosition(centers, fly.from);
-    const place = () => {
-      const el = rail.querySelector(`[data-testid="${TESTIDS.seatCash(seat)}"]`);
-      if (!el) throw new Error(`cash-fly:席位 #${seat} 的现金数字元素不存在(接线 bug)`);
-      const r = visibleSeatAnchor(rail, el);
-      if (r === null) return settleCashFly(fly.id);
-      const bounds = svg.getBoundingClientRect();
-      const cashY = r.top + r.height / 2;
-      const { x, y, cx, cy, endX, endY } = cashArc(
-        fly.from.nearSeat
-          ? { x: bounds.left + 3 * cashRadius, y: cashY }
-          : fly.from.afterHit
-            ? boardToScreen(svg, city.x - CITY_RING_RADIUS, city.y - CITY_RING_RADIUS / 2)
-            : boardToScreen(svg, city.x, city.y),
-        bounds,
-        cashY,
-      );
-      setPath(`path('M ${x} ${y} Q ${cx} ${cy} ${endX} ${endY}')`);
-    };
-    place();
-    // 安全区换边和席位条滚动都可能只改变屏幕坐标。仍可见时只换弧线。
-    const stop = observeBoardViewport(svg, place);
-    window.addEventListener("dafung-safe-area", place);
-    window.addEventListener("resize", place);
-    rail.addEventListener("scroll", place);
-    return () => {
-      stop();
-      window.removeEventListener("dafung-safe-area", place);
-      window.removeEventListener("resize", place);
-      rail.removeEventListener("scroll", place);
-    };
-  }, [fly.id, fly.from, centers, seat]);
-  if (!path) return null;
-  return (
-    <svg
-      className="fx-cash-fly"
-      data-after-hit={fly.from.afterHit}
-      data-testid={TESTIDS.cashFly(seat)}
-      viewBox={`-${cashRadius} -${cashRadius} ${cashRadius * 2} ${cashRadius * 2}`}
-      width={cashRadius * 2}
-      height={cashRadius * 2}
-      aria-hidden="true"
-      style={{
-        ...COIN_STYLE,
-        offsetPath: path,
-        animationDuration: `${duration}ms`,
-      }}
-      onAnimationEnd={(event) => {
-        if (event.target !== event.currentTarget) return;
-        settleCashFly(fly.id, seat);
-      }}
-    >
-      {/* 铜钱雨同款素材语言:泉字金币(金圆底+墨字,#764 复用,色吃 token);
-          金辉烤形同 Coin(#1140):halo 底圈替代 drop-shadow(飞行逐帧重跑滤镜)。 */}
-      <circle className="coin-halo" r={POINT_MOTION.coin.radius} />
-      <circle className="coin-core" r={POINT_MOTION.coin.radius} />
-      <text y={POINT_MOTION.coin.baseline} textAnchor="middle">
-        泉
-      </text>
-    </svg>
-  );
-}
-
 /** 沙盘覆盖层与 BoardView 同拍挂载，铜钱另经 body portal 飞向席位。 */
 export function FxLayer({ centers }: { centers: CityCenters }) {
-  const cashFlies = useFxStore((s) => s.cashFlies);
-  const reduced = usePrefersReducedMotion();
-  useLayoutEffect(() => {
-    // 中途切换时不再等 CSS 抵达。和正常抵达共用按 id 认领的出口，校准已撤回的铜钱不补响。
-    if (!reduced) return;
-    for (const { id } of cashFlies) settleCashFly(id);
-  }, [cashFlies, reduced]);
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" data-fx-layer>
       <DuelSignsOverlay />
-      {!reduced &&
-        createPortal(
-          cashFlies.map((f) => <FlyCoin key={f.id} fly={f} centers={centers} />),
-          document.body,
-        )}
+      <CashFlightLayer centers={centers} />
     </div>
   );
 }

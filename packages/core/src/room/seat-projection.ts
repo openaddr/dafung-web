@@ -713,6 +713,7 @@ export function prepareDownlinkShot(
         ? encodeDownlink({
             type: "events",
             events: visibleEvents,
+            calibration: withSnapshot ? true : undefined,
             progress: state.progress,
             decisionDetails: state.decisionDetails,
             ...decision,

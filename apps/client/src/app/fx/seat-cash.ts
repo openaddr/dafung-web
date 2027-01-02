@@ -40,13 +40,19 @@ export function seatRail(): Element {
   return rail;
 }
 
-/** 左翼只沿竖向滚动。国号或现金已被裁切时，不把飞行落点移给相邻席。 */
-export function visibleSeatAnchor(rail: Element, anchor: Element): DOMRect | null {
+/** 左翼只沿竖向滚动，同拍的飞行共用一次裁切范围。 */
+export function seatRailClip(rail: Element): DOMRect | null {
+  return rail.scrollHeight > rail.clientHeight ? rail.getBoundingClientRect() : null;
+}
+
+/** 国号或现金已被裁切时，不把飞行落点移给相邻席。 */
+export function visibleSeatAnchor(
+  rail: Element,
+  anchor: Element,
+  clip = seatRailClip(rail),
+): DOMRect | null {
   const rect = anchor.getBoundingClientRect();
-  if (rail.scrollHeight > rail.clientHeight) {
-    const bounds = rail.getBoundingClientRect();
-    if (rect.top < bounds.top || rect.bottom > bounds.bottom) return null;
-  }
+  if (clip && (rect.top < clip.top || rect.bottom > clip.bottom)) return null;
   return rect;
 }
 
