@@ -38,9 +38,11 @@ import {
 } from "@dafung/core/room/reaction-deadline";
 import {
   assembleDownlinkShot,
+  assembleGameLogDelta,
   lobbyView,
   prepareDownlinkShot,
   projectSeatSummary,
+  shouldCalibrate,
 } from "@dafung/core/room/seat-projection";
 import { seatEventBatch } from "../wiring/seat-summary";
 import guanzhongData from "../../packages/core/maps/guanzhong.json" with { type: "json" };
@@ -238,9 +240,15 @@ describe("OnlineController 原座恢复", () => {
     const { snapshot: first, logCursor } = hydrate(socket, engine);
     const cash = first.players[1].cash;
     const play = { type: "useJinnang", cardId: "横征暴敛", handIndex: 0 } as const;
-    submitAndDeliver(socket, engine, play);
+    expect(engine.submitCommand(play)).toBeUndefined();
     const { room, online } = recoveryRoom(engine, { decisionRevision: 1 });
-    const shot = prepareDownlinkShot(room, online, [], true)(1, logCursor);
+    const shot = prepareDownlinkShot(room, online, engine.gameEvents, true)(1, logCursor);
+    socket.receive(JSON.parse(shot.events!));
+    // 两帧之间切后台再回来，旧授权不能再出牌，横征只记一次且不重播。
+    controller.resumeBoard();
+    controller.resumeBoard();
+    expect(controller.dispatchIntent({ type: "pass" }).status).toBe("unavailable");
+    expect(socket.sent).toEqual([]);
     const calibration: SnapshotMsg = JSON.parse(shot.snapshot!);
     expect(JSON.stringify(calibration.log)).not.toContain("军情密探");
     const missing = {
@@ -250,6 +258,12 @@ describe("OnlineController 原座恢复", () => {
     };
     socket.receive(missing);
     expect(controller.sessionReady).toBe(true);
+    expect(controller.fxBusy).toBe(false);
+    const cards = controller.publicActions
+      .getState()
+      .flatMap(({ actions }) => actions.map(({ source }) => source))
+      .filter(({ kind }) => kind === "jinnang");
+    expect(cards).toEqual([{ kind: "jinnang", seat: 1, cardId: "横征暴敛" }]);
     const failure = controller.publicLogFailure;
     expect(failure?.message).toContain("断档");
     expect(controller.seatSnapshot!.log).toEqual(first.log);
@@ -1131,6 +1145,56 @@ describe("OnlineController 原座恢复", () => {
     ).toMatchObject({ available: false, reason: "银两不足" });
     expect(openings).toMatchObject([{ selectedOption: null, canConfirm: false }]);
     expect(third.sent).toEqual([]);
+  });
+
+  async function beforeLevy() {
+    const engine = authority();
+    armPhase(engine, { phase: "Playing", turnPhase: "AwaitingJinnang", activeIndex: 0 });
+    giveJinnang(engine, 0, ["横征暴敛"]);
+    giveJinnang(engine, 1, ["识破诡计"]);
+    serveRoom(roomFields(true));
+    await controller.joinRoom("SAME");
+    const socket = sockets[0]!;
+    socket.open();
+    return { engine, socket, ...hydrate(socket, engine) };
+  }
+
+  it("横征开窗事件先交出手答权，随后校准不续期也不重开已提交的应答", async () => {
+    const { engine, socket, snapshot, logCursor } = await beforeLevy();
+    expect(engine.submitCommand({ type: "useJinnang", cardId: "横征暴敛" })).toBeUndefined();
+    const { room, online } = recoveryRoom(engine);
+    const batch = engine.gameEvents;
+    const calibrate = shouldCalibrate(engine, snapshot.turnPhase, batch);
+    const shot = prepareDownlinkShot(room, online, batch, calibrate)(controller.seat, logCursor);
+    if (shot.events === null || shot.snapshot === null) throw new Error("横征开窗缺少校准拍");
+    socket.receive(JSON.parse(shot.events));
+    const { reactionDeadlineAt, seatView } = useGameStore.getState();
+    expect(seatView?.reaction?.canConfirm).toBe(true);
+    expect(reactionDeadlineAt).toBeNumber();
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
+    socket.receive(JSON.parse(shot.snapshot));
+    expect(useGameStore.getState().reactionDeadlineAt).toBe(reactionDeadlineAt);
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("unavailable");
+    expect(socket.sent).toHaveLength(1);
+  });
+
+  it("开窗事件立即交出手答权，随后战报更新保留同一份应答选择和时限", async () => {
+    const { engine, socket, logCursor } = await beforeLevy();
+    submitAndDeliver(socket, engine, { type: "useJinnang", cardId: "横征暴敛" });
+    const before = useGameStore.getState();
+    expect(before.seatView?.reaction?.canConfirm).toBe(true);
+    expect(before.reactionDeadlineAt).toBeNumber();
+
+    const { message } = assembleGameLogDelta(engine, logCursor, Date.now());
+    if (message === null) throw new Error("开窗缺少公开战报");
+    socket.receive(message);
+    const { seatView, snapshot } = useGameStore.getState();
+    expect(snapshot!.log).toEqual([...before.snapshot!.log, ...message.lines]);
+    expect(snapshot).toBe(controller.seatSnapshot);
+    expect(seatView).toBe(controller.seatView);
+    expect(seatView!.snapshot).toBe(snapshot!);
+    expect(seatView?.reaction).toBe(before.seatView?.reaction);
+    expect(controller.dispatchIntent({ type: "confirm" }).status).toBe("submitted");
   });
 
   it("托管受问席凭授权更新恢复手答，已答后等另一席时关闭交互", async () => {

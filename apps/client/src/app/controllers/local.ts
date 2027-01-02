@@ -181,7 +181,7 @@ export class LocalController extends GameController {
       return;
     }
     if (msg.type === "events") {
-      this.receiveSeatEvents(msg, receivedAtMonotonic);
+      this.receiveSeatEvents(msg, receivedAtMonotonic, { synchronousSummary: true });
       return;
     }
     if (msg.type === "dismissed" || msg.type === "replaced") return; // 房间端已结束本连接。
@@ -194,7 +194,7 @@ export class LocalController extends GameController {
         receivedAt: Date.now(),
         receivedAtMonotonic,
       });
-      if (added !== null) this.sync();
+      if (added !== null) this.syncSeatLog();
       return;
     }
     if (msg.type === "submissionResult") {

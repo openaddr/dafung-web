@@ -270,6 +270,12 @@ export class SeatInteraction<S extends PlayerSeatSnapshot = PlayerSeatSnapshot> 
     return this.published;
   }
 
+  /** 仅接续公开日志时沿用原有授权、草选与时限，查阅者从新快照读日志。 */
+  publishLog(snapshot: S): SeatInteractionView<S> {
+    this.published = { ...this.view, snapshot };
+    return this.published;
+  }
+
   publish(
     state: SeatInteractionState<S>,
     {

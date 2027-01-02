@@ -107,9 +107,9 @@ async function closeLocalGame(controller: LocalController | undefined) {
 }
 
 async function localLevy() {
-  const initialSeats: number[] = [];
+  const publishedSeats: number[] = [];
   const unsubscribe = useGameStore.subscribe((state, previous) => {
-    if (state.snapshot !== previous.snapshot && state.snapshot) initialSeats.push(state.viewSeat);
+    if (state.snapshot !== previous.snapshot && state.snapshot) publishedSeats.push(state.viewSeat);
   });
   const controller = new LocalController(MAP, {
     seats: [
@@ -120,7 +120,6 @@ async function localLevy() {
     mapId: levyOpening.mapId,
     botStepMs: 0,
   });
-  unsubscribe();
   try {
     const player: LevySeat = {
       get view() {
@@ -128,13 +127,15 @@ async function localLevy() {
       },
       act: (intent) => controller.dispatchIntent(intent),
     };
-    expect(initialSeats).toEqual([0]);
+    expect(publishedSeats).toEqual([0]);
     expect(controller.autoPilotOn).toBe(false);
     expect(useGameStore.getState().snapshot).toBe(controller.seatSnapshot);
     const before = controller.seatSnapshot!.phase;
     const capital = chooseFirstCapital(player);
     expect(controller.seatSnapshot!.phase).toBe(before);
     await downlinkTurn();
+    // 本席选都和电脑开窗同拍校准，界面只接收一次带完整授权的局面。
+    expect(publishedSeats).toEqual([0, 0]);
     expect(controller.seatSnapshot!.phase).toBe("Playing");
     expect(controller.seatSnapshot!.players[0]!.capitalIndex).toBe(capital);
     expect(useGameStore.getState().snapshot).toBe(controller.seatSnapshot);
@@ -147,6 +148,7 @@ async function localLevy() {
     await downlinkTurn();
     return { capital, opened, settled: levySeatState(player.view) };
   } finally {
+    unsubscribe();
     await closeLocalGame(controller);
   }
 }

@@ -10,7 +10,11 @@ import {
   type BroadcastEvent,
   type HistoricalBroadcastEvent,
 } from "@dafung/core/engine/broadcast-record";
-import type { SeatPresentationState, SeatSnapshot } from "@dafung/core/protocol/seat-record";
+import type {
+  SeatPresentationPlayer,
+  SeatPresentationState,
+  SeatSnapshot,
+} from "@dafung/core/protocol/seat-record";
 import { createStore } from "zustand/vanilla";
 import type { CityStrike, StrikeResult } from "./city-strike";
 import { broadcastResponse, formatBroadcastNotice } from "./broadcast-notice";
@@ -231,6 +235,66 @@ export function waitingForTurn(
   );
 }
 
+/** 轮首授技盖着上一回合号。窗口多取一回合来判明轮界。 */
+function logStart(log: SeatSnapshot["log"], turn: number) {
+  let start = 0;
+  let end = log.length;
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2);
+    if (log[mid].turn < turn) start = mid + 1;
+    else end = mid;
+  }
+  return start;
+}
+
+function hasTurnStart(log: SeatSnapshot["log"], index: number, turn: number) {
+  for (; index < log.length && log[index].turn === turn; index++)
+    if (log[index].broadcast?.some((event) => event.kind === "turnStarted")) return true;
+  return false;
+}
+
+interface CompletedTurns {
+  nextTurn: number;
+  board: Board;
+  players: readonly Pick<SeatPresentationPlayer, "id" | "guohao" | "colorIndex">[];
+  start: number;
+  end: number;
+  lines: SeatSnapshot["log"];
+  groups: readonly PublicActionGroup[];
+  lastTurn: { turn: number; seat: number; round: number; extra?: true } | null;
+  waitingDraws: NonNullable<PublicActionGroup["waitingDraws"]>;
+}
+
+/** 同一副本只追加公开行。重连或替换中间行都会换引用，只核对窗口仍需的部分。 */
+function reusableTurns(
+  prior: CompletedTurns,
+  { log, players, turnNumber }: SeatSnapshot,
+  board: Board,
+  start: number,
+  end: number,
+) {
+  if (prior.nextTurn !== turnNumber && prior.nextTurn !== turnNumber - 1) return false;
+  if (prior.board !== board || prior.players.length !== players.length) return false;
+  if (prior.start > start || prior.end <= start || prior.end > end) return false;
+  if (prior.nextTurn === turnNumber) {
+    if (prior.end !== end) return false;
+  } else if (!hasTurnStart(log, prior.end, prior.nextTurn)) return false;
+  // 窗口外的兵粮寸断仍可能在较晚的组中待跳摸。滑窗时有此关联就从新边界重算。
+  if (
+    start !== prior.start &&
+    (prior.waitingDraws.length || prior.groups.some((g) => g.waitingDraws))
+  )
+    return false;
+  return (
+    prior.players.every(
+      ({ id, guohao, colorIndex }, seat) =>
+        id === players[seat].id &&
+        guohao === players[seat].guohao &&
+        colorIndex === players[seat].colorIndex,
+    ) && prior.lines.every((line, i) => prior.start + i < start || line === log[prior.start + i])
+  );
+}
+
 /** 一段按席公开事实的归组游标。实时批和按需读取的历史共用因果边界。 */
 class PublicActionCursor {
   private round: number | null = null;
@@ -239,27 +303,89 @@ class PublicActionCursor {
   groups: readonly PublicActionGroup[] = [];
   private action: PublicAction | null = null;
   private seq = -1;
-  private lastTurn: { turn: number; seat: number; round: number; extra?: true } | null = null;
+  private lastTurn: CompletedTurns["lastTurn"] = null;
   private preparingMarch = false;
   private marchBonuses: MarchBonus[] = [];
   private city = createCitySettlementCursor();
   private previousEvent: BroadcastEvent | undefined;
-  private waitingDraws: NonNullable<PublicActionGroup["waitingDraws"]> = [];
+  private waitingDraws: CompletedTurns["waitingDraws"] = [];
+  private completed: CompletedTurns | null = null;
 
-  read(snapshot: SeatSnapshot, board: Board, through: number, first = firstLiveTurn(through)) {
-    const { log, gameId, players } = snapshot;
-    // 轮首授技盖着上一回合号，多取一回合来判明轮界。只折叠所查的一段。
-    let index = 0;
-    let end = log.length;
-    while (index < end) {
-      const mid = Math.floor((index + end) / 2);
-      if (log[mid].turn < first - 1) index = mid + 1;
-      else end = mid;
+  read(
+    snapshot: SeatSnapshot,
+    board: Board,
+    through: number,
+    first: number,
+    previous?: PublicActionCursor | null,
+  ) {
+    const { log } = snapshot;
+    const start = logStart(log, first - 1);
+    // 只有实时校准保存已结束回合。单次查阅和断档仍按所给范围整段读取。
+    if (previous !== undefined && through > 1 && log.length === snapshot.logCount)
+      this.readCompleted(snapshot, board, start, first, previous);
+    const from = this.completed === null ? start : this.completed.end;
+    this.readLines(snapshot, board, from, logStart(log, through + 1), first);
+    const pending = snapshot.pendingReaction;
+    if (
+      through === snapshot.turnNumber &&
+      log.length === snapshot.logCount &&
+      pending?.view.kind === "jinnang"
+    )
+      this.openCounter(pending.view, pending.seq);
+    this.turn = through;
+    this.retainPlayback(previous);
+    this.trim(through === snapshot.turnNumber, first);
+  }
+
+  /** 当回合整段重读，交割和实收可跨行。以回合开始为界，城池、行军等游标由 moveTo 重置。 */
+  private readCompleted(
+    snapshot: SeatSnapshot,
+    board: Board,
+    start: number,
+    first: number,
+    previous: PublicActionCursor | null,
+  ) {
+    const { log, players, turnNumber } = snapshot;
+    const end = logStart(log, turnNumber);
+    if (end === start || !hasTurnStart(log, end, turnNumber)) return;
+
+    let index = start;
+    const prior = previous && previous.turn <= turnNumber ? previous.completed : null;
+    if (prior && reusableTurns(prior, snapshot, board, start, end)) {
+      this.completed = prior;
+      this.lastTurn = prior.lastTurn;
+      this.waitingDraws = prior.waitingDraws;
+      index = prior.end;
+      if (index === end) return;
     }
+
+    this.readLines(snapshot, board, index, end, first);
+    this.retainPlayback(previous);
+    this.trim(true, first);
+    this.completed = {
+      nextTurn: turnNumber,
+      board,
+      players: players.map(({ id, guohao, colorIndex }) => ({ id, guohao, colorIndex })),
+      start,
+      end,
+      lines: log.slice(start, end),
+      groups: this.groups,
+      lastTurn: this.lastTurn,
+      waitingDraws: this.waitingDraws,
+    };
+    this.groups = [];
+  }
+
+  private readLines(
+    { log, gameId, players }: SeatSnapshot,
+    board: Board,
+    index: number,
+    end: number,
+    first: number,
+  ) {
     const events: HistoricalBroadcastEvent[] = [];
-    for (; index < log.length; index++) {
+    for (; index < end; index++) {
       const { round, turn, category, player, brief, broadcast } = log[index];
-      if (turn > through) break;
       if (category === "setup" && first === 1) {
         const seat = player === null ? null : players.findIndex(({ guohao }) => guohao === player);
         if (seat === -1) throw new Error(`开局记录缺少座位 ${player}`);
@@ -287,15 +413,6 @@ class PublicActionCursor {
     }
     this.closeAction();
     this.fold({ gameId, players, board }, { kind: "history", events });
-    const pending = snapshot.pendingReaction;
-    if (
-      through === snapshot.turnNumber &&
-      log.length === snapshot.logCount &&
-      pending?.view.kind === "jinnang"
-    )
-      this.openCounter(pending.view, pending.seq);
-    this.turn = through;
-    this.trim(through === snapshot.turnNumber, first);
   }
 
   fold(
@@ -899,7 +1016,13 @@ class PublicActionCursor {
   }
 
   /** 事件先到、摘要随后时，演出引用仍指向在途的命中和铜钱。 */
-  retainPlayback(previous: readonly PublicActionGroup[]) {
+  private retainPlayback(previous: PublicActionCursor | null | undefined) {
+    if (previous) this.mergePlayback(previous.groups);
+    // 已复用的组保留原在途引用。轮首属于即将开始的回合，排在本回合行动之后。
+    if (this.completed) this.groups = [...this.groups, ...this.completed.groups];
+  }
+
+  private mergePlayback(previous: readonly PublicActionGroup[]) {
     const live = new Map(
       previous.flatMap((group) => group.actions.map((action) => [action.id, action] as const)),
     );
@@ -972,8 +1095,13 @@ export class PublicActions {
 
   calibrate(snapshot: SeatSnapshot, board: Board): void {
     const next = new PublicActionCursor();
-    next.read(snapshot, board, snapshot.turnNumber);
-    if (snapshot.gameId === this.gameId) next.retainPlayback(this.window.groups);
+    next.read(
+      snapshot,
+      board,
+      snapshot.turnNumber,
+      firstLiveTurn(snapshot.turnNumber),
+      snapshot.gameId === this.gameId ? this.window : null,
+    );
     this.gameId = snapshot.gameId;
     this.window = next;
     this.store.setState(next.groups, true);

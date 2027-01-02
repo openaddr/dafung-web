@@ -213,6 +213,7 @@ export class OnlineController extends GameController {
 
   // ─── WS 连接(建连与退避重连细节封装在 ReconnectingSocket,这里只接状态与消息)──
   private suspendSession(): void {
+    this.pendingCalibration = null;
     // 只在有效连接断开时记一次。退避和再次拨号期间，旧演出已经撤下。
     if (this.sessionReady) this.disconnectedMarch = this.fx.latestMarch();
     this.fx.dropStalledBatch();
@@ -454,7 +455,7 @@ export class OnlineController extends GameController {
     const added = replica.appendLog(msg);
     if (added instanceof GameLogGap) this.reportLogError(added.message);
     else this.recordSeatLog({ gameId: msg.gameId, mode: "online", mapId: this.mapId }, added, time);
-    if (added !== null) this.sync();
+    if (added !== null) this.syncSeatLog();
   }
 
   private reportLogError(message: string): void {

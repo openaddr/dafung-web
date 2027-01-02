@@ -152,6 +152,7 @@ function mountPresentation(
   // happy-dom 不做棋盘排版，铜钱只需有可供换算的屏幕矩阵。
   const screen = new DOMMatrix();
   Object.defineProperty(document.getElementById("board"), "getScreenCTM", {
+    configurable: true,
     value: () => screen,
   });
   return {
@@ -632,6 +633,45 @@ it.each(modes)("横征只响交接，三席渔翁得利按首次失去银子的�
     { skillId: "yuli", source: { kind: "loss", guohao: "吴", amount: 20 }, cash: 15 },
   ]);
   expect(view.played).toEqual(["cashTransfer"]);
+});
+
+it("三席铜钱共用沙盘和席位条测量，分笔抵达不重测，收齐后停止监听", () => {
+  const engine = startPlaying();
+  using _view = mountPresentation({
+    board: engine.board,
+    read: () => projectSeatSummary(engine, 0),
+  });
+  const svg = document.querySelector<SVGSVGElement>("#board")!;
+  const rail = document.querySelector(`[data-testid="${TESTIDS.seatRail}"]`)!;
+  Object.defineProperties(rail, { clientHeight: { value: 80 }, scrollHeight: { value: 120 } });
+  using board = spyOn(svg, "getBoundingClientRect");
+  using strip = spyOn(rail, "getBoundingClientRect");
+  using matrix = spyOn(svg, "getScreenCTM");
+  using resize = spyOn(ResizeObserver.prototype, "observe");
+  using projection = spyOn(MutationObserver.prototype, "observe");
+  const arrived: number[] = [];
+  act(() => {
+    engine.players.forEach(({ id, position }, seat) =>
+      useFxStore.getState().spawnCashFly(id, 10, { tileIndex: position }, () => arrived.push(seat)),
+    );
+  });
+  const coins = [0, 1, 2].map(cashFly);
+  const reads = () =>
+    [board, strip, matrix, resize, projection].map((spy) => spy.mock.calls.length);
+  // 视口监听与起飞各读一次沙盘，之后滚动只读一次。
+  expect(reads()).toEqual([2, 1, 1, 1, 1]);
+  finishCashFly(coins[1]);
+  expect(arrived).toEqual([1]);
+  expect(reads()).toEqual([2, 1, 1, 1, 1]);
+  act(() => {
+    rail.dispatchEvent(new Event("scroll"));
+  });
+  expect(reads()).toEqual([3, 2, 2, 1, 1]);
+  finishCashFly(coins[2]);
+  finishCashFly(coins[0]);
+  expect(arrived).toEqual([1, 2, 0]);
+  rail.dispatchEvent(new Event("scroll"));
+  expect(reads()).toEqual([3, 2, 2, 1, 1]);
 });
 
 it("安卓冷启减动，WebView 媒体查询滞留时仍能恢复飞钱、途中停下并只交割一次", async () => {

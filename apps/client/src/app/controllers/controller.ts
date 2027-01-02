@@ -126,9 +126,26 @@ export abstract class GameController {
     return this.outbox.waitingFor(this.decisionPoint);
   }
 
-  protected receiveSeatEvents(msg: EventBatchMsg, at: number): void {
+  protected pendingCalibration: { msg: EventBatchMsg; at: number } | "discarded" | null = null;
+
+  protected receiveSeatEvents(
+    msg: EventBatchMsg,
+    at: number,
+    { synchronousSummary = false } = {},
+  ): void {
+    // 同拍摘要到齐再开演，避免界面把新增待结算额扣在上一拍余额上。
+    // 受询席不能等下一帧才应答。内存双工在当前任务内就能交付摘要。
+    if (msg.calibration && this.replica !== null && (synchronousSummary || !msg.reactionTiming)) {
+      this.pendingCalibration = { msg, at };
+      return;
+    }
     this.acceptSeatEvents(msg, at);
-    this.sync();
+    if (this.replica !== null) this.sync();
+  }
+
+  protected syncSeatLog(): void {
+    const snapshot = this.requireSeatSnapshot();
+    useGameStore.setState({ snapshot, seatView: this.interaction.publishLog(snapshot) });
   }
 
   /** 迟到的拒绝仍记入原笔诊断，只有当前抉择或托管授权能显示原因。 */
@@ -206,6 +223,7 @@ export abstract class GameController {
 
   dispatchIntent(intent: SeatIntent, observedPoint?: string | null): SeatIntentResult {
     if (this.seatSnapshot === null) return { status: "unavailable", reason: "尚未收到座位局面" };
+    if (this.pendingCalibration !== null) return { status: "unavailable", reason: "正在同步棋局" };
     const result = this.interaction.act(intent, observedPoint);
     if (result.status === "draft") {
       const selecting =
@@ -230,10 +248,14 @@ export abstract class GameController {
     reconnect = false,
     knownMarch: MarchReadout | null = null,
   ) {
+    const batch = this.pendingCalibration;
+    this.pendingCalibration = null;
     const before = this.seatSnapshot;
     const sameGame = before !== null && before.gameId === msg.gameId;
-    const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     const restoring = reconnect || !sameGame;
+    if (!restoring && batch !== null && batch !== "discarded")
+      this.acceptSeatEvents(batch.msg, batch.at);
+    const prePositions = sameGame ? before.players.map(({ position }) => position) : [];
     let added: SnapshotMsg | ReturnType<SeatReplica["calibrate"]>;
     // 同一连接重发从第 0 行起的摘要，也须核对与已收前缀重叠的每一行。
     if (restoring || this.replica === null) {
@@ -241,12 +263,13 @@ export abstract class GameController {
       added = msg;
     } else added = this.replica.calibrate(msg);
     this.reactionClock.observe(this.replica, receivedAt);
-    if (restoring) useFxStore.getState().resetCashBaseline();
+    const restorePresentation = restoring || batch === "discarded";
+    if (restorePresentation) useFxStore.getState().resetCashBaseline();
     // 开局批可先于摘要到达。先接入在途演出，再按席校准一次，行军沿用同一批公开记录。
     this.fx.play(prePositions, null, null, sameGame ? before : null);
     if (this.replica.logGap === null)
       this.fx.publicActions.calibrate(this.replica.snapshot, this.map.board);
-    if (restoring)
+    if (restorePresentation)
       restoreMarch(
         this.replica.snapshot,
         this.map.board,
@@ -254,7 +277,7 @@ export abstract class GameController {
         sameGame ? knownMarch : null,
       );
     this.alignForDecision(this.replica);
-    this.checkRollSeal(sameGame && !reconnect);
+    this.checkRollSeal(!restorePresentation);
     return added;
   }
 
@@ -357,6 +380,7 @@ export abstract class GameController {
 
   /** 仅在离局或对局编号更换时清场。同局归座保留未决提交与有效草选。 */
   protected finishMatch(): void {
+    this.pendingCalibration = null;
     finishGameDiagnostics(this, () => this.fx.resetEventFace());
     resetFxOrchestration();
     this.fx.publicActions.clear();
@@ -373,6 +397,12 @@ export abstract class GameController {
 
   /** 离开或恢复前台时，客户端从当前局面继续演出。 */
   discardPresentation(): void {
+    const batch = this.pendingCalibration;
+    if (batch !== null && batch !== "discarded") {
+      // 日志断档时摘要无法补记。只续写公开行动，释放含私有牌面的批，仍等摘要更新授权。
+      this.pendingCalibration = "discarded";
+      this.fx.publicActions.accept(this.getPresentationState(), batch.msg.events);
+    }
     this.fx.dropStalledBatch();
   }
 
@@ -502,12 +532,14 @@ export abstract class GameController {
     for (const listener of this.diagnosticListeners) listener(event);
   }
 
+  private readonly getPresentationState = () => {
+    const { gameId, players } = this.requireSeatSnapshot();
+    return { board: this.map.board, gameId, players };
+  };
+
   /** 事件批表现消费器。两种模式共用本座身份和串行播放通路。 */
   protected readonly fx = new SnapshotEffects(
-    () => {
-      const { gameId, players } = this.requireSeatSnapshot();
-      return { board: this.map.board, gameId, players };
-    },
+    this.getPresentationState,
     () => this.mySeat,
     // 全局队列排空只改变诊断时间线的忙闲读数，操作权由本席行军会话交接。
     () => observeGameDiagnosticState(this),
@@ -578,6 +610,7 @@ export abstract class GameController {
   }
 
   protected commandBlockReason(command?: PlayerCommand): string | null {
+    if (this.pendingCalibration !== null) return "正在同步棋局";
     if (command?.type === "setAutoPilot") {
       if (this.autopilot === undefined) return "现在不能切换托管";
       return this.outbox.waitingFor(this.autopilot.decisionPoint, "autopilot")
